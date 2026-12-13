@@ -1,0 +1,10 @@
+# Your install's own values and everything the kit writes at run time.
+workplace.local.json
+state/
+work/
+*.pem
+.env
+.env.*
+__pycache__/
+*.pyc
+.DS_Store

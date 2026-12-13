@@ -1,0 +1,55 @@
+# Compared with CAO's super-agent example
+
+This kit starts from [`examples/super-agent`](https://github.com/awslabs/cli-agent-orchestrator/tree/main/examples/super-agent)
+in the CAO repository and keeps its core ideas: one conductor the human talks to, a zero-token
+poll loop that wakes an agent only on real events, the merge decided by code rather than by a
+prompt, GitHub's own auto-merge doing the actual merge, a leak check on everything posted, and
+"outside text is data". What changes is the shape of the work and of the team.
+
+## What the two are for
+
+| | super-agent | cao-devloop-kit |
+|---|---|---|
+| Work unit | issues and **your already-open pull requests** | a **Jira Story** taken from idea to merged pull request |
+| Review | a pre-push reviewer before each push; human review on GitHub | **every Jira sub-task reviewed twice** (Claude, then Codex), then the pull request built and tested by Codex, then a final review by the conductor |
+| Merge approval | a human reviewer's `APPROVED` (`reviewDecision`) | the kit's **GitHub App** approves as the final reviewer; branch protection requires it |
+| Identities | your account | your account (author) + a GitHub App (reviewer) — no second user account |
+
+## Team
+
+| | super-agent | cao-devloop-kit |
+|---|---|---|
+| Fixed agents | `cao_conductor` (Claude Code, opus), `pr_shepherd` (Claude Code, sonnet) | conductor (Claude Fable 5.2), developer (Claude Opus 5.5), task reviewer (Claude Sonnet 5.5), Codex reviewer (GPT-6.3-Astra) |
+| Short-lived workers | created, checked and deleted by the shepherd: fixer (Codex), main-merger (Codex), pre-push reviewer (Claude, large), publisher / armer (Claude, small) | **none**: the four agents are launched once and only reused; nothing in the kit creates or deletes agents |
+| CAO features needed | ephemeral agents (experimental), assign / handoff | `send_message` and `list_siblings` only |
+| Models | set per profile | set per role in `workplace.json` (`model`, shown as `label`); CAO passes `--model` and reports `model_honored` |
+
+## Watching
+
+| | super-agent | cao-devloop-kit |
+|---|---|---|
+| Poll | `pr-watch/tick_supervisor.sh` → `tick_loop.sh` (`poll.py`, `wake_rules.py`, `digest_store.py`), default every 30 min, run by the conductor | `pr-watch/watch.py`, every **5 min**, run as its own process (tmux or systemd), reads GitHub as the App |
+| Output | WAKE / DIGEST / QUIET to the shepherd's inbox, write-ahead pending file | one wake message to the conductor's inbox, write-ahead pending file; repeated findings are sent once, then every 30 min while they last |
+| Stalled agents | checked **by an agent when it is awake** (conductor playbook §6, shepherd playbook §7): `error` or gone, a prompt waiting for the user, idle 10 min without a callback, processing 45 min with an unchanged output tail | checked **by pr-watch every tick**, so it works while every agent sleeps: gone and waiting-for-user at once, idle 10 min without answering the conductor's last request, processing 15 min with no output change (`output_generation`), conductor idle 10 min after a message it did not act on |
+| Conductor in trouble | the operator notices | pr-watch **alerts you directly** (an issue by the App that @-mentions you, plus an optional webhook or command), never the conductor itself |
+| Agent gone | the conductor inspects it and may delete and re-dispatch a worker, or replace the shepherd | reported; never re-created automatically |
+
+## Merge gate
+
+| super-agent `bin/automerge_gate.py` | cao-devloop-kit `bin/merge_gate.py` |
+|---|---|
+| `ARM`, `UPDATE_BRANCH`, `WAIT`, `HOLD_FINDINGS`, `ESCALATE_SIZE`, `DENY` | `ARM`, `WAIT`, `HOLD`, `ESCALATE_SIZE`, `DENY` (no `UPDATE_BRANCH`: the base protection is not strict, and a real conflict is a `HOLD` the developer fixes with a merge commit) |
+| own pull request, base, open, not draft, size ≤ 1500 lines, not in `never_prs` | the same scope checks; `paused` and `mode: observe` in `workplace.json` |
+| `reviewDecision == APPROVED` | the **App's** latest review is `APPROVED` **on the current head**; no `CHANGES_REQUESTED` on it |
+| all checks green, every required check present | the same, required checks read from branch protection |
+| no findings in reviews or comments by others since the last commit | **owner** comments after the last commit hold the merge until the conductor records it read them; bot comments do not |
+| — | **every task of the Story is done and its last commit carries both review statuses** (`devloop/review-1`, `devloop/review-2`) as success |
+| `gh pr merge --auto --squash --match-head-commit` | the same |
+
+## Left out, on purpose
+
+The example's mandates file (tiers, standing OKs), GO ledger, outbox, writer lease and resource
+gate exist to let a long-lived conductor act on many repositories and pull requests safely. This
+kit runs one Story on one repository at a time with a fixed team, so it keeps only `mode`
+(`observe` = the gate prints `WOULD`) and `paused` in `workplace.json`, plus hard round limits
+(`limits`) that stop a Story and ask you instead of looping.

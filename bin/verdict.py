@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Record a reviewer's verdict on GitHub as the kit's App, and keep the report in the kit.
+
+  verdict.py task  --stage review1|review2 --story KEY --task KEY --head SHA --verdict PASS|FAIL --report FILE
+      -> commit status devloop/review-1 or devloop/review-2 on the task's last commit
+  verdict.py pr    --story KEY --pr N --head SHA --verdict PASS|FAIL --report FILE
+      -> check run codex/build-test on the pull request head (Codex reviewer)
+  verdict.py final --story KEY --pr N --head SHA --verdict APPROVE|REQUEST_CHANGES --report FILE
+      -> pull request review by the App + check run fable/final-review (conductor)
+
+The report is leak-checked, copied to state/reports/<STORY>/ and its path printed as
+`REPORT <path>`. For `pr` and `final` the head must still be the pull request's head, or
+nothing is posted (`STALE`, exit 2): a verdict is only ever attached to the commit it judged.
+The last line is the reply to send to the conductor.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from workplace import load  # noqa: E402
+from leak_check import scan_text  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def gh_app(*args):
+    res = subprocess.run([sys.executable, os.path.join(HERE, 'gh_app.py'), *args], capture_output=True, text=True)
+    out = (res.stdout + res.stderr).strip()
+    if res.returncode != 0:
+        sys.exit(out or f'gh_app.py {args[0]} failed')
+    return out
+
+
+def keep_report(cfg, story, name, src):
+    with open(src, encoding='utf-8') as fh:
+        text = fh.read()
+    if not text.strip():
+        sys.exit('REFUSED empty report')
+    hits = scan_text(text)
+    if hits:
+        sys.exit(f"REFUSED leak_check: {', '.join(sorted({k for k, _ in hits}))} in {src}\n"
+                 'hint: remove local paths, addresses, tokens and e-mail addresses from the report')
+    folder = os.path.join(cfg['state_dir'], 'reports', story)
+    os.makedirs(folder, exist_ok=True)
+    dest = os.path.join(folder, name)
+    if os.path.abspath(src) != os.path.abspath(dest):
+        shutil.copyfile(src, dest)
+    print(f'REPORT {dest}')
+    return dest, text
+
+
+def summary_line(text, limit=110):
+    for line in text.splitlines():
+        line = line.strip().lstrip('#').strip()
+        if line and not line.lower().startswith(('verdict', 'review ', 'task ')):
+            return line[:limit]
+    return ''
+
+
+def pr_head(pr):
+    import json
+    return json.loads(gh_app('get', f'pulls/{pr}'))['head']['sha']
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    t = sub.add_parser('task')
+    t.add_argument('--stage', required=True, choices=['review1', 'review2'])
+    t.add_argument('--task', required=True)
+    for p in (t, sub.add_parser('pr'), sub.add_parser('final')):
+        p.add_argument('--story', required=True)
+        p.add_argument('--head', required=True)
+        p.add_argument('--report', required=True)
+        if p is not t:
+            p.add_argument('--pr', required=True, type=int)
+    t.add_argument('--verdict', required=True, choices=['PASS', 'FAIL'])
+    sub.choices['pr'].add_argument('--verdict', required=True, choices=['PASS', 'FAIL'])
+    sub.choices['final'].add_argument('--verdict', required=True, choices=['APPROVE', 'REQUEST_CHANGES'])
+    args = ap.parse_args()
+    cfg = load()
+    checks = cfg.get('checks', {})
+    head = args.head.strip()
+    if len(head) != 40:
+        sys.exit('REFUSED --head must be the full 40-character commit sha')
+    stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
+
+    if args.cmd == 'task':
+        path, text = keep_report(cfg, args.story, f'{args.task}-{args.stage}-{head[:8]}-{stamp}.md', args.report)
+        ctx = checks['task_review_1'] if args.stage == 'review1' else checks['task_review_2']
+        who = cfg['team']['task_reviewer' if args.stage == 'review1' else 'codex_reviewer']['label']
+        desc = f"{args.verdict} by {who} ({args.task}): {summary_line(text)}"
+        print(gh_app('status', '--sha', head, '--context', ctx,
+                     '--state', 'success' if args.verdict == 'PASS' else 'failure', '--description', desc))
+        print(f"{args.stage.upper()} {args.task} {args.verdict} head={head} report={path}")
+        return
+
+    current = pr_head(args.pr)
+    if current != head:
+        print(f'STALE pr={args.pr} head={head[:12]} current={current[:12]}: nothing posted')
+        sys.exit(2)
+    if args.cmd == 'pr':
+        path, _ = keep_report(cfg, args.story, f'pr{args.pr}-verify-{head[:8]}-{stamp}.md', args.report)
+        label = cfg['team']['codex_reviewer']['label']
+        print(gh_app('check', '--sha', head, '--name', checks['codex'],
+                     '--conclusion', 'success' if args.verdict == 'PASS' else 'failure',
+                     '--title', f'{args.verdict}: build and tests by {label}', '--summary-file', path))
+        print(f'VERIFY pr={args.pr} {args.verdict} head={head} report={path}')
+        return
+
+    path, _ = keep_report(cfg, args.story, f'pr{args.pr}-final-{head[:8]}-{stamp}.md', args.report)
+    label = cfg['team']['conductor']['label']
+    print(gh_app('review', '--pr', str(args.pr), '--event', args.verdict, '--body-file', path, '--commit', head))
+    print(gh_app('check', '--sha', head, '--name', checks['final'],
+                 '--conclusion', 'success' if args.verdict == 'APPROVE' else 'failure',
+                 '--title', f'{args.verdict}: final review by {label}', '--summary-file', path))
+    print(f'FINAL pr={args.pr} {args.verdict} head={head} report={path}')
+
+
+if __name__ == '__main__':
+    main()

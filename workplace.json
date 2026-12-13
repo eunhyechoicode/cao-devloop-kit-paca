@@ -1,0 +1,86 @@
+{
+  "_about": "Shared, non-secret defaults. Put your own values in workplace.local.json next to this file (git-ignored); it is deep-merged on top. Every script reads both through bin/workplace.py.",
+  "repo": "your-org/your-repo",
+  "owner_login": "your-login",
+  "base_branch": "main",
+  "cao": {
+    "api": "http://127.0.0.1:9889",
+    "token_env": "CAO_AUTH_LOCAL_TOKEN",
+    "token_env_file": "",
+    "session": "devloop",
+    "group": ["devloop"]
+  },
+  "github_app": {
+    "app_id": "",
+    "private_key_path": "",
+    "bot_login": ""
+  },
+  "jira": {
+    "enabled": true,
+    "site": "your-site.atlassian.net",
+    "project": "KAN",
+    "story_type": "Story",
+    "task_type": "Subtask",
+    "mcp_url": "https://mcp.atlassian.com/v2/mcp",
+    "headers_helper": ""
+  },
+  "clones": {
+    "developer": "",
+    "task_reviewer": "",
+    "codex_reviewer": ""
+  },
+  "checks": {
+    "ci": "test",
+    "codex": "codex/build-test",
+    "final": "fable/final-review",
+    "task_review_1": "devloop/review-1",
+    "task_review_2": "devloop/review-2"
+  },
+  "limits": {
+    "task_review_rounds": 3,
+    "pr_fix_rounds": 3,
+    "final_review_rounds": 2,
+    "max_changed_lines": 1500
+  },
+  "mode": "act",
+  "paused": false,
+  "team": {
+    "conductor": {
+      "profile": "devloop_conductor",
+      "provider": "claude_code",
+      "model": "claude-fable-5-2",
+      "label": "Claude Fable 5.2",
+      "workdir": "{kit}"
+    },
+    "developer": {
+      "profile": "devloop_developer",
+      "provider": "claude_code",
+      "model": "claude-opus-5-5",
+      "label": "Claude Opus 5.5",
+      "workdir": "{clones.developer}"
+    },
+    "task_reviewer": {
+      "profile": "devloop_task_reviewer",
+      "provider": "claude_code",
+      "model": "claude-sonnet-5-5",
+      "label": "Claude Sonnet 5.5",
+      "workdir": "{clones.task_reviewer}"
+    },
+    "codex_reviewer": {
+      "profile": "devloop_codex_reviewer",
+      "provider": "codex",
+      "model": "gpt-6.3-astra",
+      "label": "GPT-6.3-Astra",
+      "workdir": "{clones.codex_reviewer}"
+    }
+  },
+  "watch": {
+    "interval_seconds": 300,
+    "idle_no_report_seconds": 600,
+    "processing_stall_seconds": 900,
+    "renotify_seconds": 1800,
+    "poll_error_limit": 5,
+    "notify_webhook_env": "DEVLOOP_NOTIFY_WEBHOOK",
+    "notify_command": ""
+  }
+}

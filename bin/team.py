@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""The fixed team: four agents in one CAO session, launched once and then only reused.
+
+  team.py render      fill agents/*.md.tmpl into work/profiles/ (one per role)
+  team.py install     render, then `cao install` each profile (affects NEW terminals only)
+  team.py up          launch the missing team ONCE; if the full team already runs, change nothing
+  team.py up --add-missing
+                      the session exists but a role is gone: add only that role (asks nothing else)
+  team.py status      role, terminal id, status, model, last activity
+  team.py ids         the saved role -> terminal id map (state/team.json)
+
+This kit never deletes, replaces or re-creates an agent on its own. `up` refuses to touch a
+session that is partly there unless you pass --add-missing, and nothing else in the kit creates
+terminals: no assign, no handoff, no workflows, no flows.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from workplace import load, render, cao_token, dotted  # noqa: E402
+from cao_api import Cao, CaoError  # noqa: E402
+
+ROLE_ORDER = ('conductor', 'developer', 'task_reviewer', 'codex_reviewer')
+
+
+def session_name(cfg):
+    name = dotted(cfg, 'cao.session') or 'devloop'
+    return name if name.startswith('cao-') else f'cao-{name}'
+
+
+def team_file(cfg):
+    return os.path.join(cfg['state_dir'], 'team.json')
+
+
+def cao_cli():
+    return shutil.which('cao') or os.path.expanduser('~/.local/bin/cao')
+
+
+def cli_env(cfg):
+    env = dict(os.environ)
+    url = urllib.parse.urlparse(dotted(cfg, 'cao.api') or 'http://127.0.0.1:9889')
+    env['CAO_API_HOST'] = url.hostname or '127.0.0.1'
+    env['CAO_API_PORT'] = str(url.port or 9889)
+    token_name = dotted(cfg, 'cao.token_env') or 'CAO_AUTH_LOCAL_TOKEN'
+    token = cao_token(cfg)
+    if token:
+        env[token_name] = token
+    return env
+
+
+def do_render(cfg):
+    out_dir = os.path.join(cfg['work_dir'], 'profiles')
+    os.makedirs(out_dir, exist_ok=True)
+    paths = []
+    for role in ROLE_ORDER:
+        spec = cfg['team'][role]
+        tmpl = os.path.join(cfg['kit'], 'agents', f"{spec['profile']}.md.tmpl")
+        out = os.path.join(out_dir, f"{spec['profile']}.md")
+        with open(out, 'w') as fh:
+            fh.write(render(cfg, tmpl, role))
+        paths.append(out)
+        print(f'RENDERED {role} -> {out}')
+    return paths
+
+
+def do_install(cfg):
+    for path in do_render(cfg):
+        res = subprocess.run([cao_cli(), 'install', path], capture_output=True, text=True, env=cli_env(cfg))
+        tail = (res.stdout + res.stderr).strip().splitlines()[-1:] or ['']
+        print(f"INSTALL {os.path.basename(path)} rc={res.returncode} {tail[0][:160]}")
+        if res.returncode != 0:
+            sys.exit(1)
+
+
+def current(cfg, cao):
+    by_profile = {}
+    for t in cao.session_terminals(session_name(cfg)):
+        by_profile.setdefault(t.get('agent_profile'), []).append(t)
+    return by_profile
+
+
+def save_team(cfg, cao):
+    by_profile = current(cfg, cao)
+    roles = {}
+    for role in ROLE_ORDER:
+        spec = cfg['team'][role]
+        found = by_profile.get(spec['profile']) or []
+        if found:
+            roles[role] = {'id': found[0]['id'], 'profile': spec['profile'], 'provider': spec['provider'],
+                           'model': spec['model'], 'label': spec['label']}
+    os.makedirs(cfg['state_dir'], exist_ok=True)
+    data = {'session': session_name(cfg), 'roles': roles, 'saved_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+    with open(team_file(cfg), 'w') as fh:
+        json.dump(data, fh, indent=2)
+    return data
+
+
+def set_group(cfg, cao, terminal_id):
+    group = dotted(cfg, 'cao.group') or ['devloop']
+    try:
+        cao.patch(f'/terminals/{terminal_id}/group', {'group': group})
+    except CaoError as exc:
+        print(f'WARN group not set on {terminal_id}: {exc}')
+
+
+def wait_for(cfg, cao, profile, seconds=180):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        found = current(cfg, cao).get(profile)
+        if found:
+            return found[0]
+        time.sleep(3)
+    return None
+
+
+def do_up(cfg, add_missing):
+    cao = Cao(cfg)
+    sess = session_name(cfg)
+    have = current(cfg, cao)
+    missing = [r for r in ROLE_ORDER if cfg['team'][r]['profile'] not in have]
+    if not missing:
+        data = save_team(cfg, cao)
+        print(f'UP_ALREADY {sess}: ' + ' '.join(f"{r}={v['id']}" for r, v in data['roles'].items()))
+        return
+    if have and not add_missing:
+        sys.exit(f"PARTIAL {sess}: missing {', '.join(missing)}\n"
+                 'hint: nothing was changed. Find out why the agent is gone first; then run '
+                 '`team.py up --add-missing` to add only the missing role.')
+    for role in missing:
+        spec = cfg['team'][role]
+        workdir = spec['workdir']
+        if not workdir or not os.path.isdir(workdir):
+            sys.exit(f'configuration_error: workdir for {role} does not exist: {workdir!r}')
+    if not have:
+        first = missing.pop(0)
+        spec = cfg['team'][first]
+        cmd = [cao_cli(), 'launch', '--agents', spec['profile'], '--headless', '--auto-approve',
+               '--session-name', sess[4:] if sess.startswith('cao-') else sess,
+               '--working-directory', spec['workdir']]
+        res = subprocess.run(cmd, capture_output=True, text=True, env=cli_env(cfg))
+        if res.returncode != 0:
+            sys.exit(f"FAILED launch {first}: {(res.stderr or res.stdout).strip()[-400:]}")
+        term = wait_for(cfg, cao, spec['profile'])
+        if not term:
+            sys.exit(f'FAILED launch {first}: terminal did not appear in {sess}')
+        set_group(cfg, cao, term['id'])
+        print(f"LAUNCHED {first} {term['id']} ({spec['label']})")
+    for role in missing:
+        spec = cfg['team'][role]
+        try:
+            term = cao.post(f'/sessions/{sess}/terminals:operator',
+                            params={'agent_profile': spec['profile'], 'working_directory': spec['workdir']},
+                            timeout=600)
+        except CaoError as exc:
+            sys.exit(f'FAILED add {role}: {exc}')
+        set_group(cfg, cao, term['id'])
+        print(f"ADDED {role} {term['id']} ({spec['label']})")
+    data = save_team(cfg, cao)
+    print('TEAM ' + ' '.join(f"{r}={v['id']}" for r, v in data['roles'].items()))
+
+
+def do_status(cfg):
+    cao = Cao(cfg)
+    data = save_team(cfg, cao)
+    print(f"session {data['session']}")
+    for role in ROLE_ORDER:
+        info = data['roles'].get(role)
+        if not info:
+            print(f'  {role:15} GONE')
+            continue
+        t = cao.terminal(info['id'])
+        model = t.get('model') or info['model']
+        honored = t.get('model_honored')
+        print(f"  {role:15} {info['id']} {t.get('status'):20} {info['label']:18} model={model}"
+              f"{'' if honored in (None, True) else ' (NOT honored)'} last_active={t.get('last_active')}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('render')
+    sub.add_parser('install')
+    u = sub.add_parser('up')
+    u.add_argument('--add-missing', action='store_true')
+    sub.add_parser('status')
+    sub.add_parser('ids')
+    args = ap.parse_args()
+    cfg = load()
+    if args.cmd == 'render':
+        do_render(cfg)
+    elif args.cmd == 'install':
+        do_install(cfg)
+    elif args.cmd == 'up':
+        do_up(cfg, args.add_missing)
+    elif args.cmd == 'status':
+        do_status(cfg)
+    elif args.cmd == 'ids':
+        with open(team_file(cfg)) as fh:
+            print(fh.read().strip())
+
+
+if __name__ == '__main__':
+    main()

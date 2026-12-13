@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" width="100%" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>cao-devloop-kit: the team, its models, GitHub, Jira and pr-watch</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9z" fill="#57606a"/>
+    </marker>
+    <marker id="r" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9z" fill="#cf222e"/>
+    </marker>
+    <style>
+      .box{stroke-width:1.2}
+      .t{font-size:15px;font-weight:600;fill:#1f2328}
+      .m{font-size:13px;font-weight:600}
+      .s{font-size:12px;fill:#424a53}
+      .l{font-size:11.5px;fill:#57606a}
+      .ln{stroke:#57606a;stroke-width:1.4;fill:none}
+      .dash{stroke-dasharray:5 4}
+    </style>
+  </defs>
+  <rect width="1000" height="700" fill="#ffffff"/>
+
+  <!-- you -->
+  <rect x="420" y="18" width="160" height="40" rx="20" fill="#f6f8fa" stroke="#8c959f" class="box"/>
+  <text x="500" y="43" text-anchor="middle" class="t">you</text>
+  <line x1="500" y1="58" x2="500" y2="98" class="ln" marker-end="url(#a)"/>
+  <text x="510" y="82" class="l">one Story at a time</text>
+
+  <!-- conductor -->
+  <rect x="330" y="100" width="340" height="96" rx="10" fill="#fbefff" stroke="#8250df" class="box"/>
+  <text x="500" y="124" text-anchor="middle" class="t">conductor</text>
+  <text x="500" y="144" text-anchor="middle" class="m" fill="#8250df">Claude Code · Claude Fable 5.2</text>
+  <text x="500" y="164" text-anchor="middle" class="s">Jira Story → sub-tasks · routes every task</text>
+  <text x="500" y="182" text-anchor="middle" class="s">final pull request review · merge gate</text>
+
+  <!-- workers -->
+  <rect x="40" y="270" width="270" height="104" rx="10" fill="#ddf4ff" stroke="#0969da" class="box"/>
+  <text x="175" y="294" text-anchor="middle" class="t">developer</text>
+  <text x="175" y="314" text-anchor="middle" class="m" fill="#0969da">Claude Code · Claude Opus 5.5</text>
+  <text x="175" y="334" text-anchor="middle" class="s">all code and every fix</text>
+  <text x="175" y="352" text-anchor="middle" class="s">one sub-task at a time · opens the PR</text>
+
+  <rect x="365" y="270" width="270" height="104" rx="10" fill="#fff8c5" stroke="#9a6700" class="box"/>
+  <text x="500" y="294" text-anchor="middle" class="t">task reviewer</text>
+  <text x="500" y="314" text-anchor="middle" class="m" fill="#9a6700">Claude Code · Claude Sonnet 5.5</text>
+  <text x="500" y="334" text-anchor="middle" class="s">review 1 of every sub-task</text>
+  <text x="500" y="352" text-anchor="middle" class="s">devloop/review-1</text>
+
+  <rect x="690" y="270" width="270" height="104" rx="10" fill="#dafbe1" stroke="#1a7f37" class="box"/>
+  <text x="825" y="294" text-anchor="middle" class="t">Codex reviewer</text>
+  <text x="825" y="314" text-anchor="middle" class="m" fill="#1a7f37">Codex CLI · GPT-6.3-Astra (high)</text>
+  <text x="825" y="334" text-anchor="middle" class="s">review 2 of every sub-task · advice</text>
+  <text x="825" y="352" text-anchor="middle" class="s">PR pull · build · test → codex/build-test</text>
+
+  <!-- conductor <-> workers -->
+  <path d="M400 196 L400 230 L175 230 L175 268" class="ln" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="500" y1="196" x2="500" y2="268" class="ln" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path d="M600 196 L600 230 L825 230 L825 268" class="ln" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="185" y="254" class="l">TASK · FIX · OPEN_PR ⇄ DONE · FIXED · PR_OPENED</text>
+  <text x="508" y="260" class="l">REVIEW1 ⇄ verdict</text>
+  <text x="612" y="222" class="l">REVIEW2 · VERIFY · ADVICE ⇄ verdict</text>
+
+  <!-- Jira -->
+  <rect x="40" y="110" width="220" height="76" rx="10" fill="#f6f8fa" stroke="#8c959f" class="box"/>
+  <text x="150" y="134" text-anchor="middle" class="t">Jira (Atlassian MCP)</text>
+  <text x="150" y="154" text-anchor="middle" class="s">Story → 2-5 sub-tasks</text>
+  <text x="150" y="172" text-anchor="middle" class="s">status · review verdicts</text>
+  <line x1="328" y1="148" x2="262" y2="148" class="ln" marker-end="url(#a)"/>
+
+  <!-- GitHub -->
+  <rect x="40" y="440" width="640" height="156" rx="10" fill="#f6f8fa" stroke="#1f2328" class="box"/>
+  <text x="60" y="464" class="t">GitHub repository</text>
+  <text x="60" y="488" class="s">story/&lt;KEY&gt;-… branch → one pull request per Story → squash auto-merge</text>
+  <text x="60" y="512" class="s">per task commit: devloop/review-1 · devloop/review-2 (commit statuses)</text>
+  <text x="60" y="536" class="s">base protection: test (CI) · codex/build-test · fable/final-review · 1 approving review</text>
+  <text x="60" y="562" class="m" fill="#0969da">your account (gh): commits, the pull request, arming auto-merge</text>
+  <text x="60" y="582" class="m" fill="#8250df">the kit's GitHub App [bot]: review statuses, check runs, the approving review, alerts</text>
+
+  <line x1="175" y1="374" x2="175" y2="438" class="ln" marker-end="url(#a)"/>
+  <text x="183" y="412" class="l">push · gh pr create</text>
+  <line x1="500" y1="374" x2="500" y2="438" class="ln" marker-end="url(#a)"/>
+  <text x="508" y="412" class="l">status (App)</text>
+  <path d="M825 374 L825 410 L640 410 L640 438" class="ln" marker-end="url(#a)"/>
+  <text x="650" y="402" class="l">fetch · status · check (App)</text>
+
+  <!-- pr-watch -->
+  <rect x="720" y="440" width="240" height="150" rx="10" fill="#ffffff" stroke="#57606a" class="box dash"/>
+  <text x="840" y="464" text-anchor="middle" class="t">pr-watch</text>
+  <text x="840" y="483" text-anchor="middle" class="l">no model · every 5 minutes</text>
+  <text x="736" y="506" class="s">GitHub: merged · failed check · conflict</text>
+  <text x="736" y="524" class="s">agent gone / waits for a human: at once</text>
+  <text x="736" y="542" class="s">idle, request unanswered: 10 min</text>
+  <text x="736" y="560" class="s">processing, no output change: 15 min</text>
+  <text x="736" y="578" class="s">conductor itself → you, directly</text>
+  <line x1="718" y1="500" x2="682" y2="500" class="ln dash" marker-end="url(#a)"/>
+  <path d="M960 470 L980 470 L980 150 L672 150" class="ln" marker-end="url(#a)"/>
+  <text x="690" y="142" class="l">wake: GitHub events · agent health</text>
+  <path d="M960 455 L990 455 L990 38 L582 38" class="ln" stroke="#cf222e" style="stroke:#cf222e" marker-end="url(#r)"/>
+  <text x="600" y="30" class="l" style="fill:#cf222e">conductor in trouble → alert you (issue @-mention, webhook)</text>
+
+  <!-- footer -->
+  <text x="40" y="630" class="s">The team is launched once and only reused: nothing in the kit creates, restarts or deletes an agent.</text>
+  <text x="40" y="650" class="s">Every sub-task passes review 1 and review 2 on the same commit. Every pull request is built and tested by Codex,</text>
+  <text x="40" y="670" class="s">reviewed by the conductor, gated by merge_gate.py, and merged by GitHub only when its own protection agrees.</text>
+</svg>
