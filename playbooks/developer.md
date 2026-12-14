@@ -50,13 +50,42 @@ FIXED <TASK> head=<new HEAD>
 
 `OPEN_PR story=<STORY> branch=<BRANCH>` then the title.
 
-```
-git fetch origin && git status --short     # clean, and the branch is pushed
-gh pr create --base <base_branch> --head <BRANCH> --title "<title from the conductor>" --body-file <file>
-```
+1. Open it:
 
-The body: one paragraph on what the Story delivers, then a list of the sub-tasks with their
-keys and commits, then how it was tested. Reply `PR_OPENED pr=<N> head=<HEAD>`.
+   ```
+   git fetch origin && git status --short     # clean, and the branch is pushed
+   gh pr create --base <base_branch> --head <BRANCH> --title "<title from the conductor>" --body-file <file>
+   ```
+
+   The body: one paragraph on what the Story delivers, then a list of the sub-tasks with their
+   keys and commits, then how it was tested.
+
+2. Add the Story's task records (skip only if `doc_tasks.enabled` is false in the kit's
+   `workplace.json`). The script writes every fact; you write only "What changed":
+
+   ```
+   python3 KIT/bin/story_doc.py write --story <STORY> --pr <N> --into .
+   ```
+
+   It creates `doc-tasks/<STORY>-<slug>/` (the Story page and one page per sub-task) and refreshes
+   `doc-tasks/README.md`. In each sub-task page, replace the placeholder line between
+   `<!-- what-changed:start -->` and `<!-- what-changed:end -->` with 2-5 lines: what the sub-task
+   changed and why, the files it touched, and anything a later reader must know (a limit, a
+   decision a reviewer asked for). Facts from the code only. Do not edit anything outside the
+   markers, and do not touch other Stories' folders.
+
+   ```
+   python3 KIT/bin/story_doc.py check --story <STORY> --into .     # must print OK
+   git add doc-tasks
+   git commit -m "<STORY>: task records"                           # plus the Co-Authored-By line
+   git push
+   ```
+
+   This is the one commit that starts with the Story key instead of a sub-task key. `HIT ...` from
+   `write` or `check` means a report would publish a local path, address or token: stop and reply
+   `BLOCKED pr=<N> task records leak <what>`.
+
+3. Reply `PR_OPENED pr=<N> head=<HEAD>`, with the head **after** the task records commit.
 
 ## FIX_PR
 
@@ -64,7 +93,11 @@ keys and commits, then how it was tested. Reply `PR_OPENED pr=<N> head=<HEAD>`.
 
 As FIX, on the pull request branch. If the conductor asks you to bring in the base branch, use
 `git fetch origin && git merge origin/<base_branch>` (a merge commit; never rebase), resolve,
-test, push. Reply `PR_FIXED pr=<N> head=<new HEAD>` and one line per finding.
+test, push. Before pushing, run `story_doc.py write --story <STORY> --pr <N> --into .` again: it
+keeps your "What changed" text and adds what was recorded since. Correct that text if the fix
+changes what a sub-task did, run `check`, and commit the pages with the fix. If the conductor
+reports `doc_tasks_missing`, do OPEN_PR step 2. Reply `PR_FIXED pr=<N> head=<new HEAD>` and one
+line per finding.
 
 ## BLOCKED
 

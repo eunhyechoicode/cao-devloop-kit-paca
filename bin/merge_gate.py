@@ -17,14 +17,17 @@ Decisions (one line, exit code):
 
 ARM needs all of these on the pull request's current head:
   - open, not a draft, base is the configured base branch, author is the owner login;
-  - every task of the Story is done, and each task's last commit carries both task review
-    statuses (review 1 by the task reviewer, review 2 by the Codex reviewer) as success;
+  - every AI task of the Story is done, and each one's last commit carries both task review
+    statuses (review 1 by the task reviewer, review 2 by the Codex reviewer) as success; every
+    person's task that is not marked after-merge is done;
   - the App's latest review is APPROVED on this exact head, and GitHub counts it (reviewDecision
     is not REVIEW_REQUIRED; an App needs Contents: write for its approval to count), and no
     CHANGES_REQUESTED review or owner comment came after the last commit (owner comments are
     human feedback: HOLD);
   - every required check (branch protection, or workplace checks) is present and green;
-  - GitHub does not report a conflict, and the change is within max_changed_lines.
+  - GitHub does not report a conflict, and the change is within max_changed_lines;
+  - with doc_tasks enabled, the pull request adds the Story's task records
+    (doc-tasks/<STORY>-<slug>/README.md and one page per sub-task; see story_doc.py).
 
 Arming only turns on GitHub's own auto-merge (`gh pr merge --auto --squash --match-head-commit`):
 GitHub does the merge once its own branch protection agrees. When GitHub already allows the merge
@@ -74,7 +77,7 @@ def check_states(check_runs, combined_status):
 
 
 def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_status, branch,
-           task_statuses, bot_login, review_decision=None):
+           task_statuses, bot_login, review_decision=None, files=None):
     """Pure decision. Inputs are GitHub's own JSON. Returns (decision, detail)."""
     owner = cfg['owner_login']
     base = cfg['base_branch']
@@ -96,6 +99,11 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     hold, wait = [], []
     # 1. Every task reviewed twice, on its own last commit.
     for task in story.get('tasks', []):
+        if task.get('owner') == 'human':
+            # A person's sub-task: before the merge it must be done; after-merge ones wait.
+            if not task.get('after_merge') and task.get('status') != 'done':
+                hold.append(f"human_task_open:{task['key']}")
+            continue
         if task.get('status') != 'done':
             hold.append(f"task_not_done:{task['key']}")
             continue
@@ -105,6 +113,17 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
                 hold.append(f"task_review_missing:{task['key']}:{ctx}={got.get(ctx, 'none')}")
     if not story.get('tasks'):
         hold.append('story_has_no_tasks')
+
+    # 1b. The Story's task records (doc_tasks) are part of the pull request.
+    doc = cfg.get('doc_tasks') or {}
+    if doc.get('enabled') and files is not None:
+        from story_doc import doc_dir, folder_name
+        folder = f'{doc_dir(cfg)}/{folder_name(story)}/'
+        names = {f.get('filename') for f in files}
+        need = ['README.md'] + [f"{t['key']}.md" for t in story.get('tasks', [])]
+        missing = [n for n in need if folder + n not in names]
+        if missing:
+            hold.append(f"doc_tasks_missing:{folder}{','.join(missing)}")
 
     # 2. Feedback after the last commit.
     last_commit_at = None
@@ -198,8 +217,9 @@ def fetch_and_decide(cfg, story_key):
     gql = gh.graphql('query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n)'
                      '{pullRequest(number:$p){reviewDecision}}}', {'o': owner, 'n': name, 'p': n})
     review_decision = gql['repository']['pullRequest']['reviewDecision']
+    files = gh.get(f'pulls/{n}/files?per_page=100', paginate=True)
     decision, detail = decide(cfg, story, pr, commits, reviews, comments, runs, combined, branch,
-                              task_statuses, gh.bot_login, review_decision)
+                              task_statuses, gh.bot_login, review_decision, files)
     return decision, detail, pr
 
 

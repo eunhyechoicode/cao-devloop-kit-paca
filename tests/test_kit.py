@@ -127,6 +127,31 @@ class StoryTest(unittest.TestCase):
         self.assertEqual(res.returncode, 4)
         self.assertIn('LIMIT_EXCEEDED task_review_rounds=4 limit=3', res.stdout)
 
+    def test_a_persons_tasks(self):
+        self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1,
+                   '--why', 'w', '--criterion', 'c1', '--criterion', 'c2')
+        self.story('add-task', '--story', 'K-1', '--task', 'K-2', '--summary', 'approve the design', '--owner', 'human')
+        self.story('add-task', '--story', 'K-1', '--task', 'K-3', '--summary', 'code')
+        self.story('add-task', '--story', 'K-1', '--task', 'K-4', '--summary', 'check on a phone',
+                   '--owner', 'human', '--after-merge')
+        self.story('add-task', '--story', 'K-1', '--task', 'K-5', '--summary', 'x', '--after-merge', ok=False)
+        self.assertEqual(self.story('next', '--story', 'K-1').stdout.split()[:2], ['WAIT_HUMAN', 'K-2'])
+        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'implementing', ok=False)
+        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done')
+        self.assertEqual(self.story('next', '--story', 'K-1').stdout.split()[:2], ['NEXT', 'K-3'])
+        self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'review1', '--head', SHA1)
+        for stage in ('review1', 'review2'):
+            self.story('review', '--story', 'K-1', '--task', 'K-3', '--stage', stage, '--verdict', 'PASS',
+                       '--head', SHA1, '--report', 'r')
+        self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'done')
+        self.assertEqual(self.story('next', '--story', 'K-1').stdout.strip(), 'ALL_DONE')
+        res = self.story('close', '--story', 'K-1', '--result', 'merged', ok=None)
+        self.assertEqual((res.returncode, res.stdout.strip()), (5, 'HUMAN_OPEN K-4'))
+        self.story('task', '--story', 'K-1', '--task', 'K-4', '--status', 'done')
+        self.story('close', '--story', 'K-1', '--result', 'merged')
+        data = json.loads(self.story('show', '--story', 'K-1').stdout)
+        self.assertEqual((data['why'], data['criteria'], data['state']), ('w', ['c1', 'c2'], 'merged'))
+
     def test_ack_comment(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1)
         self.story('ack', '--story', 'K-1', '--note', 'read it', '--comment-id', '42')

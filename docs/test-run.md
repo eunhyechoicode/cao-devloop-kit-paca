@@ -5,16 +5,16 @@ Every run uses the public test repository
 points wallet with CI (`test`), and Jira project `KAN`. The Story was given to the conductor by
 hand, one at a time, as plain text; the conductor wrote it into Jira itself.
 
-| | Run 1 | Run 2 |
-|---|---|---|
-| Story | KAN-31 Points charge, spend and history | KAN-35 Refund a spend and show a points summary |
-| Sub-tasks | KAN-32, KAN-33, KAN-34 | KAN-36, KAN-37 |
-| Pull request | [#2](https://github.com/jedikim/cao-devloop-testbed/pull/2) | [#3](https://github.com/jedikim/cao-devloop-testbed/pull/3) |
-| Story → auto-merge armed | 13 min | 8 min (merged at once) |
-| Review rounds | KAN-34: 1 fix round (Codex blocker) | KAN-37: 1 fix round (Codex blocker) |
-| Merged | after the setup fixes below | 8 min after the Story was sent |
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Story | KAN-31 Points charge, spend and history | KAN-35 Refund a spend and show a points summary | KAN-38 Export the ledger as CSV |
+| Sub-tasks | KAN-32, KAN-33, KAN-34 | KAN-36, KAN-37 | KAN-39, KAN-40 |
+| Pull request | [#2](https://github.com/jedikim/cao-devloop-testbed/pull/2) | [#3](https://github.com/jedikim/cao-devloop-testbed/pull/3) | [#4](https://github.com/jedikim/cao-devloop-testbed/pull/4) |
+| Story → auto-merge armed | 13 min | 8 min (merged at once) | 6 min (merged at once) |
+| Review rounds | KAN-34: 1 fix round (Codex blocker) | KAN-37: 1 fix round (Codex blocker) | none (one Codex nit, fixed in the next sub-task) |
+| Merged | after the setup fixes below | 8 min after the Story was sent | 6 min after the Story was sent |
 
-Team in both runs: conductor Claude Fable 5.2, developer Claude Opus 5.5, task reviewer Claude
+Team in every run: conductor Claude Fable 5.2, developer Claude Opus 5.5, task reviewer Claude
 Sonnet 5.5, Codex reviewer GPT-6.3-Astra (reasoning effort high). CAO 2.6.0, Claude Code
 2.1.346, Codex CLI 0.177.4, Node.js 24.
 
@@ -94,3 +94,25 @@ pass. The fix throws a `RangeError` for an unsafe total and makes the two number
   and the pull request merged in the same minute.
 - No health alerts; pr-watch woke the conductor three times (two for run 1's pull request, one
   for this `merged`).
+
+## Run 3: KAN-38, with task records
+
+Run 3 tried the task records ([doc-tasks.md](doc-tasks.md)) on the same team, without replacing
+any terminal: the conductor was told to re-read the changed playbook sections, and it told the
+developer the same in its `OPEN_PR`.
+
+| Time | What |
+|---|---|
+| 00:07 | The Story is sent; the conductor writes KAN-38 and sub-tasks KAN-39, KAN-40, with the why and every criterion in the Story record |
+| 00:08-00:09 | KAN-39 (`ledgerToCsv`): commit → review 1 PASS → review 2 PASS with one nit (no test for memos that look like spreadsheet formulas) |
+| 00:10-00:11 | KAN-40 (AGENTS.md "Task records"): the developer also adds the missing test; review 1 PASS, review 2 PASS |
+| 00:11:57 | Pull request #4 opened |
+| 00:12:10 | The developer runs `story_doc.py write`, writes "What changed" for both sub-tasks, `check` prints OK, commits `KAN-38: task records` |
+| 00:13 | Codex VERIFY PASS; the final review reads the records with the code and approves; the gate arms and the pull request merges at 00:13:42 |
+
+The merged pages:
+[doc-tasks/](https://github.com/jedikim/cao-devloop-testbed/tree/main/doc-tasks) (index),
+[KAN-38](https://github.com/jedikim/cao-devloop-testbed/blob/main/doc-tasks/KAN-38-ledger-csv-export/README.md)
+(Story page), and one page per sub-task. The Jira keys are plain text there because the
+testbed is public (`doc_tasks.link_jira: false`).
+

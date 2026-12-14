@@ -2,8 +2,12 @@
 """The conductor's record of each Story: its tasks, every review result, the pull request and
 the round counters. Only the conductor writes it; the merge gate and pr-watch read it.
 
-  story.py open         --story KEY --summary TEXT --branch NAME --base-sha SHA
-  story.py add-task     --story KEY --task KEY --summary TEXT
+  story.py open         --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
+  story.py describe     --story KEY [--why TEXT] [--criterion TEXT ...]   (the Story's why and acceptance
+                        criteria, as written in Jira; story_doc.py puts them on the Story page)
+  story.py add-task     --story KEY --task KEY --summary TEXT [--owner ai|human] [--after-merge]
+                        (owner human: a person does it in Jira; --after-merge: it can only happen
+                         after the merge, so it does not block the pull request)
   story.py task         --story KEY --task KEY --status implementing|review1|review2|fixing|done [--head SHA] [--base SHA]
   story.py review       --story KEY --task KEY --stage review1|review2 --verdict PASS|FAIL --head SHA --report FILE
   story.py pr           --story KEY --number N
@@ -11,10 +15,14 @@ the round counters. Only the conductor writes it; the merge gate and pr-watch re
   story.py ack          --story KEY --note TEXT [--comment-id ID]
                         (record that a message needed no dispatch; with --comment-id, that an owner
                          comment on the pull request was read and handled, so the gate stops holding)
-  story.py close        --story KEY --result merged|abandoned
+  story.py close        --story KEY --result merged|abandoned   (merged is refused while a human
+                        sub-task is open: HUMAN_OPEN, exit 5)
+  story.py human        --story KEY                      (the human sub-tasks and whether each is done)
   story.py show         --story KEY
   story.py list
-  story.py next         --story KEY                      (prints the next task that is not done, or ALL_DONE)
+  story.py next         --story KEY                      (the next task that is not done: NEXT for an
+                        AI task, WAIT_HUMAN for a person's task; ALL_DONE when nothing before the
+                        merge is left)
 
 Every write is atomic and locked, and appends to the story's history. A round counter that
 passes its limit (workplace.json limits) prints LIMIT_EXCEEDED and exits 4, so the conductor
@@ -113,10 +121,18 @@ def main():
     o.add_argument('--summary', required=True)
     o.add_argument('--branch', required=True)
     o.add_argument('--base-sha', required=True)
+    o.add_argument('--why')
+    o.add_argument('--criterion', action='append', default=[])
+    ds = sub.add_parser('describe')
+    ds.add_argument('--story', required=True)
+    ds.add_argument('--why')
+    ds.add_argument('--criterion', action='append', default=[])
     a = sub.add_parser('add-task')
     a.add_argument('--story', required=True)
     a.add_argument('--task', required=True)
     a.add_argument('--summary', required=True)
+    a.add_argument('--owner', choices=['ai', 'human'], default='ai')
+    a.add_argument('--after-merge', action='store_true')
     t = sub.add_parser('task')
     t.add_argument('--story', required=True)
     t.add_argument('--task', required=True)
@@ -146,7 +162,7 @@ def main():
     c = sub.add_parser('close')
     c.add_argument('--story', required=True)
     c.add_argument('--result', required=True, choices=['merged', 'abandoned'])
-    for name in ('show', 'next'):
+    for name in ('show', 'next', 'human'):
         x = sub.add_parser(name)
         x.add_argument('--story', required=True)
     sub.add_parser('list')
@@ -166,10 +182,23 @@ def main():
     if args.cmd == 'next':
         d = read_story(cfg, args.story)
         for task in d['tasks']:
-            if task['status'] != 'done':
+            if task['status'] == 'done' or task.get('after_merge'):
+                continue
+            if task.get('owner') == 'human':
+                print(f"WAIT_HUMAN {task['key']} summary={task['summary']}")
+            else:
                 print(f"NEXT {task['key']} status={task['status']} rounds={task['rounds']} summary={task['summary']}")
-                return
+            return
         print('ALL_DONE')
+        return
+    if args.cmd == 'human':
+        d = read_story(cfg, args.story)
+        rows = [t for t in d['tasks'] if t.get('owner') == 'human']
+        for t in rows:
+            when = 'after-merge' if t.get('after_merge') else 'before-merge'
+            print(f"HUMAN {t['key']} {when} status={t['status']} summary={t['summary']}")
+        if not rows:
+            print('NO_HUMAN_TASKS')
         return
 
     with locked(cfg):
@@ -178,7 +207,8 @@ def main():
                 sys.exit(f'EXISTS {args.story}\nhint: use `story.py show` to resume it')
             data = {'story': args.story, 'summary': args.summary, 'branch': args.branch,
                     'base_sha': args.base_sha, 'state': 'tasks', 'tasks': [], 'pr': None,
-                    'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now()}
+                    'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
+                    'why': args.why or '', 'criteria': list(args.criterion)}
             log(data, 'open')
             write_story(cfg, data)
             print(f'OPENED {args.story} branch={args.branch}')
@@ -188,7 +218,10 @@ def main():
         if args.cmd == 'add-task':
             if any(t['key'] == args.task for t in data['tasks']):
                 sys.exit(f'EXISTS task {args.task}')
+            if args.after_merge and args.owner != 'human':
+                sys.exit('REFUSED --after-merge is only for --owner human')
             data['tasks'].append({'key': args.task, 'summary': args.summary, 'status': 'todo',
+                                  'owner': args.owner, 'after_merge': bool(args.after_merge),
                                   'base': None, 'head': None, 'rounds': 0, 'reviews': {}})
             log(data, 'add-task', task=args.task)
             out = f'ADDED {args.task}'
@@ -198,7 +231,9 @@ def main():
                 task['rounds'] += 1
                 if limit_check(cfg, 'task_review_rounds', task['rounds']):
                     exit_code = 4
-            if args.status == 'done':
+            if task.get('owner') == 'human' and args.status not in ('todo', 'done'):
+                sys.exit(f"REFUSED {args.task} is a person's task: only todo or done")
+            if args.status == 'done' and task.get('owner') != 'human':
                 missing = [s for s in ('review1', 'review2')
                            if task['reviews'].get(s, {}).get('verdict') != 'PASS'
                            or task['reviews'][s].get('head') != task.get('head')]
@@ -220,6 +255,13 @@ def main():
                                            'report': args.report, 'at': now()}
             log(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head)
             out = f'REVIEW {args.task} {args.stage}={args.verdict}'
+        elif args.cmd == 'describe':
+            if args.why is not None:
+                data['why'] = args.why
+            if args.criterion:
+                data['criteria'] = list(args.criterion)
+            log(data, 'describe')
+            out = f"DESCRIBED {args.story} criteria={len(data.get('criteria') or [])}"
         elif args.cmd == 'pr':
             data['pr'] = args.number
             data['state'] = 'pr'
@@ -241,6 +283,11 @@ def main():
             log(data, 'ack', note=args.note, comment_id=args.comment_id)
             out = 'ACK'
         elif args.cmd == 'close':
+            open_human = [t['key'] for t in data['tasks'] if t.get('owner') == 'human' and t['status'] != 'done']
+            if args.result == 'merged' and open_human:
+                print(f"HUMAN_OPEN {','.join(open_human)}")
+                print('hint: Jira Story to Needs Human; close it after the person has done these', file=sys.stderr)
+                sys.exit(5)
             data['state'] = args.result
             log(data, 'close', result=args.result)
             out = f'CLOSED {args.story} {args.result}'

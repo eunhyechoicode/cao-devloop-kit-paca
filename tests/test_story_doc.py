@@ -1,0 +1,156 @@
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'bin'))
+import story_doc  # noqa: E402
+
+B, H1, H2, H3 = '0' * 40, '1' * 40, '2' * 40, '3' * 40
+
+
+def cfg_for(state_dir):
+    return {
+        'state_dir': state_dir, 'repo': 'owner/repo',
+        'jira': {'enabled': True, 'site': 'example.atlassian.net'},
+        'doc_tasks': {'enabled': True, 'dir': 'doc-tasks'},
+        'team': {'conductor': {'label': 'Conductor M'}, 'developer': {'label': 'Dev M'},
+                 'task_reviewer': {'label': 'Rev M'}, 'codex_reviewer': {'label': 'Codex M'}},
+    }
+
+
+def story():
+    def rv(task, stage, verdict, head):
+        return {'event': 'review', 'task': task, 'stage': stage, 'verdict': verdict, 'head': head}
+    return {
+        'story': 'K-1', 'summary': 'Points summary', 'branch': 'story/K-1-points-summary',
+        'base_sha': B, 'created_at': '2026-12-14T00:00:00Z', 'why': 'Players see their totals.',
+        'criteria': ['summary() returns the totals', 'tests pass'], 'pr': None, 'pr_results': [],
+        'tasks': [
+            {'key': 'K-2', 'summary': 'add summary()', 'status': 'done', 'base': B, 'head': H2, 'rounds': 1,
+             'reviews': {'review1': {'verdict': 'PASS', 'head': H2}, 'review2': {'verdict': 'PASS', 'head': H2}}},
+            {'key': 'K-3', 'summary': 'docs', 'status': 'done', 'base': H2, 'head': H3, 'rounds': 0,
+             'reviews': {'review1': {'verdict': 'PASS', 'head': H3}, 'review2': {'verdict': 'PASS', 'head': H3}}},
+        ],
+        'history': [rv('K-2', 'review1', 'PASS', H1), rv('K-2', 'review2', 'FAIL', H1),
+                    rv('K-2', 'review1', 'PASS', H2), rv('K-2', 'review2', 'PASS', H2),
+                    rv('K-3', 'review1', 'PASS', H3), rv('K-3', 'review2', 'PASS', H3)],
+    }
+
+
+def report(state_dir, name, text):
+    folder = os.path.join(state_dir, 'reports', 'K-1')
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, name), 'w') as fh:
+        fh.write(text)
+
+
+def quiet(fn, *args):
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        code = fn(*args)
+    return code, out.getvalue()
+
+
+class StoryDocTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state = os.path.join(self.tmp.name, 'state')
+        self.repo = os.path.join(self.tmp.name, 'repo')
+        os.makedirs(os.path.join(self.repo, '.git'))
+        self.cfg = cfg_for(self.state)
+        report(self.state, f'K-2-review2-{H1[:8]}-20261214T000100Z.md',
+               '# Review 2: K-2 — FAIL\nTotals can overflow.\n\n## Findings\n'
+               '- [blocker] src/a.js:3 — Unchecked addition rounds totals. — Check each total.\n')
+        report(self.state, f'K-2-review2-{H2[:8]}-20261214T000300Z.md',
+               '# Review 2: K-2 — PASS\nFixed.\n\n## Checks\n```sh\n# not a heading\nnpm test\n```\n')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def folder(self):
+        return os.path.join(self.repo, 'doc-tasks', 'K-1-points-summary')
+
+    def read(self, *parts):
+        with open(os.path.join(*parts)) as fh:
+            return fh.read()
+
+    def test_write_builds_story_task_pages_and_index(self):
+        code, out = quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn('TODO what-changed: K-2, K-3', out)
+        page = self.read(self.folder(), 'README.md')
+        self.assertIn('# K-1 · Points summary', page)
+        self.assertIn('[#4](https://github.com/owner/repo/pull/4)', page)
+        self.assertIn('[K-1](https://example.atlassian.net/browse/K-1)', page)
+        self.assertIn('- summary() returns the totals', page)
+        self.assertIn('Unchecked addition rounds totals.', page)
+        self.assertIn('fixed; both reviews passed on `2222222`', page)
+        self.assertNotIn('Check each total', page)  # the suggested fix stays on the task page
+        task = self.read(self.folder(), 'K-2.md')
+        self.assertIn('| 1 | [`1111111`]', task)
+        self.assertIn('### Round 1 · Review 2: K-2 — FAIL', task)
+        self.assertIn('#### Findings', task)
+        self.assertIn('# not a heading', task)  # code fences are left alone
+        index = self.read(self.repo, 'doc-tasks', 'README.md')
+        self.assertIn('| [K-1](K-1-points-summary/README.md) | Points summary | 2 | [#4]', index)
+
+    def test_check_needs_what_changed_and_write_keeps_it(self):
+        quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
+        code, out = quiet(story_doc.do_check, self.cfg, story(), self.repo)
+        self.assertEqual(code, 1)
+        self.assertIn('MISSING what-changed K-2', out)
+        for key in ('K-2', 'K-3'):
+            path = os.path.join(self.folder(), f'{key}.md')
+            text = self.read(path).replace(story_doc.PLACEHOLDER, f'{key} added a thing.')
+            with open(path, 'w') as fh:
+                fh.write(text)
+        quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
+        self.assertIn('K-2 added a thing.', self.read(self.folder(), 'K-2.md'))
+        code, out = quiet(story_doc.do_check, self.cfg, story(), self.repo)
+        self.assertEqual((code, out.strip()), (0, 'OK doc-tasks/K-1-points-summary'))
+
+    def test_a_leaking_report_is_not_written(self):
+        report(self.state, f'K-3-review1-{H3[:8]}-20261214T000400Z.md',
+               '# Review 1: K-3 — PASS\nRan in /home/someone/work/repo.\n')
+        code, out = quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
+        self.assertEqual(code, 2)
+        self.assertIn('HIT home_path', out)
+        self.assertFalse(os.path.exists(os.path.join(self.folder(), 'K-3.md')))
+
+    def test_earlier_findings_of_a_re_review_are_not_new_findings(self):
+        text = ('# Review 1: K-2 — PASS (re-review)\nok\n\n## Earlier findings\n- [blocker] totals — FIXED\n'
+                '\n## Findings\n- [nit] a.js:1 — long line\n')
+        self.assertEqual(story_doc.findings(text), [('nit', 'a.js:1 — long line')])
+        self.assertEqual(story_doc.findings('- [major] no heading at all'), [('major', 'no heading at all')])
+
+    def test_jira_links_can_be_turned_off(self):
+        cfg = dict(self.cfg, doc_tasks={'enabled': True, 'link_jira': False})
+        self.assertEqual(story_doc.jira_link(cfg, 'K-1'), 'K-1')
+
+    def test_a_persons_task_gets_a_short_page_and_needs_no_what_changed(self):
+        st = story()
+        st['tasks'].append({'key': 'K-4', 'summary': 'confirm on a phone', 'status': 'todo',
+                            'owner': 'human', 'after_merge': True, 'reviews': {}, 'rounds': 0})
+        quiet(story_doc.do_write, self.cfg, st, 4, self.repo)
+        page = self.read(self.folder(), 'K-4.md')
+        self.assertIn('| Done by | a person |', page)
+        self.assertIn('| When | after the merge |', page)
+        self.assertNotIn(story_doc.START, page)
+        self.assertIn('| [K-4](K-4.md) | confirm on a phone | person, after merge |', self.read(self.folder(), 'README.md'))
+        code, out = quiet(story_doc.do_check, self.cfg, st, self.repo)
+        self.assertNotIn('K-4', out)
+
+    def test_not_a_repository(self):
+        with self.assertRaises(SystemExit):
+            story_doc.do_write(self.cfg, story(), 4, self.tmp.name)
+
+    def test_folder_name_falls_back_to_summary(self):
+        self.assertEqual(story_doc.folder_name({'story': 'K-9', 'branch': 'feature/x', 'summary': 'Hello, World!'}),
+                         'K-9-hello-world')
+
+
+if __name__ == '__main__':
+    unittest.main()

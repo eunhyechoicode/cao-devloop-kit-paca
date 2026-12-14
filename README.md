@@ -110,6 +110,7 @@ sequenceDiagram
     participant W as pr-watch
     C->>D: OPEN_PR story=KAN-12 branch=…
     D->>G: gh pr create (your account)
+    D->>G: story_doc.py write · "What changed" · commit "KAN-12: task records"
     D->>C: PR_OPENED pr=N head=…
     C->>G: review record comment (App)
     C->>X: VERIFY pr=N head=…
@@ -172,21 +173,42 @@ turns it off and on again only on `STALLED`.
 |---|---|
 | `ARM <head>` | open, not draft, base branch, authored by you; every sub-task done with `devloop/review-1` and `devloop/review-2` = success on its last commit; the App approved this exact head; every required check green; no conflict; ≤ `max_changed_lines` |
 | `WAIT` | checks running or missing, approval not on this head, mergeability unknown, already armed |
-| `HOLD` | a task review missing, a check failed, changes requested, your own comment after the last commit not yet acknowledged, a conflict, the App's approval not counted by GitHub |
+| `HOLD` | a task review missing, a check failed, changes requested, your own comment after the last commit not yet acknowledged, a conflict, the App's approval not counted by GitHub, the Story's task records missing |
 | `STALLED <head>` | armed, every condition holds and GitHub reports it mergeable, yet it is still open: auto-merge is re-checked only on new events, so a change outside the pull request (such as an App permission) leaves it waiting |
 | `ESCALATE_SIZE` | otherwise ready, but too large to merge without you |
 | `DENY` | paused, not yours, draft, wrong base, closed |
+
+## Jira: people and agents on one board
+
+The Jira project has statuses for the loop: **AI Ready** (a person approved the Story for the AI
+team, the only place the conductor starts from), **AI In Progress**, **AI Review**, **Needs
+Human** (the loop waits for a person, with a comment saying what for), next to the usual To Do,
+In Progress and Done. Each sub-task is labelled `ai` or `human`; a person's sub-task (an
+account, a decision, a check on a real device; `after-merge` when it can only happen after the
+merge) is never moved or done by an agent, and the loop waits for it. Details and project setup:
+[docs/jira.md](docs/jira.md).
+
+## Task records
+
+Every Story's pull request also adds `doc-tasks/<STORY>-<slug>/` to the repository: a Story page
+(Jira key, pull request, why, acceptance criteria, sub-tasks, everything the reviews found) and
+one page per sub-task (what changed, each review round, the full review reports). A script
+writes every fact from the conductor's records; the developer writes only a few lines of "What
+changed" per sub-task. The pages are reviewed and merged with the code, and are plain Markdown,
+ready to read on GitHub or move to Confluence. The merge gate holds until they are there.
+Details: [docs/doc-tasks.md](docs/doc-tasks.md).
 
 ## Setup
 
 Requirements: a CAO server (2.6+ from `main`) with Claude Code and Codex CLI, `gh` signed in as the
 repository owner, Python 3.10+ (standard library only), `openssl`, `tmux`, and a GitHub App
-([docs/github-app.md](docs/github-app.md)). Jira is optional (the Atlassian Rovo MCP server).
+([docs/github-app.md](docs/github-app.md)). Jira is optional (the Atlassian Rovo MCP server; project
+setup in [docs/jira.md](docs/jira.md)).
 
 ```sh
 git clone https://github.com/jedikim/cao-devloop-kit && cd cao-devloop-kit
 cp workplace.local.example.json workplace.local.json      # your repo, App, CAO, Jira, clone paths
-python3 -m unittest discover -s tests                     # 47 tests, no network
+python3 -m unittest discover -s tests                     # unit tests, no network
 python3 bin/gh_app.py whoami                              # the App can act on the repository
 bin/clones.sh                                             # one clone per working agent
 python3 bin/team.py install                               # render agents/*.md.tmpl, cao install
@@ -218,10 +240,11 @@ Run one Story at a time and watch the first few end to end before you leave it a
 | `bin/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |
 | `bin/gh_app.py` | GitHub App auth and calls (statuses, checks, reviews, comments, issues) |
 | `bin/merge_gate.py` | the merge decision |
+| `bin/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
 | `bin/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
 | `pr-watch/` | the poll: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
 | `tests/` | unit tests for the gate, the health rules, the GitHub diff, the story state and the leak check |
-| `docs/` | the architecture drawing, GitHub App setup, the comparison with the super-agent example, the test runs |
+| `docs/` | the architecture drawing, GitHub App setup, the Jira workflow, task records, the comparison with the super-agent example, the test runs, a full guide in Korean ([guide-ko.md](docs/guide-ko.md)) |
 
 ## Rules every agent follows
 
@@ -233,7 +256,7 @@ Run one Story at a time and watch the first few end to end before you leave it a
 
 ## Test run
 
-Two Stories ran end to end on the public
+Three Stories ran end to end on the public
 [test repository](https://github.com/jedikim/cao-devloop-testbed). The conductor wrote each into
 Jira, split it into sub-tasks, and ran every sub-task through both reviews. It then opened the
 pull request, had Codex build and test it, approved it, and armed auto-merge. Once GitHub merged
@@ -245,6 +268,9 @@ it, the conductor closed the Jira issues.
 - Run 2, [KAN-35 → #3](https://github.com/jedikim/cao-devloop-testbed/pull/3): 2 sub-tasks, with
   the fixed kit; Story to merge in 8 minutes. Codex again failed one sub-task with a real blocker
   (a total that could pass `Number.MAX_SAFE_INTEGER` and round silently), and the fix passed.
+- Run 3, [KAN-38 → #4](https://github.com/jedikim/cao-devloop-testbed/pull/4): the first Story
+  with task records; merged 6 minutes after it was sent, with
+  [doc-tasks/](https://github.com/jedikim/cao-devloop-testbed/tree/main/doc-tasks) in it.
 
 Timelines, the Codex finding and the fixes: [docs/test-run.md](docs/test-run.md).
 

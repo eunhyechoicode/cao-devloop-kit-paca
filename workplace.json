@@ -22,7 +22,18 @@
     "story_type": "Story",
     "task_type": "Subtask",
     "mcp_url": "https://mcp.atlassian.com/v2/mcp",
-    "headers_helper": ""
+    "headers_helper": "",
+    "require_ai_ready": true,
+    "statuses": {
+      "todo": "To Do",
+      "ai_ready": "AI Ready",
+      "in_progress": "In Progress",
+      "ai_in_progress": "AI In Progress",
+      "ai_review": "AI Review",
+      "needs_human": "Needs Human",
+      "done": "Done"
+    },
+    "labels": { "ai": "ai", "human": "human", "after_merge": "after-merge" }
   },
   "clones": {
     "developer": "",
@@ -35,6 +46,11 @@
     "final": "fable/final-review",
     "task_review_1": "devloop/review-1",
     "task_review_2": "devloop/review-2"
+  },
+  "doc_tasks": {
+    "enabled": true,
+    "dir": "doc-tasks",
+    "link_jira": true
   },
   "limits": {
     "task_review_rounds": 3,

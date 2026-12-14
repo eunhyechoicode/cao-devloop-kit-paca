@@ -138,5 +138,26 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(run(branch={})[0], 'ARM')
 
 
+    def test_doc_tasks_must_be_in_the_pull_request(self):
+        cfg = dict(CFG, doc_tasks={'enabled': True, 'dir': 'doc-tasks'})
+        st = dict(story(), story='K-1', branch='story/K-1-points')
+        files = [{'filename': 'src/a.js'}, {'filename': 'doc-tasks/K-1-points/README.md'},
+                 {'filename': 'doc-tasks/K-1-points/K-2.md'}]
+        self.assertEqual(run(cfg=cfg, story=st, files=files),
+                         ('HOLD', 'doc_tasks_missing:doc-tasks/K-1-points/K-3.md'))
+        files.append({'filename': 'doc-tasks/K-1-points/K-3.md'})
+        self.assertEqual(run(cfg=cfg, story=st, files=files)[0], 'ARM')
+        self.assertEqual(run(cfg=dict(cfg, doc_tasks={'enabled': False}), story=st, files=[])[0], 'ARM')
+
+    def test_a_persons_task_blocks_only_before_the_merge(self):
+        human = {'key': 'K-9', 'status': 'todo', 'owner': 'human', 'after_merge': False}
+        st = story(tasks=story()['tasks'] + [human])
+        self.assertEqual(run(story=st), ('HOLD', 'human_task_open:K-9'))
+        st = story(tasks=story()['tasks'] + [dict(human, after_merge=True)])
+        self.assertEqual(run(story=st)[0], 'ARM')
+        st = story(tasks=story()['tasks'] + [dict(human, status='done')])
+        self.assertEqual(run(story=st)[0], 'ARM')
+
+
 if __name__ == '__main__':
     unittest.main()
