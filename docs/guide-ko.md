@@ -149,7 +149,15 @@ gh repo edit <owner>/<repo> --enable-auto-merge --enable-squash-merge --delete-b
 
 ### 4.4 Jira
 
-**프로젝트:** 팀 관리형(team-managed) 소프트웨어 프로젝트, 칸반 보드. 상태와 라벨은 7절대로 만듭니다. Atlassian MCP는 설정을 읽을 수만 있고 상태 · 워크플로를 만들지 못합니다. 그래서 프로젝트를 만들 때 한 번은 사람이 Jira 화면에서 설정합니다.
+**프로젝트:** 팀 관리형(team-managed) 소프트웨어 프로젝트, 칸반 보드. Atlassian MCP는 설정을 읽을 수만 있고 프로젝트 · 상태 · 워크플로를 만들지 못합니다. 그래서 프로젝트를 만들 때 한 번은 사람이 Jira 화면에서 설정합니다(5분 정도).
+
+1. 왼쪽 메뉴 → **Spaces** → **+**(Create space) → **Kanban** → **Use template**.
+2. 이름을 적고 **Team-managed**를 고른 뒤 키를 정합니다(시험 레포는 `CDL`). **Next**.
+3. "Let's set up your space" 화면에서 **Statuses**를 엽니다. To Do · In Progress · Done은 두고, **Add status**로 AI Ready · AI In Progress · AI Review · Needs Human을 더한 뒤 7절 순서대로 끌어 놓습니다. 보드 열이 이 순서를 따릅니다. Work types는 그대로 둡니다(Subtask는 Jira가 더함). **Next** → 초대는 건너뜀 → **Done**.
+4. 새로 만든 상태는 모두 '진행 중' 분류로 들어갑니다. **Space settings → Work types → Story → Edit workflow → Text**에서 **AI Ready**를 눌러 **Category**를 **To do**로 바꾸고, **Update workflow**를 누른 뒤 저장할 때 작업 유형을 모두 선택한 채로 둡니다. 워크플로 하나를 모든 유형이 함께 쓰고, 모든 상태에 'Any status' 전환이 이미 있습니다.
+5. 지휘자에게 읽기 전용으로 확인을 시킵니다. 프로젝트의 작업 유형과 상태(분류 포함)를 `workplace.py get jira.statuses`, `jira.task_type`과 비교하게 합니다.
+
+라벨은 따로 만들 필요가 없습니다(지휘자가 처음 붙일 때 Jira가 만듦). `workplace.local.json`의 `jira.project`를 새 키로 바꿉니다.
 
 **MCP 연결:** 주소 `https://mcp.atlassian.com/v2/mcp`(Atlassian Rovo MCP). 인증은 Atlassian API 토큰(범위 토큰, 앱 "Atlassian MCP")을 Basic 헤더로 보냅니다. CAO 프로필의 `headersHelper`가 아래와 같은 스크립트를 실행해 헤더를 받습니다. 이메일과 토큰은 권한 600의 환경 파일에 두고 스크립트가 읽기만 합니다.
 
@@ -368,16 +376,24 @@ Story마다 PR에 `doc-tasks/<STORY>-<slug>/`가 함께 들어갑니다. 사람�
 
 ## 11. 시험 결과
 
-| | 1차 | 2차 | 3차 |
-|---|---|---|---|
-| Story | KAN-31 포인트 충전 · 사용 · 내역 | KAN-35 환불과 포인트 요약 | KAN-38 내역 CSV 내보내기 |
-| sub-task | 3개 | 2개 | 2개 |
-| PR | [#2](https://github.com/jedikim/cao-devloop-testbed/pull/2) | [#3](https://github.com/jedikim/cao-devloop-testbed/pull/3) | [#4](https://github.com/jedikim/cao-devloop-testbed/pull/4) |
-| Story → 머지 | 설정 문제로 대기 후 머지 | 8분 | 6분 |
-| Codex가 잡은 것 | 얕은 복사로 내역을 통해 지갑이 바뀜(blocker) | 합계가 안전 정수 한계를 넘어 조용히 틀림(blocker) | 수식처럼 보이는 메모 시험 누락(nit) |
-| 확인한 것 | 전체 흐름, 문제 1~4 발견 | 문제 1 · 2 해결 확인 | 작업 기록이 PR에 들어가 머지됨 |
+| | 1차 | 2차 | 3차 | 4차 |
+|---|---|---|---|---|
+| Story | KAN-31 포인트 충전 · 사용 · 내역 | KAN-35 환불과 포인트 요약 | KAN-38 내역 CSV 내보내기 | CDL-1 한 번에 쓸 수 있는 포인트 한도 |
+| sub-task | 3개 | 2개 | 2개 | AI 2개 · 사람 2개(머지 전 결정, 머지 뒤 안내) |
+| PR | [#2](https://github.com/jedikim/cao-devloop-testbed/pull/2) | [#3](https://github.com/jedikim/cao-devloop-testbed/pull/3) | [#4](https://github.com/jedikim/cao-devloop-testbed/pull/4) | [#5](https://github.com/jedikim/cao-devloop-testbed/pull/5) |
+| Story → 머지 | 설정 문제로 대기 후 머지 | 8분 | 6분 | 사람 결정 뒤 7분 |
+| Codex가 잡은 것 | 얕은 복사로 내역을 통해 지갑이 바뀜(blocker) | 합계가 안전 정수 한계를 넘어 조용히 틀림(blocker) | 수식처럼 보이는 메모 시험 누락(nit) | 없음 |
+| 확인한 것 | 전체 흐름, 문제 1~4 발견 | 문제 1 · 2 해결 확인 | 작업 기록이 PR에 들어가 머지됨 | 새 Jira 프로젝트(CDL), AI Ready에서만 시작, 사람 작업 앞뒤로 Needs Human에서 대기 |
 
-세 번 모두 Claude 1차 리뷰가 통과시킨 결함을 Codex 2차 리뷰가 재현 코드와 함께 찾았고, 수정 뒤 두 리뷰를 다시 통과했습니다. 상세: [test-run.md](test-run.md).
+1~3차에서는 Claude 1차 리뷰가 통과시킨 결함을 Codex 2차 리뷰가 재현 코드와 함께 찾았고, 수정 뒤 두 리뷰를 다시 통과했습니다.
+
+4차에서는 다음 순서로 진행됐습니다.
+1. To Do에 있는 Story를 주자 지휘자가 시작하지 않았습니다. AI Ready로 옮긴 뒤에야 시작했습니다.
+2. 첫 sub-task가 사람의 결정이어서 Story를 Needs Human으로 두고 기다렸습니다.
+3. 사람이 Jira 댓글로 정한 값(10000)이 그대로 코드에 들어갔습니다.
+4. 머지 뒤 사람 작업이 남아 있어 Story를 다시 Needs Human으로 두었고, 사람이 끝낸 뒤 닫았습니다.
+
+이 시험에서 사람 작업은 운영자가 대신했고, 실제 안내는 보내지 않았습니다. 상세: [test-run.md](test-run.md).
 
 ## 12. 문제 해결
 

@@ -165,6 +165,12 @@ def cell(text):
 
 # ---------------------------------------------------------------- pages
 
+def sentence(text):
+    """The text with a leading "Why:" dropped and its first letter in upper case."""
+    text = re.sub(r'^\s*why\s*:\s*', '', (text or '').strip(), flags=re.I)
+    return text[:1].upper() + text[1:]
+
+
 def is_human(task):
     return task.get('owner') == 'human'
 
@@ -306,7 +312,7 @@ def story_page(cfg, story, pr_number):
         '',
         '## Why',
         '',
-        story.get('why') or '_See the Jira Story._',
+        sentence(story.get('why')) or '_See the Jira Story._',
         '',
         '## Acceptance criteria',
         '',

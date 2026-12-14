@@ -256,7 +256,7 @@ Run one Story at a time and watch the first few end to end before you leave it a
 
 ## Test run
 
-Three Stories ran end to end on the public
+Four Stories ran end to end on the public
 [test repository](https://github.com/jedikim/cao-devloop-testbed). The conductor wrote each into
 Jira, split it into sub-tasks, and ran every sub-task through both reviews. It then opened the
 pull request, had Codex build and test it, approved it, and armed auto-merge. Once GitHub merged
@@ -271,6 +271,10 @@ it, the conductor closed the Jira issues.
 - Run 3, [KAN-38 → #4](https://github.com/jedikim/cao-devloop-testbed/pull/4): the first Story
   with task records; merged 6 minutes after it was sent, with
   [doc-tasks/](https://github.com/jedikim/cao-devloop-testbed/tree/main/doc-tasks) in it.
+- Run 4, [CDL-1 → #5](https://github.com/jedikim/cao-devloop-testbed/pull/5): a new Jira project
+  with the loop's statuses, and a person's sub-task before the merge (a product decision) and
+  after it (telling support). The loop waited in Needs Human both times and closed the Story when
+  the person was done.
 
 Timelines, the Codex finding and the fixes: [docs/test-run.md](docs/test-run.md).
 

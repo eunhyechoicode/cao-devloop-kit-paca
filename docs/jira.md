@@ -86,11 +86,22 @@ MCP. A person tells the conductor when their sub-task is done.
 
 ## Setting up the project
 
-Use a team-managed software project with a Kanban board. In its workflow (one per issue type in
-a team-managed project), add the statuses above to Story, Sub-task and Task, with the categories
-shown, and let every status move to every other one (the default in team-managed projects). Map
-one board column to each status in the order above. Labels need no setup: they are created the
-first time the conductor sets them.
+A team-managed software project with a Kanban board, set up once by a person in Jira (about five
+minutes). The Atlassian MCP server can read a project's configuration but cannot create
+projects, statuses or workflows.
 
-The Atlassian MCP server can read the project's configuration but cannot create statuses or
-workflows, so this setup is done by a person in Jira (once per project).
+1. Sidebar → **Spaces** → **+** (Create space) → **Kanban** → **Use template**.
+2. Name the space, choose **Team-managed**, and set the key (the testbed uses `CDL`). **Next**.
+3. On "Let's set up your space", open **Statuses**: keep To Do, In Progress and Done, **Add
+   status** for AI Ready, AI In Progress, AI Review and Needs Human, and drag them into the order
+   of the table above. The board columns follow this order. Work types can stay as they are
+   (Epic, Story, Bug, Task, with Subtask added by Jira). **Next**, skip inviting people, **Done**.
+4. New statuses start in the In progress category. Open **Space settings → Work types → Story →
+   Edit workflow → Text**, click **AI Ready**, edit its **Category** to **To do**, then **Update
+   workflow** and keep every work type selected when saving. One workflow serves all work types,
+   and every status already has an "Any status" transition.
+5. Check from the conductor, read-only: ask it to list the project's issue types and statuses with
+   their categories and compare them with `workplace.py get jira.statuses` and `jira.task_type`.
+
+Labels need no setup: Jira creates them the first time the conductor sets them. Set
+`jira.project` in `workplace.local.json` to the new key.

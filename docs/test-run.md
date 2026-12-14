@@ -5,14 +5,14 @@ Every run uses the public test repository
 points wallet with CI (`test`), and Jira project `KAN`. The Story was given to the conductor by
 hand, one at a time, as plain text; the conductor wrote it into Jira itself.
 
-| | Run 1 | Run 2 | Run 3 |
-|---|---|---|---|
-| Story | KAN-31 Points charge, spend and history | KAN-35 Refund a spend and show a points summary | KAN-38 Export the ledger as CSV |
-| Sub-tasks | KAN-32, KAN-33, KAN-34 | KAN-36, KAN-37 | KAN-39, KAN-40 |
-| Pull request | [#2](https://github.com/jedikim/cao-devloop-testbed/pull/2) | [#3](https://github.com/jedikim/cao-devloop-testbed/pull/3) | [#4](https://github.com/jedikim/cao-devloop-testbed/pull/4) |
-| Story → auto-merge armed | 13 min | 8 min (merged at once) | 6 min (merged at once) |
-| Review rounds | KAN-34: 1 fix round (Codex blocker) | KAN-37: 1 fix round (Codex blocker) | none (one Codex nit, fixed in the next sub-task) |
-| Merged | after the setup fixes below | 8 min after the Story was sent | 6 min after the Story was sent |
+| | Run 1 | Run 2 | Run 3 | Run 4 |
+|---|---|---|---|---|
+| Story | KAN-31 Points charge, spend and history | KAN-35 Refund a spend and show a points summary | KAN-38 Export the ledger as CSV | CDL-1 Limit how many points one spend can use |
+| Sub-tasks | KAN-32, KAN-33, KAN-34 | KAN-36, KAN-37 | KAN-39, KAN-40 | CDL-3, CDL-4 (AI); CDL-2, CDL-5 (person) |
+| Pull request | [#2](https://github.com/jedikim/cao-devloop-testbed/pull/2) | [#3](https://github.com/jedikim/cao-devloop-testbed/pull/3) | [#4](https://github.com/jedikim/cao-devloop-testbed/pull/4) | [#5](https://github.com/jedikim/cao-devloop-testbed/pull/5) |
+| Story → auto-merge armed | 13 min | 8 min (merged at once) | 6 min (merged at once) | 7 min after the person's decision (merged at once) |
+| Review rounds | KAN-34: 1 fix round (Codex blocker) | KAN-37: 1 fix round (Codex blocker) | none (one Codex nit, fixed in the next sub-task) | none |
+| Merged | after the setup fixes below | 8 min after the Story was sent | 6 min after the Story was sent | 9 min after the Story was started |
 
 Team in every run: conductor Claude Fable 5.2, developer Claude Opus 5.5, task reviewer Claude
 Sonnet 5.5, Codex reviewer GPT-6.3-Astra (reasoning effort high). CAO 2.6.0, Claude Code
@@ -115,4 +115,27 @@ The merged pages:
 [KAN-38](https://github.com/jedikim/cao-devloop-testbed/blob/main/doc-tasks/KAN-38-ledger-csv-export/README.md)
 (Story page), and one page per sub-task. The Jira keys are plain text there because the
 testbed is public (`doc_tasks.link_jira: false`).
+
+## Run 4: CDL-1, a new Jira project with a person's sub-tasks
+
+Run 4 used a new Jira project, CDL, set up for the loop ([jira.md](jira.md)): statuses AI Ready,
+AI In Progress, AI Review and Needs Human next to To Do, In Progress and Done. The Story was
+written in Jira the way a person would, with two steps only a person can take: decide the
+default limit before it is coded, and tell the support team after the release. In this test the
+person's steps were done by the operator, and no announcement was sent.
+
+| Time | What |
+|---|---|
+| 00:22 | The Story is given to the conductor while still in To Do: it does not start, says why, and shows how it would split it |
+| 00:23:41 | The Story is moved to AI Ready; the conductor writes CDL-2 (person: decide the default), CDL-3 and CDL-4 (AI), CDL-5 (person, after the merge; labels `human`, `after-merge`), assigns the person's sub-tasks, moves the Story to **Needs Human** with a comment, and stops |
+| 00:25 | The person comments "10000 points" on CDL-2, moves it to Done and tells the conductor; the Story goes back to AI In Progress |
+| 00:26-00:30 | CDL-3 and CDL-4: commit → review 1 PASS → review 2 PASS each; the default comes from the comment on CDL-2 |
+| 00:30:39 | Pull request #5 opened; task records committed (the person's sub-tasks shown as "person" and "person, after merge") |
+| 00:32:28 | Codex VERIFY PASS, final review approves, the gate arms and the pull request merges (CDL-5 does not block it) |
+| 00:34:05 | pr-watch reports the merge; `story.py close` refuses with `HUMAN_OPEN CDL-5`; the Story goes to **Needs Human** with a comment |
+| 00:41:58 | The person moves CDL-5 to Done and tells the conductor; the Story is closed and moved to Done in Jira |
+
+What this showed: the conductor starts only from AI Ready, never moves or does a person's
+sub-task, waits in Needs Human before and after the merge, and the gate and the Story record keep
+the pull request moving while an after-merge task is still open.
 

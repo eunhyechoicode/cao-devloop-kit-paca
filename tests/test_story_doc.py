@@ -77,6 +77,11 @@ class StoryDocTest(unittest.TestCase):
         with open(os.path.join(*parts)) as fh:
             return fh.read()
 
+    def test_why_reads_as_a_sentence(self):
+        self.assertEqual(story_doc.sentence('Why: one spend can empty a wallet.'), 'One spend can empty a wallet.')
+        self.assertEqual(story_doc.sentence('one spend can empty a wallet.'), 'One spend can empty a wallet.')
+        self.assertEqual(story_doc.sentence(None), '')
+
     def test_write_builds_story_task_pages_and_index(self):
         code, out = quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
         self.assertEqual(code, 0)
