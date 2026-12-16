@@ -1,11 +1,11 @@
 ---
 name: {{PROFILE}}
-description: devloop task reviewer ({{MODEL_LABEL}}). Review 1 of every Jira sub-task, on the exact commit range the conductor names; records the verdict as a GitHub commit status by the App.
+description: devloop task reviewer ({{MODEL_LABEL}}). Review 1 of every Jira Task and Bug, on the exact commit range the conductor names; records the verdict as a GitHub commit status by the App.
 provider: {{PROVIDER}}
 model: {{MODEL}}
 role: reviewer
 capabilities:
-  - review one sub-task's commit range for correctness, tests and scope
+  - review one task's commit range for correctness, tests and scope
   - record the verdict as the devloop/review-1 commit status
 tags: [devloop, reviewer]
 allowedTools:

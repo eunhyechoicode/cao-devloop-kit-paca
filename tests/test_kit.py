@@ -1,6 +1,7 @@
 """leak_check, workplace rendering, and the story state machine (run through its CLI)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -76,9 +77,13 @@ class WorkplaceTest(unittest.TestCase):
 
 
 class StoryTest(unittest.TestCase):
+    """The record itself, with Jira off (tests/test_jira_flow.py covers it with Jira on)."""
+
     def setUp(self):
         self.kit = tempfile.mkdtemp()
         shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
+        with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
+            json.dump({'jira': {'enabled': False}}, fh)
         self.env = dict(os.environ, DEVLOOP_KIT=self.kit)
 
     def tearDown(self):
@@ -105,12 +110,13 @@ class StoryTest(unittest.TestCase):
         self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review2', '--verdict', 'PASS',
                    '--head', SHA2, '--report', 'r2')
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done')
+        self.story('planned', '--story', 'K-1')
         self.assertEqual(self.story('next', '--story', 'K-1').stdout.strip(), 'ALL_DONE')
 
     def test_a_fix_after_review_needs_new_reviews(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1)
         self.story('add-task', '--story', 'K-1', '--task', 'K-2', '--summary', 't')
-        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review1', '--head', SHA1)
+        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review1', '--base', SHA2, '--head', SHA1)
         for stage in ('review1', 'review2'):
             self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', stage, '--verdict', 'PASS',
                        '--head', SHA1, '--report', 'r')
@@ -135,11 +141,12 @@ class StoryTest(unittest.TestCase):
         self.story('add-task', '--story', 'K-1', '--task', 'K-4', '--summary', 'check on a phone',
                    '--owner', 'human', '--after-merge')
         self.story('add-task', '--story', 'K-1', '--task', 'K-5', '--summary', 'x', '--after-merge', ok=False)
+        self.story('planned', '--story', 'K-1')
         self.assertEqual(self.story('next', '--story', 'K-1').stdout.split()[:2], ['WAIT_HUMAN', 'K-2'])
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'implementing', ok=False)
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done')
         self.assertEqual(self.story('next', '--story', 'K-1').stdout.split()[:2], ['NEXT', 'K-3'])
-        self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'review1', '--head', SHA1)
+        self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'review1', '--base', SHA2, '--head', SHA1)
         for stage in ('review1', 'review2'):
             self.story('review', '--story', 'K-1', '--task', 'K-3', '--stage', stage, '--verdict', 'PASS',
                        '--head', SHA1, '--report', 'r')
@@ -157,6 +164,72 @@ class StoryTest(unittest.TestCase):
         self.story('ack', '--story', 'K-1', '--note', 'read it', '--comment-id', '42')
         data = json.loads(self.story('show', '--story', 'K-1').stdout)
         self.assertEqual(data['acked_comments'], ['42'])
+
+
+class PlaybookTest(unittest.TestCase):
+    """The playbooks are the agents' program: what they name has to exist."""
+
+    def setUp(self):
+        self.text = {}
+        for folder, name in (('playbooks', n) for n in os.listdir(os.path.join(ROOT, 'playbooks'))):
+            with open(os.path.join(ROOT, folder, name)) as fh:
+                self.text[name] = fh.read()
+
+    def flags(self, parser):
+        import argparse
+        out = {}
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for name, sub in action.choices.items():
+                    out[name] = {o for a in sub._actions for o in a.option_strings}
+        return out
+
+    def test_every_story_command_and_flag_exists(self):
+        import story
+        known, seen = self.flags(story.parser()), set()
+        text = self.text['conductor.md'].replace('\\\n', ' ')
+        for cmd, rest in re.findall(r'story\.py ([a-z-]+)([^`\n,─]*)', text):
+            self.assertIn(cmd, known)
+            seen.add(cmd)
+            for flag in re.findall(r'(?<![\w<-])--[a-z-]+', rest.split('#')[0]):
+                self.assertIn(flag, known[cmd], f'story.py {cmd} {flag}')
+        self.assertEqual(set(known) - seen - {'show', 'list', 'human', 'describe'}, set())
+
+    def test_every_gate_answer_and_stop_reason_is_explained(self):
+        from flow import REASONS
+        from merge_gate import EXIT
+        for word in list(EXIT) + list(REASONS):
+            self.assertIn(word, self.text['conductor.md'])
+
+    def test_every_hold_reason_is_explained(self):
+        with open(os.path.join(ROOT, 'bin', 'merge_gate.py')) as fh:
+            code = fh.read()
+        for name in set(re.findall(r"hold\.append\(f?['\"]([a-z_]+)", code)):
+            if name not in ('human_task_open', 'task_not_done', 'story_has_no_tasks'):   # `next` covers these
+                self.assertIn(name, self.text['conductor.md'], name)
+
+    def test_every_next_step_and_sync_line_is_explained(self):
+        with open(os.path.join(ROOT, 'bin', 'flow.py')) as fh:
+            code = fh.read()
+        words = set(re.findall(r"return '([A-Z_]{4,})', ", code)) | set(re.findall(r"f['\"]([A-Z_]{6,}) \{", code))
+        self.assertGreater(len(words), 20)
+        for word in words:
+            self.assertIn(f'`{word}', self.text['conductor.md'], word)
+
+    def test_every_watch_event_is_explained(self):
+        with open(os.path.join(ROOT, 'pr-watch', 'github_poll.py')) as fh:
+            events = set(re.findall(r"ev\('([a-z_]+)'", fh.read()))
+        for name in events:
+            self.assertIn(name, self.text['conductor.md'])
+
+    def test_requests_and_answers_match_between_the_agents(self):
+        for word, other in (('TASK <TASK>', 'developer.md'), ('FIX <TASK>', 'developer.md'), ('OPEN_PR story=', 'developer.md'),
+                            ('REFRESH_DOCS pr=', 'developer.md'), ('DOCS_REFRESHED pr=', 'developer.md'),
+                            ('PR_OPENED pr=', 'developer.md'), ('REVIEW1 <TASK>', 'task-reviewer.md'),
+                            ('REVIEW2 <TASK>', 'codex-reviewer.md'), ('VERIFY pr=', 'codex-reviewer.md')):
+            self.assertIn(word, self.text['conductor.md'])
+            self.assertIn(word, self.text[other])
+        self.assertNotIn('FIX_PR', ''.join(self.text.values()))
 
 
 if __name__ == '__main__':

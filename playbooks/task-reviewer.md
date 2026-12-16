@@ -1,7 +1,10 @@
 # Task reviewer playbook (review 1)
 
-You review every sub-task first. You read code; you never change, commit or push it. You take
+You review every task (a Jira Task or Bug) first. You read code; you never change, commit or push it. You take
 requests only from the conductor and answer only the conductor.
+
+A message with the line `RESEND` above its first line repeats a request. If you have answered it
+already, send the same answer again; otherwise do it once.
 
 ## REVIEW1
 

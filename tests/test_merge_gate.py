@@ -1,13 +1,18 @@
+import contextlib
+import io
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
-from merge_gate import decide  # noqa: E402
+import merge_gate  # noqa: E402
+from merge_gate import decide, jira_holds, unreviewed_ranges  # noqa: E402
 
 HEAD = 'a' * 40
-T1, T2 = 'b' * 40, HEAD
+T1, T2 = 'b' * 40, HEAD   # K-2 was reviewed on T1, K-3 on the head
 BOT = 'devloop-app[bot]'
 CFG = {
     'owner_login': 'owner', 'base_branch': 'main', 'paused': False,
@@ -38,7 +43,8 @@ def statuses(ok=True):
             T2: {'devloop/review-1': 'success', 'devloop/review-2': st}}
 
 
-COMMITS = [{'commit': {'committer': {'date': '2026-12-13T10:00:00Z'}}}]
+COMMITS = [{'sha': T1, 'commit': {'committer': {'date': '2026-12-13T09:50:00Z'}}},
+           {'sha': HEAD, 'commit': {'committer': {'date': '2026-12-13T10:00:00Z'}}}]
 APPROVED = [{'id': 1, 'user': {'login': BOT}, 'state': 'APPROVED', 'commit_id': HEAD,
              'submitted_at': '2026-12-13T10:05:00Z', 'body': 'ok'}]
 RUNS = [{'name': 'test', 'status': 'completed', 'conclusion': 'success', 'completed_at': '2026-12-13T10:01:00Z'},
@@ -64,6 +70,9 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(run(pr=pr(user={'login': 'someone'}))[0], 'DENY')
         self.assertEqual(run(pr=pr(base={'ref': 'dev'}))[0], 'DENY')
         self.assertEqual(run(pr=pr(state='closed'))[0], 'DENY')
+
+    def test_a_story_that_was_given_up_is_never_armed(self):
+        self.assertEqual(run(story=dict(story(), state='abandoned')), ('DENY', 'story_closed'))
 
     def test_task_review_missing_holds(self):
         decision, detail = run(task_statuses=statuses(ok=False))
@@ -131,6 +140,8 @@ class MergeGateTest(unittest.TestCase):
 
     def test_approval_that_github_does_not_count_holds(self):
         self.assertEqual(run(review_decision='REVIEW_REQUIRED'), ('HOLD', 'approval_not_counted'))
+        self.assertEqual(run(review_decision='REVIEW_REQUIRED', app_counts=True),
+                         ('WAIT_HUMAN_APPROVAL', f'{HEAD} branch_protection'))
         self.assertEqual(run(review_decision='APPROVED')[0], 'ARM')
         self.assertEqual(run(review_decision=None)[0], 'ARM')
 
@@ -157,6 +168,240 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(run(story=st)[0], 'ARM')
         st = story(tasks=story()['tasks'] + [dict(human, status='done')])
         self.assertEqual(run(story=st)[0], 'ARM')
+
+    def test_code_changed_after_the_last_task_review_holds(self):
+        cfg = dict(CFG, doc_tasks={'enabled': True, 'dir': 'doc-tasks'})
+        st = dict(story(), story='K-1', branch='story/K-1-points')
+        self.assertEqual(run(cfg=cfg, story=st, unreviewed=[(T1, ['doc-tasks/README.md'])])[0], 'ARM')
+        self.assertEqual(run(cfg=cfg, story=st, unreviewed=[(T2, ['src/b.js']), (T1, ['doc-tasks/README.md', 'src/a.js'])]),
+                         ('HOLD', f'unreviewed_changes:src/a.js,src/b.js:since={T1}'))
+
+    def test_auto_merge_switched_off_by_a_person_stays_off(self):
+        for name in ('armed', 'auto_merge_off'):
+            self.assertEqual(run(story=dict(story(), **{name: {'head': HEAD}})), ('HOLD', 'auto_merge_turned_off'))
+            self.assertEqual(run(story=dict(story(), **{name: {'head': T1}}))[0], 'ARM')       # an older head
+        armed = pr(auto_merge={'merge_method': 'squash'}, mergeable_state='blocked')
+        self.assertEqual(run(pr=armed, story=dict(story(), armed={'head': HEAD})), ('WAIT', 'already_armed'))
+
+    def test_a_reviewed_commit_that_is_not_in_the_pull_request_holds(self):
+        self.assertEqual(run(commits=COMMITS[1:]), ('HOLD', 'task_commit_not_in_pr:K-2'))
+
+    def test_the_kits_own_checks_are_required_even_when_protection_forgets_them(self):
+        branch = {'protection': {'required_status_checks': {'contexts': ['test']}}}
+        self.assertEqual(run(branch=branch, check_runs=RUNS[:1])[0], 'WAIT')
+
+    def test_links_and_stops_hold(self):
+        self.assertEqual(run(link_holds=['jira:NEW:K-9']), ('HOLD', 'jira:NEW:K-9'))
+        self.assertEqual(run(story=dict(story(), blocked={'reason': 'DEPENDENCY'})),
+                         ('HOLD', 'story_blocked:DEPENDENCY'))
+
+
+POLICY = 'devloop/merge-policy'
+
+
+class HumanApprovalTest(unittest.TestCase):
+    """Only the two exceptions wait for a person, and only for a listed one, on this commit."""
+
+    def setUp(self):
+        self.cfg = dict(CFG, checks=dict(CFG['checks'], policy=POLICY), limits={'max_changed_lines': 1500},
+                        merge_policy={'manual_approval_label': 'human-approval', 'approvers': ['Lead', 'second']})
+        self.branch = {'protection': {'required_status_checks': {
+            'contexts': BRANCH['protection']['required_status_checks']['contexts'] + [POLICY]}}}
+        self.big = pr(additions=1500, deletions=1)
+
+    def gate(self, **kw):
+        return run(**dict(dict(cfg=self.cfg, branch=self.branch), **kw))
+
+    def review(self, login='Lead', state='APPROVED', head=HEAD, at='2026-12-13T11:00:00Z', body='', n=50):
+        return {'id': n, 'user': {'login': login}, 'state': state, 'commit_id': head, 'submitted_at': at, 'body': body}
+
+    def test_the_limit_itself_needs_nobody(self):
+        self.assertEqual(self.gate(pr=pr(additions=1499, deletions=1)), ('ARM', f'{HEAD} lines=1500'))
+        self.assertEqual(self.gate(pr=self.big), ('WAIT_HUMAN_APPROVAL', f'{HEAD} size:lines=1501,cap=1500'))
+
+    def test_a_listed_persons_approval_of_this_head_releases_it(self):
+        for text in ('', 'looks good to me'):      # an approval with a text is not feedback
+            self.assertEqual(self.gate(pr=self.big, reviews=APPROVED + [self.review(body=text)])[0], 'ARM')
+
+    def test_who_and_what_does_not_count(self):
+        for rv in (self.review('someone'), self.review(head=T1), self.review('owner'),
+                   self.review(state='COMMENTED', at='2026-12-13T09:00:00Z')):
+            self.assertEqual(self.gate(pr=self.big, reviews=APPROVED + [rv])[0], 'WAIT_HUMAN_APPROVAL', rv)
+
+    def test_withdrawn_dismissed_or_replaced_approval_waits_or_holds(self):
+        first = self.review()
+        gone = dict(first, state='DISMISSED')
+        self.assertEqual(self.gate(pr=self.big, reviews=APPROVED + [gone])[0], 'WAIT_HUMAN_APPROVAL')
+        no = self.review(state='CHANGES_REQUESTED', at='2026-12-13T11:05:00Z', n=51)
+        self.assertEqual(self.gate(pr=self.big, reviews=APPROVED + [first, no]), ('HOLD', 'changes_requested:review:51'))
+        again = self.review(at='2026-12-13T11:10:00Z', n=52)
+        self.assertEqual(self.gate(pr=self.big, reviews=APPROVED + [first, no, again])[0], 'ARM')
+
+    def test_an_approvers_change_request_survives_a_new_commit(self):
+        no = self.review(state='CHANGES_REQUESTED', head=T1)
+        self.assertEqual(self.gate(reviews=APPROVED + [no]), ('HOLD', 'changes_requested:review:50'))
+
+    def test_approval_lifts_only_the_exception(self):
+        runs = [dict(RUNS[0], conclusion='failure')] + RUNS[1:]
+        self.assertEqual(self.gate(pr=self.big, reviews=APPROVED + [self.review()], check_runs=runs),
+                         ('HOLD', 'check_failed:test'))
+
+    def label(self, login, event='labeled'):
+        return {'event': event, 'label': {'name': 'human-approval'}, 'actor': {'login': login}}
+
+    def test_only_an_approver_can_set_or_lift_the_label(self):
+        wait = 'WAIT_HUMAN_APPROVAL'
+        self.assertEqual(self.gate(label_events=[self.label('lead')]), (wait, f'{HEAD} label'))
+        self.assertEqual(self.gate(label_events=[self.label('owner')])[0], 'ARM')
+        self.assertEqual(self.gate(label_events=[self.label('lead'), self.label('owner', 'unlabeled')])[0], wait)
+        self.assertEqual(self.gate(label_events=[self.label('lead'), self.label('second', 'unlabeled')])[0], 'ARM')
+
+    def test_without_the_policy_check_in_protection_an_exception_is_never_armed(self):
+        self.assertEqual(self.gate(pr=self.big, reviews=APPROVED + [self.review()], branch=BRANCH),
+                         ('HOLD', f'policy_check_not_required:{POLICY}'))
+        self.assertEqual(self.gate(branch=BRANCH)[0], 'ARM')      # an ordinary pull request does not need it
+
+    def test_the_gate_does_not_wait_for_the_check_it_sets(self):
+        self.assertEqual(self.gate()[0], 'ARM')
+
+    def test_a_running_check_never_hides_a_missing_approval_of_an_armed_pull_request(self):
+        runs = [dict(RUNS[0], status='in_progress', conclusion=None)] + RUNS[1:]
+        on = {'auto_merge': {'merge_method': 'squash'}, 'mergeable_state': 'blocked'}
+        label = [self.label('lead')]
+        self.assertEqual(self.gate(check_runs=runs, label_events=label)[0], 'WAIT')
+        self.assertEqual(self.gate(pr=pr(**on), check_runs=runs, label_events=label), ('WAIT_HUMAN_APPROVAL', f'{HEAD} label'))
+        self.assertEqual(self.gate(pr=pr(mergeable=None, **on), label_events=label)[0], 'WAIT_HUMAN_APPROVAL')
+        gone = dict(self.review(), state='DISMISSED')
+        self.assertEqual(self.gate(pr=pr(additions=5000, **on), reviews=APPROVED + [gone], check_runs=runs)[0],
+                         'WAIT_HUMAN_APPROVAL')
+        nobody = dict(self.cfg, merge_policy={'approvers': []})
+        self.assertEqual(run(cfg=nobody, branch=self.branch, pr=pr(additions=5000, **on), check_runs=runs)[0], 'ESCALATE_SIZE')
+
+    def test_comments_by_an_approver_are_read_first(self):
+        said = self.review(state='COMMENTED', body='why this way?')
+        self.assertEqual(self.gate(reviews=APPROVED + [said]), ('HOLD', 'human_feedback:review:50'))
+        self.assertEqual(self.gate(reviews=APPROVED + [said], story=dict(story(), acked_comments=['50']))[0], 'ARM')
+
+
+class JiraHoldTest(unittest.TestCase):
+    def cfg(self, **rest):
+        return {'jira': {'enabled': True, 'rest': rest, 'sync_max_age_seconds': 600}}
+
+    def test_without_a_read_token_the_last_sync_must_be_clean_and_recent(self):
+        now = datetime.now(timezone.utc)
+        clean = {'sync_due': False, 'links': {'ok': True, 'at': now.isoformat()}}
+        self.assertEqual(jira_holds(self.cfg(), clean), [])
+        self.assertEqual(jira_holds(self.cfg(), dict(clean, sync_due=True)), ['jira:SYNC_FIRST'])
+        self.assertEqual(jira_holds(self.cfg(), {}), ['jira:SYNC_FIRST'])
+        old = dict(clean, links={'ok': True, 'at': (now - timedelta(minutes=11)).isoformat()})
+        self.assertEqual(jira_holds(self.cfg(), old), ['jira:SYNC_TOO_OLD'])
+        self.assertEqual(jira_holds({'jira': {'enabled': False}}, {}), [])
+
+
+class UnreviewedRangeTest(unittest.TestCase):
+    """A line of commits c1..c9 on top of main; commit n changes file f<n>."""
+
+    def ranges(self, *tasks, head=9, first=1):
+        commits = [{'sha': f'c{i}'} for i in range(first, head + 1)]
+
+        def compare(a, b):
+            place = {'main': 0, 'm0': 0, **{f'c{i}': i for i in range(1, 10)}}
+            return [f'f{i}' for i in range(place[a] + 1, place[b] + 1)], ('m0' if a == 'main' else a)
+        rows = [{'key': k, 'status': 'done', 'owner': 'ai', 'base': b, 'head': h} for k, b, h in tasks]
+        return [(a, files) for a, files in unreviewed_ranges(compare, 'main', rows, commits, f'c{head}') if files]
+
+    def test_reviewed_from_end_to_end(self):
+        self.assertEqual(self.ranges(('A', 'm0', 'c4'), ('B', 'c4', 'c9')), [])
+
+    def test_after_between_and_before(self):
+        self.assertEqual(self.ranges(('A', 'm0', 'c4'), ('B', 'c4', 'c8')), [('c8', ['f9'])])
+        self.assertEqual(self.ranges(('A', 'm0', 'c4'), ('B', 'c5', 'c9')), [('c4', ['f5'])])
+        self.assertEqual(self.ranges(('A', 'c2', 'c9')), [('m0', ['f1', 'f2'])])
+
+    def test_a_later_task_that_reaches_back_closes_the_gap(self):
+        self.assertEqual(self.ranges(('A', 'm0', 'c4'), ('B', 'c5', 'c6'), ('C', 'c4', 'c9')), [])
+        self.assertEqual(self.ranges(('A', 'm0', 'c4'), ('B', 'c4', 'c9'), ('C', 'c4', 'c9')), [])
+
+    def test_without_a_reviewed_task_everything_is_unreviewed(self):
+        self.assertEqual(self.ranges(head=2), [('m0', ['f1', 'f2'])])
+        rows = [{'key': 'H', 'owner': 'human', 'status': 'done', 'head': None, 'base': None}]
+        self.assertEqual(unreviewed_ranges(lambda a, b: (['x'], 'm0'), 'main', rows, [{'sha': 'c1'}], 'c1'), [('m0', ['x'])])
+
+    def test_a_renamed_file_counts_under_both_names_and_an_unknown_commit_holds(self):
+        from gh_app import GitHubError
+        gh = mock.Mock()
+        gh.get.return_value = {'merge_base_commit': {'sha': 'm0'},
+                               'files': [{'filename': 'doc-tasks/a.js', 'previous_filename': 'src/a.js'}]}
+        self.assertEqual(merge_gate.comparer(gh)('main', 'c1'), (['src/a.js', 'doc-tasks/a.js'], 'm0'))
+        gh.get.side_effect = GitHubError(404, 'Not Found')
+        self.assertEqual(len(merge_gate.comparer(gh)('main', 'c1')[0]), 1)
+        gh.get.side_effect = GitHubError(502, 'x')
+        self.assertRaises(GitHubError, merge_gate.comparer(gh), 'main', 'c1')
+
+
+class GateCommandTest(unittest.TestCase):
+    """What the command does with a decision: the check it sets, and auto-merge on or off."""
+
+    def go(self, decision, *flags, armed=False, contexts=(POLICY,), detail=None, state='open', **cfg):
+        calls = []
+        conf = dict({'repo': 'o/r', 'checks': {'policy': POLICY}}, **cfg)
+        pull = pr(auto_merge={'merge_method': 'squash'} if armed else None, state=state, merged=state == 'merged')
+        branch = {'protection': {'required_status_checks': {'contexts': list(contexts)}}}
+        app = mock.Mock()
+        app.return_value.post.side_effect = lambda path, body: calls.append(body.get('conclusion', body['status']))
+        with mock.patch.object(merge_gate, 'load', return_value=conf), \
+                mock.patch.object(merge_gate, 'fetch_and_decide', return_value=(decision, detail or f'{HEAD} x', pull, branch)), \
+                mock.patch.object(merge_gate, 'story_pull', return_value=pull), \
+                mock.patch('story.record_armed', side_effect=lambda c, s, h: calls.append(f'record {h}')), \
+                mock.patch('story.record_switched_off', side_effect=lambda *a: calls.append('off')), \
+                mock.patch('story.record_gate_wait', side_effect=lambda *a: calls.append('wait')), \
+                mock.patch('gh_app.GitHubApp', app), \
+                mock.patch.object(merge_gate, 'arm', side_effect=lambda c, s, n, h: calls.append(f'arm {h}')), \
+                mock.patch.object(merge_gate, 'disarm', side_effect=lambda *a: calls.append('disarm')), \
+                mock.patch.object(sys, 'argv', ['merge_gate.py', '--story', 'K-1', *flags]), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as end:
+            merge_gate.main()
+        return calls, end.exception.code
+
+    def test_looking_changes_nothing(self):
+        self.assertEqual(self.go('ARM'), ([], 0))
+        self.assertEqual(self.go('HOLD', armed=True), ([], 5))
+
+    def test_the_policy_check_comes_before_auto_merge(self):
+        self.assertEqual(self.go('ARM', '--arm'), (['success', f'arm {HEAD}'], 0))
+        self.assertEqual(self.go('ARM', '--arm', contexts=()), ([f'arm {HEAD}'], 0))
+
+    def test_waiting_for_a_person_keeps_the_check_open_and_auto_merge_off(self):
+        self.assertEqual(self.go('WAIT_HUMAN_APPROVAL', '--arm'), (['in_progress', 'off'], 8))
+        self.assertEqual(self.go('WAIT_HUMAN_APPROVAL', '--arm', armed=True), (['in_progress', 'disarm'], 8))
+
+    def test_a_condition_that_no_longer_holds_turns_auto_merge_off(self):
+        self.assertEqual(self.go('HOLD', '--arm', armed=True), (['disarm'], 5))
+        self.assertEqual(self.go('HOLD', '--arm'), (['off'], 5))     # the record learns who switched it off
+        self.assertEqual(self.go('DENY', '--arm', armed=True, paused=True), (['disarm'], 1))
+        self.assertEqual(self.go('ESCALATE_SIZE', '--arm', armed=True), (['disarm'], 6))
+
+    def test_disarm_asks_nothing_first(self):
+        self.assertEqual(self.go('DENY', '--disarm', armed=True), (['disarm'], 0))
+        self.assertEqual(self.go('DENY', '--disarm', armed=True, mode='observe'), (['disarm'], 0))
+        self.assertEqual(self.go('DENY', '--disarm'), (['off'], 0))
+        self.assertEqual(self.go('DENY', '--disarm', state='closed'), (['record None'], 0))
+        self.assertEqual(self.go('DENY', '--disarm', state='merged'), ([], 0))
+
+    def test_waiting_is_noted_so_that_the_watch_wakes_the_conductor(self):
+        self.assertEqual(self.go('WAIT', '--arm', detail='check_pending:test'), (['wait'], 3))
+        self.assertEqual(self.go('WAIT', '--arm', armed=True, detail='already_armed'), ([f'record {HEAD}'], 3))
+        self.assertEqual(self.go('WAIT', '--arm', armed=True, detail='check_pending:test'), ([f'record {HEAD}', 'wait'], 3))
+        self.assertEqual(self.go('WAIT'), ([], 3))
+
+    def test_rearm_also_turns_off_what_must_not_merge(self):
+        self.assertEqual(self.go('HOLD', '--rearm', armed=True), (['disarm'], 5))
+        self.assertEqual(self.go('WAIT_HUMAN_APPROVAL', '--rearm', armed=True), (['in_progress', 'disarm'], 8))
+
+    def test_rearm_and_observe(self):
+        self.assertEqual(self.go('STALLED', '--rearm', armed=True), (['disarm', f'arm {HEAD}'], 7))
+        self.assertEqual(self.go('ARM', '--rearm'), ([], 0))
+        self.assertEqual(self.go('ARM', '--arm', mode='observe'), (['success'], 0))
 
 
 if __name__ == '__main__':

@@ -20,69 +20,30 @@ import argparse
 import fcntl
 import json
 import os
-import subprocess
 import sys
 import time
-import urllib.request
-from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'bin'))
 sys.path.insert(0, HERE)
-from workplace import load  # noqa: E402
+from workplace import jira_on, load  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp, GitHubError  # noqa: E402
-from leak_check import scan_text  # noqa: E402
+from alerts import Store, notify_user, read_team, utcnow  # noqa: E402
+from dispatch_store import open_stories  # noqa: E402
+from merge_gate import required_contexts  # noqa: E402
 import health  # noqa: E402
 import github_poll  # noqa: E402
 
 SENDER = 'devloop-watch'
 
 
-def utcnow():
-    return datetime.now(timezone.utc)
-
-
-class Store:
-    def __init__(self, cfg):
-        self.dir = os.path.join(cfg['state_dir'], 'watch')
-        os.makedirs(self.dir, exist_ok=True)
-
-    def path(self, name):
-        return os.path.join(self.dir, name)
-
-    def read(self, name, default):
-        try:
-            with open(self.path(name)) as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            return default
-
-    def write(self, name, data):
-        tmp = self.path(name) + '.tmp'
-        with open(tmp, 'w') as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, self.path(name))
-
-    def log(self, line):
-        with open(self.path('log.md'), 'a') as fh:
-            fh.write(f"- {utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC {line}\n")
-
-
 # ---------------------------------------------------------------------------------------
-def read_team(cfg):
-    try:
-        with open(os.path.join(cfg['state_dir'], 'team.json')) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
-
-
 def watched_prs(cfg, gh):
-    """Open PRs recorded by the conductor, plus the owner's open story/* PRs it has not recorded."""
-    numbers = set()
+    """Open PRs recorded by the conductor, plus the owner's open story/* PRs it has not recorded.
+    The pull request of a Story that was given up wakes nobody."""
+    numbers, given_up = set(), set()
     sdir = os.path.join(cfg['state_dir'], 'stories')
     if os.path.isdir(sdir):
         for name in os.listdir(sdir):
@@ -94,22 +55,33 @@ def watched_prs(cfg, gh):
                     continue
                 if story.get('pr') and story.get('state') == 'pr':
                     numbers.add(int(story['pr']))
+                elif story.get('pr') and story.get('state') == 'abandoned':
+                    given_up.add(int(story['pr']))
     for pr in gh.get('pulls?state=open&per_page=50'):
         if (pr.get('user') or {}).get('login') == cfg['owner_login'] and pr['head']['ref'].startswith('story/'):
             numbers.add(int(pr['number']))
-    return sorted(numbers)
+    return sorted(numbers - given_up)
 
 
 def required_checks(cfg, gh):
+    """The same checks the merge gate waits for."""
     try:
         branch = gh.get(f"branches/{cfg['base_branch']}")
-        ctx = ((branch.get('protection') or {}).get('required_status_checks') or {}).get('contexts') or []
-        if ctx:
-            return ctx
     except GitHubError:
-        pass
-    checks = cfg.get('checks', {})
-    return [checks[k] for k in ('ci', 'codex', 'final') if checks.get(k)]
+        branch = {}
+    return required_contexts(branch, cfg)
+
+
+def open_story_note(cfg):
+    """What to do in Jira when the conductor cannot: it is the only one that changes it."""
+    keys = [k for k, d in open_stories(cfg).items() if not d.get('blocked')]
+    if not keys:
+        return ''
+    note = f" {', '.join(keys)} is open."
+    if jira_on(cfg):
+        note += (f" If it cannot go on, set it to {cfg['jira']['statuses']['blocked']} in Jira with Blocked Reason "
+                 'AGENT_FAILURE (docs/jira.md, "When the conductor cannot").')
+    return note
 
 
 def last_action(cfg):
@@ -122,44 +94,6 @@ def last_action(cfg):
 
 
 # ---------------------------------------------------------------------------------------
-def notify_user(cfg, store, title, body, dry_run=False):
-    """Alert the human directly: an issue by the App that @-mentions the owner (GitHub sends the
-    notification), plus an optional webhook and an optional command."""
-    text = f"@{cfg['owner_login']} {body}"
-    if scan_text(text):
-        text = f"@{cfg['owner_login']} {title} (details withheld by the leak check; see pr-watch log.md)"
-    if dry_run:
-        print(f'DRY notify_user: {title}: {text[:200]}')
-        return
-    sent = []
-    try:
-        gh = GitHubApp(cfg)
-        body_file = store.path('notify-body.md')
-        with open(body_file, 'w') as fh:
-            fh.write(text + '\n')
-        res = subprocess.run([sys.executable, os.path.join(cfg['kit'], 'bin', 'gh_app.py'), 'issue',
-                              '--title', title, '--body-file', body_file], capture_output=True, text=True)
-        sent.append('github' if res.returncode == 0 else f"github_failed:{(res.stderr or res.stdout).strip()[:120]}")
-        del gh
-    except SystemExit as exc:
-        sent.append(f'github_failed:{exc}')
-    hook_env = cfg.get('watch', {}).get('notify_webhook_env') or ''
-    url = os.environ.get(hook_env) if hook_env else None
-    if url:
-        try:
-            req = urllib.request.Request(url, data=json.dumps({'text': f'{title}\n{text}'}).encode(),
-                                         headers={'Content-Type': 'application/json'}, method='POST')
-            urllib.request.urlopen(req, timeout=15).read()
-            sent.append('webhook')
-        except Exception as exc:  # noqa: BLE001 - any failure is just logged
-            sent.append(f'webhook_failed:{type(exc).__name__}')
-    cmd = cfg.get('watch', {}).get('notify_command')
-    if cmd:
-        res = subprocess.run(cmd, shell=True, input=f'{title}\n{text}\n', text=True, capture_output=True)
-        sent.append('command' if res.returncode == 0 else f'command_failed:{res.returncode}')
-    store.log(f'USER_ALERT {title} -> {", ".join(sent)}')
-
-
 def flush_pending(cfg, store, cao, conductor_id, dry_run=False):
     path = store.path('pending.jsonl')
     if not os.path.exists(path):
@@ -254,7 +188,7 @@ def tick(cfg, store, dry_run=False):
                 user_alerts.append((key, '[devloop] the conductor needs attention',
                                     f"The conductor ({f['terminal']}) is `{f['kind']}`: {f['detail']}. "
                                     f"Open its window in session `{team['session']}`, or the CAO web UI, and check it. "
-                                    f'pr-watch will not restart or replace it.'))
+                                    f'pr-watch will not restart or replace it.{open_story_note(cfg)}'))
             else:
                 lines.append(f"- HEALTH {f['role']} {f['terminal']} {f['kind']}: {f['detail']}")
                 alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
@@ -265,8 +199,10 @@ def tick(cfg, store, dry_run=False):
         required = required_checks(cfg, gh)
         prev_all = store.read('github.json', {})
         cur_all = {}
+        waits = {d.get('pr'): d.get('gate_wait') for d in open_stories(cfg).values() if d.get('pr')}
         for n in watched_prs(cfg, gh):
-            cur = github_poll.snapshot(gh, n, cfg['owner_login'], gh.bot_login, required)
+            cur = github_poll.snapshot(gh, n, cfg, gh.bot_login, required)
+            cur['gate_wait'] = waits.get(n)
             for e in github_poll.diff(prev_all.get(str(n)), cur):
                 lines.append(f"- GITHUB {e['kind']}: {e['detail']}")
             if cur['state'] == 'open' or cur['merged'] or str(n) in prev_all:

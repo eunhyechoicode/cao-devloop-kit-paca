@@ -15,10 +15,13 @@ Layout, inside the repository at DIR:
     README.md                           the index: one row per Story
     KAN-35-refund-and-points-summary/   <STORY>-<slug>, the Story branch without `story/`
       README.md                         the Story: Jira, pull request, why, acceptance criteria,
-                                        sub-tasks, everything the reviews found
-      KAN-36.md                         one page per sub-task: what changed, review history,
-      KAN-37.md                         and every review report in full (a person's sub-task
+                                        work items, everything the reviews found
+      KAN-36.md                         one page per Task or Bug: what changed, review history,
+      KAN-37.md                         and every review report in full (a person's task
                                         gets a short page that points to Jira)
+
+Writing again is safe and expected: a Bug found while the pull request is open changes the
+record, and the gate holds until the pages cover every work item.
 
 Everything except "What changed" comes from state/ (keys, commits, verdicts, rounds, findings,
 reports), so the pages are facts, not a model's retelling. "What changed" is written by the
@@ -190,10 +193,14 @@ def human_task_page(cfg, story, task):
         f'| When | {when} |',
         f"| Status when this page was written | {task.get('status')} |",
         '',
-        'A person does this sub-task in Jira; the AI team does not. Its outcome is recorded on the '
+        'A person does this task in Jira; the AI team does not. Its outcome is recorded on the '
         'Jira issue.',
     ]
     return '\n'.join(lines).rstrip() + '\n'
+
+
+def kind(task):
+    return f"{task.get('type', 'Task')}{', added by a person' if task.get('source') == 'manual' else ''}"
 
 
 def owner_cell(task):
@@ -223,6 +230,7 @@ def task_page(cfg, story, task, kept):
         '',
         '| Item | Value |',
         '|---|---|',
+        f'| Type | {kind(task)} |',
         f'| Result | {result} |',
         f"| Fix rounds | {task.get('rounds', 0)} |",
         f'| Commits | {commits} |',
@@ -288,7 +296,8 @@ def story_findings(cfg, story):
         name = 'Codex build and test' if stage == 'verify' else 'Final review'
         text = read(report_path(cfg, story['story'], f'pr{number}-{stage}', res.get('head') or ''))
         for severity, finding in findings(text):
-            outcome = 'noted; did not block' if res.get('verdict') == 'PASS' else 'sent back for a fix'
+            outcome = {'PASS': 'noted; did not block', 'ENV_FAIL': 'the build machine failed; run again'}.get(
+                res.get('verdict'), 'sent back for a fix')
             rows.append(('pull request', f"{name} on `{(res.get('head') or '')[:7]}`", severity,
                          problem_part(finding), outcome))
     return rows
@@ -307,7 +316,7 @@ def story_page(cfg, story, pr_number):
         f"| Branch | `{story.get('branch', '')}` |",
         f"| Base commit | {commit_link(cfg, story.get('base_sha'))} |",
         f"| Started | {(story.get('created_at') or '').replace('T', ' ').replace('Z', ' UTC')} |",
-        f'| Sub-tasks | {len(tasks)} |',
+        f'| Work items | {len(tasks)} |',
         f'| Team | {team_line(cfg)} |',
         '',
         '## Why',
@@ -319,16 +328,16 @@ def story_page(cfg, story, pr_number):
     ]
     criteria = story.get('criteria') or []
     lines += [f'- {c}' for c in criteria] if criteria else ['_See the Jira Story._']
-    lines += ['', '## Sub-tasks', '',
-              '| Sub-task | Summary | Done by | Last commit | Fix rounds | Review 1 | Review 2 |',
-              '|---|---|---|---|---|---|---|']
+    lines += ['', '## Work items', '',
+              '| Key | Type | Summary | Done by | Last commit | Fix rounds | Review 1 | Review 2 |',
+              '|---|---|---|---|---|---|---|---|']
     for task in tasks:
         reviews = task.get('reviews') or {}
         if is_human(task):
-            lines.append(f"| [{task['key']}]({task['key']}.md) | {cell(task.get('summary'))} | "
+            lines.append(f"| [{task['key']}]({task['key']}.md) | {kind(task)} | {cell(task.get('summary'))} | "
                          f"{owner_cell(task)} | — | — | — | — |")
             continue
-        lines.append(f"| [{task['key']}]({task['key']}.md) | {cell(task.get('summary'))} | AI | "
+        lines.append(f"| [{task['key']}]({task['key']}.md) | {kind(task)} | {cell(task.get('summary'))} | AI | "
                      f"{commit_link(cfg, task.get('head'))} | {task.get('rounds', 0)} | "
                      f"{reviews.get('review1', {}).get('verdict', '—')} | {reviews.get('review2', {}).get('verdict', '—')} |")
     lines += ['', '## Found in review', '']
@@ -375,10 +384,10 @@ def index_page(cfg, root):
         '# Task records',
         '',
         'One folder per Jira Story, added by the Story\'s own pull request. Each folder has the Story',
-        'page (`README.md`) and one page per sub-task: what changed, every review round with its full',
+        'page (`README.md`) and one page per Task or Bug: what changed, every review round with its full',
         'report, and what the reviews found.',
         '',
-        '| Story | Summary | Sub-tasks | Pull request |',
+        '| Story | Summary | Work items | Pull request |',
         '|---|---|---|---|',
     ] + rows
     return '\n'.join(lines).rstrip() + '\n'
