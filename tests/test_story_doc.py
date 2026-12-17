@@ -144,7 +144,7 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('| Done by | a person |', page)
         self.assertIn('| When | after the merge |', page)
         self.assertNotIn(story_doc.START, page)
-        self.assertIn('| [K-4](K-4.md) | confirm on a phone | person, after merge |', self.read(self.folder(), 'README.md'))
+        self.assertIn('| [K-4](K-4.md) | Task | confirm on a phone | person, after merge |', self.read(self.folder(), 'README.md'))
         code, out = quiet(story_doc.do_check, self.cfg, st, self.repo)
         self.assertNotIn('K-4', out)
 

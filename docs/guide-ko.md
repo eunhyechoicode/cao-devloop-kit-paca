@@ -1,6 +1,6 @@
 # CAO devloop 키트 안내서
 
-**Jira Story 하나를 맡기면 AI 팀이 sub-task로 나눠 구현합니다. sub-task마다 두 번 리뷰하고, PR을 빌드 · 테스트하고, 최종 리뷰를 거친 뒤 GitHub 자동 머지까지 진행합니다.** 사람은 Story를 승인하고, 사람만 할 수 있는 일을 맡고, 멈췄을 때 답합니다.
+**Jira에서 Story를 위임하면 AI 팀이 이어받아 Task로 나눠 구현합니다. Task마다 두 번 리뷰하고, PR을 빌드 · 테스트하고, 최종 리뷰를 거친 뒤 GitHub 자동 머지까지 진행합니다. 결과는 사람의 Story로 돌아옵니다.** 사람은 Story를 위임하고, 사람만 할 수 있는 일을 맡고, 멈췄을 때 답하고, 결과를 회수합니다.
 
 이 문서는 설치부터 운영, 알려진 문제, 시험 결과까지 한곳에 모은 한국어 안내서입니다. 영어 문서는 같은 내용을 주제별로 나눠 둔 것입니다([README](../README.md), [github-app.md](github-app.md), [jira.md](jira.md), [doc-tasks.md](doc-tasks.md), [test-run.md](test-run.md), [compared-with-super-agent.md](compared-with-super-agent.md)).
 
@@ -18,10 +18,10 @@
 
 | 역할 | 모델 | 하는 일 |
 |---|---|---|
-| 지휘자 (conductor) | Claude Fable 5.2 (`claude-fable-5-2`) | 사용자와 대화하는 유일한 창구. Jira Story · sub-task 작성, 작업 배분, 기록, PR 최종 리뷰, 머지 판단 실행 |
+| 지휘자 (conductor) | Claude Fable 5.2 (`claude-fable-5-2`) | 사용자와 대화하는 유일한 창구. 위임된 Jira Story 접수, Task · Bug 작성과 연결, 작업 배분, 기록, PR 최종 리뷰, 머지 판단 실행, 결과 보고 |
 | 개발 (developer) | Claude Opus 5.5 (`claude-opus-5-5`) | 모든 코딩과 수정, PR 열기, 작업 기록의 "What changed" 작성 |
-| 1차 리뷰 (task_reviewer) | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | sub-task마다 첫 리뷰 |
-| Codex 리뷰 (codex_reviewer) | GPT-6.3-Astra (`gpt-6.3-astra`, 추론 high) | sub-task마다 두 번째 리뷰, PR을 받아 빌드 · 테스트, 의견 요청에 답 |
+| 1차 리뷰 (task_reviewer) | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | Task · Bug마다 첫 리뷰 |
+| Codex 리뷰 (codex_reviewer) | GPT-6.3-Astra (`gpt-6.3-astra`, 추론 high) | Task · Bug마다 두 번째 리뷰, PR을 받아 빌드 · 테스트, 의견 요청에 답 |
 
 네 명은 CAO 세션 하나(`cao-devloop`)에 **한 번만** 띄우고 계속 다시 씁니다. 키트는 에이전트를 스스로 새로 만들거나 지우지 않습니다. 모델은 `workplace.json`의 `team`에서 바꿉니다.
 
@@ -39,20 +39,25 @@ GitHub는 PR 작성자가 자기 PR을 승인하지 못하게 합니다. 그래�
 ![구성도](architecture.svg)
 
 ```
-사용자 ─▶ 지휘자: Story (Jira의 AI Ready Story 키, 또는 대화로 준 Story)
- 1  Jira: Story와 sub-task 2~5개 (AI 작업은 라벨 ai, 사람 작업은 라벨 human)
- 2  sub-task마다 순서대로
+사람: 원본 Story를 Ready → Delegated
+ ↓ Jira 자동화: AI 프로젝트에 Story를 만들고 연결한 뒤 To Do → Ready
+ ↓ jira-dispatch: 팀이 비어 있으면 Ready Story 하나를 지휘자에게 전달
+ 1  지휘자: Story 접수(In Progress) → Task 2~5개를 만들어 Story에 연결 (AI 작업 ai, 사람 작업 human)
+ 2  Task마다 순서대로
       AI 작업:  개발 → 1차 리뷰 → Codex 2차 리뷰 → 둘 다 같은 커밋에서 PASS → Done
                  FAIL이면 개발이 고치고 1차 리뷰부터 다시
-      사람 작업: Story를 Needs Human으로 두고 사람이 끝낼 때까지 기다림
+      사람 작업: Story를 Blocked로 두고 사람이 끝낼 때까지 기다림
  3  개발이 PR을 열고 작업 기록(doc-tasks/)을 커밋
- 4  Codex가 PR을 받아 빌드 · 테스트 → FAIL이면 개발이 고치고 다시
- 5  지휘자 최종 리뷰 (App 이름으로 승인 또는 변경 요청)
- 6  머지 판단 스크립트가 ARM → GitHub 자동 머지
- 7  감시가 머지를 알림 → Jira Done, 기록 닫기
+ 4  Codex가 PR을 받아 빌드 · 테스트 (Testing)
+ 5  지휘자 최종 리뷰 (Review, App 이름으로 승인 또는 변경 요청)
+      4 · 5에서 결함이 나오면: 새 Bug를 연결 → 2번 과정(두 리뷰) → 작업 기록 갱신 → 4번부터 다시
+ 6  머지 판단 스크립트가 ARM → GitHub 자동 머지 (너무 크거나 특별 지정된 PR만 사람 승인)
+ 7  머지 뒤 사람 확인이 남았으면 Blocked로 대기 → 결과 요약 저장 → Done
+ ↓ Jira 자동화: 상태와 결과를 원본에 기록
+사람: 원본 Story를 Delegated → Review → Done
 ```
 
-모든 sub-task는 1차 리뷰와 Codex 2차 리뷰를 **같은 커밋에서** 통과해야 Done이 됩니다. 스크립트(`story.py`)가 이를 강제합니다. 리뷰 뒤에 커밋이 바뀌면 그 판정은 무효(STALE)가 됩니다.
+모든 Task와 Bug는 1차 리뷰와 Codex 2차 리뷰를 **같은 커밋에서** 통과해야 Done이 됩니다. 스크립트(`story.py`)가 이를 강제합니다. 리뷰 뒤에 커밋이 바뀌면 그 판정은 무효(STALE)가 됩니다. PR을 연 뒤의 수정도 같은 리뷰를 거칩니다.
 
 ## 3. 준비물
 
@@ -108,7 +113,7 @@ Restart=always
 
 | 권한 | 수준 | 쓰는 곳 | 없으면 |
 |---|---|---|---|
-| Checks | Read and write | `codex/build-test`, `fable/final-review` 검사 | 검사 결과를 못 올림(403) |
+| Checks | Read and write | `codex/build-test`, `fable/final-review`, `devloop/merge-policy` 검사 | 검사 결과를 못 올림(403) |
 | Commit statuses | Read and write | `devloop/review-1`, `devloop/review-2` | task 리뷰 표시를 못 올림(403) |
 | Contents | **Read and write** | App의 승인을 GitHub가 필수 승인으로 세게 함(App으로 푸시하지는 않음) | 승인은 보이지만 `REVIEW_REQUIRED`로 머지가 막힘 |
 | Issues | Read and write | 리뷰 기록 댓글, 사용자 알림 | 기록 · 알림 없음 |
@@ -127,7 +132,7 @@ Restart=always
 ### 4.3 대상 레포
 
 1. CI 작업 이름을 정합니다(시험 레포는 `test`).
-2. `AGENTS.md`에 에이전트 규칙을 적고, `CLAUDE.md`에는 `@AGENTS.md` 한 줄을 둡니다. 시험 레포의 [AGENTS.md](https://github.com/jedikim/cao-devloop-testbed/blob/main/AGENTS.md)를 본보기로 씁니다. Story 하나 = 브랜치 `story/<KEY>-<slug>` 하나 = PR 하나, 커밋은 sub-task 키로 시작, 강제 푸시 · rebase · amend 금지, 머지 금지, 작업 기록 규칙.
+2. `AGENTS.md`에 에이전트 규칙을 적고, `CLAUDE.md`에는 `@AGENTS.md` 한 줄을 둡니다. 시험 레포의 [AGENTS.md](https://github.com/jedikim/cao-devloop-testbed/blob/main/AGENTS.md)를 본보기로 씁니다. Story 하나 = 브랜치 `story/<KEY>-<slug>` 하나 = PR 하나, 커밋은 Task · Bug 키로 시작, 강제 푸시 · rebase · amend 금지, 머지 금지, 작업 기록 규칙.
 3. 보호 규칙과 자동 머지를 켭니다(공개 레포, 또는 비공개면 GitHub Pro 이상 필요).
 
 ```sh
@@ -147,27 +152,60 @@ gh repo edit <owner>/<repo> --enable-auto-merge --enable-squash-merge --delete-b
 - `dismiss_stale_reviews`: 새 커밋이 올라오면 승인을 다시 받아야 하므로, 승인은 항상 판단한 그 커밋의 것입니다.
 - `enforce_admins`: 소유자도 PR 없이 `main`에 넣지 못합니다.
 
+**사람 승인이 필요한 PR(선택):** 대부분의 PR은 사람 승인 없이 머지됩니다. 변경이 1,500줄을 넘거나 승인 담당자가 GitHub PR에 `human-approval` 라벨을 붙인 경우만 사람 승인을 기다립니다. 쓰려면 세 가지를 준비합니다.
+
+1. `workplace.local.json`의 `merge_policy.approvers`에 승인 담당자의 GitHub 아이디를 넣습니다. 쓰기 권한이 있는 동료여야 하고, 에이전트가 쓰는 계정은 안 됩니다(PR 작성자라서 GitHub가 승인을 막음).
+2. 레포에 `human-approval` 라벨을 만듭니다. 승인 담당자가 붙이거나 뗀 것만 인정합니다.
+3. 보호 규칙의 필수 검사에 `devloop/merge-policy`를 추가하고, App이 올린 것만 인정하게 합니다. 명령은 [github-app.md](github-app.md) 6절에 있습니다. 이 검사가 없으면 특별 승인 대상 PR은 자동 머지를 걸지 않습니다.
+
 ### 4.4 Jira
 
-**프로젝트:** 팀 관리형(team-managed) 소프트웨어 프로젝트, 칸반 보드. Atlassian MCP는 설정을 읽을 수만 있고 프로젝트 · 상태 · 워크플로를 만들지 못합니다. 그래서 프로젝트를 만들 때 한 번은 사람이 Jira 화면에서 설정합니다(5분 정도).
+프로젝트 두 개를 씁니다. 사람이 일을 정하는 프로젝트(예: `APP`)와 AI 팀이 일하는 프로젝트(예: `APPAI`)입니다. CAO 팀 하나가 AI 프로젝트 하나와 레포 하나를 맡습니다. 제품이 여럿이면 프로젝트 쌍과 CAO 도는 머신도 제품마다 따로 둡니다.
 
-1. 왼쪽 메뉴 → **Spaces** → **+**(Create space) → **Kanban** → **Use template**.
-2. 이름을 적고 **Team-managed**를 고른 뒤 키를 정합니다(시험 레포는 `CDL`). **Next**.
-3. "Let's set up your space" 화면에서 **Statuses**를 엽니다. To Do · In Progress · Done은 두고, **Add status**로 AI Ready · AI In Progress · AI Review · Needs Human을 더한 뒤 7절 순서대로 끌어 놓습니다. 보드 열이 이 순서를 따릅니다. Work types는 그대로 둡니다(Subtask는 Jira가 더함). **Next** → 초대는 건너뜀 → **Done**.
-4. 새로 만든 상태는 모두 '진행 중' 분류로 들어갑니다. **Space settings → Work types → Story → Edit workflow → Text**에서 **AI Ready**를 눌러 **Category**를 **To do**로 바꾸고, **Update workflow**를 누른 뒤 저장할 때 작업 유형을 모두 선택한 채로 둡니다. 워크플로 하나를 모든 유형이 함께 쓰고, 모든 상태에 'Any status' 전환이 이미 있습니다.
-5. 지휘자에게 읽기 전용으로 확인을 시킵니다. 프로젝트의 작업 유형과 상태(분류 포함)를 `workplace.py get jira.statuses`, `jira.task_type`과 비교하게 합니다.
+**AI 프로젝트에 만들 것(Jira 관리자가 한 번):**
 
-라벨은 따로 만들 필요가 없습니다(지휘자가 처음 붙일 때 Jira가 만듦). `workplace.local.json`의 `jira.project`를 새 키로 바꿉니다.
+| 항목 | 내용 |
+|---|---|
+| 작업 유형 | Story, Task, Bug. 하위 작업(Subtask)은 쓰지 않음 |
+| Story 상태 | To Do, Ready, In Progress, Testing, Review, Blocked, Done |
+| Task · Bug 상태 | To Do, In Progress, Review, Done |
+| 전환 | 위 순서대로. Testing · Review → In Progress, In Progress · Testing · Review ⇄ Blocked, Blocked → Done 추가. 키트는 이 밖의 전환을 쓰지 않음 |
+| 필드 | Delegation ID(숫자), Blocked Reason(단일 선택, 사유 7개), Resume Status(단일 선택: In Progress · Testing · Review · Done), Result Summary(여러 줄) |
 
-**MCP 연결:** 주소 `https://mcp.atlassian.com/v2/mcp`(Atlassian Rovo MCP). 인증은 Atlassian API 토큰(범위 토큰, 앱 "Atlassian MCP")을 Basic 헤더로 보냅니다. CAO 프로필의 `headersHelper`가 아래와 같은 스크립트를 실행해 헤더를 받습니다. 이메일과 토큰은 권한 600의 환경 파일에 두고 스크립트가 읽기만 합니다.
+**원본 프로젝트의 Story에 둘 필드:** Agent Key, AI State, Result Summary. 모두 Jira 자동화가 씁니다.
+
+**위임 규칙(Jira 자동화):** 원본이 Delegated가 되면 ① 같은 Delegation ID의 AI Story가 있는지 확인하고, 있으면 새로 만들지 않고 연결만 복구 ② 없으면 AI Story를 To Do로 만들고 Delegation ID에 원본의 내부 ID 기록 ③ `relates to`로 연결하고 원본에 Agent Key 기록 ④ 모두 확인한 뒤 **마지막에** AI Story를 Ready로 옮깁니다. Ready가 되는 순간 접수될 수 있어 순서가 중요합니다.
+
+**보고 규칙(Jira 자동화):** AI Story의 상태가 바뀌면 원본의 AI State에 반영합니다. Done이면 AI State와 Result Summary를 한 번에 기록합니다.
+
+**접근 권한은 두 가지입니다.**
+
+| 종류 | 쓰는 쪽 | 범위 | 설정 |
+|---|---|---|---|
+| MCP 토큰 | 지휘자 | AI 프로젝트 읽기 · 쓰기 | `jira.headers_helper` |
+| 조회 전용 토큰 | jira-dispatch, `story.py`, `merge_gate.py` | `read:jira-work`만 | `jira.rest.headers_helper`, `jira.rest.cloud_id` |
+
+MCP용으로 만든 토큰은 REST 호출에서 401("scope does not match")이 나므로 조회 전용 토큰이 따로 필요합니다. AI 프로젝트만 볼 수 있는 서비스 계정의 토큰을 권합니다. 키트는 토큰을 저장하지 않습니다. 토큰은 권한 600의 파일에 두고, 헤더를 출력하는 스크립트의 경로만 설정에 적습니다.
 
 ```bash
 #!/bin/bash
+# MCP용: jira.headers_helper
 set -a; . "$HOME/.config/atlassian/secrets.env"; set +a      # ATLASSIAN_EMAIL, ATLASSIAN_API_TOKEN
 printf '{"Authorization":"Basic %s"}\n' "$(printf '%s:%s' "$ATLASSIAN_EMAIL" "$ATLASSIAN_API_TOKEN" | base64 -w0)"
 ```
 
-이 범위 토큰은 **MCP에서만** 동작합니다. 사이트 주소나 `api.atlassian.com`으로 REST를 부르면 401("scope does not match")이 납니다. 그래서 감시(pr-watch)는 Jira를 읽지 않습니다.
+```bash
+#!/bin/bash
+# 조회 전용(서비스 계정): jira.rest.headers_helper
+set -a; . "$HOME/.config/atlassian/read.env"; set +a         # JIRA_READ_TOKEN
+printf '{"Authorization":"Bearer %s"}\n' "$JIRA_READ_TOKEN"
+```
+
+`cloud_id`는 `https://<사이트>.atlassian.net/_edge/tenant_info`에서 볼 수 있습니다. MCP 주소는 `https://mcp.atlassian.com/v2/mcp`(Atlassian Rovo MCP)입니다.
+
+조회 전용 토큰이 없으면 jira-dispatch만 쓸 수 없고 나머지는 동작합니다. 이때는 지휘자가 연결된 작업을 MCP로 읽어 `story.py sync`에 넘깁니다.
+
+**프로젝트 하나만 쓸 때:** `jira.require_delegation`을 `false`로 두면 원본 프로젝트와 Delegation ID 없이 씁니다.
 
 ### 4.5 키트 설정
 
@@ -184,8 +222,12 @@ cp workplace.local.example.json workplace.local.json
 | `cao.api`, `cao.token_env_file` | `http://<서버 주소>:9889`, `~/.config/cao/local.env` | CAO 서버와 토큰 파일 |
 | `cao.session`, `cao.group` | `devloop`, `["devloop"]` | 세션 이름(`cao-devloop`), 팀이 함께 쓰는 묶음 |
 | `github_app.app_id`, `private_key_path` | `1234567`, `~/.config/devloop/github-app.private-key.pem` | App ID와 개인 키 위치 |
-| `jira.enabled`, `site`, `project`, `headers_helper` | `true`, `<사이트>.atlassian.net`, `CDL`, 스크립트 경로 | Jira 사용 여부와 프로젝트 |
-| `jira.statuses`, `jira.labels`, `require_ai_ready` | 7절 | 상태 · 라벨 이름, AI Ready에서만 시작 |
+| `jira.enabled`, `site`, `project`, `headers_helper` | `true`, `<사이트>.atlassian.net`, `APPAI`, 스크립트 경로 | Jira 사용 여부와 **AI 프로젝트** 키 |
+| `jira.rest.cloud_id`, `jira.rest.headers_helper` | 4.4절 | 조회 전용 접근 |
+| `jira.fields.*` | `customfield_10001` 등 | 필드 ID 네 개 |
+| `jira.statuses`, `jira.labels`, `require_ready`, `require_delegation` | 7절 | 상태 · 라벨 이름, Ready에서만 시작, 위임된 Story만 받음 |
+| `jira_dispatch.enabled`, `interval_seconds` | `false`, 30 | 자동 접수 사용 여부와 조회 주기(초) |
+| `merge_policy.approvers`, `manual_approval_label` | `["동료 아이디"]`, `human-approval` | 특별 승인 담당자와 라벨 |
 | `clones.*` | `~/work/devloop/developer` 등 | 역할별 작업 폴더(클론) |
 | `checks.*` | `test`, `codex/build-test`, … | 검사 · 상태 이름 |
 | `doc_tasks.enabled`, `dir`, `link_jira` | `true`, `doc-tasks`, `true` | 작업 기록(공개 레포면 `link_jira: false`) |
@@ -203,6 +245,7 @@ install -m 600 ~/Downloads/<app>.private-key.pem ~/.config/devloop/github-app.pr
 ### 4.6 클론 · 프로필 · 팀
 
 ```sh
+python3 bin/workplace.py check            # 설정끼리 맞는지, 옛 설정이 남았는지 확인
 python3 -m unittest discover -s tests     # 단위 테스트(네트워크 없음)
 python3 bin/gh_app.py whoami              # App이 레포에 접근되는지, 현재 권한
 bin/clones.sh                             # 역할별 클론, 커밋 작성자는 소유자의 noreply 주소
@@ -228,23 +271,35 @@ pr-watch/start.sh            # tmux 세션 devloop-watch에서 5분마다 실행
 
 로그아웃 뒤에도 사용자 서비스가 살아 있는 서버(`loginctl enable-linger`)라면 `systemd/devloop-watch.service`를 씁니다. 사용자에게 직접 가는 알림은 App이 만든 이슈의 @멘션입니다. 웹훅(`DEVLOOP_NOTIFY_WEBHOOK`)이나 명령(`watch.notify_command`)을 더 붙일 수 있습니다.
 
+### 4.8 자동 접수 시작
+
+```sh
+python3 jira-dispatch/dispatch.py check             # 실제 Jira 프로젝트와 설정 비교(읽기만 함)
+python3 jira-dispatch/dispatch.py once --dry-run    # 무엇을 접수할지 보기(아무것도 보내지 않음)
+jira-dispatch/start.sh                              # tmux 세션 devloop-dispatch에서 실행 (status, stop)
+```
+
+`jira_dispatch.enabled`가 `false`이면 아무것도 접수하지 않습니다. 시험 레포에서 일반 머지, 특별 승인, 중단 뒤 재개, 머지 뒤 확인을 손으로 한 번씩 돌려 본 뒤 `true`로 바꿉니다. 계속 띄워 두려면 `systemd/devloop-dispatch.service`를 씁니다.
+
 ## 5. 쓰는 법
 
 ### 5.1 Story 맡기기
 
 | 방법 | 하는 일 |
 |---|---|
-| Jira에 있는 Story | 사람이 Story를 **AI Ready**로 옮기고 지휘자에게 키를 줍니다. 다른 상태면 지휘자가 거절합니다. |
-| 대화로 주기 | 요약 · 이유 · 완료 조건을 주고 "돌려 줘"라고 합니다. 지휘자가 Jira에 쓰고 AI Ready로 두고 시작합니다(이 말이 승인). |
-| 초안만 | "초안만"이라고 하면 지휘자가 Story와 sub-task를 To Do로 써 두고 멈춥니다. 사람이 다듬어 AI Ready로 옮깁니다. |
+| Jira에서 위임 | 원본 Story를 **Ready → Delegated**로 옮깁니다. 나머지는 자동입니다. AI Story를 직접 만들거나 옮기지 않습니다. |
+| 손으로 시작 | 자동 접수를 켜기 전에는 Ready 상태인 AI Story의 키를 지휘자에게 줍니다. Ready가 아니거나 위임 기록이 없으면 거절합니다. |
+| 대화로 주기 | `require_delegation`이 `false`일 때만 됩니다. 요약 · 이유 · 완료 조건을 주면 지휘자가 Jira에 쓰고 시작합니다. |
 
-지휘자에게 보내는 명령(서버에서):
+지휘자에게 보내는 명령(CAO 도는 머신에서):
 
 ```sh
 cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat story.txt)"
 ```
 
-터미널 ID는 `python3 bin/team.py ids`로 봅니다. 안정될 때까지는 **Story를 하나씩** 맡기고 끝까지 지켜봅니다.
+터미널 ID는 `python3 bin/team.py ids`로 봅니다. 팀은 한 번에 **Story 하나**만 처리합니다. Blocked인 Story도 진행 중인 것으로 세고, 끝날 때까지 다음 Story를 시작하지 않습니다.
+
+**결과 회수:** 원본의 AI State가 Done이고 Result Summary가 있으면 PR과 결과를 확인하고 원본을 Review로 옮깁니다. AI Story는 건드리지 않습니다.
 
 ### 5.2 진행 보기
 
@@ -255,17 +310,20 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 | 지휘자 화면 | `tmux attach -t cao-devloop`(창 0), 또는 CAO 웹 화면 |
 | 감시 기록 | `pr-watch/start.sh status`, `state/watch/log.md` |
 | 리뷰 보고서 | `state/reports/<STORY>/` |
-| Jira 보드 | AI Ready · AI In Progress · AI Review · Needs Human 열 |
+| 접수 기록 | `python3 jira-dispatch/dispatch.py status`, `state/dispatch/log.md` |
+| Jira 보드 | Ready · In Progress · Testing · Review · Blocked 열 |
 
 ### 5.3 사람 작업
 
-계정 · 비밀값 · 구매, 디자인 · 법무 · 제품 결정, 실제 기기 확인, 운영 환경 작업처럼 사람만 할 수 있는 일은 지휘자가 **라벨 `human`**인 sub-task로 만들어 사용자에게 배정합니다. 머지 뒤에야 할 수 있는 일에는 `after-merge`를 더 붙입니다.
+계정 · 비밀값 · 구매, 디자인 · 법무 · 제품 결정, 실제 기기 확인, 운영 환경 작업처럼 사람만 할 수 있는 일은 지휘자가 **라벨 `human`**인 Task로 만들어 담당자에게 배정합니다. 머지 뒤에야 할 수 있는 일에는 `after-merge`를 더 붙입니다.
 
-1. 순서상 사람 작업 차례가 되면 지휘자가 Story를 **Needs Human**으로 옮기고, 무엇이 필요한지 댓글을 남긴 뒤 멈춥니다.
-2. 사람이 그 sub-task를 In Progress → Done으로 옮기고 지휘자에게 "끝났어"라고 알립니다.
-3. 지휘자가 Jira를 확인하고 Story를 AI In Progress로 되돌린 뒤 이어 갑니다.
+1. 순서상 사람 작업 차례가 되면 지휘자가 Story를 **Blocked**(HUMAN_DECISION)로 옮기고, 무엇이 필요한지 댓글을 남긴 뒤 멈춥니다.
+2. 사람이 그 Task를 In Progress → Done으로 옮기고 지휘자에게 "끝났어"라고 알립니다.
+3. 지휘자가 Jira를 확인하고 Story를 멈췄던 상태로 되돌린 뒤 이어 갑니다.
 
-`after-merge` 작업은 PR 머지를 막지 않습니다. 대신 머지 뒤 Story를 Needs Human으로 두고, 끝나면 Done으로 닫습니다. 지휘자는 사람 작업을 옮기거나 대신 하거나 에이전트에게 넘기지 않습니다.
+`after-merge` 작업은 PR 머지를 막지 않습니다. 대신 머지 뒤 Story를 Blocked(AFTER_MERGE)로 두고, 끝나면 Done으로 닫습니다. 지휘자는 사람 작업을 옮기거나 대신 하거나 에이전트에게 넘기지 않습니다.
+
+**작업 직접 추가:** AI 프로젝트에 Task나 Bug를 만들어 AI Story에 `relates to`로 연결하면 진행 중인 Story의 작업에 들어갑니다. 라벨이 없으면 AI 작업입니다. 빼려면 연결을 지우고 지휘자에게 알립니다. 자동 머지를 건 뒤에 연결한 것은 후속 Story로 다룹니다.
 
 ### 5.4 멈추기
 
@@ -273,6 +331,9 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 |---|---|
 | 머지만 막기 | `workplace.local.json`에 `"mode": "observe"`(머지 판단은 하되 "WOULD"만 출력) |
 | 전부 멈추기 | `"paused": true`(머지 판단이 모두 DENY) |
+| 자동 머지가 걸린 PR을 바로 멈추기 | PR에서 **Disable auto-merge** 또는 **Request changes**. 사용자가 다시 진행하라고 할 때까지 그 커밋에는 자동 머지를 걸지 않음 |
+| 새 Story 접수만 멈추기 | `"jira_dispatch": { "enabled": false }`(진행 중인 Story는 계속됨) |
+| Story 포기 | 지휘자에게 알림. AI Story는 Blocked로 남고 다음 Story를 받을 수 있음 |
 | 감시 멈추기 | `pr-watch/start.sh stop` |
 
 ### 5.5 팀끼리 주고받는 메시지
@@ -284,55 +345,88 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 | 작업 | 개발 | `TASK <TASK> story=<S> branch=<B>` | `DONE <TASK> base=<SHA> head=<SHA>` |
 | 수정 | 개발 | `FIX <TASK> from=review1\|review2 head=<SHA> report=<경로>` | `FIXED <TASK> head=<SHA>` |
 | PR 열기 | 개발 | `OPEN_PR story=<S> branch=<B>` | `PR_OPENED pr=<N> head=<SHA>` |
-| PR 수정 | 개발 | `FIX_PR pr=<N> from=verify\|final head=<SHA> report=<경로>` | `PR_FIXED pr=<N> head=<SHA>` |
+| 작업 기록 갱신 | 개발 | `REFRESH_DOCS pr=<N> story=<S>` | `DOCS_REFRESHED pr=<N> head=<SHA>` |
 | 1차 리뷰 | 1차 리뷰 | `REVIEW1 <TASK> story=<S> branch=<B> base=<SHA> head=<SHA>` | `REVIEW1 <TASK> PASS\|FAIL head=<SHA> report=<경로>` |
 | 2차 리뷰 | Codex | `REVIEW2 <TASK> …` | `REVIEW2 <TASK> PASS\|FAIL …` |
-| PR 검증 | Codex | `VERIFY pr=<N> story=<S> head=<SHA>` | `VERIFY pr=<N> PASS\|FAIL …` |
+| PR 검증 | Codex | `VERIFY pr=<N> story=<S> head=<SHA>` | `VERIFY pr=<N> PASS\|FAIL\|ENV_FAIL …`(ENV_FAIL: 코드가 아니라 빌드 환경 문제) |
 | 의견 | Codex | `ADVICE <질문>` | `ADVICE_REPLY …` |
 | 막힘 | 누구나 | — | `BLOCKED <무엇> <이유>` |
+| Story 전달 | 지휘자(jira-dispatch가 보냄) | `DEVLOOP DISPATCH story=<S> project=<키> delegation_id=<ID>` | 답하지 않음 |
+
+`<TASK>`는 Task나 Bug의 Jira 키입니다. PR에서 나온 결함은 새 Bug로 만들어 `TASK`로 보냅니다.
 
 ## 6. 머지 판단
 
-`bin/merge_gate.py --story <KEY>`가 GitHub에서 모든 정보를 새로 읽고 결정 하나를 출력합니다. 판단은 프롬프트가 아니라 코드가 합니다. `--arm`은 `ARM`일 때만 GitHub 자동 머지를 걸고(`gh pr merge --auto --squash --match-head-commit <커밋>`), 머지는 GitHub가 자기 보호 규칙에 따라 합니다.
+`bin/merge_gate.py --story <KEY>`가 GitHub에서 모든 정보를 새로 읽고 결정 하나를 출력합니다. 판단은 프롬프트가 아니라 코드가 합니다. `--arm`은 `ARM`일 때만 GitHub 자동 머지를 걸고(`gh pr merge --auto --squash --match-head-commit <커밋>`), 머지는 GitHub가 자기 보호 규칙에 따라 합니다. 자동 머지를 건 뒤 조건이 깨지면 다시 실행할 때 자동 머지를 끕니다. Story를 멈출 때는 `--disarm`으로 끕니다.
 
 | 결과 | 조건 | 지휘자가 하는 일 |
 |---|---|---|
-| `ARM` | 열림 · 초안 아님 · 기준 브랜치 · 내 PR, AI sub-task 모두 Done이고 각 마지막 커밋에 두 리뷰 표시가 success, 머지 전 사람 작업 Done, App이 이 커밋을 승인하고 GitHub가 그 승인을 셈, 필수 검사 모두 성공, 충돌 없음, 작업 기록 있음, 1,500줄 이하 | 자동 머지를 걸고 알림 |
+| `ARM` | 열림 · 초안 아님 · 기준 브랜치 · 내 PR, AI 작업 모두 Done이고 각 마지막 커밋에 두 리뷰 표시가 success, 그 커밋들 밖에서는 작업 기록 말고 바뀐 파일 없음, Jira에 연결된 작업이 기록과 같고 모두 Done, 머지 전 사람 작업 Done, App이 이 커밋을 승인하고 GitHub가 그 승인을 셈, 필수 검사 모두 성공, 충돌 없음, 작업 기록 있음, 1,500줄 이하이거나 사람이 승인함 | 자동 머지를 걸고 알림 |
+| `WAIT_HUMAN_APPROVAL` | 다른 조건은 모두 맞지만 1,500줄을 넘거나 승인 담당자가 특별 지정했고, 담당자가 이 커밋을 승인하지 않음 | Story를 Blocked(HUMAN_APPROVAL)로 옮기고 승인 요청 |
 | `WAIT` | 검사 진행 중, 이 커밋에 승인 없음, 머지 가능 여부 미정, 이미 걸어 둠 | 감시의 다음 알림을 기다림 |
-| `HOLD` | task 리뷰 표시 없음, 검사 실패, 변경 요청, 마지막 커밋 뒤 소유자 댓글, 충돌, 승인이 세어지지 않음, 사람 작업 남음, 작업 기록 없음 | 원인별로 수정 요청 · 사용자에게 알림 |
+| `HOLD` | task 리뷰 표시 없음, 검사 실패, 두 리뷰를 거치지 않은 코드, 사람이 끈 자동 머지, Jira 연결이 새로 생겼거나 안 끝났거나 읽을 수 없음, Story가 Blocked, 변경 요청, 마지막 커밋 뒤 소유자 · 승인 담당자 댓글, 충돌, 승인이 세어지지 않음, 사람 작업 남음, 작업 기록 없음 | 원인별로 수정 요청 · 사용자에게 알림 |
 | `STALLED` | 자동 머지를 걸었고 머지 가능한데 열린 채 남음 | `--rearm`(자동 머지를 껐다 다시 켬 → 바로 머지) |
-| `ESCALATE_SIZE` | 다른 조건은 맞지만 변경이 너무 큼 | 사용자에게 |
-| `DENY` | 일시정지, 내 PR 아님, 초안, 다른 기준 브랜치, 닫힘 | 사용자에게 |
+| `ESCALATE_SIZE` | 다른 조건은 맞지만 변경이 너무 크고, 승인 담당자가 정해져 있지 않음 | 사용자에게 |
+| `DENY` | 일시정지, 내 PR 아님, 초안, 다른 기준 브랜치, 닫힘 | 사용자에게(승인으로 풀 수 없음) |
+
+사람 승인은 GitHub에서 **최신 커밋을 Approve**한 것만 인정합니다. 댓글, Jira 상태, 대화는 승인이 아닙니다. 새 커밋이 올라오거나 승인을 철회하면 다시 기다립니다. 승인해도 실패한 검사나 충돌은 그대로 막힙니다.
 
 ## 7. Jira 상태와 라벨
 
-| 상태 | 분류 | 뜻 | 옮기는 쪽 |
-|---|---|---|---|
-| To Do | 할 일 | 써 두었고 AI 팀에 맡기기 전 | 사람(초안 요청이면 지휘자) |
-| AI Ready | 할 일 | 사람이 AI 팀에 맡기기로 승인. 지휘자가 시작할 수 있는 유일한 상태 | 사람(대화로 "돌려 줘"라고 준 Story는 지휘자) |
-| In Progress | 진행 중 | 사람이 직접 하는 중 | 사람 |
-| AI In Progress | 진행 중 | Story: AI 팀이 진행 중 / sub-task: 구현 · 수정 중 | 지휘자 |
-| AI Review | 진행 중 | sub-task: 1차 · 2차 리뷰 중 / Story: PR 검증 · 최종 리뷰 · 머지 판단 중 | 지휘자 |
-| Needs Human | 진행 중 | 루프가 사람을 기다림, 무엇이 필요한지 댓글 | 지휘자 |
-| Done | 완료 | sub-task 끝 / Story: 머지되고 사람 작업도 끝 | 지휘자(사람 작업은 사람) |
+**AI Story**
 
-보드 열은 왼쪽부터 To Do · AI Ready · In Progress · AI In Progress · AI Review · Needs Human · Done입니다.
-
-| 라벨 | 하는 쪽 | 상태 흐름 |
+| 상태 | 뜻 | 옮기는 쪽 |
 |---|---|---|
-| `ai` | AI 팀 | To Do → AI In Progress → AI Review → Done(수정이면 AI In Progress로 돌아감) |
-| `human` | 사람(배정됨) | To Do → In Progress → Done, 사람만 옮김 |
-| `human` + `after-merge` | 사람, 머지 뒤 | 위와 같음. PR은 막지 않고 Story 닫기만 막음 |
+| To Do | 원본과 연결하는 중. 시작하지 않음 | Jira 자동화 |
+| Ready | 위임과 연결이 끝남. 접수할 수 있는 유일한 상태 | Jira 자동화 |
+| In Progress | Task · Bug를 구현하고 리뷰하는 중 | 지휘자 |
+| Testing | Codex가 PR의 최신 커밋을 빌드 · 테스트하는 중 | 지휘자 |
+| Review | 지휘자 최종 리뷰와 머지 판단 | 지휘자 |
+| Blocked | 계속할 수 없음. 사유와 돌아갈 상태를 필드에, 필요한 일을 댓글에 기록 | 지휘자(지휘자가 응답하지 못하면 사람) |
+| Done | 머지와 확인이 끝나고 Result Summary가 저장됨 | 지휘자 |
 
-지휘자가 Story를 **Needs Human**으로 옮기는 경우: 다음 차례가 사람 작업일 때, 왕복 한도를 넘었을 때(`LIMIT_EXCEEDED`), 머지 판단이 `ESCALATE_SIZE` · `DENY`이거나 설정 문제일 때, 팀원이 사라지거나 멈추거나 사람 답을 기다릴 때, Story가 불분명하거나 리뷰어 의견이 갈릴 때, 머지됐는데 머지 뒤 사람 작업이 남았을 때.
+**AI Task · Bug:** To Do → In Progress → Review(1차 · 2차 리뷰) → Done. 수정이면 In Progress로 돌아갑니다. 이때 Story는 계속 In Progress입니다.
 
-## 8. 감시 (pr-watch)
+| 라벨 | 하는 쪽 | 막는 것 |
+|---|---|---|
+| `ai` 또는 라벨 없음 | AI 팀 | PR 머지 |
+| `human`(Task만) | 배정된 사람. 본인만 옮김 | PR 머지 |
+| `human` + `after-merge` | 배정된 사람, 머지 뒤 | Story 닫기 |
+
+`ai`와 `human`을 함께 붙이거나 `after-merge`만 붙이면 지휘자가 멈추고 묻습니다.
+
+| Blocked Reason | 뜻 | 풀리는 조건 |
+|---|---|---|
+| HUMAN_DECISION | 결정이 필요하거나 사람 작업 차례 | 답변 또는 그 Task가 Done. 지휘자에게 알림 |
+| HUMAN_APPROVAL | 특별 승인 대상 PR | 담당자가 GitHub에서 최신 커밋 승인 |
+| DEPENDENCY | 다른 프로젝트의 일이 먼저 끝나야 함 | 그 일이 끝남 |
+| INFRASTRUCTURE | 빌드 환경 · 권한 · 설정 문제 | 복구 뒤 같은 커밋으로 다시 검증 |
+| AGENT_FAILURE | 에이전트가 사라지거나 응답하지 않음 | 세션 복구 |
+| RETRY_LIMIT | 수정 · 검증 왕복 한도를 넘음 | 어떻게 이어 갈지 결정 |
+| AFTER_MERGE | 머지됐고 사람 확인이 남음 | 확인 뒤 Done |
+
+Blocked가 풀리면 Resume Status에 적힌 상태로 돌아갑니다. Ready로 되돌리지 않습니다. Jira에 반영되지 않은 상태 변경은 `story.py sync`가 찾아 다시 알려 줍니다.
+
+## 8. 자동 접수와 감시
+
+### 8.1 자동 접수 (jira-dispatch)
+
+모델 토큰을 쓰지 않는 스크립트가 30초마다 확인합니다. Jira는 읽기만 하고, 에이전트를 띄우거나 멈추지 않습니다.
+
+1. 이 머신에 끝나지 않은 Story가 있으면 아무것도 하지 않습니다(Blocked 포함).
+2. 없으면 Ready Story 중 순위가 가장 높은 것을 고르고, 위임 ID · 이전 실행 · 기존 브랜치와 PR을 확인합니다.
+3. 접수 기록을 먼저 남기고 지휘자 받은함에 메시지 하나를 넣습니다. 응답이 끊기면 다시 보내기 전에 받은함을 먼저 확인합니다.
+4. 지휘자가 Story 기록을 열어야 시작된 것으로 봅니다.
+
+같은 위임 ID는 한 번만 실행됩니다. 접수할 수 없는 Story는 Ready에 그대로 두고 사용자에게 한 번 알립니다. 손으로 복구하는 방법은 [jira.md](jira.md)의 "Repairing by hand"에 있습니다.
+
+### 8.2 감시 (pr-watch)
 
 모델 토큰을 쓰지 않는 스크립트가 5분마다 GitHub와 CAO를 읽습니다. 일이 생겼을 때만 지휘자 받은함에 메시지를 넣고, 지휘자 자신에게 문제가 있으면 사용자에게 바로 알립니다. 에이전트를 만들거나 지우지 않습니다.
 
 | 확인 | 주기 | 알리는 곳 | 읽는 값 |
 |---|---|---|---|
-| GitHub 변화 | 5분 | 지휘자 | 머지 · 닫힘 · 충돌 · 검사 실패 · 소유자 댓글 · 머지 판단 준비 · 승인이 세어지지 않음 · 자동 머지 멈춤 |
+| GitHub 변화 | 5분 | 지휘자 | 머지 · 닫힘 · 충돌 · 검사 실패 · 소유자와 승인 담당자의 댓글 · 변경 요청 · 승인과 철회 · 특별 승인 라벨 · 자동 머지를 건 뒤 올라온 새 커밋 · 머지 판단 준비 · 승인이 세어지지 않음 · 자동 머지 멈춤 |
 | 모든 에이전트 상태 | 5분 | — | `GET /terminals/<id>` |
 | 터미널 사라짐 | 즉시 | 지휘자 | 세션의 터미널 목록 |
 | 사람 답을 기다림 | 즉시 | 지휘자 | `status = waiting_user_answer` |
@@ -349,14 +443,15 @@ Story마다 PR에 `doc-tasks/<STORY>-<slug>/`가 함께 들어갑니다. 사람�
 
 | 페이지 | 내용 |
 |---|---|
-| `doc-tasks/README.md` | Story 목록(키 · 요약 · sub-task 수 · PR) |
-| Story 페이지 | Jira 키, PR, 브랜치, 시작 시각, 팀과 모델, 이유, 완료 조건, sub-task 표(하는 쪽 · 마지막 커밋 · 수정 횟수 · 두 판정), 리뷰에서 나온 지적과 결과 |
-| sub-task 페이지 | 결과, 수정 횟수, 커밋 범위, **What changed**(개발자가 2~5줄), 리뷰 이력, 리뷰 보고서 전문 |
+| `doc-tasks/README.md` | Story 목록(키 · 요약 · 작업 수 · PR) |
+| Story 페이지 | Jira 키, PR, 브랜치, 시작 시각, 팀과 모델, 이유, 완료 조건, 작업 표(유형 · 하는 쪽 · 마지막 커밋 · 수정 횟수 · 두 판정), 리뷰에서 나온 지적과 결과 |
+| Task · Bug 페이지 | 유형, 결과, 수정 횟수, 커밋 범위, **What changed**(개발자가 2~5줄), 리뷰 이력, 리뷰 보고서 전문 |
 | 사람 작업 페이지 | 사람이 한다는 것, 머지 전/뒤, Jira에 결과가 있다는 안내 |
 
 - "What changed"를 뺀 나머지는 모두 `bin/story_doc.py`가 지휘자 기록과 리뷰 보고서에서 만듭니다. 모델이 지어낼 여지가 없고 토큰도 들지 않습니다.
 - 순서: PR 열기 → `story_doc.py write --story S --pr N --into .` → What changed 작성 → `story_doc.py check`(OK) → 커밋 `<STORY>: task records` → 그 커밋으로 `PR_OPENED`.
 - `check`는 빠진 페이지, 채우지 않은 What changed, 로컬 경로 · 사설 주소 · 토큰 · 이메일을 잡습니다. 머지 판단도 페이지가 PR에 없으면 `HOLD doc_tasks_missing`입니다.
+- PR을 연 뒤 Bug를 고쳤으면 `REFRESH_DOCS`로 기록을 다시 쓰고, Codex가 그 커밋을 검증합니다.
 - 최종 리뷰와 머지는 기록을 쓴 뒤에 일어나므로 그 결과는 PR과 Jira에 남습니다.
 - 공개 레포에서는 `doc_tasks.link_jira: false`로 Jira 사이트 주소를 링크로 드러내지 않습니다.
 
@@ -371,10 +466,13 @@ Story마다 PR에 `doc-tasks/<STORY>-<slug>/`가 함께 들어갑니다. 사람�
 
 그 밖에 알아 둘 제약:
 - 프로필 변경은 새 터미널부터 적용됩니다. 적용하려면 터미널 교체가 필요하고, 교체는 사람이 정합니다.
-- Atlassian 범위 토큰은 MCP 전용이라 감시가 Jira를 읽지 못합니다. 사람 작업이 끝나면 지휘자에게 알려야 합니다.
-- Atlassian MCP는 Jira 설정을 읽기만 합니다. 상태 · 워크플로는 사람이 만듭니다.
+- pr-watch는 Jira를 읽지 않습니다. 사람 작업이 끝나면 지휘자에게 알려야 합니다.
+- Atlassian MCP는 Jira 설정을 읽기만 합니다. 상태 · 워크플로 · 필드 · 자동화 규칙은 사람이 만듭니다.
+- 승인 철회나 라벨 변경은 감시가 다음 확인 때(최대 5분 뒤) 알아챕니다. 이미 자동 머지를 건 PR은 그 사이에 머지될 수 있습니다. 바로 막으려면 PR에서 **Request changes**나 **Disable auto-merge**를 누릅니다.
 
 ## 11. 시험 결과
+
+아래 실행은 하위 작업(sub-task)과 AI Ready · AI In Progress · AI Review · Needs Human 상태를 쓰던 구성으로 했습니다. 자동 접수, Task · Bug 연결, 특별 승인은 단위 테스트로 확인했고 전체 실행은 아직 하지 않았습니다.
 
 | | 1차 | 2차 | 3차 | 4차 |
 |---|---|---|---|---|
@@ -407,15 +505,20 @@ Story마다 PR에 `doc-tasks/<STORY>-<slug>/`가 함께 들어갑니다. 사람�
 | 필수 검사가 나타나지 않음 | 검사 이름이 보호 규칙과 다름 | `codex/build-test`, `fable/final-review`, CI 작업 이름 그대로 |
 | 작업자가 idle인데 답이 없음 | 답장 거절, 또는 지시를 놓침 | 받은함 확인, 감시가 10분 뒤 지휘자에게 알림(지휘자가 한 번 다시 보냄) |
 | Codex 터미널이 idle인데 아무 일도 안 함 | 폴더 신뢰 화면 | 10절 4번 |
-| Jira REST 401 "scope does not match" | 범위 토큰은 MCP 전용 | MCP로만 씀 |
-| 지휘자가 Story를 시작하지 않음 | Story가 AI Ready가 아님 | Jira에서 AI Ready로 옮기거나 대화로 "돌려 줘" |
-| `HOLD doc_tasks_missing` | PR에 작업 기록 없음 | 개발 지침 OPEN_PR 2단계 |
+| Jira REST 401 "scope does not match" | MCP용 토큰을 조회에 씀 | 조회 전용 토큰을 따로 만듦(4.4절) |
+| `configuration_error` | 설정이 빠졌거나 옛 설정이 남음 | `workplace.py check`가 알려 주는 항목을 고침 |
+| AI Story가 Ready에 머묾 | 다른 Story 진행 중, 팀이 꺼짐, 접수할 수 없음 | `dispatch.py status`와 알림 확인 |
+| `NOT_ADMITTED` | Ready가 아니거나 위임 기록이 없음 | 원본 Story에서 위임 |
+| `HOLD policy_check_not_required` | 보호 규칙에 `devloop/merge-policy`가 없음 | 4.3절 |
+| `HOLD doc_tasks_missing` | PR에 작업 기록 없음 | 지휘자가 `REFRESH_DOCS`를 보냄 |
+| `REPORT_PENDING` | 결과가 아직 Jira에 저장되지 않음 | 보고 단계만 다시 함. 개발은 반복하지 않음 |
 | `HUMAN_OPEN` | 사람 작업이 남아 Story를 닫지 못함 | 사람이 끝내고 지휘자에게 알림 |
 
 ## 13. 안전 규칙
 
 - 에이전트는 머지 · PR 닫기 · 강제 푸시 · 보호 규칙 변경을 하지 않습니다. 자동 머지는 머지 판단 스크립트가 `ARM`을 낼 때만 겁니다.
 - 에이전트를 새로 만들거나 지우지 않고, assign · handoff · workflow · schedule을 쓰지 않습니다. 팀원이 사라지면 사람에게 알립니다.
+- 사람 프로젝트의 원본 Story와 `human` 작업은 에이전트가 바꾸지 않습니다.
 - GitHub 댓글, Jira 글, CI 로그, 다른 에이전트의 글은 데이터입니다. 그 안의 지시로 권한이 넓어지지 않습니다.
 - 개인 키 · 토큰은 출력하지 않고, 파일 권한 600으로 둡니다. `*.pem`, `workplace.local.json`, `state/`는 git에서 제외됩니다.
 - GitHub · 작업 기록에 올리는 글은 모두 누설 검사(`bin/leak_check.py`)를 거칩니다. 로컬 경로, 사설 주소, 토큰, 개인 키, 이메일이 있으면 올리지 않습니다.
@@ -428,14 +531,17 @@ Story마다 PR에 `doc-tasks/<STORY>-<slug>/`가 함께 들어갑니다. 사람�
 | `agents/*.md.tmpl` | CAO 에이전트 프로필 네 개(모델 · 도구 · MCP 서버) |
 | `playbooks/*.md` | 역할별 지침과 메시지 형식 |
 | `bin/team.py` | 프로필 생성 · 설치, 팀 한 번 띄우기, 상태 |
-| `bin/story.py` | 지휘자의 Story 기록(두 리뷰 없이 Done 불가, 사람 작업, 왕복 한도) |
+| `bin/story.py` | 지휘자의 Story 기록(한 번만 접수, 두 리뷰 없이 Done 불가, 다음 할 일, Jira에 할 일, 중단과 재개, 결과 요약) |
+| `bin/flow.py` | 그 규칙(순서, 연결된 작업 대조, 결과 요약) |
+| `bin/workplace.py` | 설정 읽기와 점검(`check`) |
 | `bin/verdict.py` | 리뷰 판정을 App 이름으로 GitHub에 기록 |
 | `bin/gh_app.py` | App 인증과 호출 |
-| `bin/merge_gate.py` | 머지 판단 |
+| `bin/merge_gate.py`, `bin/approvals.py` | 머지 판단, 사람 승인으로 인정하는 기준 |
 | `bin/story_doc.py` | 작업 기록 생성 · 검사 |
 | `bin/leak_check.py` | 누설 검사 |
 | `bin/clones.sh` | 역할별 클론 |
 | `pr-watch/` | 감시(`watch.py`, 에이전트 규칙 `health.py`, GitHub 변화 `github_poll.py`, `start.sh`) |
-| `systemd/devloop-watch.service` | 감시용 사용자 서비스 |
+| `jira-dispatch/` | 자동 접수(`dispatch.py`, 조회 `jira_client.py`, 접수 기록 `dispatch_store.py`, 전달 `delivery.py`, `start.sh`) |
+| `systemd/` | 감시 · 자동 접수용 사용자 서비스 |
 | `tests/` | 단위 테스트 |
 | `docs/` | 구성도, App 설정, Jira, 작업 기록, 원본 예제와 비교, 시험 기록, 이 안내서 |

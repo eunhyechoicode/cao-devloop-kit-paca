@@ -1,0 +1,18 @@
+# jira-dispatch as a systemd user service. Set jira_dispatch.enabled to true first, then:
+#   cp systemd/devloop-dispatch.service ~/.config/systemd/user/
+#   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-dispatch.service
+#   systemctl --user daemon-reload && systemctl --user enable --now devloop-dispatch
+#   loginctl enable-linger "$USER"     # keep it running after you log out
+[Unit]
+Description=cao-devloop-kit jira-dispatch (delegated Jira Stories to the conductor)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@KIT@
+ExecStart=/usr/bin/env python3 @KIT@/jira-dispatch/dispatch.py run
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

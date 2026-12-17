@@ -1,25 +1,26 @@
 # cao-devloop-kit
 
 A Story-to-merged-pull-request loop for [CLI Agent Orchestrator (CAO)](https://github.com/awslabs/cli-agent-orchestrator):
-four fixed agents, every Jira sub-task reviewed twice, every pull request built and tested by
-Codex, a final review by the conductor, and the merge decided by code and done by GitHub.
+a person delegates a Story in Jira, four fixed agents build it, every task is reviewed twice, every
+pull request is built and tested by Codex and reviewed by the conductor, the merge is decided by
+code and done by GitHub, and the result goes back to the person's Story.
 
 It is a variant of CAO's [`examples/super-agent`](https://github.com/awslabs/cli-agent-orchestrator/tree/main/examples/super-agent).
 What is kept and what changed: [docs/compared-with-super-agent.md](docs/compared-with-super-agent.md).
 A full run on a real repository: [cao-devloop-testbed](https://github.com/jedikim/cao-devloop-testbed)
 (see [Test run](#test-run)).
 
-<p align="center"><img src="docs/architecture.svg" alt="The team with its models, GitHub, Jira and pr-watch" width="100%"></p>
+<p align="center"><img src="docs/architecture.svg" alt="The team with its models, GitHub, Jira, jira-dispatch and pr-watch" width="100%"></p>
 
 The same, as text:
 
 ```
-                    you
-                     │   one Story at a time (in the conductor's window)
+   you: delegate a Story in Jira
+                     │   jira-dispatch (no tokens, every 30 s): one Ready Story at a time
                      ▼
       ┌───────────────────────────┐
       │  conductor                │  Claude Code · Claude Fable 5.2
-      │  Jira Story → sub-tasks   │  routes every task, final PR review,
+      │  Jira Story → Tasks       │  routes every task, final PR review,
       │  final review · gate      │  merge gate (as the GitHub App)
       └───────────────────────────┘
           │ CAO send_message      ▲ wake: GitHub events · agent health
@@ -38,10 +39,10 @@ The same, as text:
 
 | Role | CLI | Model | Does | On GitHub as |
 |---|---|---|---|---|
-| conductor | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`) | writes the Jira Story and sub-tasks, routes every task, **final pull request review**, runs the merge gate | the App: review + `fable/final-review` check |
-| developer | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`) | **all code and every fix**, one sub-task at a time; opens the pull request | your account: commits, pull request |
-| task reviewer | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | **review 1** of every sub-task | the App: `devloop/review-1` status |
-| Codex reviewer | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`, reasoning high) | **review 2** of every sub-task; **pulls, builds and tests** every pull request; advice | the App: `devloop/review-2` status, `codex/build-test` check |
+| conductor | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`) | takes the delegated Jira Story, splits it into linked Tasks, routes every task, **final pull request review**, runs the merge gate, returns the result | the App: review + `fable/final-review` check |
+| developer | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`) | **all code and every fix**, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
+| task reviewer | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | **review 1** of every Task and Bug | the App: `devloop/review-1` status |
+| Codex reviewer | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`, reasoning high) | **review 2** of every Task and Bug; **pulls, builds and tests** every pull request; advice | the App: `devloop/review-2` status, `codex/build-test` check |
 
 Models are set per role in [`workplace.json`](workplace.json); CAO starts each CLI with
 `--model` and reports whether it was honored (`bin/team.py status`). The team is launched once
@@ -51,32 +52,37 @@ and then only reused: nothing in the kit creates, restarts or deletes an agent.
 
 ```mermaid
 flowchart TD
-    U([you]) -->|"Story: ... (or a Jira key)"| C1[conductor · Fable 5.2<br/>write the Jira Story<br/>and 2-5 sub-tasks]
-    C1 --> T[next sub-task]
+    U([you]) -->|"Ready → Delegated"| J[Jira rule<br/>creates and links the AI Story<br/>To Do → Ready]
+    J --> DP[jira-dispatch<br/>one Story at a time]
+    DP --> C1[conductor · Fable 5.2<br/>takes the Story<br/>2-5 linked Tasks]
+    C1 --> T[next Task or Bug]
     T --> D1[developer · Opus 5.5<br/>implement + tests<br/>commit · push]
     D1 --> R1{review 1<br/>task reviewer · Sonnet 5.5}
     R1 -- FAIL --> F1[developer fixes<br/>new commits]
     F1 --> R1
     R1 -- PASS --> R2{review 2<br/>Codex · GPT-6.3-Astra}
     R2 -- FAIL --> F1
-    R2 -- PASS --> TD[sub-task done<br/>Jira · both statuses on its commit]
-    TD -->|more sub-tasks| T
-    TD -->|all done| PR[developer opens the pull request]
+    R2 -- PASS --> TD[done<br/>Jira · both statuses on its commit]
+    TD -->|more| T
+    TD -->|all done| PR[developer opens the pull request<br/>or refreshes its task records]
     PR --> V{Codex verify<br/>pull · build · test}
-    V -- FAIL --> FP[developer fixes the PR]
-    FP --> V
+    V -- FAIL --> FP[a new Bug,<br/>linked to the Story]
+    FP --> T
     V -- PASS --> FR{final review<br/>conductor · Fable 5.2}
     FR -- REQUEST_CHANGES --> FP
     FR -- APPROVE --> G{merge_gate.py}
     G -- ARM --> AM[GitHub auto-merge<br/>squash, pinned to the head]
     G -- WAIT / HOLD --> C1
-    AM --> M([merged → Jira Done])
+    G -- "too large, or marked by an approver" --> HA[a person approves<br/>this commit on GitHub]
+    HA --> G
+    AM --> M([merged → a person's last check, if any<br/>→ Result Summary → Jira Done])
 ```
 
-A fix always goes back through review 1 *and* review 2, whichever review failed. Every round is
-counted; past the limit in `workplace.json` (`limits`) the conductor stops and asks you.
+A fix always goes back through review 1 *and* review 2, whichever review failed, and so does a fix
+made while the pull request is open. Every round is counted; past the limit in `workplace.json`
+(`limits`) the conductor stops and asks you.
 
-### One sub-task, message by message
+### One task, message by message
 
 ```mermaid
 sequenceDiagram
@@ -113,27 +119,28 @@ sequenceDiagram
     D->>G: story_doc.py write · "What changed" · commit "KAN-12: task records"
     D->>C: PR_OPENED pr=N head=…
     C->>G: review record comment (App)
-    C->>X: VERIFY pr=N head=…
+    C->>X: VERIFY pr=N head=… (Jira: Testing)
     X->>G: fetch pull/N/head · npm test · npm run build
     X->>G: check run codex/build-test (App)
-    X->>C: VERIFY pr=N PASS head=…
+    X->>C: VERIFY pr=N PASS head=… (Jira: Review)
     C->>G: review APPROVE + check run fable/final-review (App)
     C->>G: merge_gate.py --arm → gh pr merge --auto --squash --match-head-commit
     G-->>G: branch protection: CI test, codex/build-test,<br/>fable/final-review, 1 approval
     W->>G: every 5 min (read-only)
     W->>C: DEVLOOP WATCH … GITHUB merged
-    C->>C: Jira Done · story.py close
+    C->>G: result comment (App)
+    C->>C: Result Summary · Jira Done · story.py close
 ```
 
 ## pr-watch: GitHub and agent health every 5 minutes
 
-`pr-watch/watch.py` is the kit's only poll. It costs no model tokens, writes nothing to GitHub
+`pr-watch/watch.py` watches GitHub and the agents. It costs no model tokens, writes nothing to GitHub
 except alerts, and never touches an agent: it wakes the conductor, or tells you.
 
 ```mermaid
 flowchart LR
     subgraph tick[pr-watch · every 5 min]
-      GH[GitHub, as the App<br/>merged · closed · conflict<br/>check failed · your comments<br/>ready for the gate · armed but not merging]
+      GH[GitHub, as the App<br/>merged · closed · conflict<br/>check failed · people's comments<br/>a person's approval given or withdrawn<br/>ready for the gate · armed but not merging]
       H1[terminal gone<br/>at once]
       H2[waiting for a human answer<br/>at once]
       H3[idle, last request unanswered<br/>10 min]
@@ -151,7 +158,7 @@ flowchart LR
 
 | Check | Every | Reported | Read from CAO |
 |---|---|---|---|
-| GitHub changes | 5 min | to the conductor | — (GitHub API: merged, closed, conflict, failed check, your comments, ready for the gate, an approval GitHub does not count, armed and mergeable but still open after a whole interval) |
+| GitHub changes | 5 min | to the conductor | — (GitHub API: merged, closed, conflict, failed check, comments and change requests by you or an approver, an approver's approval given or withdrawn, the approval label, ready for the gate, an approval GitHub does not count, armed and mergeable but still open after a whole interval) |
 | every agent's status | 5 min | — | `GET /terminals/<id>` |
 | terminal gone | at once | to the conductor | the session's terminal list |
 | waiting for a human answer | at once | to the conductor | `status = waiting_user_answer` |
@@ -166,35 +173,48 @@ A finding is sent once, then again every 30 minutes while it lasts. Wakes are wr
 ## The merge gate
 
 `bin/merge_gate.py --story KEY` fetches everything fresh and prints one decision. `--arm` turns on
-GitHub's own auto-merge only on `ARM`; GitHub merges once its branch protection agrees. `--rearm`
+GitHub's own auto-merge only on `ARM`, and turns it off when a condition no longer holds; GitHub
+merges once its branch protection agrees. `--disarm` turns it off when the Story stops. `--rearm`
 turns it off and on again only on `STALLED`.
 
 | Decision | When |
 |---|---|
-| `ARM <head>` | open, not draft, base branch, authored by you; every sub-task done with `devloop/review-1` and `devloop/review-2` = success on its last commit; the App approved this exact head; every required check green; no conflict; ≤ `max_changed_lines` |
+| `ARM <head>` | open, not draft, base branch, authored by you; every task done with `devloop/review-1` and `devloop/review-2` = success on its last commit; nothing but the task records changed outside those reviewed commits; the work items linked in Jira are the recorded ones, and Done; the App approved this exact head; every required check green; no conflict; ≤ `max_changed_lines`, or approved by a person |
+| `WAIT_HUMAN_APPROVAL` | all of that, but more than `max_changed_lines` lines or marked `human-approval` by an approver, and no approver has approved this exact head |
 | `WAIT` | checks running or missing, approval not on this head, mergeability unknown, already armed |
-| `HOLD` | a task review missing, a check failed, changes requested, your own comment after the last commit not yet acknowledged, a conflict, the App's approval not counted by GitHub, the Story's task records missing |
+| `HOLD` | a task review missing, a check failed, code that no task review covers, auto-merge switched off by a person, a linked Jira item new, open or unreadable, the Story blocked, changes requested, a comment by you or an approver not yet acknowledged, a conflict, the App's approval not counted by GitHub, the Story's task records missing |
 | `STALLED <head>` | armed, every condition holds and GitHub reports it mergeable, yet it is still open: auto-merge is re-checked only on new events, so a change outside the pull request (such as an App permission) leaves it waiting |
-| `ESCALATE_SIZE` | otherwise ready, but too large to merge without you |
+| `ESCALATE_SIZE` | otherwise ready, but too large, and no approver is named in `merge_policy.approvers` |
 | `DENY` | paused, not yours, draft, wrong base, closed |
 
-## Jira: people and agents on one board
+## Jira: delegate, and get the result back
 
-The Jira project has statuses for the loop: **AI Ready** (a person approved the Story for the AI
-team, the only place the conductor starts from), **AI In Progress**, **AI Review**, **Needs
-Human** (the loop waits for a person, with a comment saying what for), next to the usual To Do,
-In Progress and Done. Each sub-task is labelled `ai` or `human`; a person's sub-task (an
-account, a decision, a check on a real device; `after-merge` when it can only happen after the
-merge) is never moved or done by an agent, and the loop waits for it. Details and project setup:
-[docs/jira.md](docs/jira.md).
+People plan in their own Jira project. Moving a Story there to **Delegated** makes a Jira rule create
+its counterpart in the AI project; `jira-dispatch` hands that one to the conductor when the team is
+free. The AI Story then shows where the work is:
+
+| Ready | In Progress | Testing | Review | Blocked | Done |
+|---|---|---|---|---|---|
+| waits for the team | tasks built and reviewed | Codex builds and tests the pull request | final review, merge gate | a reason, and the status to go on from | merged, checked, result saved |
+
+- The work items are standard Tasks and Bugs linked to the Story. One you link yourself joins the
+  running Story.
+- A Task labelled `human` (an account, a decision, a check on a real device; `after-merge` when it
+  can only happen after the merge) is yours: no agent moves or does it, and the loop waits for it.
+- One delegation runs once, and one Story at a time; a blocked Story keeps its place.
+- At the end the Result Summary (pull request, verified commit, tests) is saved before the Story is
+  Done, and Jira copies both to your Story.
+
+Setup, fields, the read-only token, turning it on step by step, and repairs: [docs/jira.md](docs/jira.md).
+A single Jira project without delegation works too.
 
 ## Task records
 
 Every Story's pull request also adds `doc-tasks/<STORY>-<slug>/` to the repository: a Story page
-(Jira key, pull request, why, acceptance criteria, sub-tasks, everything the reviews found) and
-one page per sub-task (what changed, each review round, the full review reports). A script
+(Jira key, pull request, why, acceptance criteria, work items, everything the reviews found) and
+one page per Task or Bug (what changed, each review round, the full review reports). A script
 writes every fact from the conductor's records; the developer writes only a few lines of "What
-changed" per sub-task. The pages are reviewed and merged with the code, and are plain Markdown,
+changed" per task. The pages are reviewed and merged with the code, and are plain Markdown,
 ready to read on GitHub or move to Confluence. The merge gate holds until they are there.
 Details: [docs/doc-tasks.md](docs/doc-tasks.md).
 
@@ -208,6 +228,7 @@ setup in [docs/jira.md](docs/jira.md)).
 ```sh
 git clone https://github.com/jedikim/cao-devloop-kit && cd cao-devloop-kit
 cp workplace.local.example.json workplace.local.json      # your repo, App, CAO, Jira, clone paths
+python3 bin/workplace.py check                            # the settings agree with each other
 python3 -m unittest discover -s tests                     # unit tests, no network
 python3 bin/gh_app.py whoami                              # the App can act on the repository
 bin/clones.sh                                             # one clone per working agent
@@ -215,35 +236,41 @@ python3 bin/team.py install                               # render agents/*.md.t
 python3 bin/team.py up                                    # launch the four agents once
 python3 bin/team.py status                                # status and model of each
 pr-watch/start.sh                                         # or systemd/devloop-watch.service
+python3 jira-dispatch/dispatch.py check                   # the Jira project has what the kit needs
+python3 jira-dispatch/dispatch.py once --dry-run          # what it would take; sends nothing
 ```
 
-Then open the conductor's window (`tmux attach -t cao-devloop`, window 0, or the CAO web UI) and
-give it one Story:
+Start the first Stories by hand: open the conductor's window (`tmux attach -t cao-devloop`, window 0,
+or the CAO web UI) and give it the key of a Story in Ready:
 
 ```
-New Story, please run it through the whole devloop. Write the Story in Jira yourself
-(project KAN) ... Story: "..." Why: ... Acceptance: (1) ... (2) ... Only this one Story.
+Run APPAI-12 through the whole devloop. Only this one Story.
 Tell me here when it is merged, or as soon as you need me.
 ```
 
-Run one Story at a time and watch the first few end to end before you leave it alone.
+When a few have gone through end to end, set `jira_dispatch.enabled` to `true` and start
+`jira-dispatch/start.sh` (or `systemd/devloop-dispatch.service`). From then on delegating in Jira is
+enough.
 
 ## Files
 
 | Path | What |
 |---|---|
-| `workplace.json` / `workplace.local.json` | every setting: repository, models per role, checks, limits, pr-watch thresholds |
+| `workplace.json` / `workplace.local.json` | every setting: repository, models per role, Jira statuses and fields, checks, limits, who may approve |
 | `agents/*.md.tmpl` | the four CAO agent profiles (model, tools, MCP servers) |
 | `playbooks/*.md` | what each agent does, with exact message formats |
 | `bin/team.py` | render, install, launch once, status |
-| `bin/story.py` | the conductor's record of each Story; refuses "done" without both reviews on the head |
+| `bin/story.py` | the conductor's record of each Story: takes it once, refuses "done" without both reviews on the head, says what is next and what is due in Jira, stops and resumes, writes the result |
+| `bin/flow.py` | the rules behind it: the order of steps, linked work items, the Result Summary |
+| `bin/workplace.py` | reads the settings; `check` finds contradictions and leftovers of older versions |
 | `bin/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |
 | `bin/gh_app.py` | GitHub App auth and calls (statuses, checks, reviews, comments, issues) |
-| `bin/merge_gate.py` | the merge decision |
+| `bin/merge_gate.py` | the merge decision; `bin/approvals.py` holds what counts as a person's approval |
 | `bin/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
 | `bin/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
-| `pr-watch/` | the poll: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
-| `tests/` | unit tests for the gate, the health rules, the GitHub diff, the story state and the leak check |
+| `jira-dispatch/` | hands delegated Stories to the conductor: `dispatch.py`, `jira_client.py` (read-only), `dispatch_store.py` (each delegation once), `delivery.py` (CAO message) |
+| `pr-watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
+| `tests/` | unit tests for every rule, with stand-ins for Jira, CAO and GitHub |
 | `docs/` | the architecture drawing, GitHub App setup, the Jira workflow, task records, the comparison with the super-agent example, the test runs, a full guide in Korean ([guide-ko.md](docs/guide-ko.md)) |
 
 ## Rules every agent follows
@@ -255,6 +282,10 @@ Run one Story at a time and watch the first few end to end before you leave it a
 - No agent is ever created, restarted or deleted by the kit. A missing agent is reported.
 
 ## Test run
+
+These runs used the kit's first version, with Jira sub-tasks and a Story handed over in chat.
+jira-dispatch, linked Tasks and Bugs, and a person's approval are covered by unit tests, not yet by
+a full run.
 
 Four Stories ran end to end on the public
 [test repository](https://github.com/jedikim/cao-devloop-testbed). The conductor wrote each into

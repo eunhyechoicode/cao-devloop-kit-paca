@@ -3,8 +3,10 @@
 
   verdict.py task  --stage review1|review2 --story KEY --task KEY --head SHA --verdict PASS|FAIL --report FILE
       -> commit status devloop/review-1 or devloop/review-2 on the task's last commit
-  verdict.py pr    --story KEY --pr N --head SHA --verdict PASS|FAIL --report FILE
-      -> check run codex/build-test on the pull request head (Codex reviewer)
+  verdict.py pr    --story KEY --pr N --head SHA --verdict PASS|FAIL|ENV_FAIL --report FILE
+      -> check run codex/build-test on the pull request head (Codex reviewer). ENV_FAIL means the
+         machine could not build or test (no disk, no network, a missing tool) and says nothing
+         about the code: the report is kept and no check is posted
   verdict.py final --story KEY --pr N --head SHA --verdict APPROVE|REQUEST_CHANGES --report FILE
       -> pull request review by the App + check run fable/final-review (conductor)
 
@@ -79,7 +81,7 @@ def main():
         if p is not t:
             p.add_argument('--pr', required=True, type=int)
     t.add_argument('--verdict', required=True, choices=['PASS', 'FAIL'])
-    sub.choices['pr'].add_argument('--verdict', required=True, choices=['PASS', 'FAIL'])
+    sub.choices['pr'].add_argument('--verdict', required=True, choices=['PASS', 'FAIL', 'ENV_FAIL'])
     sub.choices['final'].add_argument('--verdict', required=True, choices=['APPROVE', 'REQUEST_CHANGES'])
     args = ap.parse_args()
     cfg = load()
@@ -106,6 +108,9 @@ def main():
     if args.cmd == 'pr':
         path, _ = keep_report(cfg, args.story, f'pr{args.pr}-verify-{head[:8]}-{stamp}.md', args.report)
         label = cfg['team']['codex_reviewer']['label']
+        if args.verdict == 'ENV_FAIL':
+            print(f'VERIFY pr={args.pr} ENV_FAIL head={head} report={path}')
+            return
         print(gh_app('check', '--sha', head, '--name', checks['codex'],
                      '--conclusion', 'success' if args.verdict == 'PASS' else 'failure',
                      '--title', f'{args.verdict}: build and tests by {label}', '--summary-file', path))

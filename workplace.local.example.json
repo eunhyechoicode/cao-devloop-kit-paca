@@ -11,9 +11,21 @@
   },
   "jira": {
     "site": "your-site.atlassian.net",
-    "project": "KAN",
-    "headers_helper": "~/.local/bin/atlassian-auth-header"
+    "project": "APPAI",
+    "headers_helper": "~/.local/bin/atlassian-auth-header",
+    "rest": {
+      "cloud_id": "00000000-0000-0000-0000-000000000000",
+      "headers_helper": "~/.local/bin/jira-read-header"
+    },
+    "fields": {
+      "delegation_id": "customfield_10001",
+      "blocked_reason": "customfield_10002",
+      "resume_status": "customfield_10003",
+      "result_summary": "customfield_10004"
+    }
   },
+  "jira_dispatch": { "enabled": false },
+  "merge_policy": { "approvers": ["a-colleague"] },
   "clones": {
     "developer": "~/work/devloop/developer",
     "task_reviewer": "~/work/devloop/task-reviewer",

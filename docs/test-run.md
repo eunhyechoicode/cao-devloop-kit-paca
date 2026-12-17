@@ -5,6 +5,9 @@ Every run uses the public test repository
 points wallet with CI (`test`), and Jira project `KAN`. The Story was given to the conductor by
 hand, one at a time, as plain text; the conductor wrote it into Jira itself.
 
+The runs below used Jira sub-tasks and the statuses AI Ready, AI In Progress, AI Review and Needs
+Human. [jira.md](jira.md) describes what replaced them.
+
 | | Run 1 | Run 2 | Run 3 | Run 4 |
 |---|---|---|---|---|
 | Story | KAN-31 Points charge, spend and history | KAN-35 Refund a spend and show a points summary | KAN-38 Export the ledger as CSV | CDL-1 Limit how many points one spend can use |

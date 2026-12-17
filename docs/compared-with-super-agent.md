@@ -10,9 +10,9 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 
 | | super-agent | cao-devloop-kit |
 |---|---|---|
-| Work unit | issues and **your already-open pull requests** | a **Jira Story** taken from idea to merged pull request |
-| Review | a pre-push reviewer before each push; human review on GitHub | **every Jira sub-task reviewed twice** (Claude, then Codex), then the pull request built and tested by Codex, then a final review by the conductor |
-| Merge approval | a human reviewer's `APPROVED` (`reviewDecision`) | the kit's **GitHub App** approves as the final reviewer; branch protection requires it |
+| Work unit | issues and **your already-open pull requests** | a **delegated Jira Story** taken to a merged pull request, its result returned to the person |
+| Review | a pre-push reviewer before each push; human review on GitHub | **every Jira Task and Bug reviewed twice** (Claude, then Codex), then the pull request built and tested by Codex, then a final review by the conductor |
+| Merge approval | a human reviewer's `APPROVED` (`reviewDecision`) | the kit's **GitHub App** approves as the final reviewer; branch protection requires it. A person approves only the exceptions: very large changes, and pull requests an approver marked |
 | Identities | your account | your account (author) + a GitHub App (reviewer) — no second user account |
 
 ## Team
@@ -29,6 +29,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 | | super-agent | cao-devloop-kit |
 |---|---|---|
 | Poll | `pr-watch/tick_supervisor.sh` → `tick_loop.sh` (`poll.py`, `wake_rules.py`, `digest_store.py`), default every 30 min, run by the conductor | `pr-watch/watch.py`, every **5 min**, run as its own process (tmux or systemd), reads GitHub as the App |
+| New work | found on GitHub by the same poll | `jira-dispatch/dispatch.py`, every 30 s, its own process: one Ready Story at a time, only while the team is free |
 | Output | WAKE / DIGEST / QUIET to the shepherd's inbox, write-ahead pending file | one wake message to the conductor's inbox, write-ahead pending file; repeated findings are sent once, then every 30 min while they last |
 | Stalled agents | checked **by an agent when it is awake** (conductor playbook §6, shepherd playbook §7): `error` or gone, a prompt waiting for the user, idle 10 min without a callback, processing 45 min with an unchanged output tail | checked **by pr-watch every tick**, so it works while every agent sleeps: gone and waiting-for-user at once, idle 10 min without answering the conductor's last request, processing 15 min with no output change (`output_generation`), conductor idle 10 min after a message it did not act on |
 | Conductor in trouble | the operator notices | pr-watch **alerts you directly** (an issue by the App that @-mentions you, plus an optional webhook or command), never the conductor itself |
@@ -38,12 +39,12 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 
 | super-agent `bin/automerge_gate.py` | cao-devloop-kit `bin/merge_gate.py` |
 |---|---|
-| `ARM`, `UPDATE_BRANCH`, `WAIT`, `HOLD_FINDINGS`, `ESCALATE_SIZE`, `DENY` | `ARM`, `WAIT`, `HOLD`, `ESCALATE_SIZE`, `DENY` (no `UPDATE_BRANCH`: the base protection is not strict, and a real conflict is a `HOLD` the developer fixes with a merge commit) |
+| `ARM`, `UPDATE_BRANCH`, `WAIT`, `HOLD_FINDINGS`, `ESCALATE_SIZE`, `DENY` | `ARM`, `WAIT`, `WAIT_HUMAN_APPROVAL`, `HOLD`, `STALLED`, `ESCALATE_SIZE`, `DENY` (no `UPDATE_BRANCH`: the base protection is not strict, and a real conflict is a `HOLD` the developer fixes with a merge commit) |
 | own pull request, base, open, not draft, size ≤ 1500 lines, not in `never_prs` | the same scope checks; `paused` and `mode: observe` in `workplace.json` |
 | `reviewDecision == APPROVED` | the **App's** latest review is `APPROVED` **on the current head**; no `CHANGES_REQUESTED` on it |
 | all checks green, every required check present | the same, required checks read from branch protection |
-| no findings in reviews or comments by others since the last commit | **owner** comments after the last commit hold the merge until the conductor records it read them; bot comments do not |
-| — | **every task of the Story is done and its last commit carries both review statuses** (`devloop/review-1`, `devloop/review-2`) as success |
+| no findings in reviews or comments by others since the last commit | comments by the **owner or an approver** after the last commit hold the merge until the conductor records it read them; bot comments do not |
+| — | **every task of the Story is done and its last commit carries both review statuses** (`devloop/review-1`, `devloop/review-2`) as success; **nothing but the task records changed after the last reviewed commit**; the work items linked in Jira are the recorded ones |
 | `gh pr merge --auto --squash --match-head-commit` | the same |
 
 ## Left out, on purpose

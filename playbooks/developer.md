@@ -8,9 +8,13 @@ Find the conductor's terminal id in `KIT/state/team.json` (role `conductor`), or
 `[Message from terminal ...]` line of its message. Reply with `send_message`; the first line of
 every reply is exactly one of the lines below, with full 40-character SHAs.
 
+A message with the line `RESEND` above its first line repeats a request. If you have answered it
+already, send the same answer again; otherwise do it once.
+
 ## TASK
 
-`TASK <TASK> story=<STORY> branch=<BRANCH>`
+`TASK <TASK> story=<STORY> branch=<BRANCH>`. `<TASK>` is a Jira Task, or a Bug found while the pull
+request was open: the same steps, on the same branch; its message names the report to read.
 
 1. Get the branch:
    ```
@@ -21,6 +25,9 @@ every reply is exactly one of the lines below, with full 40-character SHAs.
    BASE=$(git rev-parse HEAD)
    ```
    (If `origin/<BRANCH>` exists but you have no local branch: `git switch -c <BRANCH> origin/<BRANCH>`.)
+   When the message says `review base=<SHA>`, BASE is that commit: code since then was never
+   reviewed. Read `git diff <SHA>..HEAD`, correct what is wrong, and reply even when nothing had to
+   change.
 2. Implement only this task. Add or change tests so each acceptance point is covered and would
    fail without your change.
 3. Run the project checks from `AGENTS.md` (here: `npm test` and `npm run build`). Both must pass.
@@ -57,7 +64,7 @@ FIXED <TASK> head=<new HEAD>
    gh pr create --base <base_branch> --head <BRANCH> --title "<title from the conductor>" --body-file <file>
    ```
 
-   The body: one paragraph on what the Story delivers, then a list of the sub-tasks with their
+   The body: one paragraph on what the Story delivers, then a list of the tasks with their
    keys and commits, then how it was tested.
 
 2. Add the Story's task records (skip only if `doc_tasks.enabled` is false in the kit's
@@ -67,9 +74,9 @@ FIXED <TASK> head=<new HEAD>
    python3 KIT/bin/story_doc.py write --story <STORY> --pr <N> --into .
    ```
 
-   It creates `doc-tasks/<STORY>-<slug>/` (the Story page and one page per sub-task) and refreshes
-   `doc-tasks/README.md`. In each sub-task page, replace the placeholder line between
-   `<!-- what-changed:start -->` and `<!-- what-changed:end -->` with 2-5 lines: what the sub-task
+   It creates `doc-tasks/<STORY>-<slug>/` (the Story page and one page per task) and refreshes
+   `doc-tasks/README.md`. In each task page, replace the placeholder line between
+   `<!-- what-changed:start -->` and `<!-- what-changed:end -->` with 2-5 lines: what the task
    changed and why, the files it touched, and anything a later reader must know (a limit, a
    decision a reviewer asked for). Facts from the code only. Do not edit anything outside the
    markers, and do not touch other Stories' folders.
@@ -81,23 +88,32 @@ FIXED <TASK> head=<new HEAD>
    git push
    ```
 
-   This is the one commit that starts with the Story key instead of a sub-task key. `HIT ...` from
+   This is the one commit that starts with the Story key instead of a task key. `HIT ...` from
    `write` or `check` means a report would publish a local path, address or token: stop and reply
    `BLOCKED pr=<N> task records leak <what>`.
 
 3. Reply `PR_OPENED pr=<N> head=<HEAD>`, with the head **after** the task records commit.
 
-## FIX_PR
+## REFRESH_DOCS
 
-`FIX_PR pr=<N> from=verify|final head=<SHA> report=<PATH>`
+`REFRESH_DOCS pr=<N> story=<STORY>`, sometimes with pages that are missing or wrong.
 
-As FIX, on the pull request branch. If the conductor asks you to bring in the base branch, use
-`git fetch origin && git merge origin/<base_branch>` (a merge commit; never rebase), resolve,
-test, push. Before pushing, run `story_doc.py write --story <STORY> --pr <N> --into .` again: it
-keeps your "What changed" text and adds what was recorded since. Correct that text if the fix
-changes what a sub-task did, run `check`, and commit the pages with the fix. If the conductor
-reports `doc_tasks_missing`, do OPEN_PR step 2. Reply `PR_FIXED pr=<N> head=<new HEAD>` and one
-line per finding.
+Write the task records again, on the pull request branch, so they cover every task and Bug done
+since. Change nothing but `doc-tasks/`: the merge gate holds when any other file changed after the
+last review.
+
+```
+python3 KIT/bin/story_doc.py write --story <STORY> --pr <N> --into .
+```
+
+It keeps your earlier "What changed" text and adds what was recorded since. Fill in the new pages,
+correct an earlier text if a later fix changed what that task did, run `check`, commit
+`<STORY>: task records`, push, and reply `DOCS_REFRESHED pr=<N> head=<new HEAD>`.
+
+## A conflict with the base branch
+
+It comes as a Bug. Use `git fetch origin && git merge origin/<base_branch>` (a merge commit; never
+rebase), resolve, test, push, and reply `DONE` as usual.
 
 ## BLOCKED
 
@@ -112,6 +128,6 @@ idle without replying to the agent that asked (`[CAO auto-forward]`).
 
 ## Never
 
-Review your own work, message the reviewers, merge, close or approve a pull request, comment on
-GitHub, push to the base branch, force-push, rewrite pushed history, commit secrets or `.env`
-files, or change CI and repository settings.
+Commit code together with the task records, review your own work, message the reviewers, merge,
+close or approve a pull request, comment on GitHub, push to the base branch, force-push, rewrite
+pushed history, commit secrets or `.env` files, or change CI and repository settings.

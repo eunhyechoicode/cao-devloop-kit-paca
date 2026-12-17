@@ -3,6 +3,8 @@
 
   workplace.py show                      print the merged, non-secret values
   workplace.py get <dotted.key>          print one value (JSON for objects)
+  workplace.py check                     report settings that are wrong, unfinished or from an
+                                         older kit; exit 1 on any ERROR
   workplace.py render <tmpl> <out> --role <role>
                                          fill a {{TOKEN}} profile template for one team role
 
@@ -64,7 +66,8 @@ def load(kit=None):
             cfg = _merge(cfg, json.load(fh))
     cfg.pop('_about', None)
     cfg['kit'] = kit
-    for path in ('github_app.private_key_path', 'cao.token_env_file', 'jira.headers_helper'):
+    for path in ('github_app.private_key_path', 'cao.token_env_file', 'jira.headers_helper',
+                 'jira.rest.headers_helper'):
         parent, _, leaf = path.rpartition('.')
         node = dotted(cfg, parent)
         if isinstance(node, dict) and node.get(leaf):
@@ -147,6 +150,104 @@ def render(cfg, template_path, role):
     return re.sub(r'\n{3,}', '\n\n', out)
 
 
+# Settings of an older kit -> what replaces them. A leftover one is reported, never guessed at.
+RENAMED = {
+    'jira.require_ai_ready': 'jira.require_ready',
+    'jira.statuses.ai_ready': 'jira.statuses.ready',
+    'jira.statuses.ai_in_progress': 'jira.statuses.in_progress',
+    'jira.statuses.ai_review': 'jira.statuses.review',
+    'jira.statuses.needs_human': 'jira.statuses.blocked',
+}
+STATUS_KEYS = ('todo', 'ready', 'in_progress', 'testing', 'review', 'blocked', 'done')
+FIELD_KEYS = ('delegation_id', 'blocked_reason', 'resume_status', 'result_summary')
+
+
+def jira_on(cfg):
+    return bool((cfg.get('jira') or {}).get('enabled'))
+
+
+def rest_ready(cfg):
+    """True when the kit's scripts can read Jira themselves (see docs/jira.md, "The read token")."""
+    return jira_on(cfg) and bool(dotted(cfg, 'jira.rest.headers_helper'))
+
+
+def problems(cfg):
+    """(errors, warnings): settings that would make the loop do the wrong thing, and settings
+    that are merely unfinished. Pure; nothing is read from Jira or GitHub."""
+    errors, warnings = [], []
+    policy = cfg.get('merge_policy') or {}
+    approvers = policy.get('approvers') or []
+    if policy.get('default', 'auto') != 'auto':
+        errors.append("merge_policy.default: only 'auto' exists")
+    if policy.get('require_current_head', True) is not True:
+        errors.append('merge_policy.require_current_head: must stay true; an approval counts only '
+                      'for the commit it was given on')
+    bot = (dotted(cfg, 'github_app.bot_login') or '').lower()
+    for login in approvers:
+        if login.lower() == (cfg.get('owner_login') or '').lower():
+            errors.append(f'merge_policy.approvers: {login} is owner_login, the pull request author; '
+                          'GitHub does not let an author approve')
+        elif login.lower() == bot or login.endswith('[bot]'):
+            errors.append(f'merge_policy.approvers: {login} is a bot, not a person')
+    if not approvers:
+        warnings.append('merge_policy.approvers is empty: a pull request over max_changed_lines stops '
+                        'with ESCALATE_SIZE, and nobody can release it')
+
+    if jira_on(cfg):
+        jira = cfg['jira']
+        for old, new in RENAMED.items():
+            if dotted(cfg, old) is not None:
+                errors.append(f'{old} is from an older kit: use {new}')
+        statuses = jira.get('statuses') or {}
+        for key in STATUS_KEYS:
+            if not statuses.get(key):
+                errors.append(f'jira.statuses.{key} is missing')
+        names = [str(statuses[k]).strip().lower() for k in STATUS_KEYS if statuses.get(k)]
+        for name in sorted({n for n in names if names.count(n) > 1}):
+            errors.append(f'jira.statuses: two statuses share the name {name!r}')
+        types = [str(jira.get(k) or '').strip() for k in ('story_type', 'task_type', 'bug_type')]
+        if not all(types) or len({t.lower() for t in types}) < 3:
+            errors.append('jira.story_type, task_type and bug_type must be three different work types')
+        if any(t.lower().replace('-', '') == 'subtask' for t in types):
+            errors.append('jira.task_type: sub-tasks are not used; tasks are standard Task and Bug '
+                          'items linked to the Story')
+        if not jira.get('link_type'):
+            errors.append('jira.link_type is missing')
+        if not re.fullmatch(r'[A-Z][A-Z0-9_]+', str(jira.get('project') or '')):
+            errors.append(f"jira.project: {jira.get('project')!r} is not a project key")
+        fields = jira.get('fields') or {}
+        for key in FIELD_KEYS:
+            value = fields.get(key)
+            if value and not re.fullmatch(r'customfield_\d+', value):
+                errors.append(f'jira.fields.{key}: {value!r} is not a field id (customfield_NNNNN)')
+            elif not value and key == 'delegation_id' and jira.get('require_delegation'):
+                errors.append('jira.fields.delegation_id is missing, and jira.require_delegation is true')
+            elif not value and key != 'delegation_id':
+                warnings.append(f'jira.fields.{key} is empty: the conductor has to look the field up by name')
+        if not rest_ready(cfg):
+            warnings.append('jira.rest.headers_helper is empty: the conductor hands the linked work '
+                            'items to story.py sync from a file')
+
+    dispatch = cfg.get('jira_dispatch') or {}
+    if dispatch.get('max_active_stories', 1) != 1:
+        errors.append('jira_dispatch.max_active_stories: one team runs one Story at a time')
+    if dispatch.get('enabled'):
+        if not rest_ready(cfg):
+            errors.append('jira_dispatch.enabled needs jira.enabled and jira.rest.headers_helper')
+        if not (cfg.get('jira') or {}).get('require_ready', True):
+            errors.append('jira_dispatch.enabled needs jira.require_ready true')
+        if int(dispatch.get('interval_seconds') or 0) < 10:
+            errors.append('jira_dispatch.interval_seconds: at least 10')
+    return errors, warnings
+
+
+def require_valid(cfg):
+    """Stop before any work starts on settings that contradict each other."""
+    errors, _ = problems(cfg)
+    if errors:
+        sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
+
+
 SECRET_KEYS = ('token', 'key', 'secret', 'password')
 
 
@@ -162,6 +263,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('show')
+    sub.add_parser('check')
     g = sub.add_parser('get')
     g.add_argument('key')
     r = sub.add_parser('render')
@@ -172,6 +274,14 @@ def main():
     cfg = load()
     if args.cmd == 'show':
         print(json.dumps(public_view(cfg), indent=2, ensure_ascii=False))
+    elif args.cmd == 'check':
+        errors, warnings = problems(cfg)
+        for line in errors:
+            print(f'ERROR {line}')
+        for line in warnings:
+            print(f'WARN {line}')
+        print(f'{"INVALID" if errors else "OK"} errors={len(errors)} warnings={len(warnings)}')
+        sys.exit(1 if errors else 0)
     elif args.cmd == 'get':
         value = dotted(cfg, args.key)
         if value is None:

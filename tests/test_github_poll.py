@@ -3,6 +3,7 @@ import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'bin'))
 sys.path.insert(0, os.path.join(ROOT, 'pr-watch'))
 from github_poll import diff  # noqa: E402
 
@@ -54,6 +55,35 @@ class DiffTest(unittest.TestCase):
         self.assertEqual(diff(cur, again), [])
         self.assertEqual(kinds(diff(None, snap(checks=green, approved_on_head=True))), ['ready_for_gate'])
 
+    def test_ready_again_on_the_same_head_wakes_again(self):
+        green = {c: 'success' for c in REQ}
+        first = snap(checks=green, approved_on_head=True)
+        diff(None, first)
+        rerun = snap(checks=dict(green, test='pending'), approved_on_head=True)
+        self.assertEqual(diff(first, rerun), [])
+        self.assertEqual(kinds(diff(rerun, snap(checks=green, approved_on_head=True))), ['ready_for_gate'])
+
+    def test_a_gate_that_waits_is_woken_once_more(self):
+        green = {c: 'success' for c in REQ}
+        first = snap(checks=green, approved_on_head=True)
+        diff(None, first)
+        waits = snap(checks=green, approved_on_head=True, gate_wait='2026-12-16T10:00:00Z')
+        self.assertEqual(kinds(diff(first, waits)), ['ready_for_gate'])
+        self.assertEqual(diff(waits, snap(checks=green, approved_on_head=True, gate_wait='2026-12-16T10:00:00Z')), [])
+
+    def test_a_push_to_an_armed_pull_request_wakes_the_conductor_once(self):
+        armed = snap(auto_merge=True, mergeable_state='blocked')
+        moved = snap(auto_merge=True, mergeable_state='blocked', head=H2)
+        self.assertEqual(kinds(diff(armed, moved)), ['head_moved'])
+        self.assertEqual(diff(moved, snap(auto_merge=True, mergeable_state='blocked', head=H2)), [])
+        self.assertEqual(diff(snap(), snap(head=H2)), [])
+
+    def test_auto_merge_a_person_switched_off_wakes_the_conductor(self):
+        green = {c: 'success' for c in REQ}
+        armed = snap(checks=green, approved_on_head=True, auto_merge=True, mergeable_state='blocked')
+        diff(None, armed)
+        self.assertEqual(kinds(diff(armed, snap(checks=green, approved_on_head=True))), ['ready_for_gate'])
+
     def test_uncounted_approval_is_reported_once_and_not_ready(self):
         green = {c: 'success' for c in REQ}
         cur = snap(checks=green, approved_on_head=True, review_decision='REVIEW_REQUIRED', auto_merge=True)
@@ -78,6 +108,22 @@ class DiffTest(unittest.TestCase):
         self.assertEqual(kinds(diff(first, second)), ['armed_not_merging'])
         self.assertEqual(diff(second, snap(**stuck)), [])
         self.assertEqual(diff(first, snap(**dict(stuck, mergeable_state='blocked'))), [])
+
+    def test_a_persons_approval_label_and_change_request(self):
+        base = snap(approved_by=[], changes_requested=[], needs_approval=False)
+        got = snap(approved_by=['lead'], changes_requested=[], needs_approval=False)
+        self.assertEqual(kinds(diff(base, got)), ['human_approved'])
+        self.assertEqual(diff(got, dict(got)), [])
+        self.assertEqual(kinds(diff(got, dict(base))), ['human_approval_withdrawn'])
+        self.assertEqual(kinds(diff(base, dict(base, needs_approval=True))), ['approval_label'])
+        self.assertEqual(kinds(diff(base, dict(base, changes_requested=['review:3']))), ['human_changes_requested'])
+
+    def test_a_new_approval_wakes_the_conductor_although_the_head_was_ready_before(self):
+        green = {c: 'success' for c in REQ}
+        waiting = snap(checks=green, approved_on_head=True, review_decision='REVIEW_REQUIRED', app_counts=True)
+        self.assertEqual(kinds(diff(snap(), waiting)), ['ready_for_gate'])
+        approved = snap(checks=green, approved_on_head=True, review_decision='APPROVED', app_counts=True)
+        self.assertEqual(kinds(diff(waiting, approved)), ['human_approved'])
 
 
 if __name__ == '__main__':

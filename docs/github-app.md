@@ -9,7 +9,7 @@ The kit uses two identities instead:
 | Identity | Used by | Does |
 |---|---|---|
 | **Your account** (`gh` CLI) | developer agent, merge gate | pushes the Story branch, opens the pull request, arms auto-merge |
-| **The kit's GitHub App** (`<app-slug>[bot]`) | both reviewers, conductor, pr-watch | task review commit statuses, the `codex/build-test` and `fable/final-review` check runs, the final review (approve or request changes), the review record comment, direct alerts to you |
+| **The kit's GitHub App** (`<app-slug>[bot]`) | both reviewers, conductor, pr-watch | task review commit statuses, the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs, the final review (approve or request changes), the review record comment, direct alerts to you |
 
 Branch protection then means something: GitHub itself refuses to merge until the App has
 approved the current head and every required check is green.
@@ -20,7 +20,7 @@ Repository permissions (everything else stays *No access*):
 
 | Permission | Access | Used for | Without it |
 |---|---|---|---|
-| Checks | Read and write | the `codex/build-test` and `fable/final-review` check runs | `verdict.py pr` / `final` fail with 403 |
+| Checks | Read and write | the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs | `verdict.py pr` / `final` fail with 403 |
 | Commit statuses | Read and write | `devloop/review-1`, `devloop/review-2` on each task commit | `verdict.py task` fails with 403 |
 | Contents | **Read and write** | only so GitHub *counts* the App's approval (see below); the kit never pushes as the App | the approval shows on the pull request, but GitHub still says `REVIEW_REQUIRED` and the merge stays blocked |
 | Issues | Read and write | the review record comment, direct alerts to you | no review record, no alerts to you |
@@ -124,6 +124,49 @@ gh repo edit <owner>/<repo> --enable-auto-merge --enable-squash-merge --delete-b
   belongs to the head it judged.
 - `enforce_admins` keeps the rules on for you too: nothing reaches `main` without a pull request.
 
+## 6. Pull requests that need a person
+
+Most pull requests merge without one. Two kinds wait for a person's approval: more than
+`limits.max_changed_lines` changed lines, and any pull request an approver marks with the label
+`human-approval`. To use this:
+
+1. **Name the approvers** in `workplace.local.json`: GitHub logins of people with write access.
+   Not the account the agents use: it is the author, and GitHub does not let an author approve.
+
+   ```json
+   "merge_policy": { "approvers": ["a-colleague"] }
+   ```
+2. **Create the label** `human-approval` in the repository. Only an approver's setting or removing
+   it counts; the gate reads who did it.
+3. **Require the check** `devloop/merge-policy`, and accept it only from the App:
+
+   ```sh
+   gh api -X PATCH repos/<owner>/<repo>/branches/main/protection/required_status_checks --input - <<'JSON'
+   { "strict": false, "checks": [
+       { "context": "test" },
+       { "context": "codex/build-test", "app_id": 1234567 },
+       { "context": "fable/final-review", "app_id": 1234567 },
+       { "context": "devloop/merge-policy", "app_id": 1234567 } ] }
+   JSON
+   ```
+
+   `app_id` is the App ID from step 1. The merge gate sets this check on each head when it runs:
+   green when no exception applies or the person approved that commit, running while it waits. A
+   later commit has no such check, so GitHub cannot merge it on an earlier approval. From then on
+   every pull request needs the check, so nothing merges past the gate.
+
+The approval has to be a GitHub review (**Approve**) of the newest commit. A new commit, a
+dismissed approval or a change request makes the pull request wait again. It lifts only the
+exception: failed checks, missing reviews and conflicts still hold.
+
+Without approvers a too large pull request stops with `ESCALATE_SIZE`. With approvers but without
+the required check, such a pull request is never armed (`HOLD policy_check_not_required`).
+
+pr-watch sees a withdrawn approval or a new label at its next pass, up to five minutes later. If
+the pull request was already armed, it can merge in between. A person who wants to stop a merge at
+once uses **Request changes** or **Disable auto-merge** on the pull request. The kit does not arm
+that commit again until the user has said so.
+
 ## Troubleshooting
 
 | You see | Cause | Fix |
@@ -134,6 +177,7 @@ gh repo edit <owner>/<repo> --enable-auto-merge --enable-squash-merge --delete-b
 | approval shown, `reviewDecision` = `REVIEW_REQUIRED` | Contents is read-only | Contents → Read and write, then accept (step 3) |
 | permission changed, nothing changed | the new permissions were not accepted | step 3, item 2 |
 | approved, all checks green, armed, still open | auto-merge missed the change | `merge_gate.py --story KEY --rearm` (pr-watch asks the conductor to) |
+| `devloop/merge-policy` never appears | the merge gate has not reached `ARM` or `WAIT_HUMAN_APPROVAL` on this head | run `merge_gate.py --story KEY --arm` and read its answer |
 | a required check never appears | the check name differs from the protection context | use the exact names: `codex/build-test`, `fable/final-review`, your CI job |
 
 Check what GitHub thinks of the approval:

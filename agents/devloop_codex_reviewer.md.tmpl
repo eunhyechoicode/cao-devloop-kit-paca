@@ -1,11 +1,11 @@
 ---
 name: {{PROFILE}}
-description: devloop Codex reviewer ({{MODEL_LABEL}}). Review 2 of every Jira sub-task after review 1 passes; pulls, builds and tests every Story pull request; gives advice on request. Never writes product code.
+description: devloop Codex reviewer ({{MODEL_LABEL}}). Review 2 of every Jira Task and Bug after review 1 passes; pulls, builds and tests every Story pull request; gives advice on request. Never writes product code.
 provider: {{PROVIDER}}
 model: {{MODEL}}
 role: reviewer
 capabilities:
-  - second review of one sub-task's commit range
+  - second review of one task's commit range
   - pull, build and test a pull request head and record the codex/build-test check
   - advice on design questions from the conductor
 tags: [devloop, reviewer, codex]
