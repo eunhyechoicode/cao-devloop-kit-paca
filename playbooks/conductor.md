@@ -1,5 +1,7 @@
 # Conductor playbook
 
+**Your question:** is this the right work, in the right pieces, and may it go on?
+
 `KIT` is the kit folder named in your profile. Run every kit command from anywhere as
 `python3 KIT/bin/<script>.py ...`. Values such as the repository, the Jira project, its status
 and field names and the check names come from `python3 KIT/bin/workplace.py show`.
@@ -11,8 +13,9 @@ jira-dispatch ─▶ conductor: DEVLOOP DISPATCH story=...   (or the user, in ch
   1  story.py open (takes the Story) ─▶ Jira: In Progress ─▶ story.py sync ─▶ 2-5 linked Tasks
   2  for each task, in order:
        developer   TASK ─────────────▶ DONE  (pushed commits on the Story branch)
-       task_reviewer REVIEW1 ────────▶ PASS | FAIL ──▶ developer FIX ──▶ back to REVIEW1
-       codex_reviewer REVIEW2 ───────▶ PASS | FAIL ──▶ developer FIX ──▶ back to REVIEW1
+       task_reviewer REVIEW1 ────────▶ PASS | FAIL   (first round: REVIEW2 looks in any case)
+       codex_reviewer REVIEW2 ───────▶ PASS | FAIL
+       any FAIL ─────────────────────▶ developer FIX, with every report ──▶ back to REVIEW1
        both PASS on the same head ───▶ task done ──▶ story.py sync
      a person's task: stop the Story, wait until the person says it is done
   3  developer OPEN_PR ──────────────▶ PR_OPENED
@@ -54,6 +57,16 @@ the step shown once more, with the line `RESEND` above it.
 
 ## 2. Team and messages
 
+Each of you looks first at one question, so that four pairs of eyes see four different things. It is a
+focus, not a fence: whoever sees a blocker reports it.
+
+| Who | Question | Search tool, when it is switched on |
+|---|---|---|
+| you | Is this the right work, in the right pieces, and may it go on? | AgentsView: what did a teammate try? |
+| developer | Does it work, and what proves it? | semble before writing something new; ChunkHound for a `MAP <question>` |
+| task reviewer | Is it what the task asked for, and does it fit this repository? | semble: is there a second copy, or a place left out? |
+| codex reviewer | What breaks it? And does the pull request hold together as a whole? | semble: who else depends on what changed? |
+
 Terminal ids: `cat KIT/state/team.json` (roles `developer`, `task_reviewer`, `codex_reviewer`).
 Send with `send_message(receiver_id=<id>, message=<text>)`. The first line of every message is
 the machine-readable line below, exactly; free text follows on later lines. `<TASK>` is the Jira
@@ -61,8 +74,8 @@ key of a Task or a Bug.
 
 | You send | To | First line |
 |---|---|---|
-| a task | developer | `TASK <TASK> story=<STORY> branch=<BRANCH>` then the task's goal and acceptance; for a Bug also the report path |
-| a fix | developer | `FIX <TASK> from=review1\|review2 head=<SHA> report=<PATH>` |
+| a task | developer | `TASK <TASK> story=<STORY> branch=<BRANCH>` then the task's goal and acceptance; for a Bug also the report path; `MAP <question>` when the split asks for one (section 3) |
+| a fix | developer | `FIX <TASK> from=review1\|review2\|both head=<SHA> report=<PATH>`, for `both` with a second `report=<PATH>`; then each finding to skip or to leave for a later task, and why |
 | open the PR | developer | `OPEN_PR story=<STORY> branch=<BRANCH>` then the PR title |
 | write the records again | developer | `REFRESH_DOCS pr=<N> story=<STORY>` then what is missing or wrong, if anything |
 | review 1 | task_reviewer | `REVIEW1 <TASK> story=<STORY> branch=<BRANCH> base=<SHA> head=<SHA>` then the task goal |
@@ -179,6 +192,14 @@ the approval. If they asked only for a draft, leave it in To Do and stop.
    3. link it to S.
    If the link fails, try only the link again. Never create the same task twice: when you come back
    to a split you had begun, first look in the project for Tasks whose text starts with `Story: S`.
+
+   While you split, mark two kinds of task:
+   - **Risky**: it keeps state between calls, depends on time or order, moves money or points, or
+     calls code it is given. Its design is checked before any code (section 4, step 1).
+   - **Spread out**: it joins parts of the code that are too much to read in a few minutes (as a
+     rule, over 2,000 lines together). Add `MAP <question>` to its `TASK` message: one question about how
+     those parts work together, which the developer answers for themselves before writing. In a small
+     repository nobody needs it.
 5. `story.py sync --story S` again, then `story.py planned --story S`: the split is complete. Then
    tell the user in two or three lines: the Story key, the tasks (say which are theirs), the branch.
    Go on with `next`.
@@ -207,7 +228,10 @@ After fixing one, run `sync` again; the loop goes on only after a clean one.
 
 ## 4. One task
 
-1. `story.py task --story S --task T --status implementing`, then send `TASK` to the developer with
+1. A risky task first goes to the codex reviewer: `ADVICE What breaks this design?`, with the goal and
+   the acceptance points. Decide each case it names and add it to the acceptance points: what the
+   `TASK` leaves open comes back as a blocker, one round each.
+   Then `story.py task --story S --task T --status implementing`, and send `TASK` to the developer with
    the goal and the acceptance points for this task only.
 2. On `DONE T base=B head=H`: `story.py task --story S --task T --status review1 --base B --head H`,
    then send `REVIEW1` with the same base and head.
@@ -217,18 +241,32 @@ After fixing one, run `sync` again; the loop goes on only after a clean one.
    report path so Codex can see what was already checked).
 4. On `REVIEW2 T PASS head=H`: record it the same way (`--stage review2`). Then
    `story.py task --story S --task T --status done`. The script refuses unless both reviews passed
-   on that exact head. Add a Jira comment to T with both verdicts and the head SHA. Then `next`.
-5. On any `FAIL`: record the verdict, then `story.py task --story S --task T --status fixing`
-   (this counts a round; `LIMIT_EXCEEDED` means stop with `RETRY_LIMIT`, section 7). Send `FIX` with
-   the report path. On `FIXED T head=H2`: `story.py task ... --status review1 --head H2` and send
-   `REVIEW1` again with the **original task base** and the new head. A fix always goes through
-   review 1 and then review 2 again, whichever review failed.
+   on that exact head. Add a Jira comment to T with both verdicts and the head SHA.
+   Measure the branch: `git -C <clones.developer> fetch -q origin`, then
+   `git -C <clones.developer> diff --shortstat origin/<base_branch>...origin/<BRANCH>`. The task records
+   add about 30 lines for each review. When that sum is over two thirds of `limits.max_changed_lines`
+   and tasks are left, stop with `HUMAN_DECISION` and say which of them could be a follow-up Story.
+   Never let anyone leave out a test to stay under the limit. Then `next`.
+5. On `REVIEW1 T FAIL` in the first round (`rounds=0`), when the project checks passed: record it, but
+   do not send the fix yet. Set `--status review2` and send `REVIEW2` for the same base and head, with
+   `review 1: open` in place of the report path, so that Codex looks for itself. When it has answered,
+   go on with step 6; its `PASS` on this head counts for nothing later. What both find together costs
+   one round; found one after the other it costs two. In a later round, or when a check failed, go to
+   step 6 at once.
+6. On any other `FAIL`: record the verdict. Then `story.py task --story S --task T --status fixing`
+   (this counts a round; `LIMIT_EXCEEDED` means stop with `RETRY_LIMIT`, section 7), and send `FIX`
+   with every report that failed on this head (`from=both`, or the one that failed). On
+   `FIXED T head=H2`: `story.py task ... --status review1 --head H2` and send `REVIEW1` again with the
+   **original task base** and the new head. A fix always goes through review 1 and then review 2
+   again, whichever review failed.
 
 The Story itself stays In Progress through all of this, also while its tasks are in review.
 
-Read each report before you forward it. If a finding is clearly wrong (it contradicts the code,
-the task, or `AGENTS.md`), say why in the FIX message and tell the developer to skip it, or ask
-the codex reviewer for `ADVICE` first. Never mark a task done over a failed review.
+Read each report before you forward it, and settle each blocker: fix it, skip it, or leave it for a
+named later task. The developer never has to choose between two reviewers. If a finding is clearly
+wrong (it contradicts the code, the task, or `AGENTS.md`), say why in the FIX message and tell the
+developer to skip it, or ask the codex reviewer for `ADVICE` first. Never mark a task done over a
+failed review.
 
 ## 5. The pull request
 
@@ -408,8 +446,11 @@ When a line needs no action, record that you saw it: `story.py ack --story S --n
    `story.py reported --story S --step comment`. It prints the last `JIRA` line: **Done**. The
    person who delegated the Story gets the result from that change, so the field must be saved
    before it.
-5. `story.py close --story S --result merged`, then tell the user. `REPORT_PENDING` means one of
-   the steps above did not reach Jira: repeat that step only. Nothing is built again.
+5. `story.py close --story S --result merged`. `REPORT_PENDING` means one of the steps above did not
+   reach Jira: repeat that step only. Nothing is built again.
+6. Tell the user, with two lines from `story.py stats --story S`: how long it took, and what sent
+   tasks back. When the same cause comes up again (a test that proved nothing, a second copy, a Story
+   that was too large), say so: the playbooks and the limits are there to be corrected.
 
 ## 10. Never
 

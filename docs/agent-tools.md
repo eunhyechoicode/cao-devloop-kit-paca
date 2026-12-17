@@ -6,10 +6,12 @@ each role reads it, and says when it is out of date. It never installs, updates 
 
 ## Who gets what
 
+Which step asks for which tool, and what that brought: [team-balance.md](team-balance.md).
+
 | Tool | For | Roles by default | Why not the others |
 |---|---|---|---|
-| [semble](https://github.com/MinishLab/semble) | finding code by what it does; runs locally, needs no key | developer, task reviewer, Codex reviewer | the conductor has no clone to search in |
-| [ChunkHound](https://github.com/chunkhound/chunkhound) | questions that span many files; needs an embedding and a model provider | developer, **off** until switched on | it costs money and time; a review reads one commit range |
+| [semble](https://github.com/MinishLab/semble) | is there something like this already? Runs locally, needs no key | developer, task reviewer, Codex reviewer | the conductor has no clone to search in |
+| [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | developer, **off** until switched on | it costs money and time; a review reads one commit range |
 | [AgentsView](https://github.com/kenn-io/agentsview) | looking up what a teammate did in its session | conductor only | a reviewer must not know how the code came about, and a repository must not say where sessions are kept |
 
 `workplace.py check` refuses other combinations (a search tool for the conductor, AgentsView for a

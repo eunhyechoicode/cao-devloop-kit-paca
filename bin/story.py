@@ -57,6 +57,7 @@ Finish
 
 Look
   story.py human | show --story KEY,  story.py list
+  story.py stats        --story KEY     (minutes by step, and which review sent a task back)
 
 After a write, every Jira change that is now due is printed as `JIRA <KEY> -> <status>`: do those,
 in order. Every write is atomic and locked, and appends to the Story's history. A round counter that
@@ -76,9 +77,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 from workplace import jira_on, load, require_valid, rest_ready  # noqa: E402
-from flow import (CLOSED, REASONS, REPORT_STEPS, RESUMABLE, STORY_MOVES, TASK_MOVES,  # noqa: E402
+from flow import (CLOSED, REASONS, REPORT_STEPS, RESUMABLE, STEPS, STORY_MOVES, TASK_MOVES,  # noqa: E402
                   TASK_STATUSES, TASK_TO_JIRA, armed_on_head, compare_links, compare_story, hops, is_human,
-                  next_step, open_before_merge, open_human, result_text, status_key, verify_rows,
+                  next_step, open_before_merge, open_human, result_text, status_key, timing, verify_rows,
                   work_snapshot)
 from dispatch_store import Claims, Refused  # noqa: E402
 from jira_client import Jira, JiraError  # noqa: E402
@@ -419,7 +420,7 @@ def parser():
     cmd('result').add_argument('--tests')
     cmd('reported').add_argument('--step', required=True, choices=REPORT_STEPS)
     cmd('close').add_argument('--result', required=True, choices=['merged', 'abandoned'])
-    for name in ('show', 'next', 'human'):
+    for name in ('show', 'next', 'human', 'stats'):
         cmd(name)
     sub.add_parser('list')
     return ap
@@ -440,6 +441,13 @@ def look(cfg, args):
         print(json.dumps(d, indent=2, ensure_ascii=False))
     elif args.cmd == 'next':
         print(' '.join(x for x in next_step(cfg, d) if x))
+    elif args.cmd == 'stats':
+        minutes, rows = timing(d)
+        steps = lambda row: ' '.join(f'{step}={row[step]:.1f}' for step in STEPS)
+        print(f"STATS {d['story']} minutes={minutes:.1f} reviews_failed={sum(len(r['failed']) for r in rows)}")
+        for r in rows:
+            print(f"{r['key']} {steps(r)} failed={','.join(r['failed']) or '-'} summary={r['summary']}")
+        print(f"TOTAL {steps({step: sum(r[step] for r in rows) for step in STEPS})}")
     else:
         rows = [t for t in d['tasks'] if is_human(t)]
         for t in rows:
@@ -757,7 +765,7 @@ def main(argv=None, cfg=None, jira=None, pull=None):
     """`jira` and `pull` are only passed by the tests; a real run reads Jira and GitHub."""
     args = parser().parse_args(argv)
     cfg = cfg or load()
-    if args.cmd in ('list', 'show', 'next', 'human'):
+    if args.cmd in ('list', 'show', 'next', 'human', 'stats'):
         look(cfg, args)
         return
     if jira is None and rest_ready(cfg):

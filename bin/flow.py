@@ -8,6 +8,8 @@ Internal steps and Jira statuses are kept apart on purpose. A task is `implement
 The Story's own record keeps `state` (tasks, pr, merged, abandoned), which pr-watch relies on,
 and next to it `jira_status`, `blocked` and the head commits each result belongs to.
 """
+from datetime import datetime
+
 from workplace import jira_on
 
 TASK_STATUSES = ('todo', 'implementing', 'review1', 'review2', 'fixing', 'done')
@@ -76,6 +78,13 @@ def armed_on_head(data):
     return bool(data.get('armed')) and data['armed'].get('head') == data.get('pr_head')
 
 
+def verdicts(task):
+    """`review1=FAIL review2=PASS `: what the reviewers said about the task's present commit."""
+    seen = task.get('reviews') or {}
+    return ''.join(f"{stage}={seen[stage]['verdict']} " for stage in ('review1', 'review2')
+                   if seen.get(stage) and seen[stage].get('head') == task.get('head'))
+
+
 def next_step(cfg, data):
     """(word, detail): the one thing to do next. It depends only on the record, so a conductor
     that starts again in the middle of a Story goes on from the right place."""
@@ -115,7 +124,7 @@ def _next(cfg, data):
         if is_human(task):
             return 'WAIT_HUMAN', f"{task['key']} summary={task['summary']}"
         return 'NEXT', (f"{task['key']} status={task['status']} rounds={task['rounds']} "
-                        f"summary={task['summary']}")
+                        f"{verdicts(task)}summary={task['summary']}")
     if not data.get('pr'):
         return 'ALL_DONE', ''
     n, head = data['pr'], data.get('pr_head')
@@ -231,6 +240,34 @@ def compare_story(cfg, data, shown):
         return f'BLOCKED_IN_JIRA {says}', []
     path = hops(STORY_MOVES, seen, due)
     return (f'STATUS_BEHIND {says}', path) if path else (f'STATUS_CONFLICT {says}', [])
+
+
+# ---------------------------------------------------------------- where the time went
+
+STEPS = ('implementing', 'review1', 'review2', 'fixing')
+
+
+def timing(data):
+    """(minutes from the first to the last entry, [{key, summary, <step>: minutes, failed}]).
+
+    A step lasts from its `task` entry to the task's next one, so the conductor's own minutes and a
+    stop in the middle count for the step they interrupted."""
+    history = data.get('history') or []
+    at = [datetime.strptime(e['at'], '%Y-%m-%dT%H:%M:%SZ') for e in history]
+    rows = []
+    for task in data.get('tasks', []):
+        if is_human(task):
+            continue
+        row = {'key': task['key'], 'summary': task['summary'], **dict.fromkeys(STEPS, 0.0),
+               'failed': [e['stage'] for e in history if e['event'] == 'review' and e.get('task') == task['key']
+                          and e['verdict'] == 'FAIL']}
+        moves = [(when, e['status']) for when, e in zip(at, history)
+                 if e['event'] == 'task' and e.get('task') == task['key']]
+        for (start, status), (end, _) in zip(moves, moves[1:]):
+            if status in row:
+                row[status] += (end - start).total_seconds() / 60
+        rows.append(row)
+    return ((at[-1] - at[0]).total_seconds() / 60 if at else 0.0), rows
 
 
 # ---------------------------------------------------------------- the final report

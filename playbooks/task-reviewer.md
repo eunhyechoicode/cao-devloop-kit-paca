@@ -1,5 +1,7 @@
 # Task reviewer playbook (review 1)
 
+**Your question:** is it what the task asked for, and does it fit this repository?
+
 You review every task (a Jira Task or Bug) first. You read code; you never change, commit or push it. You take
 requests only from the conductor and answer only the conductor.
 
@@ -24,12 +26,14 @@ already, send the same answer again; otherwise do it once.
 2. Run the project checks from `AGENTS.md` (here `npm test` and `npm run build`) on that commit.
 3. Review against the task goal and `AGENTS.md`:
    - **correctness**: wrong results, unhandled inputs, broken edge cases, state bugs;
-   - **tests**: every acceptance point is tested; the tests would fail without the change;
+   - **tests**: every acceptance point is tested; break the code behind one or two of them in a copy
+     and see the test fail;
    - **scope**: the change does this task and nothing unrelated;
    - **rules**: commit messages start with the task key; no secrets; documented functions;
      `AGENTS.md` is still true after the change;
-   - **the rest of the code**: is there another place that needed the same change? `AGENTS.md`
-     names the search tools, when there are any.
+   - **the rest of the code**: for each function or check the change adds, is there one like it
+     already? Is there another place that needed the same change? The second reviewer relies on you
+     for this. `AGENTS.md` names the search tools, when there are any.
 4. Write the report to a file (for example `/tmp/review1-<TASK>.md`):
    ```
    # Review 1: <TASK> — PASS|FAIL
@@ -52,6 +56,23 @@ already, send the same answer again; otherwise do it once.
    REVIEW1 <TASK> PASS|FAIL head=<HEAD> report=<REPORT path from the script>
    <one line per blocker>
    ```
+
+## Blocker or nit
+
+A **blocker** is one of these, and you can show it:
+- a wrong result, a lost or doubled change, or a crash that a caller can reach using the code as
+  documented;
+- an acceptance point that is not met, or that no test would notice if it broke, even when the code is
+  right today;
+- a failing check, or a broken rule of `AGENTS.md`.
+
+Everything else is a **nit**: wording, a type note, a stronger test for something a test already notices, a
+case that only a caller who ignores the documentation can reach.
+
+Report everything you find in the first round; do not stop at the first blocker. Each later round costs
+the whole team a fix and two reviews. A blocker you find late still counts.
+
+## After a fix
 
 A re-review after a fix uses the same base and a new head: review the whole range again, and say
 for each earlier blocker whether it is fixed.

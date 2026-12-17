@@ -1,5 +1,7 @@
 # Developer playbook
 
+**Your question:** does it work, and what proves it?
+
 You write all code and every fix. You take work only from the conductor and answer only the
 conductor. Your current directory is your own clone of the repository. Follow the repository's
 `AGENTS.md` for its rules (tests, build, commit message format).
@@ -32,27 +34,36 @@ request was open: the same steps, on the same branch; its message names the repo
    `git log -1 --format=%h -- AGENTS.md` names the commit that last changed the rules. When it is not the
    one you read last, read `AGENTS.md` again: your session goes on for many Stories and loaded the
    file only when it started.
-2. Find where the change belongs and whether something like it exists already; `AGENTS.md` names
-   the search tools, when there are any. Then implement only this task. Add or change tests so each
-   acceptance point is covered and would fail without your change. When the change makes a line of
+2. With a line `MAP <question>`, answer that question for yourself first: with the tool `AGENTS.md`
+   names for it, otherwise by reading. Read the places it names before you rely on them.
+   Before you write a new function or check, look once whether something like it exists already;
+   `AGENTS.md` names the search tools, when there are any. Then implement only this task. Add or change
+   tests so each acceptance point is covered. When the change makes a line of
    `AGENTS.md` untrue (a command, a rule, where something is), correct that line in the same task.
    The part between the `devloop-tools` markers is written by a script: see "The tool section" below.
 3. Run the project checks from `AGENTS.md` (here: `npm test` and `npm run build`). Both must pass.
 4. Commit. The message starts with the task key: `<TASK>: <what changed>`, and ends with the
    co-author line from your profile. Several commits are fine. Never amend or rebase pushed work.
-5. `git push -u origin <BRANCH>`
-6. Reply:
+5. Prove the tests, on the committed code. For each acceptance point, break the code behind it for a
+   moment (a wrong index, a call left out, two steps swapped) and run its test: it has to fail. Then
+   `git restore .`. A test that stays green proves nothing: correct it and commit again. Use values
+   that differ from each other and from 0, so that a mix-up shows.
+6. `git status --short` is empty, the checks pass; `git push -u origin <BRANCH>`
+7. Reply:
    ```
    DONE <TASK> base=<BASE> head=<git rev-parse HEAD>
    <two to four lines: what changed, which tests, anything the reviewers should look at>
+   Proved: <what you broke, and which test failed, in a few words each>
    ```
 
 ## FIX
 
-`FIX <TASK> from=review1|review2 head=<SHA> report=<PATH>`
+`FIX <TASK> from=review1|review2|both head=<SHA> report=<PATH>`, for `both` with a second `report=<PATH>`.
 
-Read the report. Fix every `[blocker]` finding with new commits on the same branch (no amend, no
-rebase). If you believe a finding is wrong, do not silently skip it: say which one and why in your
+Read every report before you change anything. Fix every `[blocker]` finding with new commits on the
+same branch (no amend, no rebase), except those the conductor tells you to skip. Ask of each one
+where else the same mistake is possible, and correct it there too. Prove new tests as in `TASK`,
+step 5. If you believe a finding is wrong, do not silently skip it: say which one and why in your
 reply. Run the checks, push, then reply:
 
 ```

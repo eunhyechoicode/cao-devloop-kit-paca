@@ -56,9 +56,12 @@ flowchart TD
     J --> DP[jira-dispatch<br/>one Story at a time]
     DP --> C1[conductor · Fable 5.2<br/>takes the Story<br/>2-5 linked Tasks]
     C1 --> T[next Task or Bug]
-    T --> D1[developer · Opus 5.5<br/>implement + tests<br/>commit · push]
+    T -->|risky| AD[Codex · GPT-6.3-Astra<br/>what breaks this design?]
+    AD --> D1
+    T --> D1[developer · Opus 5.5<br/>implement + prove the tests<br/>commit · push]
     D1 --> R1{review 1<br/>task reviewer · Sonnet 5.5}
-    R1 -- FAIL --> F1[developer fixes<br/>new commits]
+    R1 -- "FAIL, first round" --> R2
+    R1 -- "FAIL, later" --> F1[developer fixes<br/>new commits]
     F1 --> R1
     R1 -- PASS --> R2{review 2<br/>Codex · GPT-6.3-Astra}
     R2 -- FAIL --> F1
@@ -103,6 +106,10 @@ sequenceDiagram
     X->>C: REVIEW2 KAN-13 PASS|FAIL head=… report=…
     Note over C: story.py refuses "done" unless both<br/>reviews passed on that exact head
 ```
+
+In the first round Codex reviews the commit even when review 1 failed, so that one `FIX` carries every
+finding. Who looks at what, what was measured, and how to tune it:
+[docs/team-balance.md](docs/team-balance.md).
 
 ### The pull request
 
@@ -222,7 +229,7 @@ Details: [docs/doc-tasks.md](docs/doc-tasks.md).
 
 Agents use a tool only when the file they read at the start says that it is there.
 `bin/agent_tools.py` writes a marked section into the repository's `AGENTS.md` (and `@AGENTS.md`
-into `CLAUDE.md`) for [semble](https://github.com/MinishLab/semble) and
+into `CLAUDE.md`), with the moment to use each one, for [semble](https://github.com/MinishLab/semble) and
 [ChunkHound](https://github.com/chunkhound/chunkhound), and a git-ignored file of the conductor's own for
 [AgentsView](https://github.com/kenn-io/agentsview). Each role is told only about the tools it has.
 `check` finds what went stale: a new tool version, a dropped option, changed settings. The conductor
@@ -283,7 +290,7 @@ enough.
 | `jira-dispatch/` | hands delegated Stories to the conductor: `dispatch.py`, `jira_client.py` (read-only), `dispatch_store.py` (each delegation once), `delivery.py` (CAO message) |
 | `pr-watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
 | `tests/` | unit tests for every rule, with stand-ins for Jira, CAO and GitHub |
-| `docs/` | the architecture drawing, GitHub App setup, the Jira workflow, task records, the search tools, the comparison with the super-agent example, the test runs, a full guide in Korean ([guide-ko.md](docs/guide-ko.md)) |
+| `docs/` | the architecture drawing, GitHub App setup, the Jira workflow, task records, the search tools, who looks at what, the comparison with the super-agent example, the test runs, a full guide in Korean ([guide-ko.md](docs/guide-ko.md)) |
 
 ## Rules every agent follows
 
@@ -295,11 +302,16 @@ enough.
 
 ## Test run
 
-These runs used the kit's first version, with Jira sub-tasks and a Story handed over in chat.
-jira-dispatch, linked Tasks and Bugs, and a person's approval are covered by unit tests, not yet by
-a full run.
+Runs 1 to 4 used the kit's first version, with Jira sub-tasks. Runs 5 to 8 (2026-12-17,
+[#6](https://github.com/jedikim/cao-devloop-testbed/pull/6),
+[#8](https://github.com/jedikim/cao-devloop-testbed/pull/8),
+[#9](https://github.com/jedikim/cao-devloop-testbed/pull/9),
+[#10](https://github.com/jedikim/cao-devloop-testbed/pull/10)) used Stories delegated in Jira and linked
+Tasks, with the key given to the conductor in chat; what the last two showed is in
+[docs/team-balance.md](docs/team-balance.md). jira-dispatch, a Bug after a failed pull request check and a
+person's approval are covered by unit tests, not yet by a full run.
 
-Four Stories ran end to end on the public
+The first four Stories ran end to end on the public
 [test repository](https://github.com/jedikim/cao-devloop-testbed). The conductor wrote each into
 Jira, split it into sub-tasks, and ran every sub-task through both reviews. It then opened the
 pull request, had Codex build and test it, approved it, and armed auto-merge. Once GitHub merged
