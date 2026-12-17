@@ -44,8 +44,10 @@ GitHub는 PR 작성자가 자기 PR을 승인하지 못하게 합니다. 그래�
  ↓ jira-dispatch: 팀이 비어 있으면 Ready Story 하나를 지휘자에게 전달
  1  지휘자: Story 접수(In Progress) → Task 2~5개를 만들어 Story에 연결 (AI 작업 ai, 사람 작업 human)
  2  Task마다 순서대로
+      위험한 작업은 먼저 Codex에게 설계를 물어봄 ("무엇이 이 설계를 깨는가?")
       AI 작업:  개발 → 1차 리뷰 → Codex 2차 리뷰 → 둘 다 같은 커밋에서 PASS → Done
-                 FAIL이면 개발이 고치고 1차 리뷰부터 다시
+                 첫 라운드에서는 1차가 FAIL이어도 Codex까지 본 뒤 한 번에 고침
+                 그다음 라운드의 FAIL은 바로 고치고 1차 리뷰부터 다시
       사람 작업: Story를 Blocked로 두고 사람이 끝낼 때까지 기다림
  3  개발이 PR을 열고 작업 기록(doc-tasks/)을 커밋
  4  Codex가 PR을 받아 빌드 · 테스트 (Testing)
@@ -286,11 +288,11 @@ jira-dispatch/start.sh                              # tmux 세션 devloop-dispat
 
 에이전트는 처음에 읽는 지침 파일에 적힌 도구만 씁니다. `bin/agent_tools.py`가 설정을 보고 그 글을 써 주고, 낡았는지도 검사합니다. 도구를 설치하거나 실행하지는 않습니다.
 
-| 도구 | 용도 | 쓰는 역할 | 적히는 파일 |
+| 도구 | 답하는 질문 | 쓰는 역할과 시점 | 적히는 파일 |
 |---|---|---|---|
-| semble | 하는 일로 코드 찾기. 이 머신 안에서만 돌고 키가 필요 없음 | 개발, 리뷰어 둘 | 대상 레포의 `AGENTS.md` |
-| ChunkHound | 여러 파일에 걸친 질문. 임베딩 · 모델 키와 비용이 듦 | 개발 (처음에는 꺼짐) | 대상 레포의 `AGENTS.md` |
-| AgentsView | 팀원이 세션에서 무엇을 했는지 찾기 | 지휘자만 | 키트 폴더의 `CLAUDE.local.md`(git 제외) |
+| semble | 비슷한 코드가 이미 있나? 이 머신 안에서만 돌고 키가 필요 없음 | 개발: 새 함수 · 검사를 쓰기 전. 리뷰어: 새로 생긴 함수 · 검사마다 | 대상 레포의 `AGENTS.md` |
+| ChunkHound | 이 부분들이 어떻게 함께 움직이나? 임베딩 · 모델 키와 비용이 듦 | 개발: `MAP` 질문을 받았을 때. 읽기에 너무 큰 코드에서만 (처음에는 꺼짐) | 대상 레포의 `AGENTS.md` |
+| AgentsView | 팀원이 무엇을 해 봤나? | 지휘자: 팀원이 멈추거나 같은 작업이 두 번째 라운드에서 실패했을 때 | 키트 폴더의 `CLAUDE.local.md`(git 제외) |
 
 **처음 한 번**
 
@@ -371,7 +373,7 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 | 보냄 | 받는 쪽 | 첫 줄 | 답 |
 |---|---|---|---|
 | 작업 | 개발 | `TASK <TASK> story=<S> branch=<B>` | `DONE <TASK> base=<SHA> head=<SHA>` |
-| 수정 | 개발 | `FIX <TASK> from=review1\|review2 head=<SHA> report=<경로>` | `FIXED <TASK> head=<SHA>` |
+| 수정 | 개발 | `FIX <TASK> from=review1\|review2\|both head=<SHA> report=<경로>` (both면 보고서 둘) | `FIXED <TASK> head=<SHA>` |
 | PR 열기 | 개발 | `OPEN_PR story=<S> branch=<B>` | `PR_OPENED pr=<N> head=<SHA>` |
 | 작업 기록 갱신 | 개발 | `REFRESH_DOCS pr=<N> story=<S>` | `DOCS_REFRESHED pr=<N> head=<SHA>` |
 | 1차 리뷰 | 1차 리뷰 | `REVIEW1 <TASK> story=<S> branch=<B> base=<SHA> head=<SHA>` | `REVIEW1 <TASK> PASS\|FAIL head=<SHA> report=<경로>` |
@@ -382,6 +384,27 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 | Story 전달 | 지휘자(jira-dispatch가 보냄) | `DEVLOOP DISPATCH story=<S> project=<키> delegation_id=<ID>` | 답하지 않음 |
 
 `<TASK>`는 Task나 Bug의 Jira 키입니다. PR에서 나온 결함은 새 Bug로 만들어 `TASK`로 보냅니다.
+
+### 5.6 역할 나누기와 조정
+
+네 에이전트가 모두 모든 것을 보면 같은 것을 두 번 찾고, 나머지는 늦게 찾습니다. 그래서 역할마다 먼저 볼 질문이 하나씩 있습니다. 중점일 뿐이며, 결함은 누구든 보면 보고합니다.
+
+| 역할 | 먼저 볼 질문 |
+|---|---|
+| 지휘자 | 맞는 일을 알맞은 크기로 나눴고, 다음으로 넘어가도 되는가? |
+| 개발 | 동작하는가, 그것을 무엇이 증명하는가? |
+| 1차 리뷰 | 요청한 것이 맞고, 이 레포에 어울리는가? |
+| Codex 리뷰 | 무엇이 이것을 깨는가? PR 전체가 하나로 맞물리는가? |
+
+| 규칙 | 막으려는 것 |
+|---|---|
+| 위험한 작업(상태를 기억함, 시간 · 순서에 따라 달라짐, 돈 · 포인트를 옮김, 받은 코드를 부름)은 코드를 쓰기 전에 Codex에게 설계를 물음 | 작업 지시에서 정하지 않은 경우가 라운드마다 하나씩 결함으로 돌아옴 |
+| 개발이 시험을 증명함: 코드를 잠깐 망가뜨려 시험이 실패하는지 보고 되돌림 | 코드가 틀려도 통과하는 시험 |
+| 첫 라운드에는 두 리뷰가 같은 커밋을 본 뒤 한 번에 고침. Codex에게 1차 보고서는 보여 주지 않음 | 결함이 라운드마다 하나씩 나옴 |
+| 두 리뷰어가 같은 기준으로 blocker와 nit을 나눔 | 표현 하나 때문에 한 라운드를 씀 |
+| 작업이 끝날 때마다 브랜치의 줄 수를 잼 | 다 만든 뒤에 한도를 넘음, 줄을 아끼려고 시험을 뺌 |
+
+머지 뒤 `python3 bin/story.py stats --story <KEY>`가 단계별 시간과 되돌려 보낸 리뷰를 보여 줍니다. Story 몇 개를 모아 보고, 한 번에 하나씩 바꿉니다. 측정값과 증상별 조정 방법: [team-balance.md](team-balance.md).
 
 ## 6. 머지 판단
 

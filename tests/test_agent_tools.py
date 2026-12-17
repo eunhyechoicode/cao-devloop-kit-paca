@@ -101,7 +101,7 @@ class AgentToolsTest(unittest.TestCase):
         self.setup_machine()
         shared, own = self.get('AGENTS.md'), self.get('CLAUDE.local.md', self.kit)
         self.assertIn('semble search', shared)
-        self.assertIn('span many files (the developer)', shared)
+        self.assertIn('work together? (the developer)', shared)
         self.assertNotIn('agentsview', shared.lower())
         self.assertIn('agentsview session search', own)
         self.assertNotIn('semble', own)
@@ -207,6 +207,24 @@ class AgentToolsTest(unittest.TestCase):
         self.assertNotIn('src/', text)
         self.assertIn('origin/trunk..HEAD', text)  # a clone's own base branch is never brought up to date
         self.assertNotRegex(text, r'\{[a-z]+\}')
+
+    def test_each_tool_says_when_to_use_it(self):
+        text = agent_tools.section(self.cfg, list(workplace.CLONE_ROLES), VERSIONS)
+        semble, chunkhound = text.split('### ')[1:]
+        self.assertIn('Writing code:', semble)
+        self.assertIn('Reviewing:', semble)
+        self.assertIn('`MAP`', chunkhound)   # the conductor's line in a TASK message
+
+    def test_research_looks_at_the_source_and_not_at_old_records(self):
+        text = agent_tools.section(self.cfg, list(workplace.CLONE_ROLES), VERSIONS)
+        self.assertRegex(text, r'chunkhound research --path-filter \S+ "')
+
+    def test_failed_calls_are_searched_by_teammate_not_by_key(self):
+        """--failed looks only at the output of failed calls, which hardly ever names the Jira key."""
+        line = next(l for l in agent_tools.TEXT['agentsview'].splitlines() if '--failed' in l)
+        self.assertNotIn('<KEY>', line)
+        self.assertIn('--regex', line)
+        self.assertIn('--project', line)
 
     def test_settings_that_make_no_sense_are_errors(self):
         self.assertEqual(workplace.tool_problems(self.cfg), [])

@@ -473,6 +473,24 @@ class StopTest(JiraCase):
         self.st(*key, 'review1', '--base', sha(10), '--head', sha(30))       # wider than what they saw
         self.assertIn('review1, review2 not PASS', self.st(*key, 'done', code=1))
 
+    def test_both_reviews_can_look_before_the_first_fix(self):
+        self.open()
+        self.jira.add('APPAI-457', labels=['ai'])
+        self.st('sync')
+        self.st('planned')
+        task = ('task', '--task', 'APPAI-457', '--status')
+        self.st(*task, 'implementing')
+        self.st(*task, 'review1', '--base', sha(9), '--head', sha(10))
+        self.assertNotIn('review1=', self.next())
+        self.st('review', '--task', 'APPAI-457', '--stage', 'review1', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
+        self.st(*task, 'review2')
+        self.assertIn('status=review2 rounds=0 review1=FAIL', self.next())   # a restart here still collects both
+        self.st('review', '--task', 'APPAI-457', '--stage', 'review2', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
+        self.assertIn('review1=FAIL review2=FAIL', self.next())
+        self.assertIn('rounds=1', self.st(*task, 'fixing'))                  # two reports, one round
+        self.st(*task, 'review1', '--head', sha(11))
+        self.assertNotIn('review1=', self.next())                            # nobody looked at the new head yet
+
     def test_a_request_that_died_with_its_agent_is_sent_again(self):
         self.to_pull_request()
         self.st('verify', '--head', sha(20))
@@ -480,6 +498,25 @@ class StopTest(JiraCase):
         self.st('resume', '--note', 'it is back')
         self.st('sync')
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
+
+
+class StatsTest(JiraCase):
+    def test_minutes_by_step_and_who_sent_it_back(self):
+        self.open()
+        self.jira.add('APPAI-457', labels=['ai'])
+        self.st('sync')
+        data = self.record()
+        at = lambda minute: f'2026-12-17T03:{minute:02d}:00Z'
+        step = lambda minute, status: {'at': at(minute), 'event': 'task', 'task': 'APPAI-457', 'status': status}
+        data['history'] = [{'at': at(0), 'event': 'open'}, step(1, 'implementing'), step(5, 'review1'),
+                           {'at': at(6), 'event': 'review', 'task': 'APPAI-457', 'stage': 'review1', 'verdict': 'FAIL'},
+                           step(6, 'fixing'), step(8, 'review1'), step(9, 'review2'), step(12, 'done'),
+                           {'at': at(20), 'event': 'merged'}]
+        story_cli.write_story(self.cfg, data)
+        out = self.st('stats').splitlines()
+        self.assertEqual(out[0], f'STATS {S} minutes=20.0 reviews_failed=1')
+        self.assertEqual(out[1], 'APPAI-457 implementing=4.0 review1=2.0 review2=3.0 fixing=2.0 failed=review1 summary=do APPAI-457')
+        self.assertEqual(out[2], 'TOTAL implementing=4.0 review1=2.0 review2=3.0 fixing=2.0')
 
 
 class LostChangeTest(JiraCase):

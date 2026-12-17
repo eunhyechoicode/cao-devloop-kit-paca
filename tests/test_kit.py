@@ -231,6 +231,19 @@ class PlaybookTest(unittest.TestCase):
             self.assertIn(word, self.text[other])
         self.assertNotIn('FIX_PR', ''.join(self.text.values()))
 
+    def test_the_team_shares_one_scale_and_the_same_words(self):
+        scale = [re.search(r'## Blocker or nit\n(.*?)\n## ', self.text[n], re.S).group(1)
+                 for n in ('task-reviewer.md', 'codex-reviewer.md')]
+        self.assertEqual(scale[0], scale[1])
+        for word in ('from=review1\\|review2\\|both', '`MAP <question>`'):
+            self.assertIn(word, self.text['conductor.md'])
+            self.assertIn(word.replace('\\', ''), self.text['developer.md'])
+        for phrase in ('`review 1: open`', 'ADVICE What breaks this design?'):
+            self.assertIn(phrase, self.text['conductor.md'])
+            self.assertIn(phrase, self.text['codex-reviewer.md'])
+        for name in self.text:
+            self.assertIn('**Your question:**', self.text[name])
+
 
 if __name__ == '__main__':
     unittest.main()

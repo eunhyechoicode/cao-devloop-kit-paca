@@ -41,49 +41,62 @@ INTRO = """## Finding code
 Written by cao-devloop-kit (`bin/agent_tools.py write`). Do not edit this section: change the kit's
 settings. Notes of your own go outside it.
 
-Before you change code, find where the change belongs and whether something like it exists already.
-For an exact name, or for every place a string occurs, `rg` or `grep` is still the right tool.
-What a tool returns is a hint: read the file before you rely on it. If a command is missing or
-fails, go on without it; do not install or repair it.
+Each tool has one job. For an exact name, or for every place a string occurs, `rg` or `grep` is still
+the right one. What a tool returns is a hint: read the file before you rely on it. If a command is
+missing or fails, go on without it; do not install or repair it.
 """
 
 TEXT = {
-    'semble': """### semble: find code by what it does{who}
+    'semble': """### semble: is there something like this already?{who}
 
 ```sh
 semble search "retry a failed job" . --max-snippet-lines 10    # also: --content docs, config or all
 semble find-related FILE LINE .                                # code that resembles that line
 ```
 
-It runs on this machine and follows the files by itself. Go straight to the file and line it names;
-do not search for the same thing a second time.
+- Writing code: once for each function or check you are about to add, before you write it. Use what
+  is there, or share it.
+- Reviewing: once for each function or check the change adds. Code that does the same a second time,
+  or another place that needed the same change, is a finding.
+
+It runs on this machine in a second or two and follows the files by itself. Go straight to the file
+and line it names; do not search for the same thing a second time.
 """,
-    'chunkhound': """### ChunkHound: questions that span many files{who}
+    'chunkhound': """### ChunkHound: how do these parts work together?{who}
 
 ```sh
 chunkhound index .                                             # first: bring the index up to date
-chunkhound research "How does a job get from waiting to done?" .
+chunkhound research --path-filter SOURCE/ "How does a job get from waiting to done?" .
 chunkhound search "points limit" . --commit-range origin/{base}..HEAD   # only what this branch changed
 ```
 
-Use it for a question you would otherwise answer by reading many files, not for a single lookup. It
-sends code to the model providers set on this machine and costs money. When `index` reports errors,
-the index has gaps, and "not found" proves nothing. A later run neither fills nor mentions them:
-only `chunkhound index . --force-reindex` does.
+One question, when the task has a `MAP` line, or when the parts it joins are too much to read in a few
+minutes; never for a single lookup, and not in a small repository: there semble and reading are faster.
+`SOURCE/` is the folder that holds the code: without it, old documents and task records push the code
+itself out of the answer. Then read the places it names.
+
+It takes about a minute, sends code to the model providers set on this machine and costs money. When
+`index` reports errors, the index has gaps, and "not found" proves nothing. A later run neither fills
+nor mentions them: only `chunkhound index . --force-reindex` does.
 """,
     'agentsview': """## Looking up what a teammate did: AgentsView
 
 Written by cao-devloop-kit (`bin/agent_tools.py setup`). Do not edit: change the kit's settings.
 
-AgentsView keeps every agent session of this machine. Use it when a teammate stops, stalls or goes
-round in circles, before you tell the user. A session holds many Stories: search for the Jira key.
+AgentsView keeps every agent session of this machine. Use it when a teammate stops or stalls, and when
+a task fails its second review round: see what was tried before you write the next message, or tell
+the user. A session holds many Stories: search for the Jira key.
 
 ```sh
 export AGENTSVIEW_NO_DAEMON=1                                  # only read; never start a server
 agentsview session search 'TASK <KEY>' --since 14d --in messages --limit 5 --json
 agentsview session messages <session_id> --around <ordinal> --before 2 --after 20 --json
-agentsview session search '<KEY>' --failed --since 14d --json  # tool calls that failed
+agentsview session search . --regex --failed --project developer --since 1d --json   # its failed calls
 ```
+
+A project is the name of the teammate's clone with `_` for `-`: `developer`, `task_reviewer`.
+`--failed` looks at the output of failed calls only, so a Jira key finds nothing there. A test run whose
+output went through a pipe, and anything in a Codex session, is not marked as failed: read the messages.
 
 - Only `session search`, `session list`, `session get` and `session messages`. Never a command that
   deletes, imports, syncs or changes settings, and never `--reveal`.
@@ -96,8 +109,8 @@ agentsview session search '<KEY>' --failed --since 14d --json  # tool calls that
 # What the text above relies on. `check` compares it with the installed version's own help.
 USES = {
     'semble': {('search',): ['--max-snippet-lines', '--content'], ('find-related',): ['file_path', 'line']},
-    'chunkhound': {('index',): ['path', '--force-reindex'], ('research',): ['query'], ('search',): ['--commit-range']},
-    'agentsview': {('session', 'search'): ['--since', '--limit', '--failed'],
+    'chunkhound': {('index',): ['path', '--force-reindex'], ('research',): ['query', '--path-filter'], ('search',): ['--commit-range']},
+    'agentsview': {('session', 'search'): ['--since', '--limit', '--failed', '--regex', '--project'],
                    ('session', 'messages'): ['--around', '--before', '--after']},
 }
 # What a tool leaves in the working tree; every agent needs `git status` to stay empty.
