@@ -162,6 +162,35 @@ STATUS_KEYS = ('todo', 'ready', 'in_progress', 'testing', 'review', 'blocked', '
 FIELD_KEYS = ('delegation_id', 'blocked_reason', 'resume_status', 'result_summary')
 
 
+# The roles that work in a clone of the repository and read its AGENTS.md.
+CLONE_ROLES = ('developer', 'task_reviewer', 'codex_reviewer')
+# tool -> the roles that may have it (bin/agent_tools.py).
+TOOL_ROLES = {'semble': CLONE_ROLES, 'chunkhound': CLONE_ROLES, 'agentsview': ('conductor',)}
+
+
+def agent_tools_on(cfg):
+    return bool((cfg.get('agent_tools') or {}).get('enabled'))
+
+
+def tool_problems(cfg):
+    """Errors in `agent_tools`. The search tools need a clone to search in; AgentsView shows how a
+    teammate worked, which a reviewer must not know and a repository must not tell."""
+    out = []
+    if not agent_tools_on(cfg):
+        return out
+    for tool, spec in cfg['agent_tools'].items():
+        if tool == 'enabled':
+            continue
+        if tool not in TOOL_ROLES:
+            out.append(f"agent_tools.{tool}: unknown tool; known: {', '.join(TOOL_ROLES)}")
+            continue
+        wrong = [r for r in (spec or {}).get('roles') or [] if r not in TOOL_ROLES[tool]]
+        if wrong:
+            out.append(f"agent_tools.{tool}.roles: {', '.join(wrong)} cannot have it; "
+                       f"possible: {', '.join(TOOL_ROLES[tool])}")
+    return out
+
+
 def jira_on(cfg):
     return bool((cfg.get('jira') or {}).get('enabled'))
 
@@ -227,6 +256,8 @@ def problems(cfg):
         if not rest_ready(cfg):
             warnings.append('jira.rest.headers_helper is empty: the conductor hands the linked work '
                             'items to story.py sync from a file')
+
+    errors += tool_problems(cfg)
 
     dispatch = cfg.get('jira_dispatch') or {}
     if dispatch.get('max_active_stories', 1) != 1:

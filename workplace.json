@@ -80,6 +80,12 @@
     "dir": "doc-tasks",
     "link_jira": true
   },
+  "agent_tools": {
+    "enabled": false,
+    "semble": { "enabled": true, "roles": ["developer", "task_reviewer", "codex_reviewer"] },
+    "chunkhound": { "enabled": false, "roles": ["developer"] },
+    "agentsview": { "enabled": true, "roles": ["conductor"] }
+  },
   "limits": {
     "task_review_rounds": 3,
     "pr_fix_rounds": 3,

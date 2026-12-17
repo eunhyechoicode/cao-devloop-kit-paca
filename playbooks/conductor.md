@@ -155,6 +155,19 @@ the approval. If they asked only for a draft, leave it in To Do and stop.
    `next`. Otherwise tell the user what the script said.
 3. **Look at what is linked already:** `story.py sync --story S` (below). A person may have added
    Tasks or Bugs; they are part of the plan.
+
+   When `workplace.py get agent_tools.enabled` is true, also see whether what the agents
+   are told about their search tools still holds:
+   ```
+   git -C <clones.developer> fetch -q origin
+   python3 KIT/bin/agent_tools.py check --into <clones.developer> --ref origin/<base_branch>
+   ```
+   | It prints | Do |
+   |---|---|
+   | `OK` | nothing |
+   | a line that names `AGENTS.md`, `CLAUDE.md` or `.gitignore` (not `DAMAGED`) | one more AI task, the first of this Story: "Refresh the tool section of AGENTS.md" |
+   | a line that names your own file (`CLAUDE.local.md`) | `python3 KIT/bin/agent_tools.py setup` |
+   | `MISSING`, `CHANGED`, `DAMAGED` | tell the user in one line. The Story goes on; the agents work without the tool |
 4. **Split** the rest into 2-5 tasks in dependency order. An AI task is one reviewable change with
    its own tests (label `ai`). Work only a person can do (an account or a secret, a purchase, a
    design, legal or product decision, a check on a real device, anything in production) is a Task
@@ -166,8 +179,9 @@ the approval. If they asked only for a draft, leave it in To Do and stop.
    3. link it to S.
    If the link fails, try only the link again. Never create the same task twice: when you come back
    to a split you had begun, first look in the project for Tasks whose text starts with `Story: S`.
-5. `story.py sync --story S` again, then `story.py planned --story S`: the split is complete. Then tell the user in two or three lines: the Story key, the
-   tasks (say which are theirs), the branch. Go on with `next`.
+5. `story.py sync --story S` again, then `story.py planned --story S`: the split is complete. Then
+   tell the user in two or three lines: the Story key, the tasks (say which are theirs), the branch.
+   Go on with `next`.
 
 ### story.py sync
 
@@ -370,6 +384,10 @@ every line, then do nothing else until the next message. Never answer pr-watch i
 | `HEALTH <role> ... waiting_user` | It shows a prompt only a human can answer. Tell the user which window (`tmux` session and role). |
 | `HEALTH <role> ... idle_no_report` | It went idle without answering your last request. Send the same request once more, with the line `RESEND` above it. If it happens again for the same request, stop with `AGENT_FAILURE`. |
 | `HEALTH <role> ... processing_stall` / `status_unknown` / `delivery_stuck` | Tell the user; do not interrupt the agent. |
+
+Before you report a teammate to the user (`idle_no_report` twice, `processing_stall`,
+`RETRY_LIMIT`), look at what it was doing: `python3 KIT/bin/agent_tools.py show --role conductor` says how,
+when AgentsView is switched on. Tell the user what you saw in a sentence or two; copy nothing.
 
 When a line needs no action, record that you saw it: `story.py ack --story S --note "<line>"`.
 

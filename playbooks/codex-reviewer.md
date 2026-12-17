@@ -17,10 +17,14 @@ already, send the same answer again; otherwise do it once.
 path of review 1's report.
 
 1. `git fetch origin && git checkout --detach <HEAD>`, then read `git diff <BASE>..<HEAD>`.
+   `git log -1 --format=%h -- AGENTS.md` names the commit that last changed the rules. When it is not the
+   one you read last, read `AGENTS.md` again: your session goes on for many Stories and loaded the
+   file only when it started.
 2. Run the project checks from `AGENTS.md` (here `npm test` and `npm run build`).
 3. Review independently. Read review 1's report so you do not repeat it, then look for what it
    missed: edge cases, wrong error types, inputs at the limits, state shared between calls, test
-   gaps, naming and documentation that will mislead the next task.
+   gaps, naming and documentation that will mislead the next task (`AGENTS.md` included), other
+   places that needed the same change. `AGENTS.md` names the search tools, when there are any.
 4. Write the report (for example `/tmp/review2-<TASK>.md`) in the same form as review 1:
    a title `# Review 2: <TASK> — PASS|FAIL`, a summary line, the checks run, and
    `- [blocker]|[nit] file:line — problem — concrete fix` findings. FAIL only on a blocker or a

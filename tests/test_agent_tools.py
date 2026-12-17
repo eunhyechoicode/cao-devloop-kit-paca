@@ -1,0 +1,217 @@
+import contextlib
+import copy
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'bin'))
+import agent_tools  # noqa: E402
+import workplace  # noqa: E402
+
+VERSIONS = {'semble': '0.9.1', 'chunkhound': '6.2.0', 'agentsview': '0.51.0'}
+HAND = '# Rules\n\n- Run `npm test`.\n'
+
+
+def all_help(tool, command):
+    return ' '.join(w for words in agent_tools.USES[tool].values() for w in words)
+
+
+class AgentToolsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = os.path.join(self.tmp.name, 'repo')
+        self.kit = os.path.join(self.tmp.name, 'kit')
+        os.makedirs(os.path.join(self.repo, '.git'))
+        os.makedirs(self.kit)
+        with open(os.path.join(ROOT, 'workplace.json')) as fh:
+            self.cfg = json.load(fh)
+        self.cfg['kit'] = self.kit
+        self.cfg['agent_tools']['enabled'] = True
+        self.cfg['agent_tools']['chunkhound']['enabled'] = True
+        self.installed = dict(VERSIONS)
+        for name, fake in (('version', lambda tool: self.installed.get(tool, '')), ('help_text', all_help)):
+            patch = mock.patch.object(agent_tools, name, side_effect=fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def put(self, name, text):
+        with open(os.path.join(self.repo, name), 'w') as fh:
+            fh.write(text)
+
+    def get(self, name, folder=None):
+        return agent_tools.read(os.path.join(folder or self.repo, name))
+
+    def write(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            agent_tools.do_write(self.cfg, self.repo)
+        return out.getvalue()
+
+    def setup_machine(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = agent_tools.do_setup(self.cfg)
+        return code, out.getvalue()
+
+    def test_the_kit_ships_with_it_switched_off_and_chunkhound_apart(self):
+        with open(os.path.join(ROOT, 'workplace.json')) as fh:
+            shipped = json.load(fh)['agent_tools']
+        self.assertFalse(shipped['enabled'])
+        self.assertFalse(shipped['chunkhound']['enabled'])
+
+    def test_write_keeps_what_people_wrote_and_is_repeatable(self):
+        self.put('AGENTS.md', HAND)
+        self.put('CLAUDE.md', '@AGENTS.md\n')
+        self.put('.gitignore', 'node_modules/')
+        self.write()
+        first = self.get('AGENTS.md')
+        self.assertTrue(first.startswith(HAND))
+        self.assertIn('<!-- devloop-tools:start semble=0.9.1 chunkhound=6.2.0 -->', first)
+        self.assertEqual(self.get('CLAUDE.md'), '@AGENTS.md\n')
+        self.assertEqual(self.get('.gitignore'), 'node_modules/\n.chunkhound/\n.chunkhound.json\n')
+        self.assertNotIn('WROTE', self.write())
+        self.put('AGENTS.md', first + '\n## After\n\nMore rules.\n')
+        self.write()
+        self.assertEqual(self.get('AGENTS.md'), first + '\n## After\n\nMore rules.\n')
+
+    def test_claude_code_gets_the_import_and_keeps_its_own_text(self):
+        self.put('AGENTS.md', HAND)
+        self.write()
+        self.assertEqual(self.get('CLAUDE.md'), '@AGENTS.md\n')
+        self.put('CLAUDE.md', '# Mine\n')
+        self.write()
+        self.assertEqual(self.get('CLAUDE.md'), '@AGENTS.md\n\n# Mine\n')
+
+    def test_a_claude_file_that_is_a_link_to_agents_is_left_alone(self):
+        self.put('AGENTS.md', HAND)
+        os.symlink('AGENTS.md', os.path.join(self.repo, 'CLAUDE.md'))
+        self.write()
+        self.assertTrue(os.path.islink(os.path.join(self.repo, 'CLAUDE.md')))
+        self.assertNotIn('@AGENTS.md', self.get('AGENTS.md'))
+        self.assertFalse(agent_tools.needs_import(self.repo))
+
+    def test_each_tool_goes_only_to_the_file_of_its_role(self):
+        self.put('AGENTS.md', HAND)
+        self.write()
+        self.setup_machine()
+        shared, own = self.get('AGENTS.md'), self.get('CLAUDE.local.md', self.kit)
+        self.assertIn('semble search', shared)
+        self.assertIn('span many files (the developer)', shared)
+        self.assertNotIn('agentsview', shared.lower())
+        self.assertIn('agentsview session search', own)
+        self.assertNotIn('semble', own)
+
+    def test_a_codex_conductor_gets_the_file_codex_reads(self):
+        self.cfg['team']['conductor']['provider'] = 'codex'
+        self.setup_machine()
+        self.assertIn('agentsview', self.get('AGENTS.override.md', self.kit))
+
+    def test_switching_off_takes_the_section_out_again(self):
+        self.put('AGENTS.md', HAND)
+        self.write()
+        self.setup_machine()
+        self.cfg['agent_tools']['enabled'] = False
+        self.write()
+        self.setup_machine()
+        self.assertEqual(self.get('AGENTS.md'), HAND)
+        self.assertEqual(self.get('CLAUDE.local.md', self.kit), '')
+        self.assertEqual(agent_tools.findings(self.cfg, self.repo), [])
+
+    def test_nothing_is_written_for_a_tool_that_is_not_installed(self):
+        self.put('AGENTS.md', HAND)
+        del self.installed['chunkhound']
+        with self.assertRaises(SystemExit) as stop:
+            self.write()
+        self.assertIn('chunkhound', str(stop.exception))
+        self.assertEqual(self.get('AGENTS.md'), HAND)
+        code, out = self.setup_machine()
+        self.assertEqual(code, 1)
+        self.assertIn('MISSING chunkhound', out)
+
+    def test_damaged_markers_are_never_guessed_at(self):
+        for text in (HAND + agent_tools.START + ' -->\nhalf', HAND + agent_tools.END + '\n',
+                     agent_tools.END + '\n' + agent_tools.START + ' -->\n'):
+            self.put('AGENTS.md', text)
+            with self.assertRaises(SystemExit):
+                self.write()
+            self.assertEqual(self.get('AGENTS.md'), text)
+            self.assertTrue([f for f in agent_tools.findings(self.cfg, self.repo) if f.startswith('DAMAGED')])
+
+    def test_write_needs_the_top_folder_of_a_repository(self):
+        with self.assertRaises(SystemExit):
+            agent_tools.do_write(self.cfg, self.kit)
+
+    def test_check_is_clean_right_after_writing(self):
+        self.put('AGENTS.md', HAND)
+        self.write()
+        self.setup_machine()
+        self.assertEqual(agent_tools.findings(self.cfg, self.repo), [])
+
+    def test_check_names_everything_that_went_stale(self):
+        def kinds():
+            return sorted({line.split()[0] for line in agent_tools.findings(self.cfg, self.repo)})
+        self.put('AGENTS.md', HAND)
+        self.assertEqual(kinds(), ['NOT_IGNORED', 'NOT_IMPORTED', 'OUTDATED'])
+        self.write()
+        self.setup_machine()
+        self.installed['semble'] = '0.10.0'
+        self.assertEqual(kinds(), ['VERSION'])
+        self.installed['semble'] = ''
+        self.assertEqual(kinds(), ['MISSING'])
+        self.installed['semble'] = '0.9.1'
+        self.put('AGENTS.md', self.get('AGENTS.md').replace('--max-snippet-lines 10', '--lines 3'))
+        self.assertEqual(kinds(), ['OUTDATED'])
+
+    def test_check_can_look_at_a_commit_instead_of_the_files(self):
+        def git(*args):
+            subprocess.run(['git', '-C', self.repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com',
+                            '-c', 'commit.gpgsign=false', *args], check=True, capture_output=True)
+        os.rmdir(os.path.join(self.repo, '.git'))
+        git('init', '-q')
+        self.put('AGENTS.md', HAND)
+        self.write()
+        self.setup_machine()
+        git('add', '.')
+        git('commit', '-qm', 'x')
+        self.put('AGENTS.md', HAND)
+        self.assertEqual(agent_tools.findings(self.cfg, self.repo, 'HEAD'), [])
+        self.assertTrue(agent_tools.findings(self.cfg, self.repo))
+
+    def test_check_sees_an_option_the_new_version_dropped(self):
+        self.put('AGENTS.md', HAND)
+        self.write()
+        self.setup_machine()
+        with mock.patch.object(agent_tools, 'help_text', return_value='usage: file_path line path query'):
+            lines = agent_tools.findings(self.cfg, self.repo)
+        self.assertTrue(any(l.startswith('CHANGED semble') and '--max-snippet-lines' in l for l in lines))
+
+    def test_the_texts_name_every_option_they_are_checked_for(self):
+        for tool, commands in agent_tools.USES.items():
+            for words in commands.values():
+                for word in (w for w in words if w.startswith('--')):
+                    self.assertIn(word, agent_tools.TEXT[tool])
+
+    def test_the_section_is_short_and_fit_to_publish(self):
+        text = agent_tools.section(self.cfg, list(workplace.CLONE_ROLES), VERSIONS)
+        self.assertLess(len(text.splitlines()), 60)
+        self.assertEqual(agent_tools.scan_text(text), [])
+
+    def test_settings_that_make_no_sense_are_errors(self):
+        self.assertEqual(workplace.tool_problems(self.cfg), [])
+        bad = copy.deepcopy(self.cfg)
+        bad['agent_tools']['agentsview']['roles'] = ['conductor', 'task_reviewer']
+        bad['agent_tools']['semble']['roles'] = ['conductor']
+        bad['agent_tools']['grepper'] = {'enabled': True}
+        self.assertEqual(len(workplace.tool_problems(bad)), 3)
+        self.assertTrue(set(workplace.tool_problems(bad)) <= set(workplace.problems(bad)[0]))
+        bad['agent_tools']['enabled'] = False
+        self.assertEqual(workplace.tool_problems(bad), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

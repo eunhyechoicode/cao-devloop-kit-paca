@@ -1,5 +1,7 @@
 # Your install's own values and everything the kit writes at run time.
 workplace.local.json
+CLAUDE.local.md
+AGENTS.override.md
 state/
 work/
 *.pem
