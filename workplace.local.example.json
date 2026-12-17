@@ -26,6 +26,7 @@
   },
   "jira_dispatch": { "enabled": false },
   "merge_policy": { "approvers": ["a-colleague"] },
+  "agent_tools": { "enabled": false, "chunkhound": { "enabled": false } },
   "clones": {
     "developer": "~/work/devloop/developer",
     "task_reviewer": "~/work/devloop/task-reviewer",

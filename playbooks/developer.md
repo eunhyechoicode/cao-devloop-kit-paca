@@ -28,8 +28,15 @@ request was open: the same steps, on the same branch; its message names the repo
    When the message says `review base=<SHA>`, BASE is that commit: code since then was never
    reviewed. Read `git diff <SHA>..HEAD`, correct what is wrong, and reply even when nothing had to
    change.
-2. Implement only this task. Add or change tests so each acceptance point is covered and would
-   fail without your change.
+
+   `git log -1 --format=%h -- AGENTS.md` names the commit that last changed the rules. When it is not the
+   one you read last, read `AGENTS.md` again: your session goes on for many Stories and loaded the
+   file only when it started.
+2. Find where the change belongs and whether something like it exists already; `AGENTS.md` names
+   the search tools, when there are any. Then implement only this task. Add or change tests so each
+   acceptance point is covered and would fail without your change. When the change makes a line of
+   `AGENTS.md` untrue (a command, a rule, where something is), correct that line in the same task.
+   The part between the `devloop-tools` markers is written by a script: see "The tool section" below.
 3. Run the project checks from `AGENTS.md` (here: `npm test` and `npm run build`). Both must pass.
 4. Commit. The message starts with the task key: `<TASK>: <what changed>`, and ends with the
    co-author line from your profile. Several commits are fine. Never amend or rebase pushed work.
@@ -109,6 +116,13 @@ python3 KIT/bin/story_doc.py write --story <STORY> --pr <N> --into .
 It keeps your earlier "What changed" text and adds what was recorded since. Fill in the new pages,
 correct an earlier text if a later fix changed what that task did, run `check`, commit
 `<STORY>: task records`, push, and reply `DOCS_REFRESHED pr=<N> head=<new HEAD>`.
+
+## The tool section of AGENTS.md
+
+A `TASK` to refresh it: `python3 KIT/bin/agent_tools.py write --into .`, then
+`python3 KIT/bin/agent_tools.py check --into .`. Commit the files it names (`AGENTS.md`, `CLAUDE.md`,
+`.gitignore`) and nothing else. `REFUSED ...`: reply `BLOCKED` with that line. Never edit the part
+between the markers by hand, and never install or update a tool yourself.
 
 ## A conflict with the base branch
 

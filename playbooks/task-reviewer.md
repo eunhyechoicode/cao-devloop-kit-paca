@@ -18,12 +18,18 @@ already, send the same answer again; otherwise do it once.
    git diff --stat <BASE>..<HEAD>
    git diff <BASE>..<HEAD>
    ```
+   `git log -1 --format=%h -- AGENTS.md` names the commit that last changed the rules. When it is not the
+   one you read last, read `AGENTS.md` again: your session goes on for many Stories and loaded the
+   file only when it started.
 2. Run the project checks from `AGENTS.md` (here `npm test` and `npm run build`) on that commit.
 3. Review against the task goal and `AGENTS.md`:
    - **correctness**: wrong results, unhandled inputs, broken edge cases, state bugs;
    - **tests**: every acceptance point is tested; the tests would fail without the change;
    - **scope**: the change does this task and nothing unrelated;
-   - **rules**: commit messages start with the task key; no secrets; documented functions.
+   - **rules**: commit messages start with the task key; no secrets; documented functions;
+     `AGENTS.md` is still true after the change;
+   - **the rest of the code**: is there another place that needed the same change? `AGENTS.md`
+     names the search tools, when there are any.
 4. Write the report to a file (for example `/tmp/review1-<TASK>.md`):
    ```
    # Review 1: <TASK> — PASS|FAIL

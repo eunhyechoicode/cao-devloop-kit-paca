@@ -231,6 +231,7 @@ cp workplace.local.example.json workplace.local.json
 | `clones.*` | `~/work/devloop/developer` 등 | 역할별 작업 폴더(클론) |
 | `checks.*` | `test`, `codex/build-test`, … | 검사 · 상태 이름 |
 | `doc_tasks.enabled`, `dir`, `link_jira` | `true`, `doc-tasks`, `true` | 작업 기록(공개 레포면 `link_jira: false`) |
+| `agent_tools.*` | `enabled: false` | 검색 도구 안내를 `AGENTS.md`에 쓸지, 도구별 사용 여부와 역할(4.9절) |
 | `limits.*` | 3, 3, 2, 1500 | task 리뷰 왕복, PR 수정 왕복, 최종 리뷰 왕복, 자동 머지 최대 변경 줄 수 |
 | `mode`, `paused` | `act`, `false` | `observe`면 머지를 걸지 않고 "WOULD"만 출력, `paused`면 머지 판단이 모두 거절 |
 | `watch.*` | 300, 600, 900, 1800 | 감시 주기와 기준(초) |
@@ -280,6 +281,33 @@ jira-dispatch/start.sh                              # tmux 세션 devloop-dispat
 ```
 
 `jira_dispatch.enabled`가 `false`이면 아무것도 접수하지 않습니다. 시험 레포에서 일반 머지, 특별 승인, 중단 뒤 재개, 머지 뒤 확인을 손으로 한 번씩 돌려 본 뒤 `true`로 바꿉니다. 계속 띄워 두려면 `systemd/devloop-dispatch.service`를 씁니다.
+
+### 4.9 에이전트가 쓰는 검색 도구 (선택)
+
+에이전트는 처음에 읽는 지침 파일에 적힌 도구만 씁니다. `bin/agent_tools.py`가 설정을 보고 그 글을 써 주고, 낡았는지도 검사합니다. 도구를 설치하거나 실행하지는 않습니다.
+
+| 도구 | 용도 | 쓰는 역할 | 적히는 파일 |
+|---|---|---|---|
+| semble | 하는 일로 코드 찾기. 이 머신 안에서만 돌고 키가 필요 없음 | 개발, 리뷰어 둘 | 대상 레포의 `AGENTS.md` |
+| ChunkHound | 여러 파일에 걸친 질문. 임베딩 · 모델 키와 비용이 듦 | 개발 (처음에는 꺼짐) | 대상 레포의 `AGENTS.md` |
+| AgentsView | 팀원이 세션에서 무엇을 했는지 찾기 | 지휘자만 | 키트 폴더의 `CLAUDE.local.md`(git 제외) |
+
+**처음 한 번**
+
+1. 도구를 설치하고 `workplace.local.json`에 `"agent_tools": { "enabled": true }`를 넣습니다.
+2. `python3 bin/agent_tools.py setup` — 설치 확인, 지휘자용 파일 작성.
+3. `python3 bin/agent_tools.py write --into <클론>` — `AGENTS.md`의 표시 구역, `CLAUDE.md`의 `@AGENTS.md`, `.gitignore`를 씁니다. PR로 머지합니다.
+
+ChunkHound는 클론에서 **첫** `chunkhound index .`가 `Errors: 0 files`로 끝난 뒤에 켭니다. 임베딩에 실패한 파일도 색인된 것으로 표시되므로(6.2.0에서 확인), 다시 돌리면 오류 없이 끝나도 빠진 부분은 그대로입니다. 이때는 `chunkhound index . --force-reindex`로 처음부터 다시 만듭니다. 결제 수단이 없는 임베딩 계정은 호출 한도가 낮아 작은 레포도 일부만 색인됩니다(시험에서 268조각 중 100개).
+
+**계속 고치기**
+
+| 부분 | 고치는 쪽 | 시기 |
+|---|---|---|
+| 표시 구역 안(도구 설명) | 스크립트 | 도구를 올리거나 켜고 끌 때 |
+| 나머지(명령 · 규칙 · 코드 위치) | 개발. 리뷰어 둘이 확인 | 코드 변경으로 내용이 틀려지는 그 작업에서 |
+
+지휘자는 Story마다 작업을 나누기 전에 `agent_tools.py check`를 돌립니다. 낡은 곳이 있으면 "Refresh the tool section of AGENTS.md" Task를 하나 만들어 리뷰 두 번과 PR을 거칩니다. 도구가 없어도 Story는 멈추지 않습니다. 출력별 조치는 [agent-tools.md](agent-tools.md)에 있습니다.
 
 ## 5. 쓰는 법
 
@@ -538,10 +566,11 @@ Story마다 PR에 `doc-tasks/<STORY>-<slug>/`가 함께 들어갑니다. 사람�
 | `bin/gh_app.py` | App 인증과 호출 |
 | `bin/merge_gate.py`, `bin/approvals.py` | 머지 판단, 사람 승인으로 인정하는 기준 |
 | `bin/story_doc.py` | 작업 기록 생성 · 검사 |
+| `bin/agent_tools.py` | `AGENTS.md` · `CLAUDE.md`의 검색 도구 안내 작성 · 검사 |
 | `bin/leak_check.py` | 누설 검사 |
 | `bin/clones.sh` | 역할별 클론 |
 | `pr-watch/` | 감시(`watch.py`, 에이전트 규칙 `health.py`, GitHub 변화 `github_poll.py`, `start.sh`) |
 | `jira-dispatch/` | 자동 접수(`dispatch.py`, 조회 `jira_client.py`, 접수 기록 `dispatch_store.py`, 전달 `delivery.py`, `start.sh`) |
 | `systemd/` | 감시 · 자동 접수용 사용자 서비스 |
 | `tests/` | 단위 테스트 |
-| `docs/` | 구성도, App 설정, Jira, 작업 기록, 원본 예제와 비교, 시험 기록, 이 안내서 |
+| `docs/` | 구성도, App 설정, Jira, 작업 기록, 검색 도구, 원본 예제와 비교, 시험 기록, 이 안내서 |

@@ -218,6 +218,17 @@ changed" per task. The pages are reviewed and merged with the code, and are plai
 ready to read on GitHub or move to Confluence. The merge gate holds until they are there.
 Details: [docs/doc-tasks.md](docs/doc-tasks.md).
 
+## Search tools in AGENTS.md (optional)
+
+Agents use a tool only when the file they read at the start says that it is there.
+`bin/agent_tools.py` writes a marked section into the repository's `AGENTS.md` (and `@AGENTS.md`
+into `CLAUDE.md`) for [semble](https://github.com/MinishLab/semble) and
+[ChunkHound](https://github.com/chunkhound/chunkhound), and a git-ignored file of the conductor's own for
+[AgentsView](https://github.com/kenn-io/agentsview). Each role is told only about the tools it has.
+`check` finds what went stale: a new tool version, a dropped option, changed settings. The conductor
+runs it once per Story and makes the repair a Task. Off by default:
+[docs/agent-tools.md](docs/agent-tools.md).
+
 ## Setup
 
 Requirements: a CAO server (2.6+ from `main`) with Claude Code and Codex CLI, `gh` signed in as the
@@ -267,11 +278,12 @@ enough.
 | `bin/gh_app.py` | GitHub App auth and calls (statuses, checks, reviews, comments, issues) |
 | `bin/merge_gate.py` | the merge decision; `bin/approvals.py` holds what counts as a person's approval |
 | `bin/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
+| `bin/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
 | `bin/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
 | `jira-dispatch/` | hands delegated Stories to the conductor: `dispatch.py`, `jira_client.py` (read-only), `dispatch_store.py` (each delegation once), `delivery.py` (CAO message) |
 | `pr-watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
 | `tests/` | unit tests for every rule, with stand-ins for Jira, CAO and GitHub |
-| `docs/` | the architecture drawing, GitHub App setup, the Jira workflow, task records, the comparison with the super-agent example, the test runs, a full guide in Korean ([guide-ko.md](docs/guide-ko.md)) |
+| `docs/` | the architecture drawing, GitHub App setup, the Jira workflow, task records, the search tools, the comparison with the super-agent example, the test runs, a full guide in Korean ([guide-ko.md](docs/guide-ko.md)) |
 
 ## Rules every agent follows
 
