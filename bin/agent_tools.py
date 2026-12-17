@@ -52,7 +52,7 @@ TEXT = {
 
 ```sh
 semble search "retry a failed job" . --max-snippet-lines 10    # also: --content docs, config or all
-semble find-related src/queue.js 42 .                          # code that resembles this line
+semble find-related FILE LINE .                                # code that resembles that line
 ```
 
 It runs on this machine and follows the files by itself. Go straight to the file and line it names;
@@ -63,7 +63,7 @@ do not search for the same thing a second time.
 ```sh
 chunkhound index .                                             # first: bring the index up to date
 chunkhound research "How does a job get from waiting to done?" .
-chunkhound search "points limit" . --commit-range main..HEAD   # only what these commits changed
+chunkhound search "points limit" . --commit-range origin/{base}..HEAD   # only what this branch changed
 ```
 
 Use it for a question you would otherwise answer by reading many files, not for a single lookup. It
@@ -140,7 +140,7 @@ def section(cfg, roles, versions):
         return ''
     seen = ''.join(f' {tool}={versions[tool]}' for tool, _ in tools if versions.get(tool))
     parts = [] if roles == ['conductor'] else [INTRO]
-    parts += [TEXT[tool].replace('{who}', who(have)) for tool, have in tools]
+    parts += [TEXT[tool].replace('{who}', who(have)).replace('{base}', cfg['base_branch']) for tool, have in tools]
     return f'{START}{seen} -->\n' + '\n'.join(parts) + END + '\n'
 
 

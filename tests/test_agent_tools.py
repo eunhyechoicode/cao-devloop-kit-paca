@@ -201,6 +201,13 @@ class AgentToolsTest(unittest.TestCase):
         self.assertLess(len(text.splitlines()), 60)
         self.assertEqual(agent_tools.scan_text(text), [])
 
+    def test_the_examples_fit_any_repository(self):
+        self.cfg['base_branch'] = 'trunk'
+        text = agent_tools.section(self.cfg, list(workplace.CLONE_ROLES), VERSIONS)
+        self.assertNotIn('src/', text)
+        self.assertIn('origin/trunk..HEAD', text)  # a clone's own base branch is never brought up to date
+        self.assertNotRegex(text, r'\{[a-z]+\}')
+
     def test_settings_that_make_no_sense_are_errors(self):
         self.assertEqual(workplace.tool_problems(self.cfg), [])
         bad = copy.deepcopy(self.cfg)
