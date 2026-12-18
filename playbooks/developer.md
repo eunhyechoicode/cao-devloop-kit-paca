@@ -37,8 +37,8 @@ request was open: the same steps, on the same branch; its message names the repo
 2. With a line `MAP <question>`, answer that question for yourself first: with the tool `AGENTS.md`
    names for it, otherwise by reading. Read the places it names before you rely on them.
    Before you write a new function or check, look once whether something like it exists already;
-   `AGENTS.md` names the search tools, when there are any. Then implement only this task. Add or change
-   tests so each acceptance point is covered. When the change makes a line of
+   `AGENTS.md` names the search tools, when there are any. Then implement only this task, and no more than it asks (your profile: "Keep it small").
+   Add or change tests so each acceptance point is covered. When the change makes a line of
    `AGENTS.md` untrue (a command, a rule, where something is), correct that line in the same task.
    The part between the `devloop-tools` markers is written by a script: see "The tool section" below.
 3. Run the project checks from `AGENTS.md` (here: `npm test` and `npm run build`). Both must pass.
@@ -58,9 +58,10 @@ request was open: the same steps, on the same branch; its message names the repo
 
 ## FIX
 
-`FIX <TASK> from=review1|review2|both head=<SHA> report=<PATH>`, for `both` with a second `report=<PATH>`.
+`FIX <TASK> from=review1|filter head=<SHA> report=<PATH>`. `filter` is review 1's list after review 2:
+the blockers of both reviews that hold, in one report.
 
-Read every report before you change anything. Fix every `[blocker]` finding with new commits on the
+Read the report before you change anything. Fix every `[blocker]` finding with new commits on the
 same branch (no amend, no rebase), except those the conductor tells you to skip. Ask of each one
 where else the same mistake is possible, and correct it there too. Prove new tests as in `TASK`,
 step 5. If you believe a finding is wrong, do not silently skip it: say which one and why in your

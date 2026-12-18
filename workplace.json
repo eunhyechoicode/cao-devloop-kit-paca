@@ -73,7 +73,8 @@
     "final": "fable/final-review",
     "policy": "devloop/merge-policy",
     "task_review_1": "devloop/review-1",
-    "task_review_2": "devloop/review-2"
+    "task_review_2": "devloop/review-2",
+    "task_filter": "devloop/review-filter"
   },
   "doc_tasks": {
     "enabled": true,
@@ -107,6 +108,7 @@
       "provider": "claude_code",
       "model": "claude-opus-5-5",
       "label": "Claude Opus 5.5",
+      "effort": "xhigh",
       "workdir": "{clones.developer}"
     },
     "task_reviewer": {
@@ -114,6 +116,7 @@
       "provider": "claude_code",
       "model": "claude-sonnet-5-5",
       "label": "Claude Sonnet 5.5",
+      "effort": "low",
       "workdir": "{clones.task_reviewer}"
     },
     "codex_reviewer": {
@@ -121,6 +124,7 @@
       "provider": "codex",
       "model": "gpt-6.3-astra",
       "label": "GPT-6.3-Astra",
+      "effort": "xhigh",
       "workdir": "{clones.codex_reviewer}"
     }
   },

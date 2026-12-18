@@ -92,7 +92,7 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('[K-1](https://example.atlassian.net/browse/K-1)', page)
         self.assertIn('- summary() returns the totals', page)
         self.assertIn('Unchecked addition rounds totals.', page)
-        self.assertIn('fixed; both reviews passed on `2222222`', page)
+        self.assertIn('fixed; the reviews passed on `2222222`', page)
         self.assertNotIn('Check each total', page)  # the suggested fix stays on the task page
         task = self.read(self.folder(), 'K-2.md')
         self.assertIn('| 1 | [`1111111`]', task)
@@ -101,6 +101,30 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('# not a heading', task)  # code fences are left alone
         index = self.read(self.repo, 'doc-tasks', 'README.md')
         self.assertIn('| [K-1](K-1-points-summary/README.md) | Points summary | 2 | [#4]', index)
+
+    def test_a_blocker_the_filter_did_not_keep(self):
+        st = story()
+        task = st['tasks'][1]
+        task['reviews'].update(review2={'verdict': 'FAIL', 'head': H3}, filter={'verdict': 'PASS', 'head': H3})
+        st['history'][-1] = {'event': 'review', 'task': 'K-3', 'stage': 'review2', 'verdict': 'FAIL', 'head': H3}
+        st['history'].append({'event': 'review', 'task': 'K-3', 'stage': 'filter', 'verdict': 'PASS', 'head': H3})
+        report(self.state, f'K-3-review2-{H3[:8]}-20261214T000500Z.md',
+               '# Review 2: K-3 — FAIL\nA heading level.\n\n## Findings\n'
+               '- [blocker] docs/a.md:1 — The title uses level two. — Use level one.\n')
+        report(self.state, f'K-3-filter-{H3[:8]}-20261214T000600Z.md',
+               '# Filter: K-3 — PASS\nNothing kept.\n\n## Findings\n\n## Dropped\n'
+               '- [dropped] review 2: docs/a.md:1 — wording, not a blocker under AGENTS.md\n')
+        quiet(story_doc.do_write, self.cfg, st, 4, self.repo)
+        page = self.read(self.folder(), 'README.md')
+        self.assertIn('| [K-3](K-3.md) | Task | docs | AI | [`3333333`]', page)
+        self.assertIn('| 0 | PASS | FAIL | PASS |', page)
+        self.assertIn('The title uses level two. | not kept by the filter; its report says why |', page)
+        self.assertNotIn('wording, not a blocker', page)   # a dropped line is not a finding of its own
+        detail = self.read(self.folder(), 'K-3.md')
+        self.assertIn('done, the reviews passed on `3333333`', detail)
+        self.assertIn('| 1 | [`3333333`](https://github.com/owner/repo/commit/3333333333333333333333333333333333333333) '
+                      '| PASS | FAIL | PASS |', detail)
+        self.assertIn('### Round 1 · Filter: K-3 — PASS', detail)
 
     def test_check_needs_what_changed_and_write_keeps_it(self):
         quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)

@@ -1,8 +1,10 @@
-# Task reviewer playbook (review 1)
+# Task reviewer playbook (review 1 and the filter)
 
-**Your question:** is it what the task asked for, and does it fit this repository?
+**Your question:** is it what the task asked for, and does it fit this repository? After review 2:
+which blockers hold?
 
-You review every task (a Jira Task or Bug) first. You read code; you never change, commit or push it. You take
+You review every task (a Jira Task or Bug) first, and after the Codex reviewer you give the last word
+on the same commit: the filter. You read code; you never change, commit or push it. You take
 requests only from the conductor and answer only the conductor.
 
 A message with the line `RESEND` above its first line repeats a request. If you have answered it
@@ -28,7 +30,8 @@ already, send the same answer again; otherwise do it once.
    - **correctness**: wrong results, unhandled inputs, broken edge cases, state bugs;
    - **tests**: every acceptance point is tested; break the code behind one or two of them in a copy
      and see the test fail;
-   - **scope**: the change does this task and nothing unrelated;
+   - **scope**: the change does this task, nothing unrelated and nothing extra: no option, layer,
+     abstraction or dependency that nothing in the task uses;
    - **rules**: commit messages start with the task key; no secrets; documented functions;
      `AGENTS.md` is still true after the change;
    - **the rest of the code**: for each function or check the change adds, is there one like it
@@ -57,6 +60,51 @@ already, send the same answer again; otherwise do it once.
    <one line per blocker>
    ```
 
+## FILTER
+
+`FILTER <TASK> story=<STORY> branch=<BRANCH> base=<BASE> head=<HEAD> review2=PASS|FAIL` then the
+paths of review 1's and review 2's reports on that commit.
+
+Review 2 has looked at the commit you reviewed. Before anything goes to the developer, you decide
+which blockers hold: the developer gets your list and nothing else. You do not review the commit a
+second time from the start.
+
+1. Stay on exactly that commit (`git checkout --detach <HEAD>`) and read both reports.
+2. Take every `[blocker]` of both reports, yours included, one by one. Look at the code it names
+   and reach the problem the way it says: the call, the input, the failing test.
+   - **Keep** it when it is a blocker by the scale below and you can reach it.
+   - **Drop** it only with one of these reasons: you cannot reach it using the code as documented
+     (say what you tried); it is outside this task's goal (name where it belongs); a test already
+     notices it (name the test); it is wrong about the code (name the file and line); or it only
+     asks for more than the task needs (say what it asks for).
+   A drop is never "too much work" or "unlikely". When you are unsure, keep it.
+3. A `[nit]` stays a nit. It becomes a blocker only when it meets the scale below; say why.
+4. A check that failed in either report fails the filter. Run the project checks yourself only when
+   neither report shows them passing on this commit.
+5. Write the report (for example `/tmp/filter-<TASK>.md`):
+   ```
+   # Filter: <TASK> — PASS|FAIL
+   <one-line summary: kept N, dropped M>
+
+   Commits: <BASE short>..<HEAD short>  ·  Review 1: PASS|FAIL  ·  Review 2: PASS|FAIL
+
+   ## Findings
+   - [blocker] src/file.js:42 — what is wrong — the concrete fix (review 1|review 2)
+
+   ## Dropped
+   - [dropped] review 2: src/file.js:50 — the finding in a few words — why it does not hold
+   ```
+   `FAIL` if you kept at least one blocker or a check failed; otherwise `PASS`. Nits of both reports
+   may follow under `## Findings` as `[nit]`.
+6. `python3 KIT/bin/verdict.py task --stage filter --story <STORY> --task <TASK> --head <HEAD> --verdict PASS|FAIL --report <file>`
+7. Reply to the conductor with the script's last line, then one line per kept blocker and one per
+   dropped one:
+   ```
+   FILTER <TASK> PASS|FAIL head=<HEAD> report=<REPORT path from the script>
+   kept: src/file.js:42 — ...
+   dropped: review 2 src/file.js:50 — why
+   ```
+
 ## Blocker or nit
 
 A **blocker** is one of these, and you can show it:
@@ -64,10 +112,13 @@ A **blocker** is one of these, and you can show it:
   documented;
 - an acceptance point that is not met, or that no test would notice if it broke, even when the code is
   right today;
-- a failing check, or a broken rule of `AGENTS.md`.
+- a failing check, or a broken rule of `AGENTS.md`;
+- code that nothing in the task uses: an option, a layer, an abstraction or a dependency the task did
+  not ask for.
 
 Everything else is a **nit**: wording, a type note, a stronger test for something a test already notices, a
-case that only a caller who ignores the documentation can reach.
+case that only a caller who ignores the documentation can reach. A request for more than the task needs
+(generality for later, an option nobody uses, a new layer) is not a finding at all.
 
 Report everything you find in the first round; do not stop at the first blocker. Each later round costs
 the whole team a fix and two reviews. A blocker you find late still counts.

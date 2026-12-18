@@ -113,6 +113,8 @@ class JiraCase(unittest.TestCase):
         self.st('review', '--task', key, '--stage', 'review1', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
         self.st('task', '--task', key, '--status', 'review2')
         self.st('review', '--task', key, '--stage', 'review2', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
+        self.st('task', '--task', key, '--status', 'filter')
+        self.st('review', '--task', key, '--stage', 'filter', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
         self.st('task', '--task', key, '--status', 'done')
 
     def result(self, stage, verdict, head, code=0, report='r'):
@@ -467,11 +469,11 @@ class StopTest(JiraCase):
         key = ('task', '--task', 'APPAI-460', '--status')
         self.st(*key, 'implementing')
         self.st(*key, 'review1', '--base', sha(20), '--head', sha(30))
-        for stage in ('review1', 'review2'):
+        for stage in ('review1', 'review2', 'filter'):
             self.st('review', '--task', 'APPAI-460', '--stage', stage, '--verdict', 'PASS', '--head', sha(30), '--report', 'r')
         self.st(*key, 'done', '--base', sha(10), code=1)
         self.st(*key, 'review1', '--base', sha(10), '--head', sha(30))       # wider than what they saw
-        self.assertIn('review1, review2 not PASS', self.st(*key, 'done', code=1))
+        self.assertIn('review1, review2, filter PASS missing', self.st(*key, 'done', code=1))
 
     def test_both_reviews_can_look_before_the_first_fix(self):
         self.open()
@@ -510,13 +512,15 @@ class StatsTest(JiraCase):
         step = lambda minute, status: {'at': at(minute), 'event': 'task', 'task': 'APPAI-457', 'status': status}
         data['history'] = [{'at': at(0), 'event': 'open'}, step(1, 'implementing'), step(5, 'review1'),
                            {'at': at(6), 'event': 'review', 'task': 'APPAI-457', 'stage': 'review1', 'verdict': 'FAIL'},
-                           step(6, 'fixing'), step(8, 'review1'), step(9, 'review2'), step(12, 'done'),
+                           step(6, 'fixing'), step(8, 'review1'), step(9, 'review2'), step(11, 'filter'),
+                           step(12, 'done'),
                            {'at': at(20), 'event': 'merged'}]
         story_cli.write_story(self.cfg, data)
         out = self.st('stats').splitlines()
         self.assertEqual(out[0], f'STATS {S} minutes=20.0 reviews_failed=1')
-        self.assertEqual(out[1], 'APPAI-457 implementing=4.0 review1=2.0 review2=3.0 fixing=2.0 failed=review1 summary=do APPAI-457')
-        self.assertEqual(out[2], 'TOTAL implementing=4.0 review1=2.0 review2=3.0 fixing=2.0')
+        self.assertEqual(out[1], 'APPAI-457 implementing=4.0 review1=2.0 review2=2.0 filter=1.0 fixing=2.0 '
+                                 'failed=review1 summary=do APPAI-457')
+        self.assertEqual(out[2], 'TOTAL implementing=4.0 review1=2.0 review2=2.0 filter=1.0 fixing=2.0')
 
 
 class LostChangeTest(JiraCase):

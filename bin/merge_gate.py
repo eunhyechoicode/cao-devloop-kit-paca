@@ -25,11 +25,12 @@ Decisions (one line, exit code):
 ARM needs all of these on the pull request's current head:
   - open, not a draft, base is the configured base branch, author is the owner login, and its Story
     was not given up;
-  - every AI task of the Story is done, its last commit is in the pull request and carries both task
-    review statuses (review 1 by the task reviewer, review 2 by the Codex reviewer) as success; every
-    person's task that is not marked after-merge is done;
+  - every AI task of the Story is done, its last commit is in the pull request and carries the task
+    review statuses: review 1 (task reviewer) and review 2 (Codex reviewer) set, and the filter (review
+    1's last word after review 2, checks.task_filter) as success. Without checks.task_filter both
+    reviews must be success. Every person's task that is not marked after-merge is done;
   - every change in the pull request outside the task records lies between the base and the head of
-    a task that passed both reviews: nothing slipped in before, between or after them;
+    a reviewed task: nothing slipped in before, between or after them;
   - nobody switched auto-merge off on this head since the gate armed it (only the user's word,
     given to a Story stopped for HUMAN_DECISION, starts it again);
   - the Task and Bug items linked to the Story in Jira, read now, are the ones in the Story's record
@@ -158,7 +159,8 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     if blocked and blocked != 'HUMAN_APPROVAL':
         hold.append(f'story_blocked:{blocked}')
 
-    # 1. Every task reviewed twice, on its own last commit, and that commit is what merges.
+    # 1. Every task reviewed on its own last commit, and that commit is what merges. With a filter,
+    # review 1 and review 2 may have failed on it: the filter weighed their blockers and passed.
     shas = {c.get('sha') for c in commits}
     for task in story.get('tasks', []):
         if task.get('owner') == 'human':
@@ -172,9 +174,12 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
         if task.get('head') not in shas:
             hold.append(f"task_commit_not_in_pr:{task['key']}")
         got = task_statuses.get(task.get('head') or '', {})
+        gate = checks.get('task_filter')
         for ctx in (checks.get('task_review_1'), checks.get('task_review_2')):
-            if ctx and got.get(ctx) != 'success':
+            if ctx and (got.get(ctx) not in ('success', 'failure') if gate else got.get(ctx) != 'success'):
                 hold.append(f"task_review_missing:{task['key']}:{ctx}={got.get(ctx, 'none')}")
+        if gate and got.get(gate) != 'success':
+            hold.append(f"task_review_missing:{task['key']}:{gate}={got.get(gate, 'none')}")
     if not story.get('tasks'):
         hold.append('story_has_no_tasks')
 

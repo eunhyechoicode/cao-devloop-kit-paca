@@ -26,8 +26,10 @@ Work items
                         (a person decided against it, or deleted it in Jira: it leaves the record. A done one
                          stays, because its reviews cover its commits, and no longer has to be linked)
   story.py next         --story KEY     (the one thing to do next, also after a restart)
-  story.py task         --story KEY --task KEY --status implementing|review1|review2|fixing|done [--head SHA] [--base SHA]
-  story.py review       --story KEY --task KEY --stage review1|review2 --verdict PASS|FAIL --head SHA --report FILE
+  story.py task         --story KEY --task KEY --status implementing|review1|review2|filter|fixing|done [--head SHA] [--base SHA]
+                        (filter: review 1 and review 2 are recorded on the task head. done: the filter
+                         passed on that same base and head)
+  story.py review       --story KEY --task KEY --stage review1|review2|filter --verdict PASS|FAIL --head SHA --report FILE
 
 Pull request
   story.py pr           --story KEY --number N --head SHA
@@ -77,7 +79,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 from workplace import jira_on, load, require_valid, rest_ready  # noqa: E402
-from flow import (CLOSED, REASONS, REPORT_STEPS, RESUMABLE, STEPS, STORY_MOVES, TASK_MOVES,  # noqa: E402
+from flow import (CLOSED, REASONS, REPORT_STEPS, RESUMABLE, REVIEW_STAGES, STEPS, STORY_MOVES, TASK_MOVES,  # noqa: E402
                   TASK_STATUSES, TASK_TO_JIRA, armed_on_head, compare_links, compare_story, hops, is_human,
                   next_step, open_before_merge, open_human, result_text, status_key, timing, verify_rows,
                   work_snapshot)
@@ -140,6 +142,12 @@ def find_task(data, key):
         if task['key'] == key:
             return task
     sys.exit(f"NO_TASK {key} in {data['story']}\nhint: run `story.py add-task` first")
+
+
+def on_task_commit(task, stage):
+    """The stage's verdict was given on the task's present base and head."""
+    seen = (task.get('reviews') or {}).get(stage)
+    return bool(seen) and all(seen.get(k) == task.get(k) for k in ('base', 'head'))
 
 
 def log(data, event, **fields):
@@ -403,7 +411,7 @@ def parser():
     t.add_argument('--head')
     t.add_argument('--base')
     r = cmd('review', '--task', '--head', '--report')
-    r.add_argument('--stage', required=True, choices=['review1', 'review2'])
+    r.add_argument('--stage', required=True, choices=REVIEW_STAGES)
     r.add_argument('--verdict', required=True, choices=['PASS', 'FAIL'])
     cmd('pr', '--head').add_argument('--number', required=True, type=int)
     cmd('docs', '--head')
@@ -516,19 +524,24 @@ def apply(cfg, args, data, jira, pull):
                 and not ((args.base or task.get('base')) and (args.head or task.get('head'))):
             sys.exit('REFUSED review1 needs --base and --head: what both reviewers look at')
         if (args.base or args.head) and args.status != 'review1':
-            sys.exit('REFUSED --base and --head go with --status review1: both reviews start again on them')
+            sys.exit('REFUSED --base and --head go with --status review1: the reviews start again on them')
         if args.status == 'fixing':
             task['rounds'] += 1
             if limit_check(cfg, data, 'task_review_rounds', task['rounds']):
                 code = 4
-        if args.status == 'done' and not is_human(task):
-            missing = [s for s in ('review1', 'review2')
-                       if task['reviews'].get(s, {}).get('verdict') != 'PASS'
-                       or any(task['reviews'][s].get(k) != task.get(k) for k in ('base', 'head'))]
+        span = f"{(task.get('base') or '?')[:12]}..{(task.get('head') or '?')[:12]}"
+        if args.status == 'filter' and not is_human(task):
+            missing = [s for s in ('review1', 'review2') if not on_task_commit(task, s)]
             if missing:
-                sys.exit(f"REFUSED {args.task} cannot be done: {', '.join(missing)} not PASS on "
-                         f"{(task.get('base') or '?')[:12]}..{(task.get('head') or '?')[:12]}\n"
-                         'hint: both task reviews must pass on the same base and head')
+                sys.exit(f"REFUSED the filter reads both reports: {', '.join(missing)} not recorded on {span}")
+        if args.status == 'done' and not is_human(task):
+            missing = [s for s in ('review1', 'review2') if not on_task_commit(task, s)]
+            if not on_task_commit(task, 'filter') or task['reviews']['filter'].get('verdict') != 'PASS':
+                missing.append('filter PASS')
+            if missing:
+                sys.exit(f"REFUSED {args.task} cannot be done: {', '.join(missing)} missing on {span}\n"
+                         'hint: review 1, review 2 and then the filter, all on the same base and head; '
+                         'the filter must pass')
         task['status'] = args.status
         if args.head:
             task['head'] = args.head
