@@ -1,6 +1,6 @@
 # CAO devloop 키트 안내서
 
-**Jira에서 Story를 위임하면 AI 팀이 이어받아 Task로 나눠 구현합니다. Task마다 두 번 리뷰하고, PR을 빌드 · 테스트하고, 최종 리뷰를 거친 뒤 GitHub 자동 머지까지 진행합니다. 결과는 사람의 Story로 돌아옵니다.** 사람은 Story를 위임하고, 사람만 할 수 있는 일을 맡고, 멈췄을 때 답하고, 결과를 회수합니다.
+**Jira에서 Story를 위임하면 AI 팀이 이어받아 Task로 나눠 구현합니다. Task마다 어려운 정도에 맞는 줄(보통 · 어려움)에서 개발 · 리뷰 · 거르기를 거치고, PR을 빌드 · 테스트하고, 지휘자가 Story의 수용 기준을 하나씩 확인(Acceptance Review)한 뒤 GitHub 자동 머지까지 진행합니다. 결과는 사람의 Story로 돌아옵니다.** 사람은 Story를 위임하고, 사람만 할 수 있는 일을 맡고, 멈췄을 때 답하고, 결과를 회수합니다.
 
 이 문서는 설치부터 운영, 알려진 문제, 시험 결과까지 한곳에 모은 한국어 안내서입니다. 영어 문서는 같은 내용을 주제별로 나눠 둔 것입니다([README](../README.md), [github-app.md](github-app.md), [jira.md](jira.md), [doc-tasks.md](doc-tasks.md), [test-run.md](test-run.md), [compared-with-super-agent.md](compared-with-super-agent.md)).
 
@@ -18,12 +18,19 @@
 
 | 역할 | 모델 · effort | 하는 일 |
 |---|---|---|
-| 지휘자 (conductor) | Claude Fable 5.2 (`claude-fable-5-2`) · 모델 기본값 | 사용자와 대화하는 유일한 창구. 위임된 Jira Story 접수, Task · Bug 작성과 연결, 작업 배분, 기록, PR 최종 리뷰, 머지 판단 실행, 결과 보고 |
-| 개발 (developer) | Claude Opus 5.5 (`claude-opus-5-5`) · xhigh | 모든 코딩과 수정, PR 열기, 작업 기록의 "What changed" 작성 |
-| 1차 리뷰 (task_reviewer) | Claude Sonnet 5.5 (`claude-sonnet-5-5`) · low | Task · Bug마다 첫 리뷰, 2차 리뷰 뒤 최종 거르기 |
-| Codex 리뷰 (codex_reviewer) | GPT-6.3-Astra (`gpt-6.3-astra`) · xhigh | Task · Bug마다 두 번째 리뷰, PR을 받아 빌드 · 테스트, 의견 요청에 답 |
+| 지휘자 (`conductor`) | Claude Fable 5.2 (`claude-fable-5-2`) · 모델 기본값 | 사용자와 대화하는 유일한 창구. 위임된 Jira Story 접수, Task · Bug 작성과 연결, Task마다 **개발 방향**을 적고 **줄**을 고름, 작업 배분, 기록, PR의 **Acceptance Review**, 머지 판단 실행, 결과 보고 |
+| 개발 (`developer`) | Claude Opus 5.5 (`claude-opus-5-5`) · medium | 보통 줄 Task의 코딩과 수정, PR 열기, 작업 기록의 "What changed" 작성 |
+| 개발 · 어려움 (`developer_hard`) | Claude Opus 5.5 · xhigh | 어려움 줄 Task의 코딩과 수정 |
+| 리뷰 (`reviewer`) | GPT-6.3-Astra (`gpt-6.3-astra`) · medium | 보통 줄 Task의 커밋 리뷰 |
+| 리뷰 · 어려움 (`reviewer_hard`) | GPT-6.3-Astra · high | 어려움 줄 Task의 커밋 리뷰, PR을 받아 빌드 · 테스트, 의견 요청에 답 |
+| 거르기 (`filter`) | Claude Sonnet 5.5 (`claude-sonnet-5-5`) · low | 보통 줄 리뷰가 낸 blocker 가운데 실제로 성립하는 것만 남김 |
+| 거르기 · 어려움 (`filter_hard`) | Claude Opus 5.5 · medium | 어려움 줄에서 같은 일 |
 
-네 명은 CAO 세션 하나(`cao-devloop`)에 **한 번만** 띄우고 계속 다시 씁니다. 키트는 에이전트를 스스로 새로 만들거나 지우지 않습니다. 모델과 effort는 `workplace.json`의 `team.<역할>.model` · `team.<역할>.effort`에서 바꿉니다. effort는 프로필에 들어가 Claude Code에는 `--effort`, Codex에는 `model_reasoning_effort`로 넘어가고, `effort`가 없는 역할은 모델 기본값으로 돕니다. 바꾼 값은 `team.py install` 뒤에 띄운 에이전트부터 적용됩니다.
+**줄.** 지휘자가 Story를 나눌 때 Task마다 줄을 하나 고르고, 그 Task의 개발 · 리뷰 · 거르기는 모두 그 줄의 에이전트가 합니다. 상태를 기억하는 코드, 순서나 시간에 따라 결과가 달라지는 코드, 돈 · 포인트가 움직이는 코드, 보안 · 데이터 손실과 닿는 코드, 여러 부분에 걸친 코드는 어려움 줄이고, 판단이 서지 않으면 어려움 줄입니다. 보통 줄 Task가 두 번 고쳐도 통과하지 못하면 그 뒤의 리뷰와 거르기는 어려움 줄이 맡습니다(수정은 그 Task를 쓴 개발이 계속 맡음).
+
+**개발 방향.** 지휘자는 Task를 보내기 전에 코드를 읽고 5~10줄로 적습니다: 이 레포가 이미 쓰는 방식, 고칠 파일, 다시 쓸 기존 코드, 테스트 방법, 하지 말 것. 코드는 적지 않습니다. 리뷰에는 이 방향을 보내지 않습니다. 리뷰는 결과를 보고, 지휘자의 방향이 틀렸을 때도 걸러야 하기 때문입니다.
+
+일곱 명은 CAO 세션 하나(`cao-devloop`)에 **한 번만** 띄우고 계속 다시 씁니다. 키트는 에이전트를 스스로 새로 만들거나 지우지 않습니다. 모델과 effort는 `workplace.json`의 `team.<역할>.model` · `team.<역할>.effort`에서 바꿉니다. effort는 프로필에 들어가 Claude Code에는 `--effort`, Codex에는 `model_reasoning_effort`로 넘어가고, `effort`가 없는 역할은 모델 기본값으로 돕니다. 바꾼 값은 `team.py install` 뒤에 띄운 에이전트부터 적용됩니다.
 
 ### 2.2 GitHub 신원 두 개
 
@@ -32,7 +39,7 @@ GitHub는 PR 작성자가 자기 PR을 승인하지 못하게 합니다. 그래�
 | 신원 | 쓰는 쪽 | 하는 일 |
 |---|---|---|
 | 내 계정 (`gh` CLI) | 개발 에이전트, 머지 판단 | 브랜치 푸시, PR 열기, 자동 머지 걸기 |
-| GitHub App (`<앱 이름>[bot]`) | 두 리뷰어, 지휘자, 감시 | task 리뷰 · 최종 거르기 상태 표시, `codex/build-test` · `fable/final-review` 검사 결과, 최종 승인 · 변경 요청, 리뷰 기록 댓글, 사용자 알림 이슈 |
+| GitHub App (`<앱 이름>[bot]`) | 리뷰, 거르기, 지휘자, 감시 | task 리뷰 · 거르기 상태 표시, `codex/build-test` · `fable/final-review` 검사 결과, 최종 승인 · 변경 요청, 리뷰 기록 댓글, 사용자 알림 이슈 |
 
 ### 2.3 흐름
 
@@ -43,33 +50,36 @@ GitHub는 PR 작성자가 자기 PR을 승인하지 못하게 합니다. 그래�
  ↓ Jira 자동화: AI 프로젝트에 Story를 만들고 연결한 뒤 To Do → Ready
  ↓ jira-dispatch: 팀이 비어 있으면 Ready Story 하나를 지휘자에게 전달
  1  지휘자: Story 접수(In Progress) → Task 2~5개를 만들어 Story에 연결 (AI 작업 ai, 사람 작업 human)
+      AI 작업마다 줄을 고름: 보통(normal) 또는 어려움(hard)
  2  Task마다 순서대로
-      위험한 작업은 먼저 Codex에게 설계를 물어봄 ("무엇이 이 설계를 깨는가?")
-      AI 작업:  개발 → 1차 리뷰 → Codex 2차 리뷰 → 1차 리뷰의 최종 거르기 → PASS면 Done
-                 최종 거르기: 2차 리뷰가 PASS든 FAIL이든 같은 커밋에서 두 보고서의 blocker를
+      지휘자가 코드를 읽고 개발 방향을 적음 (코드는 적지 않음)
+      위험한 작업은 먼저 어려움 줄 리뷰에게 설계를 물어봄 ("무엇이 이 설계를 깨는가?")
+      AI 작업:  그 줄의 개발 → 그 줄의 리뷰 → 그 줄의 거르기 → PASS면 Done
+                 거르기: 리뷰가 PASS든 FAIL이든 같은 커밋에서 보고서의 blocker를
                  하나씩 확인해, 재현되는 것만 남기고 나머지는 이유를 적어 뺌
-                 첫 라운드에서는 1차가 FAIL이어도 Codex와 최종 거르기까지 본 뒤 한 번에 고침
-                 그다음 라운드의 1차 FAIL은 바로 고치고, 고친 뒤에는 1차 리뷰부터 다시
+                 거르기가 FAIL이면 그 Task를 쓴 개발이 고치고, 리뷰부터 다시
+                 보통 줄 Task를 두 번 고친 뒤의 리뷰 · 거르기는 어려움 줄이 맡음
       사람 작업: Story를 Blocked로 두고 사람이 끝낼 때까지 기다림
  3  개발이 PR을 열고 작업 기록(doc-tasks/)을 커밋
- 4  Codex가 PR을 받아 빌드 · 테스트 (Testing)
- 5  지휘자 최종 리뷰 (Review, App 이름으로 승인 또는 변경 요청)
-      4 · 5에서 결함이 나오면: 새 Bug를 연결 → 2번 과정(두 리뷰와 최종 거르기) → 작업 기록 갱신 → 4번부터 다시
+ 4  어려움 줄 리뷰가 PR을 받아 빌드 · 테스트 (Testing)
+ 5  지휘자 Acceptance Review (Review, App 이름으로 승인 또는 변경 요청)
+      Story의 수용 기준마다 그것을 하는 코드와, 없으면 실패할 테스트를 확인
+      4 · 5에서 결함이 나오면: 새 Bug를 연결 → 2번 과정(리뷰와 거르기) → 작업 기록 갱신 → 4번부터 다시
  6  머지 판단 스크립트가 ARM → GitHub 자동 머지 (너무 크거나 특별 지정된 PR만 사람 승인)
  7  머지 뒤 사람 확인이 남았으면 Blocked로 대기 → 결과 요약 저장 → Done
  ↓ Jira 자동화: 상태와 결과를 원본에 기록
 사람: 원본 Story를 Delegated → Review → Done
 ```
 
-모든 Task와 Bug는 1차 리뷰와 Codex 2차 리뷰를 거친 뒤 1차 리뷰의 최종 거르기를 **같은 커밋에서** 통과해야 Done이 됩니다. 스크립트(`story.py`)가 이를 강제합니다. 개발에게는 최종 거르기가 남긴 목록 하나만 갑니다. 뺀 blocker와 그 이유는 보고서와 Task의 Jira 댓글에 남습니다. 리뷰 뒤에 커밋이 바뀌면 그 판정은 무효(STALE)가 됩니다. PR을 연 뒤의 수정도 같은 리뷰를 거칩니다.
+모든 Task와 Bug는 리뷰를 거친 뒤 거르기를 **같은 커밋에서** 통과해야 Done이 됩니다. 스크립트(`story.py`)가 이를 강제하고, 어느 역할에게 보낼지도 스크립트가 알려 줍니다(`to=<역할>`). 개발에게는 거르기가 남긴 목록 하나만 갑니다. 뺀 blocker와 그 이유는 보고서와 Task의 Jira 댓글에 남습니다. 리뷰 뒤에 커밋이 바뀌면 그 판정은 무효(STALE)가 됩니다. PR을 연 뒤의 수정도 같은 리뷰를 거칩니다.
 
 ## 3. 준비물
 
 | 항목 | 내용 | 시험한 버전 |
 |---|---|---|
 | CAO 서버 | 2.6 이상, GitHub `main` 소스로 설치 | 2.6.0 (`main`, 커밋 `6673446`) |
-| Claude Code | 지휘자 · 개발 · 1차 리뷰 | 2.1.346 |
-| Codex CLI | Codex 리뷰 | 0.177.4 |
+| Claude Code | 지휘자 · 개발 · 거르기 | 2.1.346 |
+| Codex CLI | 리뷰 | 0.177.4 |
 | `gh` | 레포 소유자 계정으로 로그인 | — |
 | Python 3.10 이상 | 키트 스크립트(표준 라이브러리만 씀) | 3.12 |
 | `openssl`, `tmux`, `git` | App 서명, 감시 실행, 클론 | — |
@@ -118,10 +128,10 @@ Restart=always
 | 권한 | 수준 | 쓰는 곳 | 없으면 |
 |---|---|---|---|
 | Checks | Read and write | `codex/build-test`, `fable/final-review`, `devloop/merge-policy` 검사 | 검사 결과를 못 올림(403) |
-| Commit statuses | Read and write | `devloop/review-1`, `devloop/review-2` | task 리뷰 표시를 못 올림(403) |
+| Commit statuses | Read and write | `devloop/review`, `devloop/review-filter` | task 리뷰 · 거르기 표시를 못 올림(403) |
 | Contents | **Read and write** | App의 승인을 GitHub가 필수 승인으로 세게 함(App으로 푸시하지는 않음) | 승인은 보이지만 `REVIEW_REQUIRED`로 머지가 막힘 |
 | Issues | Read and write | 리뷰 기록 댓글, 사용자 알림 | 기록 · 알림 없음 |
-| Pull requests | Read and write | 최종 승인 · 변경 요청 | 최종 리뷰를 못 올림(403) |
+| Pull requests | Read and write | 최종 승인 · 변경 요청 | Acceptance Review를 못 올림(403) |
 | Metadata | Read-only | GitHub 필수 | — |
 
 나머지 권한과 Account permissions는 모두 No access로 둡니다.
@@ -232,11 +242,11 @@ cp workplace.local.example.json workplace.local.json
 | `jira.statuses`, `jira.labels`, `require_ready`, `require_delegation` | 7절 | 상태 · 라벨 이름, Ready에서만 시작, 위임된 Story만 받음 |
 | `jira_dispatch.enabled`, `interval_seconds` | `false`, 30 | 자동 접수 사용 여부와 조회 주기(초) |
 | `merge_policy.approvers`, `manual_approval_label` | `["동료 아이디"]`, `human-approval` | 특별 승인 담당자와 라벨 |
-| `clones.*` | `~/work/devloop/developer` 등 | 역할별 작업 폴더(클론) |
+| `clones.*` | `~/work/devloop/developer` 등 | 역할별 작업 폴더(클론). `clones.conductor`는 지휘자가 개발 방향을 적기 전에 코드를 읽는 곳. 두 역할에 같은 경로를 주면 클론 하나를 함께 씀 |
 | `checks.*` | `test`, `codex/build-test`, … | 검사 · 상태 이름 |
 | `doc_tasks.enabled`, `dir`, `link_jira` | `true`, `doc-tasks`, `true` | 작업 기록(공개 레포면 `link_jira: false`) |
 | `agent_tools.*` | `enabled: false` | 검색 도구 안내를 `AGENTS.md`에 쓸지, 도구별 사용 여부와 역할(4.9절) |
-| `limits.*` | 3, 3, 2, 1500 | task 리뷰 왕복, PR 수정 왕복, 최종 리뷰 왕복, 자동 머지 최대 변경 줄 수 |
+| `limits.*` | 3, 3, 2, 1500 | task 리뷰 왕복, PR 수정 왕복, Acceptance Review 왕복, 자동 머지 최대 변경 줄 수 |
 | `mode`, `paused` | `act`, `false` | `observe`면 머지를 걸지 않고 "WOULD"만 출력, `paused`면 머지 판단이 모두 거절 |
 | `watch.*` | 300, 600, 900, 1800 | 감시 주기와 기준(초) |
 
@@ -255,7 +265,7 @@ python3 -m unittest discover -s tests     # 단위 테스트(네트워크 없음
 python3 bin/gh_app.py whoami              # App이 레포에 접근되는지, 현재 권한
 bin/clones.sh                             # 역할별 클론, 커밋 작성자는 소유자의 noreply 주소
 python3 bin/team.py install               # agents/*.md.tmpl → 프로필 생성 → cao install
-python3 bin/team.py up                    # 네 명을 한 번 띄움(이미 있으면 아무것도 안 함)
+python3 bin/team.py up                    # 일곱 명을 한 번 띄움(이미 있으면 아무것도 안 함)
 python3 bin/team.py status                # 역할 · 터미널 ID · 상태 · 모델
 ```
 
@@ -264,7 +274,10 @@ python3 bin/team.py status                # 역할 · 터미널 ID · 상태 · 
 - **Codex 폴더 신뢰:** `team.py up` 전에 `~/.codex/config.toml`에 Codex 클론 폴더를 신뢰로 등록해 두면 "Trust this folder?" 화면이 뜨지 않습니다(10절 4번).
 
 ```toml
-[projects."<홈>/work/devloop/codex-reviewer"]
+[projects."<홈>/work/devloop/reviewer"]
+trust_level = "trusted"
+
+[projects."<홈>/work/devloop/reviewer-hard"]
 trust_level = "trusted"
 ```
 
@@ -274,7 +287,7 @@ trust_level = "trusted"
 pr-watch/start.sh            # tmux 세션 devloop-watch에서 5분마다 실행 (status, stop)
 ```
 
-로그아웃 뒤에도 사용자 서비스가 살아 있는 서버(`loginctl enable-linger`)라면 `systemd/devloop-watch.service`를 씁니다. 사용자에게 직접 가는 알림은 App이 만든 이슈의 @멘션입니다. 웹훅(`DEVLOOP_NOTIFY_WEBHOOK`)이나 명령(`watch.notify_command`)을 더 붙일 수 있습니다.
+로그아웃 뒤에도 사용자 서비스가 살아 있는 서버(`loginctl enable-linger`)라면 `systemd/devloop-watch.service`를 씁니다. 사용자에게 직접 가는 알림은 App이 만든 이슈의 @멘션입니다. 지휘자에게 문제가 생겼을 때, 그리고 Story가 멈춰 사람을 기다릴 때(멈춤 한 번에 알림 한 번, 사유와 지휘자가 적은 필요한 일 포함) 보냅니다. 웹훅(`DEVLOOP_NOTIFY_WEBHOOK`)이나 명령(`watch.notify_command`)을 더 붙일 수 있습니다.
 
 ### 4.8 자동 접수 시작
 
@@ -309,7 +322,7 @@ ChunkHound는 클론에서 **첫** `chunkhound index .`가 `Errors: 0 files`로 
 | 부분 | 고치는 쪽 | 시기 |
 |---|---|---|
 | 표시 구역 안(도구 설명) | 스크립트 | 도구를 올리거나 켜고 끌 때 |
-| 나머지(명령 · 규칙 · 코드 위치) | 개발. 리뷰어 둘이 확인 | 코드 변경으로 내용이 틀려지는 그 작업에서 |
+| 나머지(명령 · 규칙 · 코드 위치) | 개발. 리뷰가 확인 | 코드 변경으로 내용이 틀려지는 그 작업에서 |
 
 지휘자는 Story마다 작업을 나누기 전에 `agent_tools.py check`를 돌립니다. 낡은 곳이 있으면 "Refresh the tool section of AGENTS.md" Task를 하나 만들어 리뷰 두 번과 PR을 거칩니다. 도구가 없어도 Story는 멈추지 않습니다. 출력별 조치는 [agent-tools.md](agent-tools.md)에 있습니다.
 
@@ -374,40 +387,42 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 
 | 보냄 | 받는 쪽 | 첫 줄 | 답 |
 |---|---|---|---|
-| 작업 | 개발 | `TASK <TASK> story=<S> branch=<B>` | `DONE <TASK> base=<SHA> head=<SHA>` |
-| 수정 | 개발 | `FIX <TASK> from=review1\|filter head=<SHA> report=<경로>` (보고서 하나) | `FIXED <TASK> head=<SHA>` |
-| PR 열기 | 개발 | `OPEN_PR story=<S> branch=<B>` | `PR_OPENED pr=<N> head=<SHA>` |
-| 작업 기록 갱신 | 개발 | `REFRESH_DOCS pr=<N> story=<S>` | `DOCS_REFRESHED pr=<N> head=<SHA>` |
-| 1차 리뷰 | 1차 리뷰 | `REVIEW1 <TASK> story=<S> branch=<B> base=<SHA> head=<SHA>` | `REVIEW1 <TASK> PASS\|FAIL head=<SHA> report=<경로>` |
-| 2차 리뷰 | Codex | `REVIEW2 <TASK> …` | `REVIEW2 <TASK> PASS\|FAIL …` |
-| 최종 거르기 | 1차 리뷰 | `FILTER <TASK> story=<S> branch=<B> base=<SHA> head=<SHA> review2=PASS\|FAIL` (다음 줄에 두 보고서 경로) | `FILTER <TASK> PASS\|FAIL head=<SHA> report=<경로>` |
-| PR 검증 | Codex | `VERIFY pr=<N> story=<S> head=<SHA>` | `VERIFY pr=<N> PASS\|FAIL\|ENV_FAIL …`(ENV_FAIL: 코드가 아니라 빌드 환경 문제) |
-| 의견 | Codex | `ADVICE <질문>` | `ADVICE_REPLY …` |
+| 작업 | 그 줄의 개발 | `TASK <TASK> story=<S> branch=<B>` (다음 줄부터 목표 · 수용 조건 · `APPROACH` 개발 방향) | `DONE <TASK> base=<SHA> head=<SHA>` |
+| 수정 | 그 Task를 쓴 개발 | `FIX <TASK> head=<SHA> report=<경로>` (거르기 보고서) | `FIXED <TASK> head=<SHA>` |
+| PR 열기 | `developer` | `OPEN_PR story=<S> branch=<B>` | `PR_OPENED pr=<N> head=<SHA>` |
+| 작업 기록 갱신 | `developer` | `REFRESH_DOCS pr=<N> story=<S>` | `DOCS_REFRESHED pr=<N> head=<SHA>` |
+| 리뷰 | 그 줄의 리뷰 | `REVIEW <TASK> story=<S> branch=<B> base=<SHA> head=<SHA>` (다음 줄부터 목표 · 수용 조건. 개발 방향은 보내지 않음) | `REVIEW <TASK> PASS\|FAIL head=<SHA> report=<경로>` |
+| 거르기 | 그 줄의 거르기 | `FILTER <TASK> story=<S> branch=<B> base=<SHA> head=<SHA> review=PASS\|FAIL` (다음 줄에 리뷰 보고서 경로) | `FILTER <TASK> PASS\|FAIL head=<SHA> report=<경로>` |
+| PR 검증 | `reviewer_hard` | `VERIFY pr=<N> story=<S> head=<SHA>` | `VERIFY pr=<N> PASS\|FAIL\|ENV_FAIL …`(ENV_FAIL: 코드가 아니라 빌드 환경 문제) |
+| 의견 | `reviewer_hard` | `ADVICE <질문>` | `ADVICE_REPLY …` |
 | 막힘 | 누구나 | — | `BLOCKED <무엇> <이유>` |
 | Story 전달 | 지휘자(jira-dispatch가 보냄) | `DEVLOOP DISPATCH story=<S> project=<키> delegation_id=<ID>` | 답하지 않음 |
 
-`<TASK>`는 Task나 Bug의 Jira 키입니다. PR에서 나온 결함은 새 Bug로 만들어 `TASK`로 보냅니다.
+`<TASK>`는 Task나 Bug의 Jira 키입니다. PR에서 나온 결함은 새 Bug로 만들어 `TASK`로 보냅니다. 받는 역할은 `story.py next`와 `story.py task`가 `to=<역할>`로 알려 줍니다.
 
 ### 5.6 역할 나누기와 조정
 
-네 에이전트가 모두 모든 것을 보면 같은 것을 두 번 찾고, 나머지는 늦게 찾습니다. 그래서 역할마다 먼저 볼 질문이 하나씩 있습니다. 중점일 뿐이며, 결함은 누구든 보면 보고합니다.
+에이전트가 모두 모든 것을 보면 같은 것을 두 번 찾고, 나머지는 늦게 찾습니다. 그래서 하는 일마다 먼저 볼 질문이 하나씩 있습니다. 중점일 뿐이며, 결함은 누구든 보면 보고합니다.
 
-| 역할 | 먼저 볼 질문 |
+| 하는 일 | 먼저 볼 질문 |
 |---|---|
-| 지휘자 | 맞는 일을 알맞은 크기로 나눴고, 다음으로 넘어가도 되는가? |
+| 지휘자 | 맞는 일을 알맞은 크기로 나눴고, 알맞은 방법으로 만들며, 다음으로 넘어가도 되는가? |
 | 개발 | 동작하는가, 그것을 무엇이 증명하는가? |
-| 1차 리뷰 | 요청한 것이 맞고, 이 레포에 어울리는가? 2차 리뷰 뒤에는: 어느 blocker가 실제로 성립하는가? |
-| Codex 리뷰 | 무엇이 이것을 깨는가? PR 전체가 하나로 맞물리는가? |
+| 리뷰 | 요청한 것이 맞고, 이 레포에 어울리며, 무엇이 이것을 깨는가? (어려움 줄 리뷰는 PR 전체가 하나로 맞물리는지도 봄) |
+| 거르기 | 리뷰가 낸 blocker 가운데 어느 것이 실제로 성립하는가? |
 
 | 규칙 | 막으려는 것 |
 |---|---|
-| 위험한 작업(상태를 기억함, 시간 · 순서에 따라 달라짐, 돈 · 포인트를 옮김, 받은 코드를 부름)은 코드를 쓰기 전에 Codex에게 설계를 물음 | 작업 지시에서 정하지 않은 경우가 라운드마다 하나씩 결함으로 돌아옴 |
+| 지휘자가 Task마다 개발 방향을 적음: 레포가 이미 쓰는 방식, 고칠 파일, 다시 쓸 코드, 테스트 방법, 하지 말 것. 코드는 적지 않음 | Task만 아는 개발이 기존 코드 옆에 새로 만들거나 요청보다 더 만듦 |
+| 리뷰에는 개발 방향을 보내지 않음 | 결과가 아니라 계획을 검사하는 리뷰, 아무도 의심하지 않는 지휘자의 실수 |
+| 위험한 작업(상태를 기억함, 시간 · 순서에 따라 달라짐, 돈 · 포인트를 옮김, 받은 코드를 부름)은 코드를 쓰기 전에 어려움 줄 리뷰에게 설계를 물음 | 작업 지시에서 정하지 않은 경우가 라운드마다 하나씩 결함으로 돌아옴 |
 | 개발이 시험을 증명함: 코드를 잠깐 망가뜨려 시험이 실패하는지 보고 되돌림 | 코드가 틀려도 통과하는 시험 |
-| 첫 라운드에는 두 리뷰가 같은 커밋을 본 뒤 한 번에 고침. Codex에게 1차 보고서는 보여 주지 않음 | 결함이 라운드마다 하나씩 나옴 |
-| 두 리뷰어가 같은 기준으로 blocker와 nit을 나눔 | 표현 하나 때문에 한 라운드를 씀 |
-| 2차 리뷰 뒤 1차 리뷰가 두 보고서를 같은 커밋에서 걸러, 재현되는 blocker만 남기고 나머지는 이유를 적어 뺌 | 성립하지 않는 지적 때문에 한 라운드를 씀, 개발이 보고서 둘 사이에서 고민함 |
-| 모든 역할이 변경을 작업 크기에 맞춤: 개발은 작업이 쓰지 않는 것을 만들지 않음, 아무도 쓰지 않는 코드는 blocker, 작업보다 더 만들라는 요구는 지적이 아님, 최종 거르기가 그런 요구를 뺌 | 아무도 요청하지 않은 옵션 · 계층 · 추상화, 그것 때문에 쓰는 수정 라운드 |
+| 리뷰와 거르기가 같은 기준으로 blocker와 nit을 나눔 | 표현 하나 때문에 한 라운드를 씀 |
+| 리뷰 뒤에는 늘 거르기가 같은 커밋에서 보고서를 걸러, 재현되는 blocker만 남기고 나머지는 이유를 적어 뺌 | 성립하지 않는 지적 때문에 한 라운드를 씀 |
+| 보통 줄 Task를 두 번 고친 뒤에는 어려움 줄이 리뷰하고 거름 | 쉬워 보였던 어려운 작업이 해결하지 못하는 줄에서 계속 돎 |
+| 모든 역할이 변경을 작업 크기에 맞춤: 개발은 작업이 쓰지 않는 것을 만들지 않음, 아무도 쓰지 않는 코드는 blocker, 작업보다 더 만들라는 요구는 지적이 아님, 거르기가 그런 요구를 뺌 | 아무도 요청하지 않은 옵션 · 계층 · 추상화, 그것 때문에 쓰는 수정 라운드 |
 | 작업이 끝날 때마다 브랜치의 줄 수를 잼 | 다 만든 뒤에 한도를 넘음, 줄을 아끼려고 시험을 뺌 |
+| 지휘자의 Acceptance Review가 Story의 수용 기준마다 그것을 하는 코드와, 없으면 실패할 테스트를 적음 | Task는 모두 통과했는데 사람이 요청한 것은 되지 않는 PR |
 
 머지 뒤 `python3 bin/story.py stats --story <KEY>`가 단계별 시간과 되돌려 보낸 리뷰를 보여 줍니다. Story 몇 개를 모아 보고, 한 번에 하나씩 바꿉니다. 측정값과 증상별 조정 방법: [team-balance.md](team-balance.md).
 
@@ -417,10 +432,10 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 
 | 결과 | 조건 | 지휘자가 하는 일 |
 |---|---|---|
-| `ARM` | 열림 · 초안 아님 · 기준 브랜치 · 내 PR, AI 작업 모두 Done이고 각 마지막 커밋에 1차 · 2차 리뷰 표시가 있고 최종 거르기 표시가 success, 그 커밋들 밖에서는 작업 기록 말고 바뀐 파일 없음, Jira에 연결된 작업이 기록과 같고 모두 Done, 머지 전 사람 작업 Done, App이 이 커밋을 승인하고 GitHub가 그 승인을 셈, 필수 검사 모두 성공, 충돌 없음, 작업 기록 있음, 1,500줄 이하이거나 사람이 승인함 | 자동 머지를 걸고 알림 |
+| `ARM` | 열림 · 초안 아님 · 기준 브랜치 · 내 PR, AI 작업 모두 Done이고 각 마지막 커밋에 리뷰 표시가 있고 거르기 표시가 success, 그 커밋들 밖에서는 작업 기록 말고 바뀐 파일 없음, Jira에 연결된 작업이 기록과 같고 모두 Done, 머지 전 사람 작업 Done, App이 이 커밋을 승인하고 GitHub가 그 승인을 셈, 필수 검사 모두 성공, 충돌 없음, 작업 기록 있음, 1,500줄 이하이거나 사람이 승인함 | 자동 머지를 걸고 알림 |
 | `WAIT_HUMAN_APPROVAL` | 다른 조건은 모두 맞지만 1,500줄을 넘거나 승인 담당자가 특별 지정했고, 담당자가 이 커밋을 승인하지 않음 | Story를 Blocked(HUMAN_APPROVAL)로 옮기고 승인 요청 |
 | `WAIT` | 검사 진행 중, 이 커밋에 승인 없음, 머지 가능 여부 미정, 이미 걸어 둠 | 감시의 다음 알림을 기다림 |
-| `HOLD` | task 리뷰 · 최종 거르기 표시 없음, 검사 실패, 리뷰를 거치지 않은 코드, 사람이 끈 자동 머지, Jira 연결이 새로 생겼거나 안 끝났거나 읽을 수 없음, Story가 Blocked, 변경 요청, 마지막 커밋 뒤 소유자 · 승인 담당자 댓글, 충돌, 승인이 세어지지 않음, 사람 작업 남음, 작업 기록 없음 | 원인별로 수정 요청 · 사용자에게 알림 |
+| `HOLD` | task 리뷰 · 거르기 표시 없음, 검사 실패, 리뷰를 거치지 않은 코드, 사람이 끈 자동 머지, Jira 연결이 새로 생겼거나 안 끝났거나 읽을 수 없음, Story가 Blocked, 변경 요청, 마지막 커밋 뒤 소유자 · 승인 담당자 댓글, 충돌, 승인이 세어지지 않음, 사람 작업 남음, 작업 기록 없음 | 원인별로 수정 요청 · 사용자에게 알림 |
 | `STALLED` | 자동 머지를 걸었고 머지 가능한데 열린 채 남음 | `--rearm`(자동 머지를 껐다 다시 켬 → 바로 머지) |
 | `ESCALATE_SIZE` | 다른 조건은 맞지만 변경이 너무 크고, 승인 담당자가 정해져 있지 않음 | 사용자에게 |
 | `DENY` | 일시정지, 내 PR 아님, 초안, 다른 기준 브랜치, 닫힘 | 사용자에게(승인으로 풀 수 없음) |
@@ -436,12 +451,12 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 | To Do | 원본과 연결하는 중. 시작하지 않음 | Jira 자동화 |
 | Ready | 위임과 연결이 끝남. 접수할 수 있는 유일한 상태 | Jira 자동화 |
 | In Progress | Task · Bug를 구현하고 리뷰하는 중 | 지휘자 |
-| Testing | Codex가 PR의 최신 커밋을 빌드 · 테스트하는 중 | 지휘자 |
-| Review | 지휘자 최종 리뷰와 머지 판단 | 지휘자 |
+| Testing | 어려움 줄 리뷰(Codex)가 PR의 최신 커밋을 빌드 · 테스트하는 중 | 지휘자 |
+| Review | 지휘자 Acceptance Review와 머지 판단 | 지휘자 |
 | Blocked | 계속할 수 없음. 사유와 돌아갈 상태를 필드에, 필요한 일을 댓글에 기록 | 지휘자(지휘자가 응답하지 못하면 사람) |
 | Done | 머지와 확인이 끝나고 Result Summary가 저장됨 | 지휘자 |
 
-**AI Task · Bug:** To Do → In Progress → Review(1차 · 2차 리뷰, 최종 거르기) → Done. 수정이면 In Progress로 돌아갑니다. 이때 Story는 계속 In Progress입니다.
+**AI Task · Bug:** To Do → In Progress → Review(리뷰, 거르기) → Done. 수정이면 In Progress로 돌아갑니다. 이때 Story는 계속 In Progress입니다.
 
 | 라벨 | 하는 쪽 | 막는 것 |
 |---|---|---|
@@ -508,7 +523,7 @@ Story마다 PR에 `doc-tasks/<STORY>-<slug>/`가 함께 들어갑니다. 사람�
 - 순서: PR 열기 → `story_doc.py write --story S --pr N --into .` → What changed 작성 → `story_doc.py check`(OK) → 커밋 `<STORY>: task records` → 그 커밋으로 `PR_OPENED`.
 - `check`는 빠진 페이지, 채우지 않은 What changed, 로컬 경로 · 사설 주소 · 토큰 · 이메일을 잡습니다. 머지 판단도 페이지가 PR에 없으면 `HOLD doc_tasks_missing`입니다.
 - PR을 연 뒤 Bug를 고쳤으면 `REFRESH_DOCS`로 기록을 다시 쓰고, Codex가 그 커밋을 검증합니다.
-- 최종 리뷰와 머지는 기록을 쓴 뒤에 일어나므로 그 결과는 PR과 Jira에 남습니다.
+- Acceptance Review와 머지는 기록을 쓴 뒤에 일어나므로 그 결과는 PR과 Jira에 남습니다.
 - 공개 레포에서는 `doc_tasks.link_jira: false`로 Jira 사이트 주소를 링크로 드러내지 않습니다.
 
 ## 10. 알려진 문제와 상태
@@ -584,10 +599,10 @@ Story마다 PR에 `doc-tasks/<STORY>-<slug>/`가 함께 들어갑니다. 사람�
 | 경로 | 내용 |
 |---|---|
 | `workplace.json` / `workplace.local.json` | 모든 설정: 레포, 역할별 모델, 검사 이름, Jira 상태, 한도, 감시 기준 |
-| `agents/*.md.tmpl` | CAO 에이전트 프로필 네 개(모델 · 도구 · MCP 서버) |
+| `agents/*.md.tmpl` | CAO 에이전트 프로필(하는 일마다 하나, 두 줄이 함께 씀 · 모델 · effort · 도구 · MCP 서버) |
 | `playbooks/*.md` | 역할별 지침과 메시지 형식 |
 | `bin/team.py` | 프로필 생성 · 설치, 팀 한 번 띄우기, 상태 |
-| `bin/story.py` | 지휘자의 Story 기록(한 번만 접수, 두 리뷰와 최종 거르기 통과 없이 Done 불가, 다음 할 일, Jira에 할 일, 중단과 재개, 결과 요약) |
+| `bin/story.py` | 지휘자의 Story 기록(한 번만 접수, Task마다 줄을 기록하고 다음에 누가 받을지 알려 줌, 리뷰와 거르기 통과 없이 Done 불가, 다음 할 일, Jira에 할 일, 중단과 재개, 결과 요약) |
 | `bin/flow.py` | 그 규칙(순서, 연결된 작업 대조, 결과 요약) |
 | `bin/workplace.py` | 설정 읽기와 점검(`check`) |
 | `bin/verdict.py` | 리뷰 판정을 App 이름으로 GitHub에 기록 |

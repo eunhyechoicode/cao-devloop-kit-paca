@@ -4,15 +4,16 @@
   1. reads GitHub for the Story pull requests (read-only, as the App),
   2. reads every team agent's status, output counter and inbox from the CAO server,
   3. wakes the conductor with one message when something real happened, and
-  4. alerts you directly when the conductor itself is in trouble, or when pr-watch cannot
-     reach GitHub or CAO several times in a row.
+  4. alerts you directly when the conductor itself is in trouble, when a Story stopped and
+     waits for a person, or when pr-watch cannot reach GitHub or CAO several times in a row.
 
   watch.py run [--dry-run]     loop forever (systemd runs this)
   watch.py once [--dry-run]    one tick, then exit; --dry-run delivers and notifies nothing
   watch.py test-notify         send one test alert through every configured user channel
 
 It never creates, restarts or deletes an agent, and never writes to GitHub except the alert
-issue. Repeated findings are sent once, then again only every renotify_seconds while they last.
+issue. Repeated findings are sent once, then again only every renotify_seconds while they last;
+a stopped Story is sent once for each stop.
 Wakes are written ahead to state/watch/pending.jsonl and removed only after CAO confirms them,
 so a restart can repeat a wake but never lose one.
 """
@@ -82,6 +83,24 @@ def open_story_note(cfg):
         note += (f" If it cannot go on, set it to {cfg['jira']['statuses']['blocked']} in Jira with Blocked Reason "
                  'AGENT_FAILURE (docs/jira.md, "When the conductor cannot").')
     return note
+
+
+def stopped_stories(stories, alerts):
+    """The Stories that stopped and wait for a person: (the alert key of each, the alerts not sent
+    yet). A key names the Story and the time it stopped: one alert for each stop, however long."""
+    keys, new = [], []
+    for story, data in stories.items():
+        stop = data.get('blocked')
+        if not stop:
+            continue
+        key = f"story:{story}:{stop.get('at')}"
+        keys.append(key)
+        if key not in alerts:
+            where = f" Pull request #{stop['pr']}." if stop.get('pr') else ''
+            new.append((key, f"[devloop] {story} stopped: {stop.get('reason')}",
+                        f"{story} stopped with `{stop.get('reason')}` at step `{stop.get('step')}`: {stop.get('note')}"
+                        f'{where} It stays stopped until a person answers the conductor.'))
+    return keys, new
 
 
 def last_action(cfg):
@@ -220,7 +239,12 @@ def tick(cfg, store, dry_run=False):
                 user_alerts.append((key, '[devloop] pr-watch cannot read GitHub',
                                     f"pr-watch failed to read GitHub {counters['github_errors']} times in a row: {exc}"))
 
-    # 3. Deliver and alert --------------------------------------------------------------
+    # 3. Stories that stopped -----------------------------------------------------------
+    keys, new = stopped_stories(open_stories(cfg), alerts)
+    active.update(keys)
+    user_alerts.extend(new)
+
+    # 4. Deliver and alert --------------------------------------------------------------
     if lines and conductor_id:
         message = ('DEVLOOP WATCH ' + now.strftime('%Y-%m-%dT%H:%M:%SZ') + '\n' + '\n'.join(lines) +
                    '\nHandle these per playbooks/conductor.md "Watch messages". This message is from '

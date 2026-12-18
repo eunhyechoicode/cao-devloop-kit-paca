@@ -20,8 +20,8 @@ doc-tasks/
 | Page | Holds |
 |---|---|
 | `doc-tasks/README.md` | every Story: key, summary, number of work items, pull request |
-| Story page | Jira key, pull request, branch, base commit, start time, the team and its models; why; acceptance criteria; the work item table (type, who added and who does it, last commit, fix rounds, the verdicts of review 1, review 2 and the filter); **Found in review** (every finding of every review, its severity and what became of it, also when the filter did not keep it); the pull request results recorded so far |
-| Task or Bug page | type, result, fix rounds, commit range; **What changed** (written by the developer); the review history (round, commit, review 1, review 2, filter); every review report in full |
+| Story page | Jira key, pull request, branch, base commit, start time, the team and its models; why; acceptance criteria; the work item table (type, who added and who does it, last commit, fix rounds, the verdicts of the review and the filter); **Found in review** (the findings of each commit: the filter's list where it failed, the review's own where it passed, its severity and what became of it, also when the filter did not keep it); the pull request results recorded so far |
+| Task or Bug page | type, result, fix rounds, commit range, the lane and who developed, reviewed and filtered it; **What changed** (written by the developer); the review history (round, commit, review, filter); every review and filter report in full |
 
 ## Who writes what
 
@@ -43,14 +43,14 @@ all tasks done
   → developer: writes "What changed" in each task page
   → developer: story_doc.py check (must print OK)
   → developer: commit "<STORY>: task records", push, reply PR_OPENED with that head
-  → Codex VERIFY and the conductor's final review cover the records with the code
+  → the build and test (`VERIFY`) and the conductor's acceptance review cover the records with the code
   → merge: the records land in the base branch with the code
 ```
 
 A defect found after that becomes a Bug in the same pull request. Once it has passed its reviews,
 the conductor sends `REFRESH_DOCS`: the developer runs `write` again, fills in the Bug's page and
 commits only `doc-tasks/`. The pages then also show the results recorded since (for example a failed
-Codex verification). Codex verifies that newest commit. The final review and the merge happen after
+Codex verification). Codex verifies that newest commit. The acceptance review and the merge happen after
 the last write, so they are on the pull request and in Jira, not in the pages.
 
 ## Enforcement
@@ -62,7 +62,7 @@ the last write, so they are on the pull request and in Jira, not in the pages.
   Story page and every task page, and with `HOLD unreviewed_changes` when a commit after the last
   task review touches anything but `doc-tasks/`.
 - `story.py verify` refuses while the pages are older than the tasks.
-- The conductor's final review reads the pages like code: a wrong "What changed" is a finding.
+- The conductor's acceptance review reads the pages like code: a wrong "What changed" is a finding.
 
 ## Settings
 

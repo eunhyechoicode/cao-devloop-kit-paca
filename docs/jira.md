@@ -43,7 +43,7 @@ Names are the defaults in `workplace.json` (`jira.statuses`).
 | Ready | delegated and linked: the only place a run starts from | the Jira rule |
 | In Progress | its tasks are being built and reviewed; a defect is being fixed | conductor |
 | Testing | Codex builds and tests the pull request's newest commit | conductor |
-| Review | the conductor's final review and the merge gate | conductor |
+| Review | the conductor's acceptance review and the merge gate | conductor |
 | Blocked | it cannot go on; see below | conductor (a person, when the conductor is down) |
 | Done | merged, every check done, Result Summary saved | conductor |
 
@@ -57,7 +57,7 @@ both task reviews. The Story stays In Progress meanwhile.
 **A person's Task in the AI project** (label `human`): To Do → In Progress → Done, moved only by
 that person.
 
-Inside the kit the record has finer steps (`review1`, `review2`, `filter`, `fixing`); they are not Jira
+Inside the kit the record has finer steps (`review`, `filter`, `fixing`); they are not Jira
 statuses. `story.py` prints each Jira change that is due, as `JIRA <KEY> -> <status>`, and the
 conductor makes it. `story.py sync` compares the two and prints a change again that got lost.
 

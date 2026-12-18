@@ -17,8 +17,10 @@ def cfg_for(state_dir):
         'state_dir': state_dir, 'repo': 'owner/repo',
         'jira': {'enabled': True, 'site': 'example.atlassian.net'},
         'doc_tasks': {'enabled': True, 'dir': 'doc-tasks'},
-        'team': {'conductor': {'label': 'Conductor M'}, 'developer': {'label': 'Dev M'},
-                 'task_reviewer': {'label': 'Rev M'}, 'codex_reviewer': {'label': 'Codex M'}},
+        'team': {'conductor': {'label': 'Conductor M'}, 'developer': {'label': 'Dev M', 'effort': 'medium'},
+                 'developer_hard': {'label': 'Dev M', 'effort': 'xhigh'},
+                 'reviewer': {'label': 'Rev M', 'effort': 'medium'}, 'reviewer_hard': {'label': 'Rev M', 'effort': 'high'},
+                 'filter': {'label': 'Small M', 'effort': 'low'}, 'filter_hard': {'label': 'Dev M', 'effort': 'medium'}},
     }
 
 
@@ -30,14 +32,16 @@ def story():
         'base_sha': B, 'created_at': '2026-12-14T00:00:00Z', 'why': 'Players see their totals.',
         'criteria': ['summary() returns the totals', 'tests pass'], 'pr': None, 'pr_results': [],
         'tasks': [
-            {'key': 'K-2', 'summary': 'add summary()', 'status': 'done', 'base': B, 'head': H2, 'rounds': 1,
-             'reviews': {'review1': {'verdict': 'PASS', 'head': H2}, 'review2': {'verdict': 'PASS', 'head': H2}}},
-            {'key': 'K-3', 'summary': 'docs', 'status': 'done', 'base': H2, 'head': H3, 'rounds': 0,
-             'reviews': {'review1': {'verdict': 'PASS', 'head': H3}, 'review2': {'verdict': 'PASS', 'head': H3}}},
+            {'key': 'K-2', 'summary': 'add summary()', 'status': 'done', 'lane': 'hard', 'base': B, 'head': H2,
+             'rounds': 1, 'reviews': {'review': {'verdict': 'PASS', 'head': H2, 'by': 'reviewer_hard'},
+                                      'filter': {'verdict': 'PASS', 'head': H2, 'by': 'filter_hard'}}},
+            {'key': 'K-3', 'summary': 'docs', 'status': 'done', 'lane': 'normal', 'base': H2, 'head': H3, 'rounds': 0,
+             'reviews': {'review': {'verdict': 'PASS', 'head': H3, 'by': 'reviewer'},
+                         'filter': {'verdict': 'PASS', 'head': H3, 'by': 'filter'}}},
         ],
-        'history': [rv('K-2', 'review1', 'PASS', H1), rv('K-2', 'review2', 'FAIL', H1),
-                    rv('K-2', 'review1', 'PASS', H2), rv('K-2', 'review2', 'PASS', H2),
-                    rv('K-3', 'review1', 'PASS', H3), rv('K-3', 'review2', 'PASS', H3)],
+        'history': [rv('K-2', 'review', 'FAIL', H1), rv('K-2', 'filter', 'FAIL', H1),
+                    rv('K-2', 'review', 'PASS', H2), rv('K-2', 'filter', 'PASS', H2),
+                    rv('K-3', 'review', 'PASS', H3), rv('K-3', 'filter', 'PASS', H3)],
     }
 
 
@@ -61,11 +65,16 @@ class StoryDocTest(unittest.TestCase):
         self.repo = os.path.join(self.tmp.name, 'repo')
         os.makedirs(os.path.join(self.repo, '.git'))
         self.cfg = cfg_for(self.state)
-        report(self.state, f'K-2-review2-{H1[:8]}-20261214T000100Z.md',
-               '# Review 2: K-2 — FAIL\nTotals can overflow.\n\n## Findings\n'
-               '- [blocker] src/a.js:3 — Unchecked addition rounds totals. — Check each total.\n')
-        report(self.state, f'K-2-review2-{H2[:8]}-20261214T000300Z.md',
-               '# Review 2: K-2 — PASS\nFixed.\n\n## Checks\n```sh\n# not a heading\nnpm test\n```\n')
+        report(self.state, f'K-2-review-{H1[:8]}-20261214T000100Z.md',
+               '# Review: K-2 — FAIL\nTotals can overflow.\n\n## Findings\n'
+               '- [blocker] src/a.js:3 — Unchecked addition rounds totals. — Check each total.\n'
+               '- [blocker] src/a.js:9 — A name could be clearer. — Rename it.\n')
+        report(self.state, f'K-2-filter-{H1[:8]}-20261214T000200Z.md',
+               '# Filter: K-2 — FAIL\nKept 1, dropped 1.\n\n## Findings\n'
+               '- [blocker] src/a.js:3 — Unchecked addition rounds totals. — Check each total.\n\n## Dropped\n'
+               '- [dropped] src/a.js:9 — the name — wording, not a blocker\n')
+        report(self.state, f'K-2-review-{H2[:8]}-20261214T000300Z.md',
+               '# Review: K-2 — PASS\nFixed.\n\n## Checks\n```sh\n# not a heading\nnpm test\n```\n')
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -91,12 +100,20 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('[#4](https://github.com/owner/repo/pull/4)', page)
         self.assertIn('[K-1](https://example.atlassian.net/browse/K-1)', page)
         self.assertIn('- summary() returns the totals', page)
-        self.assertIn('Unchecked addition rounds totals.', page)
-        self.assertIn('fixed; the reviews passed on `2222222`', page)
+        self.assertEqual(page.count('Unchecked addition rounds totals.'), 1)   # the filter's list, not the review's too
+        self.assertIn('| Filter on `1111111` | blocker | src/a.js:3 — Unchecked addition rounds totals. | '
+                      'fixed; the reviews passed on `2222222` |', page)
+        self.assertNotIn('A name could be clearer', page)   # the filter dropped it: its report says why
         self.assertNotIn('Check each total', page)  # the suggested fix stays on the task page
+        self.assertIn('| [K-2](K-2.md) | Task | add summary() | AI, hard lane | [`2222222`]', page)
         task = self.read(self.folder(), 'K-2.md')
+        self.assertIn('| Lane | hard |', task)
+        self.assertIn('| Developer | Dev M xhigh |', task)
+        self.assertIn('| Review | Rev M high |', task)
+        self.assertIn('| Filter | Dev M medium |', task)
         self.assertIn('| 1 | [`1111111`]', task)
-        self.assertIn('### Round 1 · Review 2: K-2 — FAIL', task)
+        self.assertIn('### Round 1 · Review: K-2 — FAIL', task)
+        self.assertIn('### Round 1 · Filter: K-2 — FAIL', task)
         self.assertIn('#### Findings', task)
         self.assertIn('# not a heading', task)  # code fences are left alone
         index = self.read(self.repo, 'doc-tasks', 'README.md')
@@ -105,25 +122,24 @@ class StoryDocTest(unittest.TestCase):
     def test_a_blocker_the_filter_did_not_keep(self):
         st = story()
         task = st['tasks'][1]
-        task['reviews'].update(review2={'verdict': 'FAIL', 'head': H3}, filter={'verdict': 'PASS', 'head': H3})
-        st['history'][-1] = {'event': 'review', 'task': 'K-3', 'stage': 'review2', 'verdict': 'FAIL', 'head': H3}
-        st['history'].append({'event': 'review', 'task': 'K-3', 'stage': 'filter', 'verdict': 'PASS', 'head': H3})
-        report(self.state, f'K-3-review2-{H3[:8]}-20261214T000500Z.md',
-               '# Review 2: K-3 — FAIL\nA heading level.\n\n## Findings\n'
+        task['reviews']['review']['verdict'] = 'FAIL'
+        st['history'][-2] = {'event': 'review', 'task': 'K-3', 'stage': 'review', 'verdict': 'FAIL', 'head': H3}
+        report(self.state, f'K-3-review-{H3[:8]}-20261214T000500Z.md',
+               '# Review: K-3 — FAIL\nA heading level.\n\n## Findings\n'
                '- [blocker] docs/a.md:1 — The title uses level two. — Use level one.\n')
         report(self.state, f'K-3-filter-{H3[:8]}-20261214T000600Z.md',
                '# Filter: K-3 — PASS\nNothing kept.\n\n## Findings\n\n## Dropped\n'
-               '- [dropped] review 2: docs/a.md:1 — wording, not a blocker under AGENTS.md\n')
+               '- [dropped] docs/a.md:1 — wording, not a blocker under AGENTS.md\n')
         quiet(story_doc.do_write, self.cfg, st, 4, self.repo)
         page = self.read(self.folder(), 'README.md')
-        self.assertIn('| [K-3](K-3.md) | Task | docs | AI | [`3333333`]', page)
-        self.assertIn('| 0 | PASS | FAIL | PASS |', page)
+        self.assertIn('| [K-3](K-3.md) | Task | docs | AI, normal lane | [`3333333`]', page)
+        self.assertIn('| 0 | FAIL | PASS |', page)
         self.assertIn('The title uses level two. | not kept by the filter; its report says why |', page)
         self.assertNotIn('wording, not a blocker', page)   # a dropped line is not a finding of its own
         detail = self.read(self.folder(), 'K-3.md')
         self.assertIn('done, the reviews passed on `3333333`', detail)
         self.assertIn('| 1 | [`3333333`](https://github.com/owner/repo/commit/3333333333333333333333333333333333333333) '
-                      '| PASS | FAIL | PASS |', detail)
+                      '| FAIL | PASS |', detail)
         self.assertIn('### Round 1 · Filter: K-3 — PASS', detail)
 
     def test_check_needs_what_changed_and_write_keeps_it(self):
@@ -142,15 +158,15 @@ class StoryDocTest(unittest.TestCase):
         self.assertEqual((code, out.strip()), (0, 'OK doc-tasks/K-1-points-summary'))
 
     def test_a_leaking_report_is_not_written(self):
-        report(self.state, f'K-3-review1-{H3[:8]}-20261214T000400Z.md',
-               '# Review 1: K-3 — PASS\nRan in /home/someone/work/repo.\n')
+        report(self.state, f'K-3-review-{H3[:8]}-20261214T000400Z.md',
+               '# Review: K-3 — PASS\nRan in /home/someone/work/repo.\n')
         code, out = quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
         self.assertEqual(code, 2)
         self.assertIn('HIT home_path', out)
         self.assertFalse(os.path.exists(os.path.join(self.folder(), 'K-3.md')))
 
     def test_earlier_findings_of_a_re_review_are_not_new_findings(self):
-        text = ('# Review 1: K-2 — PASS (re-review)\nok\n\n## Earlier findings\n- [blocker] totals — FIXED\n'
+        text = ('# Review: K-2 — PASS (re-review)\nok\n\n## Earlier findings\n- [blocker] totals — FIXED\n'
                 '\n## Findings\n- [nit] a.js:1 — long line\n')
         self.assertEqual(story_doc.findings(text), [('nit', 'a.js:1 — long line')])
         self.assertEqual(story_doc.findings('- [major] no heading at all'), [('major', 'no heading at all')])

@@ -229,7 +229,7 @@ class AgentToolsTest(unittest.TestCase):
     def test_settings_that_make_no_sense_are_errors(self):
         self.assertEqual(workplace.tool_problems(self.cfg), [])
         bad = copy.deepcopy(self.cfg)
-        bad['agent_tools']['agentsview']['roles'] = ['conductor', 'task_reviewer']
+        bad['agent_tools']['agentsview']['roles'] = ['conductor', 'filter']
         bad['agent_tools']['semble']['roles'] = ['conductor']
         bad['agent_tools']['grepper'] = {'enabled': True}
         self.assertEqual(len(workplace.tool_problems(bad)), 3)

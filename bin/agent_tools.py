@@ -13,8 +13,8 @@
   agent_tools.py show --role ROLE    what one role is told right now
 
 Settings: `agent_tools` in workplace.json (docs/agent-tools.md). Which role gets which tool decides
-the file: the developer and the reviewers work in a clone and read the repository's AGENTS.md, the
-conductor works in the kit folder. Nothing here installs, updates or runs a search.
+the file: the developers, the reviewers and the filters work in a clone and read the repository's
+AGENTS.md, the conductor works in the kit folder. Nothing here installs, updates or runs a search.
 """
 import argparse
 import os
@@ -31,8 +31,8 @@ START = '<!-- devloop-tools:start'
 END = '<!-- devloop-tools:end -->'
 SECTION = re.compile(re.escape(START) + r'(?P<versions>[^\n]*?) -->\n.*?' + re.escape(END) + r'\n?', re.S)
 IMPORT = '@AGENTS.md'
-ROLE_NAMES = {'developer': 'the developer', 'task_reviewer': 'the task reviewer',
-              'codex_reviewer': 'the Codex reviewer', 'conductor': 'the conductor'}
+# Both lanes of one job read the same line.
+ROLE_NAMES = {'conductor': 'the conductor', **{role: f"the {role.split('_')[0]}" for role in CLONE_ROLES}}
 # The file the conductor's CLI reads in the kit folder. Neither is ever committed.
 CONDUCTOR_FILE = {'claude_code': 'CLAUDE.local.md', 'codex': 'AGENTS.override.md'}
 
@@ -94,7 +94,7 @@ agentsview session messages <session_id> --around <ordinal> --before 2 --after 2
 agentsview session search . --regex --failed --project developer --since 1d --json   # its failed calls
 ```
 
-A project is the name of the teammate's clone with `_` for `-`: `developer`, `task_reviewer`.
+A project is the name of the teammate's clone with `_` for `-`: `developer`, `reviewer_hard`.
 `--failed` looks at the output of failed calls only, so a Jira key finds nothing there. A test run whose
 output went through a pipe, and anything in a Codex session, is not marked as failed: read the messages.
 
@@ -131,7 +131,7 @@ def tools_for(cfg, roles):
 def who(have):
     if set(have) == set(CLONE_ROLES):
         return ''
-    return ' (' + ', '.join(ROLE_NAMES[r] for r in have) + ')'
+    return ' (' + ', '.join(dict.fromkeys(ROLE_NAMES[r] for r in have)) + ')'
 
 
 def version(tool):

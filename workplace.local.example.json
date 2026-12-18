@@ -28,8 +28,12 @@
   "merge_policy": { "approvers": ["a-colleague"] },
   "agent_tools": { "enabled": false, "chunkhound": { "enabled": false } },
   "clones": {
+    "conductor": "~/work/devloop/conductor",
     "developer": "~/work/devloop/developer",
-    "task_reviewer": "~/work/devloop/task-reviewer",
-    "codex_reviewer": "~/work/devloop/codex-reviewer"
+    "developer_hard": "~/work/devloop/developer-hard",
+    "reviewer": "~/work/devloop/reviewer",
+    "reviewer_hard": "~/work/devloop/reviewer-hard",
+    "filter": "~/work/devloop/filter",
+    "filter_hard": "~/work/devloop/filter-hard"
   }
 }

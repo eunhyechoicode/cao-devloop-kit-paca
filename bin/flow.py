@@ -3,23 +3,30 @@
 step, what comes next, how the Story's linked Jira work items compare with the record, and the
 text of the final report. story.py, merge_gate.py and the tests use it. Library only.
 
-Internal steps and Jira statuses are kept apart on purpose. A task is `implementing`, `review1`,
-`review2`, `filter`, `fixing` or `done` here; Jira only ever shows To Do, In Progress, Review and Done.
+Internal steps and Jira statuses are kept apart on purpose. A task is `implementing`, `review`,
+`filter`, `fixing` or `done` here; Jira only ever shows To Do, In Progress, Review and Done.
 
-A task's reviews on one commit: review 1 (task reviewer), review 2 (Codex reviewer), then the
-filter: review 1 once more, with both reports in hand. It keeps each blocker it can confirm, drops the
-others with a reason, and only its verdict decides between a fix and done.
+A task runs in one lane, normal or hard, which the conductor chooses before the work starts. Each
+lane has its own developer, reviewer and filter. On one commit the reviewer reviews, then the filter
+keeps each blocker it can confirm and drops the others with a reason; only the filter's verdict
+decides between a fix and done.
 The Story's own record keeps `state` (tasks, pr, merged, abandoned), which pr-watch relies on,
 and next to it `jira_status`, `blocked` and the head commits each result belongs to.
 """
 from datetime import datetime
 
-from workplace import jira_on
+from workplace import JOBS, LANES, jira_on, lane_role  # noqa: F401 (LANES: for story.py)
 
-TASK_STATUSES = ('todo', 'implementing', 'review1', 'review2', 'filter', 'fixing', 'done')
-REVIEW_STAGES = ('review1', 'review2', 'filter')
+TASK_STATUSES = ('todo', 'implementing', 'review', 'filter', 'fixing', 'done')
+REVIEW_STAGES = ('review', 'filter')
 TASK_TO_JIRA = {'todo': 'todo', 'implementing': 'in_progress', 'fixing': 'in_progress',
-                'review1': 'review', 'review2': 'review', 'filter': 'review', 'done': 'done'}
+                'review': 'review', 'filter': 'review', 'done': 'done'}
+# The job that has the task at each status; the lane says which of the two agents does it.
+STATUS_JOB = {'todo': 'developer', 'implementing': 'developer', 'fixing': 'developer',
+              'review': 'reviewer', 'filter': 'filter'}
+# A normal-lane task that needed this many fixes has its later reviews and filters done by the hard
+# lane. The fixes stay with the developer who wrote the task.
+HARDER_AFTER_FIXES = 2
 RESUMABLE = ('in_progress', 'testing', 'review')
 REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE',
            'RETRY_LIMIT', 'AFTER_MERGE')
@@ -83,8 +90,16 @@ def armed_on_head(data):
     return bool(data.get('armed')) and data['armed'].get('head') == data.get('pr_head')
 
 
+def acting(task, job):
+    """The role that does `job` (developer, reviewer or filter) for the task now."""
+    lane = task.get('lane') or 'normal'
+    if job != 'developer' and task.get('rounds', 0) >= HARDER_AFTER_FIXES:
+        lane = 'hard'
+    return lane_role(job, lane)
+
+
 def verdicts(task):
-    """`review1=FAIL review2=PASS `: what the reviewers said about the task's present commit."""
+    """`review=FAIL filter=PASS `: what was said about the task's present commit."""
     seen = task.get('reviews') or {}
     return ''.join(f"{stage}={seen[stage]['verdict']} " for stage in REVIEW_STAGES
                    if seen.get(stage) and seen[stage].get('head') == task.get('head'))
@@ -129,6 +144,7 @@ def _next(cfg, data):
         if is_human(task):
             return 'WAIT_HUMAN', f"{task['key']} summary={task['summary']}"
         return 'NEXT', (f"{task['key']} status={task['status']} rounds={task['rounds']} "
+                        f"lane={task.get('lane') or '-'} to={acting(task, STATUS_JOB[task['status']])} "
                         f"{verdicts(task)}summary={task['summary']}")
     if not data.get('pr'):
         return 'ALL_DONE', ''
@@ -249,7 +265,7 @@ def compare_story(cfg, data, shown):
 
 # ---------------------------------------------------------------- where the time went
 
-STEPS = ('implementing', 'review1', 'review2', 'filter', 'fixing')
+STEPS = ('implementing', 'review', 'filter', 'fixing')
 
 
 def timing(data):
@@ -278,7 +294,7 @@ def timing(data):
 # ---------------------------------------------------------------- the final report
 
 def verify_rows(report):
-    """`| step | command | result |` rows of a Codex verify report, as "step: result"."""
+    """`| step | command | result |` rows of a verify report, as "step: result"."""
     rows = []
     for line in report.splitlines():
         cells = [c.strip() for c in line.strip().strip('|').split('|')]

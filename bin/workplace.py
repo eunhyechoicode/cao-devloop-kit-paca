@@ -142,6 +142,12 @@ def effort_problems(cfg):
     return errors
 
 
+def team_table(cfg):
+    """The team as Markdown table rows: role, model, effort."""
+    return '\n'.join(f"| `{role}` | {spec['label']} | {spec.get('effort') or 'model default'} |"
+                     for role, spec in cfg['team'].items())
+
+
 def tokens_for(cfg, role):
     spec = cfg['team'][role]
     jira = cfg.get('jira', {})
@@ -162,11 +168,16 @@ def tokens_for(cfg, role):
         'JIRA_SITE': jira.get('site', ''),
         'JIRA_MCP_BLOCK': jira_mcp_block(cfg),
         'JIRA_TOOL': '  - "@atlassian"' if jira.get('enabled') else '',
-        'CONDUCTOR_LABEL': cfg['team']['conductor']['label'],
-        'DEVELOPER_LABEL': cfg['team']['developer']['label'],
-        'TASK_REVIEWER_LABEL': cfg['team']['task_reviewer']['label'],
-        'CODEX_LABEL': cfg['team']['codex_reviewer']['label'],
+        'LANE': lane_of(role),
+        'EFFORT': spec.get('effort') or 'model default',
+        'TEAM_TABLE': team_table(cfg),
     }
+
+
+def template_path(cfg, role):
+    """The profile template of a role. Two roles of one kind share it: `template` names it."""
+    spec = cfg['team'][role]
+    return os.path.join(cfg['kit'], 'agents', f"{spec.get('template') or spec['profile']}.md.tmpl")
 
 
 def render(cfg, template_path, role):
@@ -186,6 +197,12 @@ def render(cfg, template_path, role):
 
 # Settings of an older kit -> what replaces them. A leftover one is reported, never guessed at.
 RENAMED = {
+    'team.task_reviewer': 'team.filter (and team.filter_hard)',
+    'team.codex_reviewer': 'team.reviewer (and team.reviewer_hard)',
+    'clones.task_reviewer': 'clones.filter',
+    'clones.codex_reviewer': 'clones.reviewer',
+    'checks.task_review_1': 'checks.task_filter (one review, then the filter)',
+    'checks.task_review_2': 'checks.task_review',
     'jira.require_ai_ready': 'jira.require_ready',
     'jira.statuses.ai_ready': 'jira.statuses.ready',
     'jira.statuses.ai_in_progress': 'jira.statuses.in_progress',
@@ -196,8 +213,22 @@ STATUS_KEYS = ('todo', 'ready', 'in_progress', 'testing', 'review', 'blocked', '
 FIELD_KEYS = ('delegation_id', 'blocked_reason', 'resume_status', 'result_summary')
 
 
+# A task runs in one lane. Each lane has its own developer, reviewer and filter; the hard lane's
+# role carries the suffix.
+LANES = ('normal', 'hard')
+JOBS = ('developer', 'reviewer', 'filter')
+
+
+def lane_role(job, lane):
+    return job if lane == 'normal' else f'{job}_{lane}'
+
+
+def lane_of(role):
+    return 'hard' if role.endswith('_hard') else 'normal'
+
+
 # The roles that work in a clone of the repository and read its AGENTS.md.
-CLONE_ROLES = ('developer', 'task_reviewer', 'codex_reviewer')
+CLONE_ROLES = tuple(lane_role(job, lane) for job in JOBS for lane in LANES)
 # tool -> the roles that may have it (bin/agent_tools.py).
 TOOL_ROLES = {'semble': CLONE_ROLES, 'chunkhound': CLONE_ROLES, 'agentsview': ('conductor',)}
 
@@ -256,11 +287,18 @@ def problems(cfg):
         warnings.append('merge_policy.approvers is empty: a pull request over max_changed_lines stops '
                         'with ESCALATE_SIZE, and nobody can release it')
 
+    for old, new in RENAMED.items():
+        if dotted(cfg, old) is not None:
+            errors.append(f'{old} is from an older kit: use {new}')
+    for role in ('conductor',) + CLONE_ROLES:
+        if role not in (cfg.get('team') or {}):
+            errors.append(f'team.{role} is missing: each lane needs its developer, reviewer and filter')
+    if not dotted(cfg, 'clones.conductor'):
+        warnings.append('clones.conductor is empty: the conductor reads the code there before it writes '
+                        "a task's approach")
+
     if jira_on(cfg):
         jira = cfg['jira']
-        for old, new in RENAMED.items():
-            if dotted(cfg, old) is not None:
-                errors.append(f'{old} is from an older kit: use {new}')
         statuses = jira.get('statuses') or {}
         for key in STATUS_KEYS:
             if not statuses.get(key):

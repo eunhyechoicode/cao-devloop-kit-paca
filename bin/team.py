@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The fixed team: four agents in one CAO session, launched once and then only reused.
+"""The fixed team: seven agents in one CAO session, launched once and then only reused. The
+conductor, and a developer, a reviewer and a filter for each of the two lanes (normal, hard).
 
   team.py render      fill agents/*.md.tmpl into work/profiles/ (one per role)
   team.py install     render, then `cao install` each profile (affects NEW terminals only)
@@ -23,10 +24,10 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from workplace import load, render, cao_token, dotted  # noqa: E402
+from workplace import CLONE_ROLES, load, render, template_path, cao_token, dotted  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 
-ROLE_ORDER = ('conductor', 'developer', 'task_reviewer', 'codex_reviewer')
+ROLE_ORDER = ('conductor',) + CLONE_ROLES
 
 
 def session_name(cfg):
@@ -60,10 +61,9 @@ def do_render(cfg):
     paths = []
     for role in ROLE_ORDER:
         spec = cfg['team'][role]
-        tmpl = os.path.join(cfg['kit'], 'agents', f"{spec['profile']}.md.tmpl")
         out = os.path.join(out_dir, f"{spec['profile']}.md")
         with open(out, 'w') as fh:
-            fh.write(render(cfg, tmpl, role))
+            fh.write(render(cfg, template_path(cfg, role), role))
         paths.append(out)
         print(f'RENDERED {role} -> {out}')
     return paths

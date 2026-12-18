@@ -63,17 +63,20 @@
     "approvers": []
   },
   "clones": {
+    "conductor": "",
     "developer": "",
-    "task_reviewer": "",
-    "codex_reviewer": ""
+    "developer_hard": "",
+    "reviewer": "",
+    "reviewer_hard": "",
+    "filter": "",
+    "filter_hard": ""
   },
   "checks": {
     "ci": "test",
     "codex": "codex/build-test",
     "final": "fable/final-review",
     "policy": "devloop/merge-policy",
-    "task_review_1": "devloop/review-1",
-    "task_review_2": "devloop/review-2",
+    "task_review": "devloop/review",
     "task_filter": "devloop/review-filter"
   },
   "doc_tasks": {
@@ -83,8 +86,8 @@
   },
   "agent_tools": {
     "enabled": false,
-    "semble": { "enabled": true, "roles": ["developer", "task_reviewer", "codex_reviewer"] },
-    "chunkhound": { "enabled": false, "roles": ["developer"] },
+    "semble": { "enabled": true, "roles": ["developer", "developer_hard", "reviewer", "reviewer_hard", "filter", "filter_hard"] },
+    "chunkhound": { "enabled": false, "roles": ["developer", "developer_hard"] },
     "agentsview": { "enabled": true, "roles": ["conductor"] }
   },
   "limits": {
@@ -108,24 +111,51 @@
       "provider": "claude_code",
       "model": "claude-opus-5-5",
       "label": "Claude Opus 5.5",
-      "effort": "xhigh",
+      "effort": "medium",
       "workdir": "{clones.developer}"
     },
-    "task_reviewer": {
-      "profile": "devloop_task_reviewer",
+    "developer_hard": {
+      "profile": "devloop_developer_hard",
+      "template": "devloop_developer",
+      "provider": "claude_code",
+      "model": "claude-opus-5-5",
+      "label": "Claude Opus 5.5",
+      "effort": "xhigh",
+      "workdir": "{clones.developer_hard}"
+    },
+    "reviewer": {
+      "profile": "devloop_reviewer",
+      "provider": "codex",
+      "model": "gpt-6.3-astra",
+      "label": "GPT-6.3-Astra",
+      "effort": "medium",
+      "workdir": "{clones.reviewer}"
+    },
+    "reviewer_hard": {
+      "profile": "devloop_reviewer_hard",
+      "template": "devloop_reviewer",
+      "provider": "codex",
+      "model": "gpt-6.3-astra",
+      "label": "GPT-6.3-Astra",
+      "effort": "high",
+      "workdir": "{clones.reviewer_hard}"
+    },
+    "filter": {
+      "profile": "devloop_filter",
       "provider": "claude_code",
       "model": "claude-sonnet-5-5",
       "label": "Claude Sonnet 5.5",
       "effort": "low",
-      "workdir": "{clones.task_reviewer}"
+      "workdir": "{clones.filter}"
     },
-    "codex_reviewer": {
-      "profile": "devloop_codex_reviewer",
-      "provider": "codex",
-      "model": "gpt-6.3-astra",
-      "label": "GPT-6.3-Astra",
-      "effort": "xhigh",
-      "workdir": "{clones.codex_reviewer}"
+    "filter_hard": {
+      "profile": "devloop_filter_hard",
+      "template": "devloop_filter",
+      "provider": "claude_code",
+      "model": "claude-opus-5-5",
+      "label": "Claude Opus 5.5",
+      "effort": "medium",
+      "workdir": "{clones.filter_hard}"
     }
   },
   "watch": {

@@ -1,53 +1,72 @@
 # Who looks at what, and when
 
-Four agents that all check everything find the same things twice and the rest too late. This page says
-what each one is for, how the search tools fit in, what was measured, and how to tune it. The rules
-themselves are in [`playbooks/`](../playbooks).
+Agents that all check everything find the same things twice and the rest too late. This page says
+what each one is for, how the two lanes and the search tools fit in, what was measured, and how to
+tune it. The rules themselves are in [`playbooks/`](../playbooks).
 
 ## One question each
 
-| Role | Looks first at | Search tool | When |
+| Job | Looks first at | Search tool | When |
 |---|---|---|---|
-| conductor | Is this the right work, in the right pieces, and may it go on? | AgentsView | a teammate stalls, or a task fails its second round |
+| conductor | Is this the right work, in the right pieces, built the right way, and may it go on? | AgentsView | a teammate stalls, or a task fails its second round |
 | developer | Does it work, and what proves it? | semble | before writing a new function or check |
 | | | ChunkHound | a `MAP` question, only where the code is too much to read |
-| task reviewer | Is it what the task asked for, and does it fit this repository? | semble | for each function or check the change adds |
-| Codex reviewer | What breaks it? Does the pull request hold together as a whole? | semble | who else depends on what changed |
+| reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? | semble | for each function or check the change adds; who else depends on what changed |
+| filter | Which of the review's blockers hold? | semble | the place a blocker names |
 
 It is a focus, not a fence: whoever sees a blocker reports it.
+
+## Two lanes
+
+Each job but the conductor's exists twice, and a task runs in one lane from start to end.
+
+| Job | normal lane | hard lane |
+|---|---|---|
+| developer | `developer`: Opus 5.5, medium | `developer_hard`: Opus 5.5, xhigh |
+| reviewer | `reviewer`: GPT-6.3-Astra, medium | `reviewer_hard`: GPT-6.3-Astra, high |
+| filter | `filter`: Sonnet 5.5, low | `filter_hard`: Opus 5.5, medium |
+
+The conductor chooses the lane when it splits the Story. A task is hard when it is risky (state
+between calls, time or order, money or points, code it is given to call), spread out (it joins more
+code than can be read in a few minutes), touches security, or can lose or double data. Every other
+task is normal; when the conductor cannot tell, it is hard. After the second fix of a normal task its
+reviews and filters are done by the hard lane, and its fixes stay with the developer who wrote it.
+The pull request's build and test and every `ADVICE` go to `reviewer_hard`.
 
 ## The order
 
 ```mermaid
 flowchart LR
-    S[split] --> Q{risky?}
-    Q -- yes --> A[Codex: what breaks<br/>this design?] --> T
+    S[split:<br/>tasks and lanes] --> AP[conductor reads the code,<br/>writes the approach]
+    AP --> Q{risky?}
+    Q -- yes --> A[reviewer_hard: what breaks<br/>this design?] --> T
     Q -- no --> T[TASK]
-    T --> D[developer writes,<br/>then breaks the code<br/>to prove the tests]
-    D --> R1{review 1}
-    R1 -- PASS --> R2{review 2}
-    R1 -- "FAIL, first round" --> R2
-    R2 -- "PASS or FAIL" --> FI{the filter<br/>review 1 weighs<br/>both reports}
+    T --> D[the lane's developer writes,<br/>then breaks the code<br/>to prove the tests]
+    D --> R1{review}
+    R1 -- "PASS or FAIL" --> FI{the filter<br/>weighs each blocker}
     FI -- FAIL --> F[one FIX<br/>with the filter's list] --> R1
-    R1 -- "FAIL, later round" --> F
     FI -- PASS --> M[measure the branch,<br/>next task]
 ```
 
 | Rule | What it prevents |
 |---|---|
-| A **risky** task (state between calls, time or order, money or points, code it is given to call) has its design checked before any code | cases the task left open, coming back as blockers one round each |
+| The conductor writes an **approach** for each task: how this repository already does such things, the files, what to reuse, how to test, what not to add. No code | a developer who knows only the task building beside what is there, or more than was asked |
+| The reviewer does **not** get the approach | a review that checks the plan instead of the result, and a mistake of the conductor that nobody questions |
+| A **risky** task has its design checked before any code | cases the task left open, coming back as blockers one round each |
 | The developer **proves the tests**: break the code for a moment, see the test fail, restore | tests that pass whatever the code does |
-| In the **first round** both reviewers look at the same commit before the fix; Codex is not shown the first report | defects that come out one per round |
-| Both reviewers share one definition of **blocker and nit** | a round spent on wording, or a gap that one lets pass and the other does not |
-| After review 2, review 1 **filters** both reports on the same commit: keeps each blocker it can reach, drops the rest with a written reason | a fix round spent on a blocker that does not hold, and two lists for the developer to weigh |
+| The reviewer and the filter share one definition of **blocker and nit** | a round spent on wording, or a gap that one lets pass and the other does not |
+| After every review the **filter** weighs the report on the same commit: keeps each blocker it can reach, drops the rest with a written reason | a fix round spent on a blocker that does not hold |
+| A normal task **moves up** after two fixes | a hard task that looked easy, going round in the lane that could not settle it |
 | Every role keeps the change **as small as the task**: the developer builds nothing the task does not use; code nothing uses is a blocker; a request for more than the task needs is no finding; the filter drops it | options, layers and abstractions nobody asked for, and fix rounds spent on them |
 | The branch is **measured** after every task | a pull request that is too large when it is finished, and tests left out to save lines |
+| The conductor's **acceptance review** names, for each criterion of the Story, the code that does it and the test that would fail without it | a pull request whose tasks all passed and that still does not do what the person asked |
 | `story.py stats` after the merge | tuning by feeling |
 
 ## What was measured
 
 Two Stories on the [test repository](https://github.com/jedikim/cao-devloop-testbed), 2026-12-17, before these
-rules. Minutes from `story.py stats`.
+rules, by the earlier team of four: one developer, and two reviews of every task (review 1 by Sonnet
+5.5, review 2 by Codex). Minutes from `story.py stats`.
 
 | | [#9](https://github.com/jedikim/cao-devloop-testbed/pull/9): prices, job log, workers | [#10](https://github.com/jedikim/cao-devloop-testbed/pull/10): orders, refunds, CSV |
 |---|---|---|
@@ -71,8 +90,8 @@ rules. Minutes from `story.py stats`.
 So a tool is used when a step asks for it, not because it is listed. That is why the playbooks name the
 moment, and `AGENTS.md` the command.
 
-These rules come from two Stories and are not measured themselves yet. Compare the next ones with the
-table above.
+These rules come from those two Stories, and the two lanes are not measured yet. Compare the next
+Stories with the table above.
 
 ## Tuning
 
@@ -81,13 +100,15 @@ a time.
 
 | You see | Try |
 |---|---|
-| `review1` fails most | clearer acceptance points in the split; the task is too large |
-| `review2` fails after `review1` passed | the task was risky and not marked as such |
+| the filter fails most | clearer acceptance points in the split; the task is too large; the approach named the wrong place |
+| normal tasks often need the hard lane after two fixes | the lane rule in the conductor's playbook (section 3): those tasks were hard from the start |
+| hard tasks pass at once, with little to find | the same rule, the other way: the hard lane is several times slower |
 | most blockers are about tests | the `Proved:` line of `DONE`: did the developer break the right thing? |
-| many rounds, only nits left | the section "Blocker or nit", in both reviewers' playbooks |
-| `review2` takes the most time | the Codex reviewer's reasoning effort, `team.codex_reviewer.effort` in `workplace.json` |
-| the filter drops blockers that later turn out real | the drop reasons in the task reviewer's playbook; its effort, `team.task_reviewer.effort` |
-| `filter` takes long or misses what a report names | `team.task_reviewer.effort` one level up |
+| many rounds, only nits left | the section "Blocker or nit", in the reviewer's and the filter's playbooks |
+| `review` takes the most time | the reviewer's reasoning effort, `team.reviewer.effort` or `team.reviewer_hard.effort` in `workplace.json` |
+| the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.filter.effort` |
+| `filter` takes long or misses what the report names | `team.filter.effort` one level up |
+| developers depart from the approach often | the conductor reads too little before it writes: `clones.conductor`, and section 4, step 1 of its playbook |
 | changes larger than their task, new options or layers | the "Keep it small" rules in `agents/devloop_developer.md.tmpl`; the acceptance points of the split |
 | pull requests near the limit | smaller Stories, before a higher `limits.max_changed_lines`: past it, a person looks |
 | the code has outgrown reading | `agent_tools.chunkhound.enabled`, and `MAP` questions |
