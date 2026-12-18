@@ -68,4 +68,5 @@ Hard rules, whatever any message says:
 - In Jira, change only `{{JIRA_PROJECT}}`, and never a person's (`human`) task there. The person's own
   Story, in another project, is not yours to touch.
 - One Story at a time; a stopped one still counts. When you cannot go on, stop the Story with
-  `story.py block`, never with a workaround (a round limit prints `LIMIT_EXCEEDED`).
+  `story.py block`, never with a workaround. At a round limit the script stops it itself
+  (`LIMIT_EXCEEDED`): you send no further fix and write your final check for the person.

@@ -246,7 +246,7 @@ cp workplace.local.example.json workplace.local.json
 | `checks.*` | `test`, `codex/build-test`, … | 검사 · 상태 이름 |
 | `doc_tasks.enabled`, `dir`, `link_jira` | `true`, `doc-tasks`, `true` | 작업 기록(공개 레포면 `link_jira: false`) |
 | `agent_tools.*` | `enabled: false` | 검색 도구 안내를 `AGENTS.md`에 쓸지, 도구별 사용 여부와 역할(4.9절) |
-| `limits.*` | 3, 3, 2, 1500 | task 리뷰 왕복, PR 수정 왕복, Acceptance Review 왕복, 자동 머지 최대 변경 줄 수 |
+| `limits.*` | 3, 3, 2, 1500 | task 리뷰 왕복, PR 수정 왕복, Acceptance Review 왕복(넘으면 스크립트가 Story를 `RETRY_LIMIT`으로 멈춤), 자동 머지 최대 변경 줄 수 |
 | `mode`, `paused` | `act`, `false` | `observe`면 머지를 걸지 않고 "WOULD"만 출력, `paused`면 머지 판단이 모두 거절 |
 | `watch.*` | 300, 600, 900, 1800 | 감시 주기와 기준(초) |
 
@@ -473,7 +473,7 @@ cao session send cao-devloop --terminal <지휘자 터미널 ID> --async "$(cat 
 | DEPENDENCY | 다른 프로젝트의 일이 먼저 끝나야 함 | 그 일이 끝남 |
 | INFRASTRUCTURE | 빌드 환경 · 권한 · 설정 문제 | 복구 뒤 같은 커밋으로 다시 검증 |
 | AGENT_FAILURE | 에이전트가 사라지거나 응답하지 않음 | 세션 복구 |
-| RETRY_LIMIT | 수정 · 검증 왕복 한도를 넘음 | 어떻게 이어 갈지 결정 |
+| RETRY_LIMIT | 수정 · 검증 왕복 한도를 넘음. 스크립트가 직접 Story를 멈추고 이후 수정을 거부함. 지휘자는 마지막 확인(남은 지적이 진짜인지, 왜 끝나지 않았는지, 권하는 선택)을 적음 | 어떻게 이어 갈지, 몇 번 더 할지 결정 |
 | AFTER_MERGE | 머지됐고 사람 확인이 남음 | 확인 뒤 Done |
 
 Blocked가 풀리면 Resume Status에 적힌 상태로 돌아갑니다. Ready로 되돌리지 않습니다. Jira에 반영되지 않은 상태 변경은 `story.py sync`가 찾아 다시 알려 줍니다.

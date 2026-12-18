@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
@@ -408,17 +409,48 @@ class StopTest(JiraCase):
         self.st('sync')
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
 
-    def test_the_round_limit_stops_until_a_person_allows_more(self):
+    def test_the_round_limit_stops_the_story_until_a_person_allows_more(self):
         self.open()
         self.jira.add('APPAI-457', labels=['ai'])
         self.st('sync')
-        for code in (0, 0, 0, 4):
-            self.assertEqual('LIMIT_EXCEEDED' in self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=code),
-                             code == 4)
-        self.assertIn('Blocked Reason=RETRY_LIMIT', self.st('block', '--reason', 'RETRY_LIMIT', '--note', 'n'))
+        self.st('planned')
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
+        for n in (2, 3, 4, 5):   # the first commit and three fixes: the filter fails each of them
+            self.st('task', '--task', 'APPAI-457', '--status', 'review', '--base', sha(1), '--head', sha(n))
+            self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
+            self.st('task', '--task', 'APPAI-457', '--status', 'filter')
+            self.st('review', '--task', 'APPAI-457', '--stage', 'filter', '--verdict', 'FAIL', '--head', sha(n), '--report', 'r')
+            out = self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=4 if n == 5 else 0)
+        self.assertIn('LIMIT_EXCEEDED task_review_rounds=4 limit=3', out)
+        self.assertIn('FINAL_CHECK', out)
+        task, stop = self.record()['tasks'][0], self.record()['blocked']
+        self.assertEqual((task['status'], task['rounds']), ('filter', 3))             # the fourth fix is not recorded
+        self.assertEqual((self.status(), stop['reason'], stop['step']), ('Blocked', 'RETRY_LIMIT', 'APPAI-457:filter'))
+        self.assertTrue(self.next().startswith('BLOCKED reason=RETRY_LIMIT'))
         self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=1)
+        with mock.patch.object(story_cli, 'now', return_value='2030-01-01T00:00:00Z'):
+            # The conductor's final check replaces the note of the same stop: one alert, not two.
+            self.st('block', '--reason', 'RETRY_LIMIT', '--note', 'the same finding three times: split the task')
+            self.assertEqual(self.record()['blocked'], dict(stop, note='the same finding three times: split the task'))
+            self.st('resume', '--note', 'no more rounds')
+            self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=4)      # stopped again at once
+        self.assertEqual(self.record()['blocked']['at'], '2030-01-01T00:00:00Z')      # a new stop, a new alert
+        self.assertEqual(self.record()['tasks'][0]['rounds'], 3)
         self.st('resume', '--note', 'two more', '--more-rounds', '2')
-        self.st('task', '--task', 'APPAI-457', '--status', 'fixing')
+        self.assertIn('to=developer', self.st('task', '--task', 'APPAI-457', '--status', 'fixing'))
+        self.assertEqual(self.record()['tasks'][0]['rounds'], 4)
+
+    def test_the_pull_request_round_limit_stops_the_story_too(self):
+        self.to_pull_request()
+        for n in range(4):
+            self.st('verify', '--head', sha(20))
+            out = self.result('verify', 'FAIL', sha(20), code=4 if n == 3 else 0)
+        self.assertIn('LIMIT_EXCEEDED pr_fix_rounds=4 limit=3', out)
+        self.assertIn('FINAL_CHECK', out)
+        self.assertEqual((self.status(), self.record()['blocked']['reason']), ('Blocked', 'RETRY_LIMIT'))
+        self.st('verify', '--head', sha(20), code=1)
+        self.st('resume', '--note', 'one more', '--more-rounds', '1')
+        self.assertEqual(self.status(), 'In Progress')
 
     def test_fix_after_arming_asks_to_turn_auto_merge_off(self):
         self.to_pull_request()

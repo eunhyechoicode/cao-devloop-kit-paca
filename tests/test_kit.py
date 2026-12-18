@@ -203,6 +203,8 @@ class StoryTest(unittest.TestCase):
         res = self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'fixing', ok=None)
         self.assertEqual(res.returncode, 4)
         self.assertIn('LIMIT_EXCEEDED task_review_rounds=4 limit=3', res.stdout)
+        self.assertIn('BLOCKED K-1 reason=RETRY_LIMIT', res.stdout)
+        self.assertEqual(self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'fixing', ok=None).returncode, 1)
 
     def test_a_persons_tasks(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1,

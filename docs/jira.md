@@ -94,7 +94,7 @@ Both fields are set on entry and cleared on the way back; the solution goes into
 | DEPENDENCY | work in another project has to land first | that work |
 | INFRASTRUCTURE | the build machine, a permission, a setup problem | the repair; the same commit is tested again |
 | AGENT_FAILURE | an agent is gone or does not answer | bringing the session back |
-| RETRY_LIMIT | too many rounds of review and fix | a decision how to go on |
+| RETRY_LIMIT | too many rounds of review and fix: the script stops the Story itself, and the conductor adds its final check (which findings it finds real, why the rounds did not end, what it recommends) | your decision how to go on, and how many more rounds |
 | AFTER_MERGE | merged, a person's check is left | that check; then Done |
 
 **Resume Status** says where the Story goes on: In Progress, Testing or Review, or Done for

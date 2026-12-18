@@ -50,7 +50,7 @@ request for a Story that has a record.
 | `GATE` | `story.py sync`, then the merge gate (section 6) |
 | `ARMED` | `story.py merged`: `NOT_MERGED` means wait for pr-watch, otherwise section 9 |
 | `DISARM` | `merge_gate.py --story S --disarm` before anything else, then what follows `then:`. `MERGED already`: section 9 |
-| `BLOCKED` | stopped: go on only when the cause is gone (section 7) |
+| `BLOCKED` | stopped: go on only when the cause is gone (section 7). `RETRY_LIMIT` with a note that says the final check is not written: write it first |
 | `AFTER_MERGE`, `REPORT`, `CLOSE` | section 9 |
 | `CLOSED` | nothing is left to do |
 
@@ -296,8 +296,9 @@ After fixing one, run `sync` again; the loop goes on only after a clean one.
    and tasks are left, stop with `HUMAN_DECISION` and say which of them could be a follow-up Story.
    Never let anyone leave out a test to stay under the limit. Then `next`.
 7. On `FILTER T FAIL head=H`: record it. Then `story.py task --story S --task T --status fixing` (this
-   counts a round; `LIMIT_EXCEEDED` means stop with `RETRY_LIMIT`, section 7), and send `FIX` with the
-   filter's report to the role it prints: the developer who wrote the task. On `FIXED T head=H2`:
+   counts a round) and send `FIX` with the filter's report to the role it prints: the developer who
+   wrote the task. If it prints `LIMIT_EXCEEDED` instead, the script has stopped the Story: no `FIX`,
+   your final check (section 7). On `FIXED T head=H2`:
    `story.py task ... --status review --head H2` and send `REVIEW` again with the **original task
    base** and the new head, to the role it prints. A fix always goes through the review and the
    filter again.
@@ -323,7 +324,8 @@ The developer gets one list. Never mark a task done over a failed filter.
    prints to `reviewer_hard`.
 4. On the answer: `story.py pr-result --story S --stage verify --verdict PASS|FAIL|ENV_FAIL --head H --report P`.
    - `PASS`: the Story goes to Review. Do the acceptance review (section 6) on that head.
-   - `FAIL`: a defect. The Story goes back to In Progress. Go to "A defect" below.
+   - `FAIL`: a defect. The Story goes back to In Progress. Go to "A defect" below. With
+     `LIMIT_EXCEEDED` the script has stopped the Story: no Bug, your final check (section 7).
    - `ENV_FAIL`: the build machine failed, not the code. No Bug, no commit: stop with
      `INFRASTRUCTURE`. When it is repaired, resume and send `VERIFY` for the same head again.
 
@@ -433,7 +435,25 @@ your note, so write the note for someone who has not followed the Story.
 | `DEPENDENCY` | work in another project has to land first (name its key) | it landed, in the version needed |
 | `INFRASTRUCTURE` | the build machine, the network, a permission or a setup problem | it is repaired |
 | `AGENT_FAILURE` | a teammate is gone, waits for a human, or stalls | the user brought it back |
-| `RETRY_LIMIT` | a script printed `LIMIT_EXCEEDED` | the user decided how to proceed, and how many more rounds |
+| `RETRY_LIMIT` | a script printed `LIMIT_EXCEEDED` and stopped the Story itself | the user decided how to proceed, and how many more rounds |
+
+**The final check.** A round limit is the one stop you do not make: the script records it and prints
+`LIMIT_EXCEEDED`, `BLOCKED ... reason=RETRY_LIMIT`, `FINAL_CHECK` and the `JIRA` line. From then on it
+refuses every fix, so send none. What is left is your judgment for the person who has to decide:
+
+1. Do the `JIRA` line. Read the last review report, the last filter report and the change itself
+   (for the pull request: the last verify report or your own acceptance review).
+2. For every blocker still open, say whether you find it real: name the input or the step that
+   breaks. If it is taste or outside the task, say that.
+3. Say why the rounds did not end: the same finding came back, a new one each round, or an acceptance
+   point that cannot be met as it is written.
+4. Recommend one way on: more rounds (how many, and the approach you would give), the rest as a
+   follow-up Story, a changed acceptance point, or giving the task up.
+
+Write that as the note, `story.py block --story S --reason RETRY_LIMIT --note "<final check>"` (the
+same stop, a better note: the person is alerted once), and as the Story comment. You never pass the
+task yourself: `done` stays refused without the filter's `PASS`. After `resume --more-rounds N`, run
+the refused command again: now it goes through.
 
 `AFTER_MERGE` is set by `story.py merged` (section 9). When a merged Story has to stop for another
 reason, `resume` leads back to that check, or to the report; nothing is built again.

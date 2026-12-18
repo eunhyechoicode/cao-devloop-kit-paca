@@ -65,8 +65,9 @@ Look
 
 After a write, every Jira change that is now due is printed as `JIRA <KEY> -> <status>`: do those,
 in order. Every write is atomic and locked, and appends to the Story's history. A round counter that
-passes its limit (workplace.json limits) prints LIMIT_EXCEEDED and exits 4, so the conductor stops
-and asks the user instead of looping.
+passes its limit (workplace.json limits) prints LIMIT_EXCEEDED, stops the Story with RETRY_LIMIT in
+the same write and exits 4: no further fix is recorded until a person allows more rounds. What is
+left for the conductor is its final check for that person (FINAL_CHECK).
 """
 import argparse
 import copy
@@ -176,9 +177,17 @@ def limit_check(cfg, data, name, value):
     limit += data.get('extra_rounds', 0)
     if value > limit:
         print(f'LIMIT_EXCEEDED {name}={value} limit={limit}')
-        print('hint: story.py block --reason RETRY_LIMIT, and ask the user how to proceed', file=sys.stderr)
         return True
     return False
+
+
+def stop_at_limit(data, what):
+    """Over a round limit the script stops the Story itself, so the loop cannot go on by oversight.
+    The conductor adds its final check: `block` again with the same reason only replaces the note."""
+    stop(data, 'RETRY_LIMIT', f"{what} The conductor's final check is not written yet.")
+    return (f"BLOCKED {data['story']} reason=RETRY_LIMIT\n"
+            f"FINAL_CHECK no fix goes out without a person's word. Read the last reports and the change, then "
+            f"story.py block --story {data['story']} --reason RETRY_LIMIT --note \"<your final check>\"")
 
 
 def record_armed(cfg, key, head):
@@ -539,9 +548,10 @@ def apply(cfg, args, data, jira, pull):
         if (args.base or args.head) and args.status != 'review':
             sys.exit('REFUSED --base and --head go with --status review: the review starts again on them')
         if args.status == 'fixing':
+            if limit_check(cfg, data, 'task_review_rounds', task['rounds'] + 1):
+                return stop_at_limit(data, f"{args.task} was sent back {task['rounds']} times and is still "
+                                           'not through the review.'), 4
             task['rounds'] += 1
-            if limit_check(cfg, data, 'task_review_rounds', task['rounds']):
-                code = 4
         span = f"{(task.get('base') or '?')[:12]}..{(task.get('head') or '?')[:12]}"
         if args.status == 'filter' and not is_human(task) and not on_task_commit(task, 'review'):
             sys.exit(f'REFUSED the filter reads the review report: no review recorded on {span}')
@@ -617,7 +627,7 @@ def apply(cfg, args, data, jira, pull):
         return f"VERIFY pr={data['pr']} story={args.story} head={args.head}", 0
 
     if cmd == 'pr-result':
-        code = 0
+        code, stopped = 0, ''
         if data.get('pr_head') and args.head != data['pr_head']:
             sys.exit(f"STALE {args.stage} result: head {args.head[:12]} != {data['pr_head'][:12]}")
         if args.verdict == 'ENV_FAIL' and args.stage != 'verify':
@@ -630,12 +640,13 @@ def apply(cfg, args, data, jira, pull):
             key = 'pr_rounds' if args.stage == 'verify' else 'final_rounds'
             data[key] += 1
             if limit_check(cfg, data, 'pr_fix_rounds' if key == 'pr_rounds' else 'final_review_rounds', data[key]):
-                code = 4
+                what = 'the build and test check' if args.stage == 'verify' else 'the acceptance review'
+                stopped, code = '\n' + stop_at_limit(data, f'The pull request failed {what} {data[key]} times.'), 4
         if args.verdict != 'ENV_FAIL':
             set_stage(data, 'in_progress' if args.verdict == 'FAIL' else 'review')
         log(data, 'pr-result', stage=args.stage, verdict=args.verdict, head=args.head)
         return (f"PR_RESULT {args.stage}={args.verdict} pr_rounds={data['pr_rounds']} "
-                f"final_rounds={data['final_rounds']}"), code
+                f"final_rounds={data['final_rounds']}{stopped}"), code
 
     if cmd == 'ack':
         if args.comment_id:
@@ -745,8 +756,10 @@ def stop(data, reason, note):
     if data.get('merged'):
         resume = 'done'   # whatever stops it now, nothing is built again
     busy = next((t for t in data['tasks'] if t['status'] not in ('todo', 'done')), None)
+    # The same reason again is the same stop with a better note: pr-watch alerts once for each `at`.
+    since = (prev.get('at') if prev.get('reason') == reason else None) or now()
     data['blocked'] = {
-        'reason': reason, 'note': note, 'at': now(), 'resume': resume,
+        'reason': reason, 'note': note, 'at': since, 'resume': resume,
         'step': prev.get('step') or (f"{busy['key']}:{busy['status']}" if busy else
                                      ('after-merge' if data.get('merged') else 'pr' if data.get('pr') else 'tasks')),
         'task': busy['key'] if busy else None,
