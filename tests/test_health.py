@@ -6,10 +6,11 @@ from datetime import datetime, timedelta, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'pr-watch'))
 import health  # noqa: E402
+import watch  # noqa: E402
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900}
-ROLES = {'conductor': 'c0', 'developer': 'd0', 'task_reviewer': 'r1', 'codex_reviewer': 'x2'}
+ROLES = {'conductor': 'c0', 'developer': 'd0', 'filter': 'r1', 'reviewer': 'x2'}
 
 
 def ago(minutes):
@@ -52,8 +53,8 @@ class HealthTest(unittest.TestCase):
 
     def test_waiting_user_and_error(self):
         findings, _ = evaluate(terminals={'r1': term('waiting_user_answer'), 'x2': term('error')})
-        self.assertEqual(kinds(findings), [('codex_reviewer', 'error', 'conductor'),
-                                           ('task_reviewer', 'waiting_user', 'conductor')])
+        self.assertEqual(kinds(findings), [('filter', 'waiting_user', 'conductor'),
+                                           ('reviewer', 'error', 'conductor')])
 
     def test_idle_without_report_after_ten_minutes(self):
         inbox = {'developer': [msg('c0', 12)]}
@@ -78,21 +79,21 @@ class HealthTest(unittest.TestCase):
         self.assertEqual(findings, [])
 
     def test_processing_stall_needs_unchanged_output_for_fifteen_minutes(self):
-        snaps = {'codex_reviewer': {'gen': 5, 'status': 'processing', 'since': ago(16)}}
+        snaps = {'reviewer': {'gen': 5, 'status': 'processing', 'since': ago(16)}}
         findings, new = evaluate(terminals={'x2': term('processing', gen=5)}, snaps=snaps)
-        self.assertEqual(kinds(findings), [('codex_reviewer', 'processing_stall', 'conductor')])
-        self.assertEqual(new['codex_reviewer']['since'], ago(16))
+        self.assertEqual(kinds(findings), [('reviewer', 'processing_stall', 'conductor')])
+        self.assertEqual(new['reviewer']['since'], ago(16))
 
     def test_processing_with_new_output_resets_the_clock(self):
-        snaps = {'codex_reviewer': {'gen': 5, 'status': 'processing', 'since': ago(30)}}
+        snaps = {'reviewer': {'gen': 5, 'status': 'processing', 'since': ago(30)}}
         findings, new = evaluate(terminals={'x2': term('processing', gen=6)}, snaps=snaps)
         self.assertEqual(findings, [])
-        self.assertEqual(new['codex_reviewer']['since'], NOW.isoformat())
+        self.assertEqual(new['reviewer']['since'], NOW.isoformat())
 
     def test_pending_delivery_while_idle(self):
-        inbox = {'task_reviewer': [msg('c0', 11, status='pending')]}
+        inbox = {'filter': [msg('c0', 11, status='pending')]}
         findings, _ = evaluate(terminals={'r1': term('idle', active=40)}, inbox_to=inbox)
-        self.assertEqual(kinds(findings), [('task_reviewer', 'delivery_stuck', 'conductor')])
+        self.assertEqual(kinds(findings), [('filter', 'delivery_stuck', 'conductor')])
 
     def test_conductor_idle_without_acting(self):
         inbox = {'conductor': [msg('d0', 15, text='DONE K-2 base=a head=b')]}
@@ -100,7 +101,7 @@ class HealthTest(unittest.TestCase):
         self.assertEqual(kinds(findings), [('conductor', 'idle_no_action', 'user')])
 
     def test_conductor_that_dispatched_is_fine(self):
-        inbox = {'conductor': [msg('d0', 15, text='DONE K-2')], 'task_reviewer': [msg('c0', 14, text='REVIEW1 K-2')]}
+        inbox = {'conductor': [msg('d0', 15, text='DONE K-2')], 'filter': [msg('c0', 14, text='REVIEW K-2')]}
         findings, _ = evaluate(terminals={'c0': term('idle', active=14), 'r1': term('processing')},
                                inbox_to=inbox)
         self.assertEqual(findings, [])
@@ -110,6 +111,32 @@ class HealthTest(unittest.TestCase):
         findings, _ = evaluate(terminals={'c0': term('idle', active=14)}, inbox_to=inbox,
                                last_action=NOW - timedelta(minutes=13))
         self.assertEqual(findings, [])
+
+
+class StoppedStoryTest(unittest.TestCase):
+    """A Story that stopped is reported to the person once for each stop."""
+
+    def stories(self, at='2026-12-18T00:06:00+00:00'):
+        return {'K-1': {'blocked': {'reason': 'HUMAN_DECISION', 'note': 'One task is left: here or a new Story?',
+                                    'at': at, 'step': 'tasks', 'pr': None}},
+                'K-2': {'blocked': None}}
+
+    def test_one_alert_for_each_stop(self):
+        alerts = {}
+        keys, new = watch.stopped_stories(self.stories(), alerts)
+        self.assertEqual(keys, ['story:K-1:2026-12-18T00:06:00+00:00'])
+        self.assertEqual([(k, title) for k, title, _ in new], [(keys[0], '[devloop] K-1 stopped: HUMAN_DECISION')])
+        self.assertIn('One task is left: here or a new Story?', new[0][2])
+        alerts[keys[0]] = {'last_sent': '2026-12-18T00:10:00+00:00'}
+        self.assertEqual(watch.stopped_stories(self.stories(), alerts), (keys, []))       # hours later: nothing new
+        again, new = watch.stopped_stories(self.stories(at='2026-12-18T05:00:00+00:00'), alerts)
+        self.assertEqual([k for k, _, _ in new], again)                                   # it stopped a second time
+        self.assertNotEqual(again, keys)
+
+    def test_the_pull_request_is_named(self):
+        stories = self.stories()
+        stories['K-1']['blocked'].update(reason='HUMAN_APPROVAL', step='pr', pr=7)
+        self.assertIn('Pull request #7.', watch.stopped_stories(stories, {})[1][0][2])
 
 
 if __name__ == '__main__':

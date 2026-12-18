@@ -11,7 +11,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 | | super-agent | cao-devloop-kit |
 |---|---|---|
 | Work unit | issues and **your already-open pull requests** | a **delegated Jira Story** taken to a merged pull request, its result returned to the person |
-| Review | a pre-push reviewer before each push; human review on GitHub | **every Jira Task and Bug reviewed twice** (Claude, then Codex), then the pull request built and tested by Codex, then a final review by the conductor |
+| Review | a pre-push reviewer before each push; human review on GitHub | **every Jira Task and Bug reviewed by Codex and filtered by Claude**, in a normal or a hard lane; then the pull request built and tested by Codex, then the conductor's acceptance review against the Story's criteria |
 | Merge approval | a human reviewer's `APPROVED` (`reviewDecision`) | the kit's **GitHub App** approves as the final reviewer; branch protection requires it. A person approves only the exceptions: very large changes, and pull requests an approver marked |
 | Identities | your account | your account (author) + a GitHub App (reviewer) — no second user account |
 
@@ -19,7 +19,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 
 | | super-agent | cao-devloop-kit |
 |---|---|---|
-| Fixed agents | `cao_conductor` (Claude Code, opus), `pr_shepherd` (Claude Code, sonnet) | conductor (Claude Fable 5.2), developer (Claude Opus 5.5), task reviewer (Claude Sonnet 5.5), Codex reviewer (GPT-6.3-Astra) |
+| Fixed agents | `cao_conductor` (Claude Code, opus), `pr_shepherd` (Claude Code, sonnet) | conductor (Claude Fable 5.2), and for each of two lanes a developer (Claude Opus 5.5), a reviewer (GPT-6.3-Astra) and a filter (Claude Sonnet 5.5, Claude Opus 5.5) |
 | Short-lived workers | created, checked and deleted by the shepherd: fixer (Codex), main-merger (Codex), pre-push reviewer (Claude, large), publisher / armer (Claude, small) | **none**: the four agents are launched once and only reused; nothing in the kit creates or deletes agents |
 | CAO features needed | ephemeral agents (experimental), assign / handoff | `send_message` and `list_siblings` only |
 | Models | set per profile | set per role in `workplace.json` (`model`, shown as `label`); CAO passes `--model` and reports `model_honored` |
@@ -44,7 +44,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 | `reviewDecision == APPROVED` | the **App's** latest review is `APPROVED` **on the current head**; no `CHANGES_REQUESTED` on it |
 | all checks green, every required check present | the same, required checks read from branch protection |
 | no findings in reviews or comments by others since the last commit | comments by the **owner or an approver** after the last commit hold the merge until the conductor records it read them; bot comments do not |
-| — | **every task of the Story is done and its last commit carries both review statuses** (`devloop/review-1`, `devloop/review-2`) as success; **nothing but the task records changed after the last reviewed commit**; the work items linked in Jira are the recorded ones |
+| — | **every task of the Story is done and its last commit carries the review status and the filter's** (`devloop/review` set, `devloop/review-filter` success); **nothing but the task records changed after the last reviewed commit**; the work items linked in Jira are the recorded ones |
 | `gh pr merge --auto --squash --match-head-commit` | the same |
 
 ## Left out, on purpose

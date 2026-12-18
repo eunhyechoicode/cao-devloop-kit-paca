@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Make one clone of the repository per working agent (developer, task reviewer, Codex reviewer),
-# each with the owner's commit identity. Existing clones are left as they are.
+# Make one clone of the repository for each working agent (a developer, a reviewer and a filter in
+# each lane) and one for the conductor to read, each with the owner's commit identity. Existing
+# clones are left as they are. Two roles may share a clone: give them the same path.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
 W="python3 $KIT/bin/workplace.py get"
 REPO="$($W repo)"; OWNER="$($W owner_login)"
 EMAIL="${DEVLOOP_GIT_EMAIL:-$(gh api "users/$OWNER" --jq '"\(.id)+\(.login)@users.noreply.github.com"')}"
-for role in developer task_reviewer codex_reviewer; do
+for role in conductor developer developer_hard reviewer reviewer_hard filter filter_hard; do
   dir="$($W "clones.$role")"
+  if [ -z "$dir" ]; then echo "SKIP $role: clones.$role is empty"; continue; fi
   if [ -d "$dir/.git" ]; then echo "KEEP $role $dir"; continue; fi
   mkdir -p "$(dirname "$dir")"
   gh repo clone "$REPO" "$dir" -- --quiet

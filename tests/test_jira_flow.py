@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
@@ -108,11 +109,9 @@ class JiraCase(unittest.TestCase):
                        '--delegation-id', '100123', code=code)
 
     def do_task(self, key, n):
-        self.st('task', '--task', key, '--status', 'implementing')
-        self.st('task', '--task', key, '--status', 'review1', '--base', sha(n - 1), '--head', sha(n))
-        self.st('review', '--task', key, '--stage', 'review1', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
-        self.st('task', '--task', key, '--status', 'review2')
-        self.st('review', '--task', key, '--stage', 'review2', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
+        self.st('task', '--task', key, '--status', 'implementing', '--lane', 'normal')
+        self.st('task', '--task', key, '--status', 'review', '--base', sha(n - 1), '--head', sha(n))
+        self.st('review', '--task', key, '--stage', 'review', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
         self.st('task', '--task', key, '--status', 'filter')
         self.st('review', '--task', key, '--stage', 'filter', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
         self.st('task', '--task', key, '--status', 'done')
@@ -283,14 +282,15 @@ class StatusTest(JiraCase):
         self.open()
         self.jira.add('APPAI-457', labels=['ai'])
         self.st('sync')
-        self.st('task', '--task', 'APPAI-457', '--status', 'implementing')
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'hard')
         self.assertEqual((self.status(), self.status('APPAI-457')), ('In Progress', 'In Progress'))
-        self.st('task', '--task', 'APPAI-457', '--status', 'review1', '--head', sha(10), code=1)     # the base is missing
-        self.st('task', '--task', 'APPAI-457', '--status', 'review1', '--base', sha(9), '--head', sha(10))
+        self.st('task', '--task', 'APPAI-457', '--status', 'review', '--head', sha(10), code=1)     # the base is missing
+        self.st('task', '--task', 'APPAI-457', '--status', 'review', '--base', sha(9), '--head', sha(10))
         self.assertEqual((self.status(), self.status('APPAI-457')), ('In Progress', 'Review'))
-        self.st('review', '--task', 'APPAI-457', '--stage', 'review1', '--verdict', 'PASS', '--head', sha(10), '--report', 'r')
-        self.st('task', '--task', 'APPAI-457', '--status', 'review2')
-        self.st('review', '--task', 'APPAI-457', '--stage', 'review2', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
+        self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
+        self.st('task', '--task', 'APPAI-457', '--status', 'filter')
+        self.assertEqual((self.status(), self.status('APPAI-457')), ('In Progress', 'Review'))
+        self.st('review', '--task', 'APPAI-457', '--stage', 'filter', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
         self.st('task', '--task', 'APPAI-457', '--status', 'fixing')
         self.assertEqual((self.status(), self.status('APPAI-457')), ('In Progress', 'In Progress'))
 
@@ -409,17 +409,48 @@ class StopTest(JiraCase):
         self.st('sync')
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
 
-    def test_the_round_limit_stops_until_a_person_allows_more(self):
+    def test_the_round_limit_stops_the_story_until_a_person_allows_more(self):
         self.open()
         self.jira.add('APPAI-457', labels=['ai'])
         self.st('sync')
-        for code in (0, 0, 0, 4):
-            self.assertEqual('LIMIT_EXCEEDED' in self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=code),
-                             code == 4)
-        self.assertIn('Blocked Reason=RETRY_LIMIT', self.st('block', '--reason', 'RETRY_LIMIT', '--note', 'n'))
+        self.st('planned')
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
+        for n in (2, 3, 4, 5):   # the first commit and three fixes: the filter fails each of them
+            self.st('task', '--task', 'APPAI-457', '--status', 'review', '--base', sha(1), '--head', sha(n))
+            self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
+            self.st('task', '--task', 'APPAI-457', '--status', 'filter')
+            self.st('review', '--task', 'APPAI-457', '--stage', 'filter', '--verdict', 'FAIL', '--head', sha(n), '--report', 'r')
+            out = self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=4 if n == 5 else 0)
+        self.assertIn('LIMIT_EXCEEDED task_review_rounds=4 limit=3', out)
+        self.assertIn('FINAL_CHECK', out)
+        task, stop = self.record()['tasks'][0], self.record()['blocked']
+        self.assertEqual((task['status'], task['rounds']), ('filter', 3))             # the fourth fix is not recorded
+        self.assertEqual((self.status(), stop['reason'], stop['step']), ('Blocked', 'RETRY_LIMIT', 'APPAI-457:filter'))
+        self.assertTrue(self.next().startswith('BLOCKED reason=RETRY_LIMIT'))
         self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=1)
+        with mock.patch.object(story_cli, 'now', return_value='2030-01-01T00:00:00Z'):
+            # The conductor's final check replaces the note of the same stop: one alert, not two.
+            self.st('block', '--reason', 'RETRY_LIMIT', '--note', 'the same finding three times: split the task')
+            self.assertEqual(self.record()['blocked'], dict(stop, note='the same finding three times: split the task'))
+            self.st('resume', '--note', 'no more rounds')
+            self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=4)      # stopped again at once
+        self.assertEqual(self.record()['blocked']['at'], '2030-01-01T00:00:00Z')      # a new stop, a new alert
+        self.assertEqual(self.record()['tasks'][0]['rounds'], 3)
         self.st('resume', '--note', 'two more', '--more-rounds', '2')
-        self.st('task', '--task', 'APPAI-457', '--status', 'fixing')
+        self.assertIn('to=developer', self.st('task', '--task', 'APPAI-457', '--status', 'fixing'))
+        self.assertEqual(self.record()['tasks'][0]['rounds'], 4)
+
+    def test_the_pull_request_round_limit_stops_the_story_too(self):
+        self.to_pull_request()
+        for n in range(4):
+            self.st('verify', '--head', sha(20))
+            out = self.result('verify', 'FAIL', sha(20), code=4 if n == 3 else 0)
+        self.assertIn('LIMIT_EXCEEDED pr_fix_rounds=4 limit=3', out)
+        self.assertIn('FINAL_CHECK', out)
+        self.assertEqual((self.status(), self.record()['blocked']['reason']), ('Blocked', 'RETRY_LIMIT'))
+        self.st('verify', '--head', sha(20), code=1)
+        self.st('resume', '--note', 'one more', '--more-rounds', '1')
+        self.assertEqual(self.status(), 'In Progress')
 
     def test_fix_after_arming_asks_to_turn_auto_merge_off(self):
         self.to_pull_request()
@@ -467,31 +498,31 @@ class StopTest(JiraCase):
         self.jira.add('APPAI-460', 'Bug', ['ai'])
         self.st('sync')
         key = ('task', '--task', 'APPAI-460', '--status')
-        self.st(*key, 'implementing')
-        self.st(*key, 'review1', '--base', sha(20), '--head', sha(30))
-        for stage in ('review1', 'review2', 'filter'):
+        self.st(*key, 'implementing', '--lane', 'normal')
+        self.st(*key, 'review', '--base', sha(20), '--head', sha(30))
+        for stage in ('review', 'filter'):
             self.st('review', '--task', 'APPAI-460', '--stage', stage, '--verdict', 'PASS', '--head', sha(30), '--report', 'r')
         self.st(*key, 'done', '--base', sha(10), code=1)
-        self.st(*key, 'review1', '--base', sha(10), '--head', sha(30))       # wider than what they saw
-        self.assertIn('review1, review2, filter PASS missing', self.st(*key, 'done', code=1))
+        self.st(*key, 'review', '--base', sha(10), '--head', sha(30))       # wider than what they saw
+        self.assertIn('review, filter PASS missing', self.st(*key, 'done', code=1))
 
-    def test_both_reviews_can_look_before_the_first_fix(self):
+    def test_next_shows_what_was_said_about_the_present_commit(self):
         self.open()
         self.jira.add('APPAI-457', labels=['ai'])
         self.st('sync')
         self.st('planned')
         task = ('task', '--task', 'APPAI-457', '--status')
-        self.st(*task, 'implementing')
-        self.st(*task, 'review1', '--base', sha(9), '--head', sha(10))
-        self.assertNotIn('review1=', self.next())
-        self.st('review', '--task', 'APPAI-457', '--stage', 'review1', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
-        self.st(*task, 'review2')
-        self.assertIn('status=review2 rounds=0 review1=FAIL', self.next())   # a restart here still collects both
-        self.st('review', '--task', 'APPAI-457', '--stage', 'review2', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
-        self.assertIn('review1=FAIL review2=FAIL', self.next())
-        self.assertIn('rounds=1', self.st(*task, 'fixing'))                  # two reports, one round
-        self.st(*task, 'review1', '--head', sha(11))
-        self.assertNotIn('review1=', self.next())                            # nobody looked at the new head yet
+        self.st(*task, 'implementing', '--lane', 'normal')
+        self.st(*task, 'review', '--base', sha(9), '--head', sha(10))
+        self.assertNotIn('review=', self.next())
+        self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
+        self.st(*task, 'filter')
+        self.assertIn('status=filter rounds=0 lane=normal to=filter review=FAIL', self.next())   # also after a restart
+        self.st('review', '--task', 'APPAI-457', '--stage', 'filter', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
+        self.assertIn('review=FAIL filter=FAIL', self.next())
+        self.assertIn('rounds=1', self.st(*task, 'fixing'))
+        self.st(*task, 'review', '--head', sha(11))
+        self.assertNotIn('review=', self.next())                             # nobody looked at the new head yet
 
     def test_a_request_that_died_with_its_agent_is_sent_again(self):
         self.to_pull_request()
@@ -510,17 +541,18 @@ class StatsTest(JiraCase):
         data = self.record()
         at = lambda minute: f'2026-12-17T03:{minute:02d}:00Z'
         step = lambda minute, status: {'at': at(minute), 'event': 'task', 'task': 'APPAI-457', 'status': status}
-        data['history'] = [{'at': at(0), 'event': 'open'}, step(1, 'implementing'), step(5, 'review1'),
-                           {'at': at(6), 'event': 'review', 'task': 'APPAI-457', 'stage': 'review1', 'verdict': 'FAIL'},
-                           step(6, 'fixing'), step(8, 'review1'), step(9, 'review2'), step(11, 'filter'),
+        data['history'] = [{'at': at(0), 'event': 'open'}, step(1, 'implementing'), step(5, 'review'),
+                           step(7, 'filter'),
+                           {'at': at(8), 'event': 'review', 'task': 'APPAI-457', 'stage': 'filter', 'verdict': 'FAIL'},
+                           step(8, 'fixing'), step(10, 'review'), step(11, 'filter'),
                            step(12, 'done'),
                            {'at': at(20), 'event': 'merged'}]
         story_cli.write_story(self.cfg, data)
         out = self.st('stats').splitlines()
         self.assertEqual(out[0], f'STATS {S} minutes=20.0 reviews_failed=1')
-        self.assertEqual(out[1], 'APPAI-457 implementing=4.0 review1=2.0 review2=2.0 filter=1.0 fixing=2.0 '
-                                 'failed=review1 summary=do APPAI-457')
-        self.assertEqual(out[2], 'TOTAL implementing=4.0 review1=2.0 review2=2.0 filter=1.0 fixing=2.0')
+        self.assertEqual(out[1], 'APPAI-457 implementing=4.0 review=3.0 filter=2.0 fixing=2.0 '
+                                 'failed=filter summary=do APPAI-457')
+        self.assertEqual(out[2], 'TOTAL implementing=4.0 review=3.0 filter=2.0 fixing=2.0')
 
 
 class LostChangeTest(JiraCase):

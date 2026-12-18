@@ -52,12 +52,13 @@ class WorkplaceTest(unittest.TestCase):
         self.assertEqual(cfg['repo'], 'acme/app')
         self.assertEqual(cfg['team']['developer']['workdir'], '/srv/dev')
         self.assertEqual(cfg['team']['conductor']['workdir'], self.kit)
-        self.assertEqual(cfg['team']['codex_reviewer']['model'], 'gpt-6.3-astra')
+        self.assertEqual(cfg['team']['reviewer_hard']['model'], 'gpt-6.3-astra')
 
     def test_every_template_renders(self):
         cfg = workplace.load(self.kit)
         for role, spec in cfg['team'].items():
-            text = workplace.render(cfg, os.path.join(self.kit, 'agents', f"{spec['profile']}.md.tmpl"), role)
+            text = workplace.render(cfg, workplace.template_path(cfg, role), role)
+            self.assertIn(f"name: {spec['profile']}\n", text)
             self.assertIn(f"model: {spec['model']}", text)
             self.assertIn(f"provider: {spec['provider']}", text)
             self.assertNotIn('{{', text)
@@ -69,11 +70,12 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_each_role_gets_its_own_effort(self):
         cfg = workplace.load(self.kit)
-        text = {role: workplace.render(cfg, os.path.join(self.kit, 'agents', f"{spec['profile']}.md.tmpl"), role)
-                for role, spec in cfg['team'].items()}
-        self.assertIn('claudeConfig:\n  effort: "xhigh"\n', text['developer'])
-        self.assertIn('claudeConfig:\n  effort: "low"\n', text['task_reviewer'])
-        self.assertIn('codexConfig:\n  model_reasoning_effort: "xhigh"\n', text['codex_reviewer'])
+        text = {role: workplace.render(cfg, workplace.template_path(cfg, role), role) for role in cfg['team']}
+        self.assertIn('claudeConfig:\n  effort: "medium"\n', text['developer'])
+        self.assertIn('claudeConfig:\n  effort: "xhigh"\n', text['developer_hard'])
+        self.assertIn('claudeConfig:\n  effort: "low"\n', text['filter'])
+        self.assertIn('codexConfig:\n  model_reasoning_effort: "medium"\n', text['reviewer'])
+        self.assertIn('codexConfig:\n  model_reasoning_effort: "high"\n', text['reviewer_hard'])
         front = text['conductor'].split('---')[1]
         self.assertNotIn('Config:', front)        # no effort set: the model's own default
         self.assertNotIn('\n\n', front)          # and no empty line where it would have been
@@ -81,12 +83,23 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_an_unknown_effort_is_an_error(self):
         cfg = workplace.load(self.kit)
-        cfg['team']['task_reviewer']['effort'] = 'ultra'
-        cfg['team']['codex_reviewer']['effort'] = 'ultra'      # Codex checks its own levels
+        cfg['team']['filter']['effort'] = 'ultra'
+        cfg['team']['reviewer']['effort'] = 'ultra'      # Codex checks its own levels
         cfg['team']['developer']['effort'] = 'X-High'
         self.assertEqual(workplace.effort_problems(cfg), [
             "team.developer.effort: 'X-High' is not a level such as low, medium, high or xhigh",
-            "team.task_reviewer.effort: 'ultra'; Claude Code knows low, medium, high, xhigh, max"])
+            "team.filter.effort: 'ultra'; Claude Code knows low, medium, high, xhigh, max"])
+
+    def test_settings_of_the_four_agent_team_are_named(self):
+        cfg = workplace.load(self.kit)
+        cfg['clones']['task_reviewer'] = '/srv/rev'
+        cfg['checks']['task_review_1'] = 'devloop/review-1'
+        del cfg['team']['filter_hard']
+        errors, _ = workplace.problems(cfg)
+        self.assertIn('clones.task_reviewer is from an older kit: use clones.filter', errors)
+        self.assertIn('checks.task_review_1 is from an older kit: use checks.task_filter (one review, then the filter)',
+                      errors)
+        self.assertIn('team.filter_hard is missing: each lane needs its developer, reviewer and filter', errors)
 
     def test_jira_can_be_disabled(self):
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
@@ -116,23 +129,21 @@ class StoryTest(unittest.TestCase):
             self.assertEqual(res.returncode == 0, ok, res.stdout + res.stderr)
         return res
 
-    def test_task_needs_both_reviews_and_the_filter_on_its_head(self):
+    def test_task_needs_the_review_and_the_filter_on_its_head(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'story/k-1', '--base-sha', SHA1)
         self.story('add-task', '--story', 'K-1', '--task', 'K-2', '--summary', 't')
-        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review1', '--base', SHA1, '--head', SHA2)
-        self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review1', '--verdict', 'PASS',
-                   '--head', SHA2, '--report', 'r1')
+        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review', '--base', SHA1, '--head', SHA2)
         refused = self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done', ok=False)
-        self.assertIn('review2, filter PASS missing', refused.stderr)
+        self.assertIn('review, filter PASS missing', refused.stderr)
         early = self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'filter', ok=False)
-        self.assertIn('the filter reads both reports: review2 not recorded', early.stderr)
-        stale = self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review2', '--verdict', 'PASS',
-                           '--head', SHA1, '--report', 'r2', ok=False)
+        self.assertIn('the filter reads the review report: no review recorded', early.stderr)
+        stale = self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review', '--verdict', 'PASS',
+                           '--head', SHA1, '--report', 'r', ok=False)
         self.assertIn('STALE', stale.stderr)
-        self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review2', '--verdict', 'PASS',
-                   '--head', SHA2, '--report', 'r2')
+        self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review', '--verdict', 'PASS',
+                   '--head', SHA2, '--report', 'r')
         refused = self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done', ok=False)
-        self.assertIn('filter PASS missing', refused.stderr)   # both passed: the filter still has its say
+        self.assertIn('filter PASS missing', refused.stderr)   # the review passed: the filter still has its say
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'filter')
         self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'filter', '--verdict', 'FAIL',
                    '--head', SHA2, '--report', 'f1')
@@ -146,13 +157,43 @@ class StoryTest(unittest.TestCase):
     def test_a_fix_after_review_needs_new_reviews(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1)
         self.story('add-task', '--story', 'K-1', '--task', 'K-2', '--summary', 't')
-        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review1', '--base', SHA2, '--head', SHA1)
-        for stage in ('review1', 'review2'):
+        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review', '--base', SHA2, '--head', SHA1)
+        for stage in ('review', 'filter'):
             self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', stage, '--verdict', 'PASS',
                        '--head', SHA1, '--report', 'r')
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'fixing')
-        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review1', '--head', SHA2)
+        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review', '--head', SHA2)
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done', ok=False)
+
+    def test_the_lane_names_who_gets_the_task(self):
+        task = ('task', '--story', 'K-1', '--task', 'K-2', '--status')
+        to = lambda res: res.stdout.split(' to=')[1].split()[0]
+        self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1)
+        self.story('add-task', '--story', 'K-1', '--task', 'K-2', '--summary', 't')
+        self.story('add-task', '--story', 'K-1', '--task', 'K-3', '--summary', 'u', '--lane', 'hard')
+        self.story('planned', '--story', 'K-1')
+        self.assertIn('K-2 has no lane yet', self.story(*task, 'implementing', ok=False).stderr)
+        self.assertEqual(to(self.story(*task, 'implementing', '--lane', 'normal')), 'developer')
+        self.story(*task, 'fixing', '--lane', 'hard', ok=False)      # the lane is chosen before the work starts
+        self.assertEqual(to(self.story(*task, 'review', '--base', SHA1, '--head', SHA2)), 'reviewer')
+        self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review', '--verdict', 'FAIL',
+                   '--head', SHA2, '--report', 'r')
+        self.assertEqual(to(self.story(*task, 'filter')), 'filter')
+        self.assertEqual(to(self.story(*task, 'fixing')), 'developer')
+        self.assertEqual(to(self.story(*task, 'review', '--head', SHA1)), 'reviewer')     # one fix: still its lane
+        self.assertEqual(to(self.story(*task, 'fixing')), 'developer')                     # its own developer
+        self.assertEqual(to(self.story(*task, 'review', '--head', SHA2)), 'reviewer_hard')  # two fixes: looked at harder
+        self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review', '--verdict', 'PASS',
+                   '--head', SHA2, '--report', 'r')
+        self.story(*task, 'filter')
+        self.assertIn('status=filter rounds=2 lane=normal to=filter_hard review=PASS',
+                      self.story('next', '--story', 'K-1').stdout)
+        self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'filter', '--verdict', 'PASS',
+                   '--head', SHA2, '--report', 'r')
+        self.story(*task, 'done')
+        self.assertIn('K-3 status=todo rounds=0 lane=hard to=developer_hard', self.story('next', '--story', 'K-1').stdout)
+        data = json.loads(self.story('show', '--story', 'K-1').stdout)
+        self.assertEqual([data['tasks'][0]['reviews'][s]['by'] for s in ('review', 'filter')], ['reviewer_hard', 'filter_hard'])
 
     def test_round_limit(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1)
@@ -162,6 +203,8 @@ class StoryTest(unittest.TestCase):
         res = self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'fixing', ok=None)
         self.assertEqual(res.returncode, 4)
         self.assertIn('LIMIT_EXCEEDED task_review_rounds=4 limit=3', res.stdout)
+        self.assertIn('BLOCKED K-1 reason=RETRY_LIMIT', res.stdout)
+        self.assertEqual(self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'fixing', ok=None).returncode, 1)
 
     def test_a_persons_tasks(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1,
@@ -176,8 +219,8 @@ class StoryTest(unittest.TestCase):
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'implementing', ok=False)
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done')
         self.assertEqual(self.story('next', '--story', 'K-1').stdout.split()[:2], ['NEXT', 'K-3'])
-        self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'review1', '--base', SHA2, '--head', SHA1)
-        for stage in ('review1', 'review2', 'filter'):
+        self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'review', '--base', SHA2, '--head', SHA1)
+        for stage in ('review', 'filter'):
             self.story('review', '--story', 'K-1', '--task', 'K-3', '--stage', stage, '--verdict', 'PASS',
                        '--head', SHA1, '--report', 'r')
         self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'done')

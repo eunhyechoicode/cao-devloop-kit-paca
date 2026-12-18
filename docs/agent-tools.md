@@ -10,7 +10,7 @@ Which step asks for which tool, and what that brought: [team-balance.md](team-ba
 
 | Tool | For | Roles by default | Why not the others |
 |---|---|---|---|
-| [semble](https://github.com/MinishLab/semble) | is there something like this already? Runs locally, needs no key | developer, task reviewer, Codex reviewer | the conductor has no clone to search in |
+| [semble](https://github.com/MinishLab/semble) | is there something like this already? Runs locally, needs no key | the developers, the reviewers and the filters | the conductor reads its clone file by file, for one task at a time |
 | [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | developer, **off** until switched on | it costs money and time; a review reads one commit range |
 | [AgentsView](https://github.com/kenn-io/agentsview) | looking up what a teammate did in its session | conductor only | a reviewer must not know how the code came about, and a repository must not say where sessions are kept |
 
@@ -68,7 +68,7 @@ There are two parts, kept in two ways.
 | Part | Who changes it | When |
 |---|---|---|
 | the tool section | the script | a tool was updated, switched on or off, or its text was improved |
-| everything else (commands, rules, where things are) | the developer, in the task that makes it untrue; both reviewers look at it | as the code changes |
+| everything else (commands, rules, where things are) | the developer, in the task that makes it untrue; the reviewer looks at it | as the code changes |
 
 `agent_tools.py check --into <clone> --ref origin/main` prints `OK`, or one line for each thing to do:
 

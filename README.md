@@ -1,9 +1,10 @@
 # cao-devloop-kit
 
 A Story-to-merged-pull-request loop for [CLI Agent Orchestrator (CAO)](https://github.com/awslabs/cli-agent-orchestrator):
-a person delegates a Story in Jira, four fixed agents build it, every task is reviewed twice, every
-pull request is built and tested by Codex and reviewed by the conductor, the merge is decided by
-code and done by GitHub, and the result goes back to the person's Story.
+a person delegates a Story in Jira, seven fixed agents build it, every task is built, reviewed and
+filtered in one of two lanes (normal or hard), every pull request is built and tested by Codex and
+checked against the Story's acceptance criteria by the conductor, the merge is decided by code and
+done by GitHub, and the result goes back to the person's Story.
 
 It is a variant of CAO's [`examples/super-agent`](https://github.com/awslabs/cli-agent-orchestrator/tree/main/examples/super-agent).
 What is kept and what changed: [docs/compared-with-super-agent.md](docs/compared-with-super-agent.md).
@@ -18,21 +19,24 @@ The same, as text:
    you: delegate a Story in Jira
                      │   jira-dispatch (no tokens, every 30 s): one Ready Story at a time
                      ▼
-      ┌───────────────────────────┐
-      │  conductor                │  Claude Code · Claude Fable 5.2
-      │  Jira Story → Tasks       │  routes every task, final PR review,
-      │  final review · gate      │  merge gate (as the GitHub App)
-      └───────────────────────────┘
-          │ CAO send_message      ▲ wake: GitHub events · agent health
-          ▼                       │
-  ┌──────────────┐ ┌──────────────┐ ┌──────────────────────┐   ┌─────────────────────────┐
-  │ developer    │ │ task reviewer│ │ Codex reviewer       │   │ pr-watch (no tokens)    │
-  │ Claude Code  │ │ Claude Code  │ │ Codex CLI            │   │ every 5 min: GitHub and │
-  │ Opus 5.5     │ │ Sonnet 5.5   │ │ GPT-6.3-Astra        │   │ every agent's status;   │
-  │ (xhigh)      │ │ (low)        │ │ (xhigh)              │   │ conductor in trouble →  │
-  │ code · fixes │ │ review 1 and │ │ review 2 · PR build  │   │ alerts you directly     │
-  │ opens the PR │ │ the filter   │ │ and test · advice    │   │                         │
-  └──────────────┘ └──────────────┘ └──────────────────────┘   └─────────────────────────┘
+      ┌─────────────────────────────┐
+      │  conductor                  │  Claude Code · Claude Fable 5.2
+      │  Jira Story → Tasks         │  for each task: an approach and a lane;
+      │  acceptance review · gate   │  acceptance review, merge gate (as the GitHub App)
+      └─────────────────────────────┘
+          │ CAO send_message        ▲ wake: GitHub events · agent health
+          ▼                         │
+                 developer          reviewer            filter
+               ┌─────────────────┬───────────────────┬───────────────────┐   ┌───────────────────────┐
+  normal lane  │ Opus 5.5        │ GPT-6.3-Astra     │ Sonnet 5.5        │   │ pr-watch (no tokens)  │
+               │ (medium)        │ (medium)          │ (low)             │   │ every 5 min: GitHub   │
+               ├─────────────────┼───────────────────┼───────────────────┤   │ and every agent's     │
+  hard lane    │ Opus 5.5        │ GPT-6.3-Astra     │ Opus 5.5          │   │ status; a stopped     │
+               │ (xhigh)         │ (high)            │ (medium)          │   │ Story or a conductor  │
+               └─────────────────┴───────────────────┴───────────────────┘   │ in trouble → alerts   │
+                code · fixes       reviews each         keeps the review's    │ you directly          │
+                opens the PR       commit; hard lane:   blockers that hold    └───────────────────────┘
+                                   PR build and test
    your account      the GitHub App (bot): commit statuses, check runs, reviews, alerts
 ```
 
@@ -40,10 +44,18 @@ The same, as text:
 
 | Role | CLI | Model · effort | Does | On GitHub as |
 |---|---|---|---|---|
-| conductor | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`), effort: the model's default | takes the delegated Jira Story, splits it into linked Tasks, routes every task, **final pull request review**, runs the merge gate, returns the result | the App: review + `fable/final-review` check |
-| developer | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`), effort xhigh | **all code and every fix**, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
-| task reviewer | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`), effort low | **review 1** of every Task and Bug, and after review 2 **the filter**: the blockers of both reviews that hold | the App: `devloop/review-1` and `devloop/review-filter` statuses |
-| Codex reviewer | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`), effort xhigh | **review 2** of every Task and Bug; **pulls, builds and tests** every pull request; advice | the App: `devloop/review-2` status, `codex/build-test` check |
+| `conductor` | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`), effort: the model's default | takes the delegated Jira Story, splits it into linked Tasks, gives each an **approach** (how to build it in this repository) and a **lane**, routes it, gives the **acceptance review** of the pull request, runs the merge gate, returns the result | the App: review + `fable/final-review` check |
+| `developer` | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`), effort medium | the code and every fix of the **normal** tasks, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
+| `developer_hard` | Claude Code | Claude Opus 5.5, effort xhigh | the code and every fix of the **hard** tasks | your account: commits |
+| `reviewer` | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`), effort medium | **reviews** each commit of the normal tasks | the App: `devloop/review` status |
+| `reviewer_hard` | Codex CLI | GPT-6.3-Astra, effort high | reviews the hard tasks; **pulls, builds and tests** every pull request; advice | the App: `devloop/review` status, `codex/build-test` check |
+| `filter` | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`), effort low | after each review of a normal task, **keeps the blockers that hold** and drops the rest with a reason | the App: `devloop/review-filter` status |
+| `filter_hard` | Claude Code | Claude Opus 5.5, effort medium | the same for the hard tasks | the App: `devloop/review-filter` status |
+
+**Two lanes.** The conductor puts each task in one lane, and that lane's developer, reviewer and
+filter do it. A task is hard when it keeps state, depends on time or order, moves money or points,
+touches security, can lose data, or joins many parts of the code; when the conductor cannot tell, it
+is hard. A normal task that needed two fixes has its later reviews and filters done by the hard lane.
 
 Models and reasoning effort are set per role in [`workplace.json`](workplace.json) (`team.<role>.model`,
 `team.<role>.effort`). CAO starts each CLI with `--model` and reports whether it was honored
@@ -58,25 +70,22 @@ and then only reused: nothing in the kit creates, restarts or deletes an agent.
 flowchart TD
     U([you]) -->|"Ready → Delegated"| J[Jira rule<br/>creates and links the AI Story<br/>To Do → Ready]
     J --> DP[jira-dispatch<br/>one Story at a time]
-    DP --> C1[conductor · Fable 5.2<br/>takes the Story<br/>2-5 linked Tasks]
-    C1 --> T[next Task or Bug]
-    T -->|risky| AD[Codex · GPT-6.3-Astra<br/>what breaks this design?]
+    DP --> C1[conductor · Fable 5.2<br/>takes the Story<br/>2-5 linked Tasks, each with a lane]
+    C1 --> T[next Task or Bug<br/>conductor writes its approach]
+    T -->|risky| AD[reviewer_hard · Astra high<br/>what breaks this design?]
     AD --> D1
-    T --> D1[developer · Opus 5.5<br/>implement + prove the tests<br/>commit · push]
-    D1 --> R1{review 1<br/>task reviewer · Sonnet 5.5}
-    R1 -- "FAIL, first round" --> R2
-    R1 -- "FAIL, later" --> F1[developer fixes<br/>new commits]
+    T --> D1[the lane's developer<br/>Opus 5.5 medium · xhigh<br/>implement + prove the tests<br/>commit · push]
+    D1 --> R1{review<br/>the lane's reviewer<br/>Astra medium · high}
+    R1 -- "PASS or FAIL" --> FI{the filter<br/>Sonnet 5.5 low · Opus 5.5 medium<br/>keeps the blockers that hold}
+    FI -- FAIL --> F1[the task's developer fixes<br/>new commits]
     F1 --> R1
-    R1 -- PASS --> R2{review 2<br/>Codex · GPT-6.3-Astra}
-    R2 -- "PASS or FAIL" --> FI{the filter<br/>task reviewer · Sonnet 5.5<br/>keeps the blockers that hold}
-    FI -- FAIL --> F1
     FI -- PASS --> TD[done<br/>Jira · its statuses on its commit]
     TD -->|more| T
     TD -->|all done| PR[developer opens the pull request<br/>or refreshes its task records]
-    PR --> V{Codex verify<br/>pull · build · test}
+    PR --> V{verify · reviewer_hard<br/>pull · build · test}
     V -- FAIL --> FP[a new Bug,<br/>linked to the Story]
     FP --> T
-    V -- PASS --> FR{final review<br/>conductor · Fable 5.2}
+    V -- PASS --> FR{acceptance review<br/>conductor · Fable 5.2<br/>each criterion: code and test}
     FR -- REQUEST_CHANGES --> FP
     FR -- APPROVE --> G{merge_gate.py}
     G -- ARM --> AM[GitHub auto-merge<br/>squash, pinned to the head]
@@ -86,9 +95,9 @@ flowchart TD
     AM --> M([merged → a person's last check, if any<br/>→ Result Summary → Jira Done])
 ```
 
-A fix always goes back through review 1, review 2 and the filter, whichever step failed, and so does
-a fix made while the pull request is open. Every round is counted; past the limit in `workplace.json`
-(`limits`) the conductor stops and asks you.
+A fix always goes back through the review and the filter, and so does a fix made while the pull
+request is open. Every round is counted; past the limit in `workplace.json` (`limits`) the conductor
+stops and asks you.
 
 ### One task, message by message
 
@@ -96,30 +105,30 @@ a fix made while the pull request is open. Every round is counted; past the limi
 sequenceDiagram
     autonumber
     participant C as conductor<br/>Fable 5.2
-    participant D as developer<br/>Opus 5.5
-    participant R as task reviewer<br/>Sonnet 5.5
-    participant X as Codex reviewer<br/>GPT-6.3-Astra
+    participant D as the lane's developer<br/>Opus 5.5
+    participant X as the lane's reviewer<br/>GPT-6.3-Astra
+    participant R as the lane's filter<br/>Sonnet 5.5 · Opus 5.5
     participant G as GitHub
-    C->>D: TASK KAN-13 story=KAN-12 branch=story/KAN-12-...
+    Note over C: reads the code, writes the approach,<br/>story.py task … --status implementing → to=<role>
+    C->>D: TASK KAN-13 story=KAN-12 branch=story/KAN-12-... + goal, acceptance, APPROACH
     D->>G: push commits "KAN-13: ..."
     D->>C: DONE KAN-13 base=… head=…
-    C->>R: REVIEW1 KAN-13 base=… head=…
-    R->>G: status devloop/review-1 (App)
-    R->>C: REVIEW1 KAN-13 PASS|FAIL head=… report=…
-    C->>X: REVIEW2 KAN-13 base=… head=… (+ review 1 report)
-    X->>G: status devloop/review-2 (App)
-    X->>C: REVIEW2 KAN-13 PASS|FAIL head=… report=…
-    C->>R: FILTER KAN-13 base=… head=… review2=… (+ both reports)
+    C->>X: REVIEW KAN-13 base=… head=… + goal, acceptance
+    X->>G: status devloop/review (App)
+    X->>C: REVIEW KAN-13 PASS|FAIL head=… report=…
+    C->>R: FILTER KAN-13 base=… head=… review=… (+ the report)
     R->>G: status devloop/review-filter (App)
     R->>C: FILTER KAN-13 PASS|FAIL head=… report=…
-    Note over C: story.py refuses "done" unless review 1 and 2<br/>are recorded and the filter passed on that exact head
+    Note over C: story.py refuses "done" unless the review is<br/>recorded and the filter passed on that exact head
 ```
 
-In the first round Codex reviews the commit even when review 1 failed, so that one `FIX` carries every
-finding. After review 2, passed or failed, the task reviewer weighs every blocker of both reports on
-the same commit: it keeps what it can reach and drops the rest with a written reason. The developer
-gets that one list; the conductor sees the drops in the report and in the Jira comment of the task. Who looks at what, what was measured, and how to tune it:
-[docs/team-balance.md](docs/team-balance.md).
+The conductor reads the code before each task and writes an approach of five to ten lines: how this
+repository already does such things, which files to change, what to reuse, how to test it, and what
+not to add. It holds no code, and the reviewer does not get it: the review judges the result.
+After every review, passed or failed, the filter weighs each blocker of the report on the same
+commit: it keeps what it can reach and drops the rest with a written reason. The developer gets that
+one list; the conductor sees the drops in the report and in the Jira comment of the task. Who looks
+at what, what was measured, and how to tune it: [docs/team-balance.md](docs/team-balance.md).
 
 ### The pull request
 
@@ -127,8 +136,8 @@ gets that one list; the conductor sees the drops in the report and in the Jira c
 sequenceDiagram
     autonumber
     participant C as conductor<br/>Fable 5.2
-    participant D as developer<br/>Opus 5.5
-    participant X as Codex reviewer<br/>GPT-6.3-Astra
+    participant D as developer<br/>Opus 5.5 medium
+    participant X as reviewer_hard<br/>GPT-6.3-Astra high
     participant G as GitHub
     participant W as pr-watch
     C->>D: OPEN_PR story=KAN-12 branch=…
@@ -140,7 +149,7 @@ sequenceDiagram
     X->>G: fetch pull/N/head · npm test · npm run build
     X->>G: check run codex/build-test (App)
     X->>C: VERIFY pr=N PASS head=… (Jira: Review)
-    C->>G: review APPROVE + check run fable/final-review (App)
+    C->>G: acceptance review: APPROVE + check run fable/final-review (App)
     C->>G: merge_gate.py --arm → gh pr merge --auto --squash --match-head-commit
     G-->>G: branch protection: CI test, codex/build-test,<br/>fable/final-review, 1 approval
     W->>G: every 5 min (read-only)
@@ -163,6 +172,7 @@ flowchart LR
       H3[idle, last request unanswered<br/>10 min]
       H4[processing, no output change<br/>15 min]
       H5[conductor itself in trouble]
+      H6[a Story stopped and waits for a person<br/>once for each stop]
     end
     GH --> C[conductor inbox]
     H1 --> C
@@ -170,6 +180,7 @@ flowchart LR
     H3 --> C
     H4 --> C
     H5 --> Y([you: an issue by the App<br/>that @-mentions you,<br/>+ optional webhook])
+    H6 --> Y
     C -. a worker is stuck .-> Y
 ```
 
@@ -196,7 +207,7 @@ turns it off and on again only on `STALLED`.
 
 | Decision | When |
 |---|---|
-| `ARM <head>` | open, not draft, base branch, authored by you; every task done with `devloop/review-1` and `devloop/review-2` = success on its last commit; nothing but the task records changed outside those reviewed commits; the work items linked in Jira are the recorded ones, and Done; the App approved this exact head; every required check green; no conflict; ≤ `max_changed_lines`, or approved by a person |
+| `ARM <head>` | open, not draft, base branch, authored by you; every task done with `devloop/review` set and `devloop/review-filter` = success on its last commit; nothing but the task records changed outside those reviewed commits; the work items linked in Jira are the recorded ones, and Done; the App approved this exact head; every required check green; no conflict; ≤ `max_changed_lines`, or approved by a person |
 | `WAIT_HUMAN_APPROVAL` | all of that, but more than `max_changed_lines` lines or marked `human-approval` by an approver, and no approver has approved this exact head |
 | `WAIT` | checks running or missing, approval not on this head, mergeability unknown, already armed |
 | `HOLD` | a task review missing, a check failed, code that no task review covers, auto-merge switched off by a person, a linked Jira item new, open or unreadable, the Story blocked, changes requested, a comment by you or an approver not yet acknowledged, a conflict, the App's approval not counted by GitHub, the Story's task records missing |
@@ -212,7 +223,7 @@ free. The AI Story then shows where the work is:
 
 | Ready | In Progress | Testing | Review | Blocked | Done |
 |---|---|---|---|---|---|
-| waits for the team | tasks built and reviewed | Codex builds and tests the pull request | final review, merge gate | a reason, and the status to go on from | merged, checked, result saved |
+| waits for the team | tasks built and reviewed | Codex builds and tests the pull request | acceptance review, merge gate | a reason, and the status to go on from | merged, checked, result saved |
 
 - The work items are standard Tasks and Bugs linked to the Story. One you link yourself joins the
   running Story.
@@ -261,7 +272,7 @@ python3 -m unittest discover -s tests                     # unit tests, no netwo
 python3 bin/gh_app.py whoami                              # the App can act on the repository
 bin/clones.sh                                             # one clone per working agent
 python3 bin/team.py install                               # render agents/*.md.tmpl, cao install
-python3 bin/team.py up                                    # launch the four agents once
+python3 bin/team.py up                                    # launch the seven agents once
 python3 bin/team.py status                                # status and model of each
 pr-watch/start.sh                                         # or systemd/devloop-watch.service
 python3 jira-dispatch/dispatch.py check                   # the Jira project has what the kit needs
@@ -285,10 +296,10 @@ enough.
 | Path | What |
 |---|---|
 | `workplace.json` / `workplace.local.json` | every setting: repository, models per role, Jira statuses and fields, checks, limits, who may approve |
-| `agents/*.md.tmpl` | the four CAO agent profiles (model, tools, MCP servers) |
+| `agents/*.md.tmpl` | the CAO agent profiles, one for each job; both lanes of a job share one (model, effort, tools, MCP servers) |
 | `playbooks/*.md` | what each agent does, with exact message formats |
 | `bin/team.py` | render, install, launch once, status |
-| `bin/story.py` | the conductor's record of each Story: takes it once, refuses "done" unless the head was reviewed twice and passed the filter, says what is next and what is due in Jira, stops and resumes, writes the result |
+| `bin/story.py` | the conductor's record of each Story: takes it once, keeps each task's lane and says who gets it next, refuses "done" unless the head was reviewed and passed the filter, says what is next and what is due in Jira, stops and resumes, writes the result |
 | `bin/flow.py` | the rules behind it: the order of steps, linked work items, the Result Summary |
 | `bin/workplace.py` | reads the settings; `check` finds contradictions and leftovers of older versions |
 | `bin/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |
@@ -359,7 +370,7 @@ Timelines, the Codex finding and the fixes: [docs/test-run.md](docs/test-run.md)
   the App write access, the pull request turns mergeable but stays open. pr-watch reports
   `armed_not_merging` after one interval; the gate says `STALLED` and `--rearm` turns auto-merge
   off and on, which merges it at once.
-- **Codex folder trust (Codex CLI 0.177).** When `team.py up` adds the Codex reviewer to the
+- **Codex folder trust (Codex CLI 0.177).** When `team.py up` adds a Codex reviewer to the
   session, Codex shows "Trust this folder?" for the new clone, CAO does not answer it on this path,
   and reports the terminal as `idle`. Answer it once in the Codex window (or trust the folder in
   `~/.codex/config.toml` before `team.py up`); the decision is saved.

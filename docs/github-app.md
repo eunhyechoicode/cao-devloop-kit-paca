@@ -9,7 +9,7 @@ The kit uses two identities instead:
 | Identity | Used by | Does |
 |---|---|---|
 | **Your account** (`gh` CLI) | developer agent, merge gate | pushes the Story branch, opens the pull request, arms auto-merge |
-| **The kit's GitHub App** (`<app-slug>[bot]`) | both reviewers, conductor, pr-watch | task review commit statuses, the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs, the final review (approve or request changes), the review record comment, direct alerts to you |
+| **The kit's GitHub App** (`<app-slug>[bot]`) | the reviewers, the filters, conductor, pr-watch | task review commit statuses, the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs, the acceptance review (approve or request changes), the review record comment, direct alerts to you |
 
 Branch protection then means something: GitHub itself refuses to merge until the App has
 approved the current head and every required check is green.
@@ -21,10 +21,10 @@ Repository permissions (everything else stays *No access*):
 | Permission | Access | Used for | Without it |
 |---|---|---|---|
 | Checks | Read and write | the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs | `verdict.py pr` / `final` fail with 403 |
-| Commit statuses | Read and write | `devloop/review-1`, `devloop/review-2` on each task commit | `verdict.py task` fails with 403 |
+| Commit statuses | Read and write | `devloop/review`, `devloop/review-filter` on each task commit | `verdict.py task` fails with 403 |
 | Contents | **Read and write** | only so GitHub *counts* the App's approval (see below); the kit never pushes as the App | the approval shows on the pull request, but GitHub still says `REVIEW_REQUIRED` and the merge stays blocked |
 | Issues | Read and write | the review record comment, direct alerts to you | no review record, no alerts to you |
-| Pull requests | Read and write | the final review (approve / request changes), reading pull requests | `verdict.py final` fails with 403 |
+| Pull requests | Read and write | the acceptance review (approve / request changes), reading pull requests | `verdict.py final` fails with 403 |
 | Metadata | Read-only | required by GitHub for every App | — |
 
 Account permissions: none. Webhook: off. Events: none (pr-watch polls).

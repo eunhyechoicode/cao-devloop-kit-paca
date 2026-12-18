@@ -17,7 +17,7 @@ BOT = 'devloop-app[bot]'
 CFG = {
     'owner_login': 'owner', 'base_branch': 'main', 'paused': False,
     'checks': {'ci': 'test', 'codex': 'codex/build-test', 'final': 'fable/final-review',
-               'task_review_1': 'devloop/review-1', 'task_review_2': 'devloop/review-2'},
+               'task_review': 'devloop/review', 'task_filter': 'devloop/review-filter'},
     'limits': {'max_changed_lines': 100},
 }
 BRANCH = {'protection': {'required_status_checks': {'contexts': ['test', 'codex/build-test', 'fable/final-review']},
@@ -38,9 +38,10 @@ def story(tasks=None):
 
 
 def statuses(ok=True):
+    """ok=False: the filter kept a blocker on K-3's commit."""
     st = 'success' if ok else 'failure'
-    return {T1: {'devloop/review-1': 'success', 'devloop/review-2': 'success'},
-            T2: {'devloop/review-1': 'success', 'devloop/review-2': st}}
+    return {T1: {'devloop/review': 'success', 'devloop/review-filter': 'success'},
+            T2: {'devloop/review': st, 'devloop/review-filter': st}}
 
 
 COMMITS = [{'sha': T1, 'commit': {'committer': {'date': '2026-12-13T09:50:00Z'}}},
@@ -77,28 +78,22 @@ class MergeGateTest(unittest.TestCase):
     def test_task_review_missing_holds(self):
         decision, detail = run(task_statuses=statuses(ok=False))
         self.assertEqual(decision, 'HOLD')
-        self.assertIn('task_review_missing:K-3:devloop/review-2=failure', detail)
-
-    def test_with_a_filter_its_pass_decides_and_both_reviews_must_be_there(self):
-        cfg = dict(CFG, checks=dict(CFG['checks'], task_filter='devloop/review-filter'))
-        filtered = statuses(ok=False)   # review 2 failed on K-3's commit
-        for sha in filtered:
-            filtered[sha]['devloop/review-filter'] = 'success'
-        self.assertEqual(run(cfg=cfg, task_statuses=filtered)[0], 'ARM')
-        filtered[T2]['devloop/review-filter'] = 'failure'
-        decision, detail = run(cfg=cfg, task_statuses=filtered)
-        self.assertEqual(decision, 'HOLD')
         self.assertIn('task_review_missing:K-3:devloop/review-filter=failure', detail)
+
+    def test_the_filters_pass_decides_and_the_review_must_be_there(self):
+        filtered = statuses(ok=False)
+        filtered[T2]['devloop/review-filter'] = 'success'   # the review failed on K-3's commit, the filter dropped it
+        self.assertEqual(run(task_statuses=filtered)[0], 'ARM')
         del filtered[T2]['devloop/review-filter']
-        self.assertIn('task_review_missing:K-3:devloop/review-filter=none', run(cfg=cfg, task_statuses=filtered)[1])
+        self.assertIn('task_review_missing:K-3:devloop/review-filter=none', run(task_statuses=filtered)[1])
         filtered[T2]['devloop/review-filter'] = 'success'
-        del filtered[T2]['devloop/review-2']   # the filter cannot stand in for a review that never ran
-        self.assertIn('task_review_missing:K-3:devloop/review-2=none', run(cfg=cfg, task_statuses=filtered)[1])
-        filtered[T2]['devloop/review-2'] = 'pending'
-        self.assertIn('task_review_missing:K-3:devloop/review-2=pending', run(cfg=cfg, task_statuses=filtered)[1])
+        del filtered[T2]['devloop/review']   # the filter cannot stand in for a review that never ran
+        self.assertIn('task_review_missing:K-3:devloop/review=none', run(task_statuses=filtered)[1])
+        filtered[T2]['devloop/review'] = 'pending'
+        self.assertIn('task_review_missing:K-3:devloop/review=pending', run(task_statuses=filtered)[1])
 
     def test_task_not_done_holds(self):
-        decision, detail = run(story=story([{'key': 'K-2', 'status': 'review2', 'head': T1}]))
+        decision, detail = run(story=story([{'key': 'K-2', 'status': 'filter', 'head': T1}]))
         self.assertEqual(decision, 'HOLD')
         self.assertIn('task_not_done:K-2', detail)
 

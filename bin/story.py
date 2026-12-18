@@ -13,9 +13,10 @@ Start
 
 Work items
   story.py add-task     --story KEY --task KEY --summary TEXT [--type Task|Bug] [--source agent|manual]
-                        [--owner ai|human] [--after-merge]
+                        [--owner ai|human] [--after-merge] [--lane normal|hard]
                         (record it right after creating it in Jira, before linking it. Adding a key twice
-                         changes nothing. --after-merge: a person's task that can only happen after the merge)
+                         changes nothing. --after-merge: a person's task that can only happen after the merge.
+                         --lane: which developer, reviewer and filter do an AI task)
   story.py sync         --story KEY [--links FILE]
                         (compare with the Task and Bug items linked to the Story in Jira: takes over what a
                          person added, lists what is wrong, and repeats a status change that did not reach
@@ -26,10 +27,11 @@ Work items
                         (a person decided against it, or deleted it in Jira: it leaves the record. A done one
                          stays, because its reviews cover its commits, and no longer has to be linked)
   story.py next         --story KEY     (the one thing to do next, also after a restart)
-  story.py task         --story KEY --task KEY --status implementing|review1|review2|filter|fixing|done [--head SHA] [--base SHA]
-                        (filter: review 1 and review 2 are recorded on the task head. done: the filter
-                         passed on that same base and head)
-  story.py review       --story KEY --task KEY --stage review1|review2|filter --verdict PASS|FAIL --head SHA --report FILE
+  story.py task         --story KEY --task KEY --status implementing|review|filter|fixing|done
+                        [--head SHA] [--base SHA] [--lane normal|hard]
+                        (implementing: the task has a lane, or --lane gives it one. filter: the review is
+                         recorded on the task head. done: the filter passed on that same base and head)
+  story.py review       --story KEY --task KEY --stage review|filter --verdict PASS|FAIL --head SHA --report FILE
 
 Pull request
   story.py pr           --story KEY --number N --head SHA
@@ -63,8 +65,9 @@ Look
 
 After a write, every Jira change that is now due is printed as `JIRA <KEY> -> <status>`: do those,
 in order. Every write is atomic and locked, and appends to the Story's history. A round counter that
-passes its limit (workplace.json limits) prints LIMIT_EXCEEDED and exits 4, so the conductor stops
-and asks the user instead of looping.
+passes its limit (workplace.json limits) prints LIMIT_EXCEEDED, stops the Story with RETRY_LIMIT in
+the same write and exits 4: no further fix is recorded until a person allows more rounds. What is
+left for the conductor is its final check for that person (FINAL_CHECK).
 """
 import argparse
 import copy
@@ -79,10 +82,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 from workplace import jira_on, load, require_valid, rest_ready  # noqa: E402
-from flow import (CLOSED, REASONS, REPORT_STEPS, RESUMABLE, REVIEW_STAGES, STEPS, STORY_MOVES, TASK_MOVES,  # noqa: E402
-                  TASK_STATUSES, TASK_TO_JIRA, armed_on_head, compare_links, compare_story, hops, is_human,
-                  next_step, open_before_merge, open_human, result_text, status_key, timing, verify_rows,
-                  work_snapshot)
+from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, RESUMABLE, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
+                  STORY_MOVES, TASK_MOVES, TASK_STATUSES, TASK_TO_JIRA, acting, armed_on_head, compare_links,
+                  compare_story, hops, is_human, next_step, open_before_merge, open_human, result_text,
+                  status_key, timing, verify_rows, work_snapshot)
 from dispatch_store import Claims, Refused  # noqa: E402
 from jira_client import Jira, JiraError  # noqa: E402
 
@@ -174,9 +177,17 @@ def limit_check(cfg, data, name, value):
     limit += data.get('extra_rounds', 0)
     if value > limit:
         print(f'LIMIT_EXCEEDED {name}={value} limit={limit}')
-        print('hint: story.py block --reason RETRY_LIMIT, and ask the user how to proceed', file=sys.stderr)
         return True
     return False
+
+
+def stop_at_limit(data, what):
+    """Over a round limit the script stops the Story itself, so the loop cannot go on by oversight.
+    The conductor adds its final check: `block` again with the same reason only replaces the note."""
+    stop(data, 'RETRY_LIMIT', f"{what} The conductor's final check is not written yet.")
+    return (f"BLOCKED {data['story']} reason=RETRY_LIMIT\n"
+            f"FINAL_CHECK no fix goes out without a person's word. Read the last reports and the change, then "
+            f"story.py block --story {data['story']} --reason RETRY_LIMIT --note \"<your final check>\"")
 
 
 def record_armed(cfg, key, head):
@@ -344,9 +355,9 @@ def read_links(args, jira, key):
     return rows, next((r['status'] for r in rows if r['key'] == key), None)
 
 
-def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=False, status='todo'):
+def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=False, status='todo', lane=None):
     return {'key': key, 'summary': summary, 'type': kind, 'source': source, 'status': status,
-            'owner': owner, 'after_merge': bool(after_merge), 'base': None, 'head': None,
+            'owner': owner, 'after_merge': bool(after_merge), 'lane': lane, 'base': None, 'head': None,
             'rounds': 0, 'reviews': {}}
 
 
@@ -403,6 +414,7 @@ def parser():
     a.add_argument('--source', choices=['agent', 'manual'], default='agent')
     a.add_argument('--owner', choices=['ai', 'human'], default='ai')
     a.add_argument('--after-merge', action='store_true')
+    a.add_argument('--lane', choices=LANES)
     cmd('sync').add_argument('--links')
     cmd('planned')
     cmd('drop-task', '--task', '--note')
@@ -410,6 +422,7 @@ def parser():
     t.add_argument('--status', required=True, choices=TASK_STATUSES)
     t.add_argument('--head')
     t.add_argument('--base')
+    t.add_argument('--lane', choices=LANES)
     r = cmd('review', '--task', '--head', '--report')
     r.add_argument('--stage', required=True, choices=REVIEW_STAGES)
     r.add_argument('--verdict', required=True, choices=['PASS', 'FAIL'])
@@ -481,9 +494,12 @@ def apply(cfg, args, data, jira, pull):
         if armed_on_head(data) or data.get('merged'):
             sys.exit(f"REFUSED {args.story} is already armed or merged: make a follow-up Story\n"
                      'hint: for a defect in this pull request run merge_gate.py --disarm first')
-        data['tasks'].append(new_task(args.task, args.summary, args.type, args.source, args.owner, args.after_merge))
+        if args.lane and args.owner == 'human':
+            sys.exit("REFUSED --lane is for an AI task: a person's task has no lane")
+        data['tasks'].append(new_task(args.task, args.summary, args.type, args.source, args.owner, args.after_merge,
+                                      lane=args.lane))
         data['sync_due'] = True
-        log(data, 'add-task', task=args.task, type=args.type, source=args.source, owner=args.owner)
+        log(data, 'add-task', task=args.task, type=args.type, source=args.source, owner=args.owner, lane=args.lane)
         return f'ADDED {args.task} (link it to {args.story} now)' if jira_on(cfg) else f'ADDED {args.task}', 0
 
     if cmd == 'sync':
@@ -520,27 +536,32 @@ def apply(cfg, args, data, jira, pull):
             sys.exit(f"REFUSED {args.task} is a person's task: only todo or done")
         if not is_human(task) and args.status in ('implementing', 'fixing') and data.get('blocked'):
             sys.exit(f"REFUSED {args.story} is blocked ({data['blocked']['reason']}): run story.py resume first")
-        if args.status == 'review1' and not is_human(task) \
+        if args.lane:
+            if is_human(task) or task['status'] != 'todo' or args.status != 'implementing':
+                sys.exit('REFUSED --lane goes with --status implementing of an AI task that has not started')
+            task['lane'] = args.lane
+        if args.status == 'implementing' and not is_human(task) and not task.get('lane'):
+            sys.exit(f'REFUSED {args.task} has no lane yet: add --lane normal or --lane hard')
+        if args.status == 'review' and not is_human(task) \
                 and not ((args.base or task.get('base')) and (args.head or task.get('head'))):
-            sys.exit('REFUSED review1 needs --base and --head: what both reviewers look at')
-        if (args.base or args.head) and args.status != 'review1':
-            sys.exit('REFUSED --base and --head go with --status review1: the reviews start again on them')
+            sys.exit('REFUSED review needs --base and --head: what the reviewer and the filter look at')
+        if (args.base or args.head) and args.status != 'review':
+            sys.exit('REFUSED --base and --head go with --status review: the review starts again on them')
         if args.status == 'fixing':
+            if limit_check(cfg, data, 'task_review_rounds', task['rounds'] + 1):
+                return stop_at_limit(data, f"{args.task} was sent back {task['rounds']} times and is still "
+                                           'not through the review.'), 4
             task['rounds'] += 1
-            if limit_check(cfg, data, 'task_review_rounds', task['rounds']):
-                code = 4
         span = f"{(task.get('base') or '?')[:12]}..{(task.get('head') or '?')[:12]}"
-        if args.status == 'filter' and not is_human(task):
-            missing = [s for s in ('review1', 'review2') if not on_task_commit(task, s)]
-            if missing:
-                sys.exit(f"REFUSED the filter reads both reports: {', '.join(missing)} not recorded on {span}")
+        if args.status == 'filter' and not is_human(task) and not on_task_commit(task, 'review'):
+            sys.exit(f'REFUSED the filter reads the review report: no review recorded on {span}')
         if args.status == 'done' and not is_human(task):
-            missing = [s for s in ('review1', 'review2') if not on_task_commit(task, s)]
+            missing = [] if on_task_commit(task, 'review') else ['review']
             if not on_task_commit(task, 'filter') or task['reviews']['filter'].get('verdict') != 'PASS':
                 missing.append('filter PASS')
             if missing:
                 sys.exit(f"REFUSED {args.task} cannot be done: {', '.join(missing)} missing on {span}\n"
-                         'hint: review 1, review 2 and then the filter, all on the same base and head; '
+                         'hint: the review and then the filter, both on the same base and head; '
                          'the filter must pass')
         task['status'] = args.status
         if args.head:
@@ -554,15 +575,17 @@ def apply(cfg, args, data, jira, pull):
         elif not is_human(task) and args.status != 'todo':
             set_stage(data, 'in_progress')   # also a Bug found while the pull request was open
         log(data, 'task', task=args.task, status=args.status, head=args.head)
-        return f"TASK {args.task} status={args.status} rounds={task['rounds']}", code
+        to = '' if is_human(task) or args.status == 'done' else f" to={acting(task, STATUS_JOB[args.status])}"
+        return f"TASK {args.task} status={args.status} rounds={task['rounds']}{to}", code
 
     if cmd == 'review':
         task = find_task(data, args.task)
         if task.get('head') and args.head != task['head']:
             sys.exit(f"STALE review for {args.task}: head {args.head[:12]} != task head {task['head'][:12]}")
+        by = acting(task, 'reviewer' if args.stage == 'review' else 'filter')
         task['reviews'][args.stage] = {'verdict': args.verdict, 'base': task.get('base'), 'head': args.head,
-                                       'report': args.report, 'at': now()}
-        log(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head)
+                                       'report': args.report, 'by': by, 'at': now()}
+        log(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head, by=by)
         return f'REVIEW {args.task} {args.stage}={args.verdict}', 0
 
     if cmd == 'describe':
@@ -604,7 +627,7 @@ def apply(cfg, args, data, jira, pull):
         return f"VERIFY pr={data['pr']} story={args.story} head={args.head}", 0
 
     if cmd == 'pr-result':
-        code = 0
+        code, stopped = 0, ''
         if data.get('pr_head') and args.head != data['pr_head']:
             sys.exit(f"STALE {args.stage} result: head {args.head[:12]} != {data['pr_head'][:12]}")
         if args.verdict == 'ENV_FAIL' and args.stage != 'verify':
@@ -617,12 +640,13 @@ def apply(cfg, args, data, jira, pull):
             key = 'pr_rounds' if args.stage == 'verify' else 'final_rounds'
             data[key] += 1
             if limit_check(cfg, data, 'pr_fix_rounds' if key == 'pr_rounds' else 'final_review_rounds', data[key]):
-                code = 4
+                what = 'the build and test check' if args.stage == 'verify' else 'the acceptance review'
+                stopped, code = '\n' + stop_at_limit(data, f'The pull request failed {what} {data[key]} times.'), 4
         if args.verdict != 'ENV_FAIL':
             set_stage(data, 'in_progress' if args.verdict == 'FAIL' else 'review')
         log(data, 'pr-result', stage=args.stage, verdict=args.verdict, head=args.head)
         return (f"PR_RESULT {args.stage}={args.verdict} pr_rounds={data['pr_rounds']} "
-                f"final_rounds={data['final_rounds']}"), code
+                f"final_rounds={data['final_rounds']}{stopped}"), code
 
     if cmd == 'ack':
         if args.comment_id:
@@ -732,8 +756,10 @@ def stop(data, reason, note):
     if data.get('merged'):
         resume = 'done'   # whatever stops it now, nothing is built again
     busy = next((t for t in data['tasks'] if t['status'] not in ('todo', 'done')), None)
+    # The same reason again is the same stop with a better note: pr-watch alerts once for each `at`.
+    since = (prev.get('at') if prev.get('reason') == reason else None) or now()
     data['blocked'] = {
-        'reason': reason, 'note': note, 'at': now(), 'resume': resume,
+        'reason': reason, 'note': note, 'at': since, 'resume': resume,
         'step': prev.get('step') or (f"{busy['key']}:{busy['status']}" if busy else
                                      ('after-merge' if data.get('merged') else 'pr' if data.get('pr') else 'tasks')),
         'task': busy['key'] if busy else None,

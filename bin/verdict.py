@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Record a reviewer's verdict on GitHub as the kit's App, and keep the report in the kit.
 
-  verdict.py task  --stage review1|review2|filter --story KEY --task KEY --head SHA --verdict PASS|FAIL --report FILE
-      -> commit status devloop/review-1, devloop/review-2 or devloop/review-filter on the task's last
-         commit (the filter is review 1's last word, given after review 2)
+  verdict.py task  --stage review|filter --story KEY --task KEY --head SHA --verdict PASS|FAIL --report FILE
+      -> commit status devloop/review or devloop/review-filter on the task's last commit (the filter
+         has the last word: it keeps the review's blockers that hold)
   verdict.py pr    --story KEY --pr N --head SHA --verdict PASS|FAIL|ENV_FAIL --report FILE
-      -> check run codex/build-test on the pull request head (Codex reviewer). ENV_FAIL means the
+      -> check run codex/build-test on the pull request head (hard-lane reviewer). ENV_FAIL means the
          machine could not build or test (no disk, no network, a missing tool) and says nothing
          about the code: the report is kept and no check is posted
   verdict.py final --story KEY --pr N --head SHA --verdict APPROVE|REQUEST_CHANGES --report FILE
-      -> pull request review by the App + check run fable/final-review (conductor)
+      -> pull request review by the App + check run fable/final-review (conductor's acceptance review)
 
 The report is leak-checked, copied to state/reports/<STORY>/ and its path printed as
 `REPORT <path>`. For `pr` and `final` the head must still be the pull request's head, or
@@ -25,6 +25,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from workplace import load  # noqa: E402
+from flow import REVIEW_STAGES, acting  # noqa: E402
 from leak_check import scan_text  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,6 +65,20 @@ def summary_line(text, limit=110):
     return ''
 
 
+def name_of(cfg, role):
+    spec = cfg['team'][role]
+    return ' '.join(x for x in (spec['label'], spec.get('effort')) if x)
+
+
+def task_actor(cfg, story, task_key, stage):
+    """The role the Story's record names for this stage of the task: its lane decides."""
+    from story import read_story
+    task = next((t for t in read_story(cfg, story)['tasks'] if t['key'] == task_key), None)
+    if not task:
+        sys.exit(f'NO_TASK {task_key} in {story}')
+    return acting(task, 'reviewer' if stage == 'review' else 'filter')
+
+
 def pr_head(pr):
     import json
     return json.loads(gh_app('get', f'pulls/{pr}'))['head']['sha']
@@ -73,7 +88,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     t = sub.add_parser('task')
-    t.add_argument('--stage', required=True, choices=['review1', 'review2', 'filter'])
+    t.add_argument('--stage', required=True, choices=REVIEW_STAGES)
     t.add_argument('--task', required=True)
     for p in (t, sub.add_parser('pr'), sub.add_parser('final')):
         p.add_argument('--story', required=True)
@@ -94,9 +109,8 @@ def main():
 
     if args.cmd == 'task':
         path, text = keep_report(cfg, args.story, f'{args.task}-{args.stage}-{head[:8]}-{stamp}.md', args.report)
-        ctx = {'review1': checks['task_review_1'], 'review2': checks['task_review_2'],
-               'filter': checks.get('task_filter') or 'devloop/review-filter'}[args.stage]
-        who = cfg['team']['codex_reviewer' if args.stage == 'review2' else 'task_reviewer']['label']
+        ctx = checks['task_review' if args.stage == 'review' else 'task_filter']
+        who = name_of(cfg, task_actor(cfg, args.story, args.task, args.stage))
         desc = f"{args.verdict} by {who} ({args.task}): {summary_line(text)}"
         print(gh_app('status', '--sha', head, '--context', ctx,
                      '--state', 'success' if args.verdict == 'PASS' else 'failure', '--description', desc))
@@ -109,7 +123,7 @@ def main():
         sys.exit(2)
     if args.cmd == 'pr':
         path, _ = keep_report(cfg, args.story, f'pr{args.pr}-verify-{head[:8]}-{stamp}.md', args.report)
-        label = cfg['team']['codex_reviewer']['label']
+        label = name_of(cfg, 'reviewer_hard')
         if args.verdict == 'ENV_FAIL':
             print(f'VERIFY pr={args.pr} ENV_FAIL head={head} report={path}')
             return
@@ -124,7 +138,7 @@ def main():
     print(gh_app('review', '--pr', str(args.pr), '--event', args.verdict, '--body-file', path, '--commit', head))
     print(gh_app('check', '--sha', head, '--name', checks['final'],
                  '--conclusion', 'success' if args.verdict == 'APPROVE' else 'failure',
-                 '--title', f'{args.verdict}: final review by {label}', '--summary-file', path))
+                 '--title', f'{args.verdict}: acceptance review by {label}', '--summary-file', path))
     print(f'FINAL pr={args.pr} {args.verdict} head={head} report={path}')
 
 

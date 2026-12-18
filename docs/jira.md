@@ -43,7 +43,7 @@ Names are the defaults in `workplace.json` (`jira.statuses`).
 | Ready | delegated and linked: the only place a run starts from | the Jira rule |
 | In Progress | its tasks are being built and reviewed; a defect is being fixed | conductor |
 | Testing | Codex builds and tests the pull request's newest commit | conductor |
-| Review | the conductor's final review and the merge gate | conductor |
+| Review | the conductor's acceptance review and the merge gate | conductor |
 | Blocked | it cannot go on; see below | conductor (a person, when the conductor is down) |
 | Done | merged, every check done, Result Summary saved | conductor |
 
@@ -57,7 +57,7 @@ both task reviews. The Story stays In Progress meanwhile.
 **A person's Task in the AI project** (label `human`): To Do → In Progress → Done, moved only by
 that person.
 
-Inside the kit the record has finer steps (`review1`, `review2`, `filter`, `fixing`); they are not Jira
+Inside the kit the record has finer steps (`review`, `filter`, `fixing`); they are not Jira
 statuses. `story.py` prints each Jira change that is due, as `JIRA <KEY> -> <status>`, and the
 conductor makes it. `story.py sync` compares the two and prints a change again that got lost.
 
@@ -94,7 +94,7 @@ Both fields are set on entry and cleared on the way back; the solution goes into
 | DEPENDENCY | work in another project has to land first | that work |
 | INFRASTRUCTURE | the build machine, a permission, a setup problem | the repair; the same commit is tested again |
 | AGENT_FAILURE | an agent is gone or does not answer | bringing the session back |
-| RETRY_LIMIT | too many rounds of review and fix | a decision how to go on |
+| RETRY_LIMIT | too many rounds of review and fix: the script stops the Story itself, and the conductor adds its final check (which findings it finds real, why the rounds did not end, what it recommends) | your decision how to go on, and how many more rounds |
 | AFTER_MERGE | merged, a person's check is left | that check; then Done |
 
 **Resume Status** says where the Story goes on: In Progress, Testing or Review, or Done for
