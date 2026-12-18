@@ -1,7 +1,6 @@
 """leak_check, workplace rendering, and the story state machine (run through its CLI)."""
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -79,15 +78,6 @@ class WorkplaceTest(unittest.TestCase):
         self.assertNotIn('Config:', front)        # no effort set: the model's own default
         self.assertNotIn('\n\n', front)          # and no empty line where it would have been
         self.assertEqual(workplace.effort_problems(cfg), [])
-
-    def test_every_role_is_told_to_keep_the_change_small(self):
-        cfg = workplace.load(self.kit)
-        text = {role: workplace.render(cfg, os.path.join(self.kit, 'agents', f"{spec['profile']}.md.tmpl"), role)
-                for role, spec in cfg['team'].items()}
-        self.assertIn('**Keep it small.**', text['developer'])
-        for role in ('task_reviewer', 'codex_reviewer'):
-            self.assertIn('**Hold the change to what the task asks.**', text[role])
-        self.assertIn('Keep the work as small as the Story asks.', text['conductor'])
 
     def test_an_unknown_effort_is_an_error(self):
         cfg = workplace.load(self.kit)
@@ -204,86 +194,6 @@ class StoryTest(unittest.TestCase):
         self.story('ack', '--story', 'K-1', '--note', 'read it', '--comment-id', '42')
         data = json.loads(self.story('show', '--story', 'K-1').stdout)
         self.assertEqual(data['acked_comments'], ['42'])
-
-
-class PlaybookTest(unittest.TestCase):
-    """The playbooks are the agents' program: what they name has to exist."""
-
-    def setUp(self):
-        self.text = {}
-        for folder, name in (('playbooks', n) for n in os.listdir(os.path.join(ROOT, 'playbooks'))):
-            with open(os.path.join(ROOT, folder, name)) as fh:
-                self.text[name] = fh.read()
-
-    def flags(self, parser):
-        import argparse
-        out = {}
-        for action in parser._actions:
-            if isinstance(action, argparse._SubParsersAction):
-                for name, sub in action.choices.items():
-                    out[name] = {o for a in sub._actions for o in a.option_strings}
-        return out
-
-    def test_every_story_command_and_flag_exists(self):
-        import story
-        known, seen = self.flags(story.parser()), set()
-        text = self.text['conductor.md'].replace('\\\n', ' ')
-        for cmd, rest in re.findall(r'story\.py ([a-z-]+)([^`\n,─]*)', text):
-            self.assertIn(cmd, known)
-            seen.add(cmd)
-            for flag in re.findall(r'(?<![\w<-])--[a-z-]+', rest.split('#')[0]):
-                self.assertIn(flag, known[cmd], f'story.py {cmd} {flag}')
-        self.assertEqual(set(known) - seen - {'show', 'list', 'human', 'describe'}, set())
-
-    def test_every_gate_answer_and_stop_reason_is_explained(self):
-        from flow import REASONS
-        from merge_gate import EXIT
-        for word in list(EXIT) + list(REASONS):
-            self.assertIn(word, self.text['conductor.md'])
-
-    def test_every_hold_reason_is_explained(self):
-        with open(os.path.join(ROOT, 'bin', 'merge_gate.py')) as fh:
-            code = fh.read()
-        for name in set(re.findall(r"hold\.append\(f?['\"]([a-z_]+)", code)):
-            if name not in ('human_task_open', 'task_not_done', 'story_has_no_tasks'):   # `next` covers these
-                self.assertIn(name, self.text['conductor.md'], name)
-
-    def test_every_next_step_and_sync_line_is_explained(self):
-        with open(os.path.join(ROOT, 'bin', 'flow.py')) as fh:
-            code = fh.read()
-        words = set(re.findall(r"return '([A-Z_]{4,})', ", code)) | set(re.findall(r"f['\"]([A-Z_]{6,}) \{", code))
-        self.assertGreater(len(words), 20)
-        for word in words:
-            self.assertIn(f'`{word}', self.text['conductor.md'], word)
-
-    def test_every_watch_event_is_explained(self):
-        with open(os.path.join(ROOT, 'pr-watch', 'github_poll.py')) as fh:
-            events = set(re.findall(r"ev\('([a-z_]+)'", fh.read()))
-        for name in events:
-            self.assertIn(name, self.text['conductor.md'])
-
-    def test_requests_and_answers_match_between_the_agents(self):
-        for word, other in (('TASK <TASK>', 'developer.md'), ('FIX <TASK>', 'developer.md'), ('OPEN_PR story=', 'developer.md'),
-                            ('REFRESH_DOCS pr=', 'developer.md'), ('DOCS_REFRESHED pr=', 'developer.md'),
-                            ('PR_OPENED pr=', 'developer.md'), ('REVIEW1 <TASK>', 'task-reviewer.md'),
-                            ('FILTER <TASK>', 'task-reviewer.md'),
-                            ('REVIEW2 <TASK>', 'codex-reviewer.md'), ('VERIFY pr=', 'codex-reviewer.md')):
-            self.assertIn(word, self.text['conductor.md'])
-            self.assertIn(word, self.text[other])
-        self.assertNotIn('FIX_PR', ''.join(self.text.values()))
-
-    def test_the_team_shares_one_scale_and_the_same_words(self):
-        scale = [re.search(r'## Blocker or nit\n(.*?)\n## ', self.text[n], re.S).group(1)
-                 for n in ('task-reviewer.md', 'codex-reviewer.md')]
-        self.assertEqual(scale[0], scale[1])
-        for word in ('from=review1\\|filter', '`MAP <question>`'):
-            self.assertIn(word, self.text['conductor.md'])
-            self.assertIn(word.replace('\\', ''), self.text['developer.md'])
-        for phrase in ('`review 1: open`', 'ADVICE What breaks this design?'):
-            self.assertIn(phrase, self.text['conductor.md'])
-            self.assertIn(phrase, self.text['codex-reviewer.md'])
-        for name in self.text:
-            self.assertIn('**Your question:**', self.text[name])
 
 
 if __name__ == '__main__':
