@@ -57,7 +57,7 @@ both task reviews. The Story stays In Progress meanwhile.
 **A person's Task in the AI project** (label `human`): To Do → In Progress → Done, moved only by
 that person.
 
-Inside the kit the record has finer steps (`review1`, `review2`, `fixing`); they are not Jira
+Inside the kit the record has finer steps (`review1`, `review2`, `filter`, `fixing`); they are not Jira
 statuses. `story.py` prints each Jira change that is due, as `JIRA <KEY> -> <status>`, and the
 conductor makes it. `story.py sync` compares the two and prints a change again that got lost.
 

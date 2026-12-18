@@ -34,7 +34,9 @@ path of review 1's report, or `review 1: open`.
 4. Write the report (for example `/tmp/review2-<TASK>.md`) in the same form as review 1:
    a title `# Review 2: <TASK> — PASS|FAIL`, a summary line, the checks run, and
    `- [blocker]|[nit] file:line — problem — concrete fix` findings. FAIL only on a blocker or a
-   failing check.
+   failing check. Review 1 then weighs each of your blockers on the same commit (the filter) and
+   keeps those it can reach: for each, say how to reach it (the call, the input, or the test that
+   fails).
 5. `python3 KIT/bin/verdict.py task --stage review2 --story <STORY> --task <TASK> --head <HEAD> --verdict PASS|FAIL --report <file>`
 6. Reply `REVIEW2 <TASK> PASS|FAIL head=<HEAD> report=<REPORT path>` and one line per blocker.
 
@@ -45,10 +47,13 @@ A **blocker** is one of these, and you can show it:
   documented;
 - an acceptance point that is not met, or that no test would notice if it broke, even when the code is
   right today;
-- a failing check, or a broken rule of `AGENTS.md`.
+- a failing check, or a broken rule of `AGENTS.md`;
+- code that nothing in the task uses: an option, a layer, an abstraction or a dependency the task did
+  not ask for.
 
 Everything else is a **nit**: wording, a type note, a stronger test for something a test already notices, a
-case that only a caller who ignores the documentation can reach.
+case that only a caller who ignores the documentation can reach. A request for more than the task needs
+(generality for later, an option nobody uses, a new layer) is not a finding at all.
 
 Report everything you find in the first round; do not stop at the first blocker. Each later round costs
 the whole team a fix and two reviews. A blocker you find late still counts.

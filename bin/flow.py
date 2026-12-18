@@ -4,7 +4,11 @@ step, what comes next, how the Story's linked Jira work items compare with the r
 text of the final report. story.py, merge_gate.py and the tests use it. Library only.
 
 Internal steps and Jira statuses are kept apart on purpose. A task is `implementing`, `review1`,
-`review2`, `fixing` or `done` here; Jira only ever shows To Do, In Progress, Review and Done.
+`review2`, `filter`, `fixing` or `done` here; Jira only ever shows To Do, In Progress, Review and Done.
+
+A task's reviews on one commit: review 1 (task reviewer), review 2 (Codex reviewer), then the
+filter: review 1 once more, with both reports in hand. It keeps each blocker it can confirm, drops the
+others with a reason, and only its verdict decides between a fix and done.
 The Story's own record keeps `state` (tasks, pr, merged, abandoned), which pr-watch relies on,
 and next to it `jira_status`, `blocked` and the head commits each result belongs to.
 """
@@ -12,9 +16,10 @@ from datetime import datetime
 
 from workplace import jira_on
 
-TASK_STATUSES = ('todo', 'implementing', 'review1', 'review2', 'fixing', 'done')
+TASK_STATUSES = ('todo', 'implementing', 'review1', 'review2', 'filter', 'fixing', 'done')
+REVIEW_STAGES = ('review1', 'review2', 'filter')
 TASK_TO_JIRA = {'todo': 'todo', 'implementing': 'in_progress', 'fixing': 'in_progress',
-                'review1': 'review', 'review2': 'review', 'done': 'done'}
+                'review1': 'review', 'review2': 'review', 'filter': 'review', 'done': 'done'}
 RESUMABLE = ('in_progress', 'testing', 'review')
 REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE',
            'RETRY_LIMIT', 'AFTER_MERGE')
@@ -81,7 +86,7 @@ def armed_on_head(data):
 def verdicts(task):
     """`review1=FAIL review2=PASS `: what the reviewers said about the task's present commit."""
     seen = task.get('reviews') or {}
-    return ''.join(f"{stage}={seen[stage]['verdict']} " for stage in ('review1', 'review2')
+    return ''.join(f"{stage}={seen[stage]['verdict']} " for stage in REVIEW_STAGES
                    if seen.get(stage) and seen[stage].get('head') == task.get('head'))
 
 
@@ -222,7 +227,7 @@ def compare_links(cfg, data, linked):
                 out['changed'].setdefault(key, {})['status'] = status
         elif task['status'] == 'done' and not jira_done:
             out['behind'][key] = item.get('status')
-            out['problems'].append(f'NOT_DONE_IN_JIRA {key} passed both reviews but Jira says '
+            out['problems'].append(f'NOT_DONE_IN_JIRA {key} passed its reviews but Jira says '
                                    f"{item.get('status')}")
     for key, task in recorded.items():
         if key not in seen and not task.get('detached'):
@@ -244,7 +249,7 @@ def compare_story(cfg, data, shown):
 
 # ---------------------------------------------------------------- where the time went
 
-STEPS = ('implementing', 'review1', 'review2', 'fixing')
+STEPS = ('implementing', 'review1', 'review2', 'filter', 'fixing')
 
 
 def timing(data):

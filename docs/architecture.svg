@@ -37,19 +37,19 @@
   <!-- workers -->
   <rect x="40" y="270" width="270" height="104" rx="10" fill="#ddf4ff" stroke="#0969da" class="box"/>
   <text x="175" y="294" text-anchor="middle" class="t">developer</text>
-  <text x="175" y="314" text-anchor="middle" class="m" fill="#0969da">Claude Code · Claude Opus 5.5</text>
+  <text x="175" y="314" text-anchor="middle" class="m" fill="#0969da">Claude Code · Opus 5.5 · xhigh</text>
   <text x="175" y="334" text-anchor="middle" class="s">all code and every fix</text>
   <text x="175" y="352" text-anchor="middle" class="s">one Task or Bug at a time · opens the PR</text>
 
   <rect x="365" y="270" width="270" height="104" rx="10" fill="#fff8c5" stroke="#9a6700" class="box"/>
   <text x="500" y="294" text-anchor="middle" class="t">task reviewer</text>
-  <text x="500" y="314" text-anchor="middle" class="m" fill="#9a6700">Claude Code · Claude Sonnet 5.5</text>
-  <text x="500" y="334" text-anchor="middle" class="s">review 1 of every task</text>
-  <text x="500" y="352" text-anchor="middle" class="s">devloop/review-1</text>
+  <text x="500" y="314" text-anchor="middle" class="m" fill="#9a6700">Claude Code · Sonnet 5.5 · low</text>
+  <text x="500" y="334" text-anchor="middle" class="s">review 1, and the filter after review 2</text>
+  <text x="500" y="352" text-anchor="middle" class="s">devloop/review-1 · devloop/review-filter</text>
 
   <rect x="690" y="270" width="270" height="104" rx="10" fill="#dafbe1" stroke="#1a7f37" class="box"/>
   <text x="825" y="294" text-anchor="middle" class="t">Codex reviewer</text>
-  <text x="825" y="314" text-anchor="middle" class="m" fill="#1a7f37">Codex CLI · GPT-6.3-Astra (high)</text>
+  <text x="825" y="314" text-anchor="middle" class="m" fill="#1a7f37">Codex CLI · GPT-6.3-Astra · xhigh</text>
   <text x="825" y="334" text-anchor="middle" class="s">review 2 of every task · advice</text>
   <text x="825" y="352" text-anchor="middle" class="s">PR pull · build · test → codex/build-test</text>
 
@@ -82,7 +82,7 @@
   <rect x="40" y="440" width="640" height="156" rx="10" fill="#f6f8fa" stroke="#1f2328" class="box"/>
   <text x="60" y="464" class="t">GitHub repository</text>
   <text x="60" y="488" class="s">story/&lt;KEY&gt;-… branch → one pull request per Story → squash auto-merge</text>
-  <text x="60" y="512" class="s">per task commit: devloop/review-1 · devloop/review-2 (commit statuses)</text>
+  <text x="60" y="512" class="s">per task commit: devloop/review-1 · devloop/review-2 · devloop/review-filter (commit statuses)</text>
   <text x="60" y="536" class="s">base protection: test (CI) · codex/build-test · fable/final-review · merge-policy · 1 approval</text>
   <text x="60" y="562" class="m" fill="#0969da">your account (gh): commits, the pull request, arming auto-merge</text>
   <text x="60" y="582" class="m" fill="#8250df">the kit's GitHub App [bot]: review statuses, check runs, the approving review, alerts</text>
@@ -111,7 +111,7 @@
 
   <!-- footer -->
   <text x="40" y="630" class="s">The team is launched once and only reused: nothing in the kit creates, restarts or deletes an agent.</text>
-  <text x="40" y="650" class="s">Every Task and Bug passes review 1 and review 2 on the same commit. Every pull request is built and tested by Codex,</text>
+  <text x="40" y="650" class="s">Every Task and Bug gets review 1, review 2 and the filter on one commit. Every pull request is built and tested by Codex,</text>
   <text x="40" y="670" class="s">reviewed by the conductor, gated by merge_gate.py, and merged by GitHub only when its own protection agrees.</text>
   <text x="40" y="690" class="s">A person approves only the exceptions: very large changes, and pull requests an approver marked.</text>
 </svg>

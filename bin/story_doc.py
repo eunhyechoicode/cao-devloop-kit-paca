@@ -40,7 +40,14 @@ from workplace import load  # noqa: E402
 START = '<!-- what-changed:start -->'
 END = '<!-- what-changed:end -->'
 PLACEHOLDER = '_To be written by the developer: what changed and why, in a few lines._'
-STAGES = (('review1', 'Review 1'), ('review2', 'Review 2'))
+STAGES = (('review1', 'Review 1'), ('review2', 'Review 2'), ('filter', 'Filter'))
+
+
+def cleared(verdicts):
+    """A commit's reviews let the task go on: the filter passed it (older records: both reviews)."""
+    if 'filter' in verdicts:
+        return verdicts['filter'] == 'PASS'
+    return all(verdicts.get(s) == 'PASS' for s in ('review1', 'review2'))
 FINDING = re.compile(r'^\s*-\s*\[(\w+)\]\s*(.+)$')
 
 
@@ -156,7 +163,7 @@ def team_line(cfg):
     team = cfg.get('team') or {}
     parts = []
     for role, label in (('conductor', 'conductor, final review'), ('developer', 'developer'),
-                        ('task_reviewer', 'review 1'), ('codex_reviewer', 'review 2, build and test')):
+                        ('task_reviewer', 'review 1 and the filter'), ('codex_reviewer', 'review 2, build and test')):
         if role in team:
             parts.append(f"{team[role].get('label', team[role].get('model', role))} ({label})")
     return ' · '.join(parts)
@@ -215,13 +222,14 @@ def task_page(cfg, story, task, kept):
         return human_task_page(cfg, story, task)
     rounds = task_rounds(story, key)
     labels = {s: (cfg.get('team') or {}).get(r, {}).get('label', '')
-              for s, r in (('review1', 'task_reviewer'), ('review2', 'codex_reviewer'))}
+              for s, r in (('review1', 'task_reviewer'), ('review2', 'codex_reviewer'),
+                           ('filter', 'task_reviewer'))}
     head, base = task.get('head') or '', task.get('base') or ''
     commits = (f"[`{base[:7]}...{head[:7]}`]({gh_url(cfg, f'compare/{base}...{head}')})"
                if base and head else commit_link(cfg, head))
-    passed = all((task.get('reviews') or {}).get(s, {}).get('verdict') == 'PASS'
-                 and (task.get('reviews') or {}).get(s, {}).get('head') == head for s, _ in STAGES)
-    result = f"{task.get('status')}" + (f", both reviews passed on `{head[:7]}`" if passed and head else '')
+    seen = task.get('reviews') or {}
+    passed = cleared({s: seen[s].get('verdict') for s, _ in STAGES if seen.get(s, {}).get('head') == head})
+    result = f"{task.get('status')}" + (f", the reviews passed on `{head[:7]}`" if passed and head else '')
     lines = [
         f"<!-- devloop-doc story={story['story']} task={key} -->",
         f"# {key} · {task.get('summary', '')}",
@@ -236,6 +244,7 @@ def task_page(cfg, story, task, kept):
         f'| Commits | {commits} |',
         f"| Review 1 | {labels['review1'] or '—'} |",
         f"| Review 2 | {labels['review2'] or '—'} |",
+        f"| Filter | {labels['filter'] or '—'} |",
         '',
         '## What changed',
         '',
@@ -247,10 +256,10 @@ def task_page(cfg, story, task, kept):
         '',
     ]
     if rounds:
-        lines += ['| Round | Commit | Review 1 | Review 2 |', '|---|---|---|---|']
+        lines += ['| Round | Commit | Review 1 | Review 2 | Filter |', '|---|---|---|---|---|']
         for i, (sha, verdicts) in enumerate(rounds, 1):
             lines.append(f"| {i} | {commit_link(cfg, sha)} | {verdicts.get('review1', '—')} | "
-                         f"{verdicts.get('review2', '—')} |")
+                         f"{verdicts.get('review2', '—')} | {verdicts.get('filter', '—')} |")
     else:
         lines.append('No review was recorded.')
     lines += ['', '## Review reports', '']
@@ -276,16 +285,18 @@ def story_findings(cfg, story):
     for task in story.get('tasks', []):
         rounds = task_rounds(story, task['key'])
         for i, (sha, verdicts) in enumerate(rounds):
-            later_pass = next((h for h, v in rounds[i + 1:]
-                               if all(v.get(s) == 'PASS' for s, _ in STAGES)), None)
+            later_pass = next((h for h, v in rounds[i + 1:] if cleared(v)), None)
+            dropped = verdicts.get('filter') == 'PASS'   # the filter let this commit go on
             for stage, name in STAGES:
                 verdict = verdicts.get(stage)
                 if not verdict:
                     continue
                 text = read(report_path(cfg, story['story'], f"{task['key']}-{stage}", sha))
                 for severity, finding in findings(text):
-                    if verdict == 'FAIL':
-                        outcome = f'fixed; both reviews passed on `{later_pass[:7]}`' if later_pass else 'open'
+                    if verdict == 'FAIL' and dropped and stage != 'filter':
+                        outcome = 'not kept by the filter; its report says why'
+                    elif verdict == 'FAIL':
+                        outcome = f'fixed; the reviews passed on `{later_pass[:7]}`' if later_pass else 'open'
                     else:
                         outcome = 'noted; did not block'
                     rows.append((f"[{task['key']}]({task['key']}.md)", f'{name} on `{sha[:7]}`',
@@ -329,17 +340,18 @@ def story_page(cfg, story, pr_number):
     criteria = story.get('criteria') or []
     lines += [f'- {c}' for c in criteria] if criteria else ['_See the Jira Story._']
     lines += ['', '## Work items', '',
-              '| Key | Type | Summary | Done by | Last commit | Fix rounds | Review 1 | Review 2 |',
-              '|---|---|---|---|---|---|---|---|']
+              '| Key | Type | Summary | Done by | Last commit | Fix rounds | Review 1 | Review 2 | Filter |',
+              '|---|---|---|---|---|---|---|---|---|']
     for task in tasks:
         reviews = task.get('reviews') or {}
         if is_human(task):
             lines.append(f"| [{task['key']}]({task['key']}.md) | {kind(task)} | {cell(task.get('summary'))} | "
-                         f"{owner_cell(task)} | — | — | — | — |")
+                         f"{owner_cell(task)} | — | — | — | — | — |")
             continue
         lines.append(f"| [{task['key']}]({task['key']}.md) | {kind(task)} | {cell(task.get('summary'))} | AI | "
                      f"{commit_link(cfg, task.get('head'))} | {task.get('rounds', 0)} | "
-                     f"{reviews.get('review1', {}).get('verdict', '—')} | {reviews.get('review2', {}).get('verdict', '—')} |")
+                     f"{reviews.get('review1', {}).get('verdict', '—')} | {reviews.get('review2', {}).get('verdict', '—')} | "
+                     f"{reviews.get('filter', {}).get('verdict', '—')} |")
     lines += ['', '## Found in review', '']
     rows = story_findings(cfg, story)
     if rows:

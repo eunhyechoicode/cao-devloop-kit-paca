@@ -68,6 +68,36 @@ class WorkplaceTest(unittest.TestCase):
         self.assertIn('headersHelper: /srv/bin/auth', conductor)
         self.assertIn('"@atlassian"', conductor)
 
+    def test_each_role_gets_its_own_effort(self):
+        cfg = workplace.load(self.kit)
+        text = {role: workplace.render(cfg, os.path.join(self.kit, 'agents', f"{spec['profile']}.md.tmpl"), role)
+                for role, spec in cfg['team'].items()}
+        self.assertIn('claudeConfig:\n  effort: "xhigh"\n', text['developer'])
+        self.assertIn('claudeConfig:\n  effort: "low"\n', text['task_reviewer'])
+        self.assertIn('codexConfig:\n  model_reasoning_effort: "xhigh"\n', text['codex_reviewer'])
+        front = text['conductor'].split('---')[1]
+        self.assertNotIn('Config:', front)        # no effort set: the model's own default
+        self.assertNotIn('\n\n', front)          # and no empty line where it would have been
+        self.assertEqual(workplace.effort_problems(cfg), [])
+
+    def test_every_role_is_told_to_keep_the_change_small(self):
+        cfg = workplace.load(self.kit)
+        text = {role: workplace.render(cfg, os.path.join(self.kit, 'agents', f"{spec['profile']}.md.tmpl"), role)
+                for role, spec in cfg['team'].items()}
+        self.assertIn('**Keep it small.**', text['developer'])
+        for role in ('task_reviewer', 'codex_reviewer'):
+            self.assertIn('**Hold the change to what the task asks.**', text[role])
+        self.assertIn('Keep the work as small as the Story asks.', text['conductor'])
+
+    def test_an_unknown_effort_is_an_error(self):
+        cfg = workplace.load(self.kit)
+        cfg['team']['task_reviewer']['effort'] = 'ultra'
+        cfg['team']['codex_reviewer']['effort'] = 'ultra'      # Codex checks its own levels
+        cfg['team']['developer']['effort'] = 'X-High'
+        self.assertEqual(workplace.effort_problems(cfg), [
+            "team.developer.effort: 'X-High' is not a level such as low, medium, high or xhigh",
+            "team.task_reviewer.effort: 'ultra'; Claude Code knows low, medium, high, xhigh, max"])
+
     def test_jira_can_be_disabled(self):
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
             json.dump({'jira': {'enabled': False}}, fh)
@@ -96,19 +126,29 @@ class StoryTest(unittest.TestCase):
             self.assertEqual(res.returncode == 0, ok, res.stdout + res.stderr)
         return res
 
-    def test_task_needs_both_reviews_on_its_head(self):
+    def test_task_needs_both_reviews_and_the_filter_on_its_head(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'story/k-1', '--base-sha', SHA1)
         self.story('add-task', '--story', 'K-1', '--task', 'K-2', '--summary', 't')
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'review1', '--base', SHA1, '--head', SHA2)
         self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review1', '--verdict', 'PASS',
                    '--head', SHA2, '--report', 'r1')
         refused = self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done', ok=False)
-        self.assertIn('review2 not PASS', refused.stderr)
+        self.assertIn('review2, filter PASS missing', refused.stderr)
+        early = self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'filter', ok=False)
+        self.assertIn('the filter reads both reports: review2 not recorded', early.stderr)
         stale = self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review2', '--verdict', 'PASS',
                            '--head', SHA1, '--report', 'r2', ok=False)
         self.assertIn('STALE', stale.stderr)
         self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review2', '--verdict', 'PASS',
                    '--head', SHA2, '--report', 'r2')
+        refused = self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done', ok=False)
+        self.assertIn('filter PASS missing', refused.stderr)   # both passed: the filter still has its say
+        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'filter')
+        self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'filter', '--verdict', 'FAIL',
+                   '--head', SHA2, '--report', 'f1')
+        self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done', ok=False)
+        self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'filter', '--verdict', 'PASS',
+                   '--head', SHA2, '--report', 'f2')
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done')
         self.story('planned', '--story', 'K-1')
         self.assertEqual(self.story('next', '--story', 'K-1').stdout.strip(), 'ALL_DONE')
@@ -147,7 +187,7 @@ class StoryTest(unittest.TestCase):
         self.story('task', '--story', 'K-1', '--task', 'K-2', '--status', 'done')
         self.assertEqual(self.story('next', '--story', 'K-1').stdout.split()[:2], ['NEXT', 'K-3'])
         self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'review1', '--base', SHA2, '--head', SHA1)
-        for stage in ('review1', 'review2'):
+        for stage in ('review1', 'review2', 'filter'):
             self.story('review', '--story', 'K-1', '--task', 'K-3', '--stage', stage, '--verdict', 'PASS',
                        '--head', SHA1, '--report', 'r')
         self.story('task', '--story', 'K-1', '--task', 'K-3', '--status', 'done')
@@ -226,6 +266,7 @@ class PlaybookTest(unittest.TestCase):
         for word, other in (('TASK <TASK>', 'developer.md'), ('FIX <TASK>', 'developer.md'), ('OPEN_PR story=', 'developer.md'),
                             ('REFRESH_DOCS pr=', 'developer.md'), ('DOCS_REFRESHED pr=', 'developer.md'),
                             ('PR_OPENED pr=', 'developer.md'), ('REVIEW1 <TASK>', 'task-reviewer.md'),
+                            ('FILTER <TASK>', 'task-reviewer.md'),
                             ('REVIEW2 <TASK>', 'codex-reviewer.md'), ('VERIFY pr=', 'codex-reviewer.md')):
             self.assertIn(word, self.text['conductor.md'])
             self.assertIn(word, self.text[other])
@@ -235,7 +276,7 @@ class PlaybookTest(unittest.TestCase):
         scale = [re.search(r'## Blocker or nit\n(.*?)\n## ', self.text[n], re.S).group(1)
                  for n in ('task-reviewer.md', 'codex-reviewer.md')]
         self.assertEqual(scale[0], scale[1])
-        for word in ('from=review1\\|review2\\|both', '`MAP <question>`'):
+        for word in ('from=review1\\|filter', '`MAP <question>`'):
             self.assertIn(word, self.text['conductor.md'])
             self.assertIn(word.replace('\\', ''), self.text['developer.md'])
         for phrase in ('`review 1: open`', 'ADVICE What breaks this design?'):

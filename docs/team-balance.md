@@ -27,9 +27,10 @@ flowchart LR
     D --> R1{review 1}
     R1 -- PASS --> R2{review 2}
     R1 -- "FAIL, first round" --> R2
-    R2 -- "any FAIL" --> F[one FIX<br/>with every report] --> R1
+    R2 -- "PASS or FAIL" --> FI{the filter<br/>review 1 weighs<br/>both reports}
+    FI -- FAIL --> F[one FIX<br/>with the filter's list] --> R1
     R1 -- "FAIL, later round" --> F
-    R2 -- both PASS --> M[measure the branch,<br/>next task]
+    FI -- PASS --> M[measure the branch,<br/>next task]
 ```
 
 | Rule | What it prevents |
@@ -38,6 +39,8 @@ flowchart LR
 | The developer **proves the tests**: break the code for a moment, see the test fail, restore | tests that pass whatever the code does |
 | In the **first round** both reviewers look at the same commit before the fix; Codex is not shown the first report | defects that come out one per round |
 | Both reviewers share one definition of **blocker and nit** | a round spent on wording, or a gap that one lets pass and the other does not |
+| After review 2, review 1 **filters** both reports on the same commit: keeps each blocker it can reach, drops the rest with a written reason | a fix round spent on a blocker that does not hold, and two lists for the developer to weigh |
+| Every role keeps the change **as small as the task**: the developer builds nothing the task does not use; code nothing uses is a blocker; a request for more than the task needs is no finding; the filter drops it | options, layers and abstractions nobody asked for, and fix rounds spent on them |
 | The branch is **measured** after every task | a pull request that is too large when it is finished, and tests left out to save lines |
 | `story.py stats` after the merge | tuning by feeling |
 
@@ -82,7 +85,10 @@ a time.
 | `review2` fails after `review1` passed | the task was risky and not marked as such |
 | most blockers are about tests | the `Proved:` line of `DONE`: did the developer break the right thing? |
 | many rounds, only nits left | the section "Blocker or nit", in both reviewers' playbooks |
-| `review2` takes the most time | the Codex reviewer's reasoning effort, `team.codex_reviewer` in `workplace.json` |
+| `review2` takes the most time | the Codex reviewer's reasoning effort, `team.codex_reviewer.effort` in `workplace.json` |
+| the filter drops blockers that later turn out real | the drop reasons in the task reviewer's playbook; its effort, `team.task_reviewer.effort` |
+| `filter` takes long or misses what a report names | `team.task_reviewer.effort` one level up |
+| changes larger than their task, new options or layers | the "Keep it small" rules in `agents/devloop_developer.md.tmpl`; the acceptance points of the split |
 | pull requests near the limit | smaller Stories, before a higher `limits.max_changed_lines`: past it, a person looks |
 | the code has outgrown reading | `agent_tools.chunkhound.enabled`, and `MAP` questions |
 

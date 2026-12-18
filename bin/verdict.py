@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Record a reviewer's verdict on GitHub as the kit's App, and keep the report in the kit.
 
-  verdict.py task  --stage review1|review2 --story KEY --task KEY --head SHA --verdict PASS|FAIL --report FILE
-      -> commit status devloop/review-1 or devloop/review-2 on the task's last commit
+  verdict.py task  --stage review1|review2|filter --story KEY --task KEY --head SHA --verdict PASS|FAIL --report FILE
+      -> commit status devloop/review-1, devloop/review-2 or devloop/review-filter on the task's last
+         commit (the filter is review 1's last word, given after review 2)
   verdict.py pr    --story KEY --pr N --head SHA --verdict PASS|FAIL|ENV_FAIL --report FILE
       -> check run codex/build-test on the pull request head (Codex reviewer). ENV_FAIL means the
          machine could not build or test (no disk, no network, a missing tool) and says nothing
@@ -72,7 +73,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     t = sub.add_parser('task')
-    t.add_argument('--stage', required=True, choices=['review1', 'review2'])
+    t.add_argument('--stage', required=True, choices=['review1', 'review2', 'filter'])
     t.add_argument('--task', required=True)
     for p in (t, sub.add_parser('pr'), sub.add_parser('final')):
         p.add_argument('--story', required=True)
@@ -93,8 +94,9 @@ def main():
 
     if args.cmd == 'task':
         path, text = keep_report(cfg, args.story, f'{args.task}-{args.stage}-{head[:8]}-{stamp}.md', args.report)
-        ctx = checks['task_review_1'] if args.stage == 'review1' else checks['task_review_2']
-        who = cfg['team']['task_reviewer' if args.stage == 'review1' else 'codex_reviewer']['label']
+        ctx = {'review1': checks['task_review_1'], 'review2': checks['task_review_2'],
+               'filter': checks.get('task_filter') or 'devloop/review-filter'}[args.stage]
+        who = cfg['team']['codex_reviewer' if args.stage == 'review2' else 'task_reviewer']['label']
         desc = f"{args.verdict} by {who} ({args.task}): {summary_line(text)}"
         print(gh_app('status', '--sha', head, '--context', ctx,
                      '--state', 'success' if args.verdict == 'PASS' else 'failure', '--description', desc))

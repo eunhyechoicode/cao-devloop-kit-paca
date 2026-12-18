@@ -28,24 +28,28 @@ The same, as text:
   ┌──────────────┐ ┌──────────────┐ ┌──────────────────────┐   ┌─────────────────────────┐
   │ developer    │ │ task reviewer│ │ Codex reviewer       │   │ pr-watch (no tokens)    │
   │ Claude Code  │ │ Claude Code  │ │ Codex CLI            │   │ every 5 min: GitHub and │
-  │ Opus 5.5     │ │ Sonnet 5.5   │ │ GPT-6.3-Astra (high) │   │ every agent's status;   │
-  │ code · fixes │ │ review 1     │ │ review 2 · PR build  │   │ conductor in trouble →  │
-  │ opens the PR │ │ of each task │ │ and test · advice    │   │ alerts you directly     │
+  │ Opus 5.5     │ │ Sonnet 5.5   │ │ GPT-6.3-Astra        │   │ every agent's status;   │
+  │ (xhigh)      │ │ (low)        │ │ (xhigh)              │   │ conductor in trouble →  │
+  │ code · fixes │ │ review 1 and │ │ review 2 · PR build  │   │ alerts you directly     │
+  │ opens the PR │ │ the filter   │ │ and test · advice    │   │                         │
   └──────────────┘ └──────────────┘ └──────────────────────┘   └─────────────────────────┘
    your account      the GitHub App (bot): commit statuses, check runs, reviews, alerts
 ```
 
 ## The team
 
-| Role | CLI | Model | Does | On GitHub as |
+| Role | CLI | Model · effort | Does | On GitHub as |
 |---|---|---|---|---|
-| conductor | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`) | takes the delegated Jira Story, splits it into linked Tasks, routes every task, **final pull request review**, runs the merge gate, returns the result | the App: review + `fable/final-review` check |
-| developer | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`) | **all code and every fix**, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
-| task reviewer | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | **review 1** of every Task and Bug | the App: `devloop/review-1` status |
-| Codex reviewer | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`, reasoning high) | **review 2** of every Task and Bug; **pulls, builds and tests** every pull request; advice | the App: `devloop/review-2` status, `codex/build-test` check |
+| conductor | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`), effort: the model's default | takes the delegated Jira Story, splits it into linked Tasks, routes every task, **final pull request review**, runs the merge gate, returns the result | the App: review + `fable/final-review` check |
+| developer | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`), effort xhigh | **all code and every fix**, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
+| task reviewer | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`), effort low | **review 1** of every Task and Bug, and after review 2 **the filter**: the blockers of both reviews that hold | the App: `devloop/review-1` and `devloop/review-filter` statuses |
+| Codex reviewer | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`), effort xhigh | **review 2** of every Task and Bug; **pulls, builds and tests** every pull request; advice | the App: `devloop/review-2` status, `codex/build-test` check |
 
-Models are set per role in [`workplace.json`](workplace.json); CAO starts each CLI with
-`--model` and reports whether it was honored (`bin/team.py status`). The team is launched once
+Models and reasoning effort are set per role in [`workplace.json`](workplace.json) (`team.<role>.model`,
+`team.<role>.effort`). CAO starts each CLI with `--model` and reports whether it was honored
+(`bin/team.py status`). The effort goes into the role's profile: Claude Code gets `--effort`, Codex
+`model_reasoning_effort`; a role without `effort` runs at its model's default. A change takes effect
+for an agent launched after `team.py install`. The team is launched once
 and then only reused: nothing in the kit creates, restarts or deletes an agent.
 
 ## The loop
@@ -64,8 +68,9 @@ flowchart TD
     R1 -- "FAIL, later" --> F1[developer fixes<br/>new commits]
     F1 --> R1
     R1 -- PASS --> R2{review 2<br/>Codex · GPT-6.3-Astra}
-    R2 -- FAIL --> F1
-    R2 -- PASS --> TD[done<br/>Jira · both statuses on its commit]
+    R2 -- "PASS or FAIL" --> FI{the filter<br/>task reviewer · Sonnet 5.5<br/>keeps the blockers that hold}
+    FI -- FAIL --> F1
+    FI -- PASS --> TD[done<br/>Jira · its statuses on its commit]
     TD -->|more| T
     TD -->|all done| PR[developer opens the pull request<br/>or refreshes its task records]
     PR --> V{Codex verify<br/>pull · build · test}
@@ -81,8 +86,8 @@ flowchart TD
     AM --> M([merged → a person's last check, if any<br/>→ Result Summary → Jira Done])
 ```
 
-A fix always goes back through review 1 *and* review 2, whichever review failed, and so does a fix
-made while the pull request is open. Every round is counted; past the limit in `workplace.json`
+A fix always goes back through review 1, review 2 and the filter, whichever step failed, and so does
+a fix made while the pull request is open. Every round is counted; past the limit in `workplace.json`
 (`limits`) the conductor stops and asks you.
 
 ### One task, message by message
@@ -104,11 +109,16 @@ sequenceDiagram
     C->>X: REVIEW2 KAN-13 base=… head=… (+ review 1 report)
     X->>G: status devloop/review-2 (App)
     X->>C: REVIEW2 KAN-13 PASS|FAIL head=… report=…
-    Note over C: story.py refuses "done" unless both<br/>reviews passed on that exact head
+    C->>R: FILTER KAN-13 base=… head=… review2=… (+ both reports)
+    R->>G: status devloop/review-filter (App)
+    R->>C: FILTER KAN-13 PASS|FAIL head=… report=…
+    Note over C: story.py refuses "done" unless review 1 and 2<br/>are recorded and the filter passed on that exact head
 ```
 
 In the first round Codex reviews the commit even when review 1 failed, so that one `FIX` carries every
-finding. Who looks at what, what was measured, and how to tune it:
+finding. After review 2, passed or failed, the task reviewer weighs every blocker of both reports on
+the same commit: it keeps what it can reach and drops the rest with a written reason. The developer
+gets that one list; the conductor sees the drops in the report and in the Jira comment of the task. Who looks at what, what was measured, and how to tune it:
 [docs/team-balance.md](docs/team-balance.md).
 
 ### The pull request
@@ -278,7 +288,7 @@ enough.
 | `agents/*.md.tmpl` | the four CAO agent profiles (model, tools, MCP servers) |
 | `playbooks/*.md` | what each agent does, with exact message formats |
 | `bin/team.py` | render, install, launch once, status |
-| `bin/story.py` | the conductor's record of each Story: takes it once, refuses "done" without both reviews on the head, says what is next and what is due in Jira, stops and resumes, writes the result |
+| `bin/story.py` | the conductor's record of each Story: takes it once, refuses "done" unless the head was reviewed twice and passed the filter, says what is next and what is due in Jira, stops and resumes, writes the result |
 | `bin/flow.py` | the rules behind it: the order of steps, linked work items, the Result Summary |
 | `bin/workplace.py` | reads the settings; `check` finds contradictions and leftovers of older versions |
 | `bin/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |

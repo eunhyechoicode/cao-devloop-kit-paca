@@ -93,7 +93,7 @@ def save_team(cfg, cao):
         found = by_profile.get(spec['profile']) or []
         if found:
             roles[role] = {'id': found[0]['id'], 'profile': spec['profile'], 'provider': spec['provider'],
-                           'model': spec['model'], 'label': spec['label']}
+                           'model': spec['model'], 'label': spec['label'], 'effort': spec.get('effort') or ''}
     os.makedirs(cfg['state_dir'], exist_ok=True)
     data = {'session': session_name(cfg), 'roles': roles, 'saved_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
     with open(team_file(cfg), 'w') as fh:
@@ -177,8 +177,10 @@ def do_status(cfg):
         t = cao.terminal(info['id'])
         model = t.get('model') or info['model']
         honored = t.get('model_honored')
+        effort = cfg['team'][role].get('effort') or 'model default'
         print(f"  {role:15} {info['id']} {t.get('status'):20} {info['label']:18} model={model}"
-              f"{'' if honored in (None, True) else ' (NOT honored)'} last_active={t.get('last_active')}")
+              f"{'' if honored in (None, True) else ' (NOT honored)'} effort={effort} "
+              f"last_active={t.get('last_active')}")
 
 
 def main():

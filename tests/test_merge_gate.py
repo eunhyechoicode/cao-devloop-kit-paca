@@ -79,6 +79,24 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(decision, 'HOLD')
         self.assertIn('task_review_missing:K-3:devloop/review-2=failure', detail)
 
+    def test_with_a_filter_its_pass_decides_and_both_reviews_must_be_there(self):
+        cfg = dict(CFG, checks=dict(CFG['checks'], task_filter='devloop/review-filter'))
+        filtered = statuses(ok=False)   # review 2 failed on K-3's commit
+        for sha in filtered:
+            filtered[sha]['devloop/review-filter'] = 'success'
+        self.assertEqual(run(cfg=cfg, task_statuses=filtered)[0], 'ARM')
+        filtered[T2]['devloop/review-filter'] = 'failure'
+        decision, detail = run(cfg=cfg, task_statuses=filtered)
+        self.assertEqual(decision, 'HOLD')
+        self.assertIn('task_review_missing:K-3:devloop/review-filter=failure', detail)
+        del filtered[T2]['devloop/review-filter']
+        self.assertIn('task_review_missing:K-3:devloop/review-filter=none', run(cfg=cfg, task_statuses=filtered)[1])
+        filtered[T2]['devloop/review-filter'] = 'success'
+        del filtered[T2]['devloop/review-2']   # the filter cannot stand in for a review that never ran
+        self.assertIn('task_review_missing:K-3:devloop/review-2=none', run(cfg=cfg, task_statuses=filtered)[1])
+        filtered[T2]['devloop/review-2'] = 'pending'
+        self.assertIn('task_review_missing:K-3:devloop/review-2=pending', run(cfg=cfg, task_statuses=filtered)[1])
+
     def test_task_not_done_holds(self):
         decision, detail = run(story=story([{'key': 'K-2', 'status': 'review2', 'head': T1}]))
         self.assertEqual(decision, 'HOLD')

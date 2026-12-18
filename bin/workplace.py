@@ -113,6 +113,35 @@ def jira_mcp_block(cfg, indent='  '):
     return '\n'.join(lines)
 
 
+# Reasoning effort per provider. Claude Code passes it as `--effort` (from the profile's
+# claudeConfig.effort); Codex as `-c model_reasoning_effort=` (from codexConfig). No `effort` in a
+# role: the model's own default. Codex checks a level against the model itself.
+CLAUDE_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+
+
+def effort_block(spec, indent=''):
+    """The profile lines that set a role's reasoning effort, or '' when the role sets none."""
+    level = spec.get('effort')
+    if not level:
+        return ''
+    if spec.get('provider') == 'codex':
+        return f'{indent}codexConfig:\n{indent}  model_reasoning_effort: "{level}"'
+    return f'{indent}claudeConfig:\n{indent}  effort: "{level}"'
+
+
+def effort_problems(cfg):
+    errors = []
+    for role, spec in (cfg.get('team') or {}).items():
+        level = spec.get('effort')
+        if level is None:
+            continue
+        if not isinstance(level, str) or not re.fullmatch(r'[a-z]+', level):
+            errors.append(f'team.{role}.effort: {level!r} is not a level such as low, medium, high or xhigh')
+        elif spec.get('provider') == 'claude_code' and level not in CLAUDE_EFFORTS:
+            errors.append(f"team.{role}.effort: {level!r}; Claude Code knows {', '.join(CLAUDE_EFFORTS)}")
+    return errors
+
+
 def tokens_for(cfg, role):
     spec = cfg['team'][role]
     jira = cfg.get('jira', {})
@@ -126,6 +155,7 @@ def tokens_for(cfg, role):
         'PROVIDER': spec['provider'],
         'MODEL': spec['model'],
         'MODEL_LABEL': spec['label'],
+        'EFFORT_BLOCK': effort_block(spec),
         'WORKDIR': spec['workdir'],
         'CAO_TOKEN_ENV': dotted(cfg, 'cao.token_env') or 'CAO_AUTH_LOCAL_TOKEN',
         'JIRA_PROJECT': jira.get('project', ''),
@@ -143,6 +173,10 @@ def render(cfg, template_path, role):
     with open(template_path) as fh:
         text = fh.read()
     values = tokens_for(cfg, role)
+    # A token alone on its line that has no value (EFFORT_BLOCK of a role without an effort, for
+    # example) takes its line with it.
+    text = re.sub(r'^\{\{([A-Z_]+)\}\}\n', lambda m: '' if values.get(m.group(1)) == '' else m.group(0),
+                  text, flags=re.M)
     out = re.sub(r'\{\{([A-Z_]+)\}\}', lambda m: values.get(m.group(1), m.group(0)), text)
     left = re.findall(r'\{\{[A-Z_]+\}\}', out)
     if left:
@@ -258,6 +292,10 @@ def problems(cfg):
                             'items to story.py sync from a file')
 
     errors += tool_problems(cfg)
+    errors += effort_problems(cfg)
+    if os.environ.get('CLAUDE_CODE_EFFORT_LEVEL'):
+        warnings.append('CLAUDE_CODE_EFFORT_LEVEL is set here: in an agent it wins over the effort '
+                        'in team.<role>.effort')
 
     dispatch = cfg.get('jira_dispatch') or {}
     if dispatch.get('max_active_stories', 1) != 1:
