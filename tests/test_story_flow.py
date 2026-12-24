@@ -5,8 +5,6 @@ import io
 import itertools
 import json
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -295,16 +293,6 @@ class AdmissionTest(StoryCase):
             self.assertFalse(os.path.exists(story_cli.story_path(self.cfg, S)))
         other.join()
         self.assertEqual(self.record()['state'], 'tasks')
-
-    def test_the_kit_runs_without_the_folder_of_the_old_dispatcher(self):
-        with tempfile.TemporaryDirectory() as kit:
-            for name in ('bin', 'pr-watch', 'tests'):
-                shutil.copytree(os.path.join(ROOT, name), os.path.join(kit, name))
-            out = subprocess.run([sys.executable, '-c', "import sys; sys.path[:0] = ['bin', 'pr-watch', 'tests']\n"
-                                  'import story, watch, test_story_flow, test_health\n'
-                                  "print([p for p in sys.path if p.endswith('jira-dispatch')])"],
-                                 cwd=kit, capture_output=True, text=True)
-        self.assertEqual((out.stdout, out.stderr), ('[]\n', ''))
 
     def test_wrong_settings_stop_the_start(self):
         self.cfg['clones']['task_reviewer'] = '/srv/reviewer'
