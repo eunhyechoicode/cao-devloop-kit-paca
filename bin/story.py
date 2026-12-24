@@ -371,7 +371,7 @@ def ask(cfg, data, paca, board, due):
     asked['comment'] = question_in(asked, comments)
     if not asked['comment']:
         look_again(cfg, data, paca, data['story'], board, due, 'question')
-        asked.setdefault('before', [c['id'] for c in comments])
+        asked['before'] = [c['id'] for c in comments]
         board['seen']['assignees'] = [a for a in board['seen']['assignees'] if a != asked['person']]
         write_story(cfg, data)
         asked['comment'] = paca.add_comment(data['story'], asked['text'])

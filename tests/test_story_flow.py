@@ -887,7 +887,8 @@ class AskTest(StoryCase):
             self.assertNotIn(self.question()['comment'], (None, old))
             self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))
 
-    def test_only_a_comment_with_its_text_is_the_question(self):
+    def test_only_a_new_comment_with_its_text_is_the_question(self):
+        self.comment(CONDUCTOR, self.QUESTION)                        # asked once before
         self.failing('comment', (503, b'down'))
         self.ask()
         self.works()
@@ -931,6 +932,15 @@ class AskTest(StoryCase):
                 texts = [c['content']['text'] for c in self.server.activities[456]]
                 self.assertEqual(texts.count('HUMAN_DECISION: which size'), 1)
 
+    def test_who_leaves_before_the_next_question_is_no_conflict(self):
+        for who in (DANA, LEE):
+            with self.subTest(who):
+                self.setUp()
+                self.still_there()
+                self.give(S, CONDUCTOR)
+                self.ask(who, 'which size')
+                self.assertEqual(self.on_story(), sorted([who, CONDUCTOR]))
+
     def test_who_stayed_on_the_story_is_asked_again_and_answers_by_leaving(self):
         self.still_there()
         self.ask(note='which size')
@@ -970,6 +980,8 @@ class AskTest(StoryCase):
             self.assertEqual((self.on_story(), self.record()['blocked']), ([CONDUCTOR], None))
 
     def test_a_lost_answer_about_the_storys_status_is_not_forgotten(self):
+        self.ask()                                                    # so its assignees count too
+        self.st('resume', '--note', 'n', '--answered-in-chat')
         self.build()
         self.server.lose = lambda paca: None
         self.st('verify', '--head', sha(20))
@@ -979,17 +991,30 @@ class AskTest(StoryCase):
         self.assertIn("set its status to 'Review' to go on", self.st('ack', '--note', 'n', code=11))
         self.assertEqual(self.written(), [])
 
+    def add_lost(self):
+        """Dana was asked and added, and the answer to the second got lost."""
+        self.failing('add', None)
+        real = self.server.meanwhile
+        self.server.meanwhile = lambda: (real(), 'content' in self.server.writes[-1][2]
+                                         or setattr(self.server, 'lose', lambda paca: None))
+        self.assertIn('BOARD_BEHIND', self.ask())
+        self.works()
+        self.written()
+
+    def test_a_lost_answer_about_the_one_before_does_not_hold_the_next_question(self):
+        self.add_lost()
+        self.give(S, CONDUCTOR)
+        self.server.instead = (503, b'down')
+        self.st('resume', '--note', 'n', '--answered-in-chat')
+        self.works()
+        self.ask(LEE, 'which size')
+        self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size'), (S, 'conductor', 'Lee')])
+
     def test_a_person_added_without_an_answer_from_paca(self):
         for act, code in ((lambda: self.comment(DANA), 0), (lambda: self.give(S, CONDUCTOR), 11)):
             with self.subTest(code=code):
                 self.setUp()
-                self.failing('add', None)
-                real = self.server.meanwhile
-                self.server.meanwhile = lambda: (real(), 'content' in self.server.writes[-1][2]
-                                                 or setattr(self.server, 'lose', lambda paca: None))
-                self.assertIn('BOARD_BEHIND', self.ask())
-                self.works()
-                self.written()
+                self.add_lost()
                 act()                                                 # to leave may also be an add that was not done
                 self.st('resume', '--note', 'n', code=code)
                 self.assertEqual(self.written(), [] if code else [(S, 'conductor')])
@@ -1044,6 +1069,7 @@ class AskTest(StoryCase):
                 self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
                 self.assertNotIn('not_asked', self.next())
                 self.give(S, CONDUCTOR) if changed == S else self.comment(DANA)
+                self.st('ack', '--note', 'n', code=11)                               # who left is not added again
                 self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', self.st('resume', '--note', 'n', code=11))
                 self.assertEqual((self.on_story(), self.status(changed)), ([CONDUCTOR], 'Refinement'))
 
