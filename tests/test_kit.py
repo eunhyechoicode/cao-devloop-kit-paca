@@ -69,7 +69,7 @@ class WorkplaceTest(unittest.TestCase):
             self.assertNotIn('{{', text)
             # Work is of no board but Paca: what stands before a Story, Task or Bug, or after in, on, from or "GitHub,".
             # The tools and servers in the head are in tests/test_paca_mcp.py.
-            names = re.findall(r'\b(?:[Ii]n|[Oo]n|[Ff]rom|GitHub,) ([A-Z]\w+)|([A-Z]\w+) (?:Story|Task|Bug)\b',
+            names = re.findall(r'\b(?:[Ii]n|[Oo]n|[Ff]rom|GitHub,) (?=([A-Z]\w+))|([A-Z]\w+) (?:Story|Task|Bug)\b',
                                ' '.join(text.split()))
             self.assertLessEqual({a or b for a, b in names}, {'GitHub', 'Paca', 'Refinement', 'Todo', 'One'})
             # Replying to the conductor is a message to a sibling: CAO requires the discovery grant.
