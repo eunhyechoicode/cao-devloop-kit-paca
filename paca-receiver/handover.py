@@ -29,6 +29,7 @@ from cao_api import Cao  # noqa: E402
 from gh_app import GitHubApp  # noqa: E402
 from paca_api import Paca  # noqa: E402
 from story_store import Claims  # noqa: E402
+from workplace import load  # noqa: E402
 from choose import choose  # noqa: E402
 
 SENDER = 'devloop-receiver'
@@ -84,6 +85,9 @@ def one_pass(cfg, store, paca, gh, cao, alerts):
         if holds(cfg, store, claims, claim, cao, alerts):
             alerts.keep('story:')
             return
+    if load(cfg['kit']).get('paused'):   # read again at each pass, so that it needs no restart
+        alerts.keep('')
+        return store.log('the kit is paused: nothing is handed over')
     choice = choose(cfg, paca, gh)
     if choice.problem:
         raise Failed(choice.problem)

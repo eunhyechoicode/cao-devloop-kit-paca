@@ -57,8 +57,14 @@ class HandOverTest(BoardCase):
         super().setUp()
         self.cfg['paca_receiver'] = {'open_within_seconds': 900}
         self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'paca-receiver'), Cao(), [], True
+        self.cfg['kit'] = self.cfg['state_dir']
+        self.pause(False)
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
             json.dump({'session': 'devloop', 'roles': {'conductor': {'id': 'c1'}}}, fh)
+
+    def pause(self, paused):
+        with open(os.path.join(self.cfg['kit'], 'workplace.json'), 'w') as fh:
+            json.dump({'paused': paused}, fh)
 
     def look(self):
         """One pass."""
@@ -209,6 +215,28 @@ class HandOverTest(BoardCase):
         self.look()
         self.assertEqual(self.claims(), [('DEV-8', 'sending')])
         self.told('the conductor is not running')
+
+    def test_while_the_kit_is_paused_nothing_is_handed_over(self):
+        for name, handed, claims in (('before', [], []), ('after', ['DEV-8'], [('DEV-8', 'delivered')])):
+            setattr(self.cao, name, TimeoutError())   # a claim whose answer was lost is there when the pause begins
+            self.look()
+            setattr(self.cao, name, None)
+            self.pause(True)
+            self.look()
+            self.look()
+            self.assertEqual((self.handed(), self.claims()), (handed, claims))
+            self.pause(False)
+            self.look()
+            self.assertEqual((self.handed(), self.claims()), (['DEV-8'], [('DEV-8', 'delivered')]))
+            self.cao.messages.clear()
+            Claims(self.cfg).drop('DEV-8')
+        with open(self.store.path('log.md')) as fh:
+            self.assertEqual(fh.read().count('the kit is paused'), 2)
+        self.server.tasks[0]['assignee_ids'].append(DANA)
+        for paused in (False, True, False):
+            self.pause(paused)
+            self.look()
+        self.told('Dana Kim')                           # a pause does not make it new
 
     # What the user is told ------------------------------------------------------------
     def test_a_story_that_is_not_opened_in_time(self):
