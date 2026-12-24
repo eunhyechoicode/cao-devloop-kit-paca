@@ -189,7 +189,7 @@ class ArmedStoryTest(unittest.TestCase):
         self.write('K-1', turned_off=off)
         [(line, title, body)] = self.look()
         self.assertEqual(line, '- GATE turned_off: K-1 pr#7 HOLD board:TAKEN_OVER:K-1')
-        self.assertEqual(title, '[devloop] K-1: auto-merge is off')
+        self.assertEqual(title, '[devloop] K-1: auto-merge is not on any more')
         for word in ('#7', 'K-1', '`HOLD board:TAKEN_OVER:K-1`'):
             self.assertIn(word, body)
         self.assertEqual((self.look(), self.look(60), self.asked), ([], [], []))

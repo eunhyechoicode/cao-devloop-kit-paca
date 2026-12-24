@@ -104,9 +104,9 @@ def armed_stories(cfg, store, alerts, counters, now, renotify, dry_run=False):
         if keys[-1] not in alerts:
             why = off['why'] + (f' ({closed_as(data)})' if data['state'] in CLOSED else '')
             new.append((keys[-1], f"- GATE turned_off: {story} pr#{data['pr']} {why}",
-                        f'[devloop] {story}: auto-merge is off',
+                        f'[devloop] {story}: auto-merge is not on any more',
                         f"Auto-merge was on for pull request #{data['pr']} ({story}). The gate looked again and "
-                        f'decided `{why}`, so it is off now. The conductor decides what follows.'))
+                        f'decided `{why}`, so it is not on any more. The conductor decides what follows.'))
     return keys, new
 
 
