@@ -23,7 +23,8 @@ class GitHub:
         if self.down:
             raise self.down
         if path.startswith('git/matching-refs/heads/'):
-            return [{'ref': f'refs/heads/{b}'} for b in self.branches if b.startswith(path[len('git/matching-refs/heads/'):])]
+            return self.branches and [{'ref': f'refs/heads/{b}'} for b in self.branches
+                                      if b.startswith(path[len('git/matching-refs/heads/'):])]
         rows = [{'number': n, 'head': {'ref': ref}} for n, ref in self.pulls]
         return rows if paginate else rows[:100]
 
@@ -158,7 +159,9 @@ class ChooseTest(PacaCase):
     def test_what_cannot_be_read_chooses_nothing(self):
         for self.gh.down in (GitHubError(503, 'down'), TimeoutError('timed out')):
             self.nothing('GitHub cannot be read: ')
-        self.gh.down = None
+        self.gh.down, self.gh.branches = None, None   # an answer without a body
+        self.nothing('GitHub cannot be read: ValueError: no list of branches')
+        self.gh.branches = []
         self.server.instead = (503, b'down')
         self.nothing('paca 503: down')
         self.server.instead = None

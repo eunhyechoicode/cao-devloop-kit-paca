@@ -94,6 +94,8 @@ def circle(waits_for, start):
 def existing_work(gh, key):
     """A branch or a pull request, of any state, that this Story already has on GitHub, or None."""
     refs = gh.get(f'git/matching-refs/heads/story/{key}-')
+    if not isinstance(refs, list):   # an answer without a body is None, and not the empty list of GitHub
+        raise ValueError('no list of branches')
     if refs:
         return 'the branch ' + refs[0]['ref'].split('refs/heads/', 1)[-1]
     for pr in gh.get('pulls?state=all&per_page=100', paginate=True):
