@@ -1197,6 +1197,12 @@ class AskTest(StoryCase):
         right()
         self.server.meanwhile = lambda: self.give(S, DANA)                 # just before the comment
         self.assertIn(f'TAKEN_OVER {S}', self.give_up(code=12))
+        self.setUp()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+        with mock.patch.object(story_cli, 'end', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.give_up()                                                 # all is written, and there it ended
+        back()
+        self.assertIn(f'BOARD_REFUSED {S}', self.give_up(code=11))
 
     def test_giving_up_with_the_board_off_writes_nothing(self):
         self.cfg['jira']['enabled'] = False
