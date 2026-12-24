@@ -39,11 +39,9 @@ class StoryCase(PacaCase):
         board, self.cfg = self.board('APPAI', 456), load(ROOT)
         with open(os.path.join(ROOT, 'workplace.json')) as fh:
             base = json.load(fh)
-        self.cfg.update({k: base[k] for k in ('jira', 'paca', 'jira_dispatch', 'merge_policy', 'limits', 'doc_tasks')})
+        self.cfg.update({k: base[k] for k in ('paca', 'merge_policy', 'limits', 'doc_tasks')})
         self.cfg['paca'].update(board)
         self.cfg['repo'], self.cfg['owner_login'] = 'owner/repo', 'owner'
-        self.cfg['jira']['fields'] = {'delegation_id': 'customfield_10001', 'blocked_reason': 'customfield_10002',
-                                      'resume_status': 'customfield_10003', 'result_summary': 'customfield_10004'}
         self.cfg['state_dir'] = os.path.join(self.tmp.name, 'state')
         self.merged = False
 
@@ -164,7 +162,7 @@ class AdmissionTest(StoryCase):
                 (('Story', 'Todo', [CONDUCTOR, uid(77)]), f'it is assigned to a person: {uid(77)} (no member'),
                 (('Story', 'Todo', [DEVELOPER]), 'it is not assigned to the conductor'),
                 (('Story', 'Todo', []), 'it is not assigned to the conductor')):
-            for self.cfg['jira']['enabled'] in (True, False):   # the rule does not depend on the switch
+            for self.cfg['paca']['enabled'] in (True, False):   # the rule does not depend on the switch
                 with self.subTest(story):
                     self.server.tasks = [task(456, *story)]
                     Claims(self.cfg).put(S, uid(556), 'delivered')   # handed over: the place is free again
@@ -600,10 +598,10 @@ class StatusTest(StoryCase):
         self.move('APPAI-470', 'Done')                                      # a person's: it brings no commit
         self.st('sync')
         self.assertEqual(self.status(), 'Review')
-        self.cfg['jira']['enabled'] = False                                 # without the board the command says it
+        self.cfg['paca']['enabled'] = False                                 # without the board the command says it
         self.st('task', '--task', 'APPAI-470', '--status', 'done')
         self.assertEqual(self.record()['board_status'], 'review')
-        self.cfg['jira']['enabled'] = True
+        self.cfg['paca']['enabled'] = True
         self.do_task('APPAI-471', 30)
         self.assertEqual(self.status(), 'In Progress')                      # until its own verify
 
@@ -1269,7 +1267,7 @@ class AskTest(StoryCase):
         self.assertIn(f'BOARD_REFUSED {S}', self.give_up(code=11))
 
     def test_giving_up_with_the_board_off_writes_nothing(self):
-        self.cfg['jira']['enabled'] = False
+        self.cfg['paca']['enabled'] = False
         self.assertIn(f'CLOSED {S} abandoned', self.give_up())
         self.assertEqual((self.written(), self.next()), ([], 'CLOSED abandoned'))
         self.server.instead = (503, b'down')
@@ -1376,7 +1374,7 @@ class AskTest(StoryCase):
             self.assertEqual(self.written(), [])
         self.ask()                                                    # it was never posted: this one takes its place
         self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
-        self.cfg['jira']['enabled'] = False
+        self.cfg['paca']['enabled'] = False
         self.assertIn('REFUSED --ask needs the board', self.ask(code=1))
 
 
@@ -1484,9 +1482,10 @@ class WriteTest(StoryCase):
         self.assertEqual(self.written(), [])
 
     def test_with_the_board_off_nothing_is_written(self):
-        self.cfg['jira']['enabled'] = False
+        self.cfg['paca']['enabled'] = False
         self.open()
         self.st('add-task', '--task', 'APPAI-457', '--summary', 'a')
+        self.assertIn('SYNC_SKIPPED', self.st('sync'))
         self.st('planned')
         self.do_task('APPAI-457', 10)
         self.st('pr', '--number', '7', '--head', sha(20))

@@ -6,19 +6,18 @@ the Story's pull request opens, from the conductor's Story record and the review
   story_doc.py check --story KEY --into DIR          exit 0 when every "What changed" is written,
                                                      every page exists and nothing leaks
 
-Settings (workplace.json `doc_tasks`): `enabled`, `dir` (default `doc-tasks`), `link_jira`
-(default true; false writes Jira keys without links, e.g. for a public repository).
+Settings (workplace.json `doc_tasks`): `enabled`, `dir` (default `doc-tasks`).
 
 Layout, inside the repository at DIR:
 
   doc-tasks/
     README.md                           the index: one row per Story
     KAN-35-refund-and-points-summary/   <STORY>-<slug>, the Story branch without `story/`
-      README.md                         the Story: Jira, pull request, why, acceptance criteria,
+      README.md                         the Story: pull request, why, acceptance criteria,
                                         work items, everything the reviews found
       KAN-36.md                         one page per Task or Bug: what changed, review history,
       KAN-37.md                         and every review report in full (a person's task
-                                        gets a short page that points to Jira)
+                                        gets a short page that points to the board)
 
 Writing again is safe and expected: a Bug found while the pull request is open changes the
 record, and the gate holds until the pages cover every work item.
@@ -136,16 +135,6 @@ def demote(text, by=2):
 
 # ---------------------------------------------------------------- links
 
-def jira_link(cfg, key):
-    jira = cfg.get('jira') or {}
-    site = (jira.get('site') or '').strip().rstrip('/')
-    if not jira.get('enabled') or not site or (cfg.get('doc_tasks') or {}).get('link_jira') is False:
-        return key
-    if not site.startswith('http'):
-        site = 'https://' + site
-    return f'[{key}]({site}/browse/{key})'
-
-
 def gh_url(cfg, path):
     return f"https://github.com/{cfg['repo']}/{path}"
 
@@ -184,14 +173,14 @@ def is_human(task):
     return task.get('owner') == 'human'
 
 
-def human_task_page(cfg, story, task):
+def human_task_page(story, task):
     key = task['key']
     when = 'after the merge' if task.get('after_merge') else 'before the merge'
     lines = [
         f"<!-- devloop-doc story={story['story']} task={key} -->",
         f"# {key} · {task.get('summary', '')}",
         '',
-        f"Story: [{story['story']}](README.md) · Jira: {jira_link(cfg, key)}",
+        f"Story: [{story['story']}](README.md)",
         '',
         '| Item | Value |',
         '|---|---|',
@@ -199,8 +188,7 @@ def human_task_page(cfg, story, task):
         f'| When | {when} |',
         f"| Status when this page was written | {task.get('status')} |",
         '',
-        'A person does this task in Jira; the AI team does not. Its outcome is recorded on the '
-        'Jira issue.',
+        'A person does this task; the AI team does not. Its outcome is recorded on the board.',
     ]
     return '\n'.join(lines).rstrip() + '\n'
 
@@ -218,7 +206,7 @@ def owner_cell(task):
 def task_page(cfg, story, task, kept):
     key = task['key']
     if is_human(task):
-        return human_task_page(cfg, story, task)
+        return human_task_page(story, task)
     rounds = task_rounds(story, key)
     head, base = task.get('head') or '', task.get('base') or ''
     commits = (f"[`{base[:7]}...{head[:7]}`]({gh_url(cfg, f'compare/{base}...{head}')})"
@@ -232,7 +220,7 @@ def task_page(cfg, story, task, kept):
         f"<!-- devloop-doc story={story['story']} task={key} -->",
         f"# {key} · {task.get('summary', '')}",
         '',
-        f"Story: [{story['story']}](README.md) · Jira: {jira_link(cfg, key)}",
+        f"Story: [{story['story']}](README.md)",
         '',
         '| Item | Value |',
         '|---|---|',
@@ -320,7 +308,6 @@ def story_page(cfg, story, pr_number):
         '',
         '| Item | Value |',
         '|---|---|',
-        f"| Jira | {jira_link(cfg, story['story'])} |",
         f'| Pull request | {pr_link(cfg, pr_number)} |',
         f"| Branch | `{story.get('branch', '')}` |",
         f"| Base commit | {commit_link(cfg, story.get('base_sha'))} |",
@@ -330,13 +317,13 @@ def story_page(cfg, story, pr_number):
         '',
         '## Why',
         '',
-        sentence(story.get('why')) or '_See the Jira Story._',
+        sentence(story.get('why')) or '_See the Story on the board._',
         '',
         '## Acceptance criteria',
         '',
     ]
     criteria = story.get('criteria') or []
-    lines += [f'- {c}' for c in criteria] if criteria else ['_See the Jira Story._']
+    lines += [f'- {c}' for c in criteria] if criteria else ['_See the Story on the board._']
     lines += ['', '## Work items', '',
               '| Key | Type | Summary | Done by | Last commit | Fix rounds | Review | Filter |',
               '|---|---|---|---|---|---|---|---|']
@@ -363,10 +350,10 @@ def story_page(cfg, story, pr_number):
         for res in results:
             name = 'Build and test' if res.get('stage') == 'verify' else 'Acceptance review'
             lines.append(f"| {name} | {commit_link(cfg, res.get('head'))} | {res.get('verdict')} |")
-        lines += ['', 'Anything after these results, and the merge, is on the pull request and in Jira.']
+        lines += ['', 'Anything after these results, and the merge, is on the pull request and on the board.']
     else:
         lines.append('The build and test, the acceptance review and the merge happen on the pull request '
-                     'after this page is written; their results are on the pull request and in Jira.')
+                     'after this page is written; their results are on the pull request and on the board.')
     return '\n'.join(lines).rstrip() + '\n'
 
 
@@ -392,7 +379,7 @@ def index_page(cfg, root):
     lines = [
         '# Task records',
         '',
-        'One folder per Jira Story, added by the Story\'s own pull request. Each folder has the Story',
+        'One folder per Story, added by the Story\'s own pull request. Each folder has the Story',
         'page (`README.md`) and one page per Task or Bug: what changed, every review round with its full',
         'report, and what the reviews found.',
         '',

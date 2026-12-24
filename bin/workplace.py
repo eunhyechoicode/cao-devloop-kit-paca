@@ -67,8 +67,7 @@ def load(kit=None):
             cfg = _merge(cfg, json.load(fh))
     cfg.pop('_about', None)
     cfg['kit'] = kit
-    for path in ('github_app.private_key_path', 'cao.token_env_file', 'jira.headers_helper',
-                 'jira.rest.headers_helper'):
+    for path in ('github_app.private_key_path', 'cao.token_env_file'):
         parent, _, leaf = path.rpartition('.')
         node = dotted(cfg, parent)
         if isinstance(node, dict) and node.get(leaf):
@@ -109,16 +108,6 @@ def cao_token(cfg):
     return ''
 
 
-def jira_mcp_block(cfg, indent='  '):
-    jira = cfg.get('jira', {})
-    if not jira.get('enabled'):
-        return ''
-    lines = [f'{indent}atlassian:', f'{indent}  type: http', f"{indent}  url: {jira['mcp_url']}"]
-    if jira.get('headers_helper'):
-        lines.append(f"{indent}  headersHelper: {jira['headers_helper']}")
-    return '\n'.join(lines)
-
-
 # Reasoning effort per provider. Claude Code passes it as `--effort` (from the profile's
 # claudeConfig.effort); Codex as `-c model_reasoning_effort=` (from codexConfig). No `effort` in a
 # role: the model's own default. Codex checks a level against the model itself.
@@ -156,7 +145,6 @@ def team_table(cfg):
 
 def tokens_for(cfg, role):
     spec = cfg['team'][role]
-    jira = cfg.get('jira', {})
     return {
         'KIT': cfg['kit'],
         'REPO': cfg['repo'],
@@ -170,10 +158,8 @@ def tokens_for(cfg, role):
         'EFFORT_BLOCK': effort_block(spec),
         'WORKDIR': spec['workdir'],
         'CAO_TOKEN_ENV': dotted(cfg, 'cao.token_env') or 'CAO_AUTH_LOCAL_TOKEN',
-        'JIRA_PROJECT': jira.get('project', ''),
-        'JIRA_SITE': jira.get('site', ''),
-        'JIRA_MCP_BLOCK': jira_mcp_block(cfg),
-        'JIRA_TOOL': '  - "@atlassian"' if jira.get('enabled') else '',
+        # The conductor's template still has these of the old board; nothing fills them any more.
+        **dict.fromkeys(('JIRA_PROJECT', 'JIRA_SITE', 'JIRA_MCP_BLOCK', 'JIRA_TOOL'), ''),
         'LANE': lane_of(role),
         'EFFORT': spec.get('effort') or 'model default',
         'TEAM_TABLE': team_table(cfg),
@@ -209,14 +195,11 @@ RENAMED = {
     'clones.codex_reviewer': 'clones.reviewer',
     'checks.task_review_1': 'checks.task_filter (one review, then the filter)',
     'checks.task_review_2': 'checks.task_review',
-    'jira.require_ai_ready': 'jira.require_ready',
-    'jira.statuses.ai_ready': 'jira.statuses.ready',
-    'jira.statuses.ai_in_progress': 'jira.statuses.in_progress',
-    'jira.statuses.ai_review': 'jira.statuses.review',
-    'jira.statuses.needs_human': 'jira.statuses.blocked',
+    'jira': 'paca, which has the settings of the board and its switch (paca.enabled); delete this block, it is no '
+            'longer used',
+    'jira_dispatch': 'paca and paca_receiver, which have the settings of the board and of its receiver; delete this '
+                     'block, it is no longer used',
 }
-STATUS_KEYS = ('todo', 'ready', 'in_progress', 'testing', 'review', 'blocked', 'done')
-FIELD_KEYS = ('delegation_id', 'blocked_reason', 'resume_status', 'result_summary')
 
 
 # A task runs in one lane. Each lane has its own developer, reviewer and filter; the hard lane's
@@ -347,18 +330,13 @@ def receiver_problems(cfg):
     return errors, [f"paca_receiver is unfinished, empty: {', '.join(empty)}"] if empty else []
 
 
-def jira_on(cfg):
-    return bool((cfg.get('jira') or {}).get('enabled'))
-
-
-def rest_ready(cfg):
-    """True when the kit's scripts can read Jira themselves (see docs/jira.md, "The read token")."""
-    return jira_on(cfg) and bool(dotted(cfg, 'jira.rest.headers_helper'))
+def board_on(cfg):
+    return bool(dotted(cfg, 'paca.enabled'))
 
 
 def problems(cfg):
     """(errors, warnings): settings that would make the loop do the wrong thing, and settings
-    that are merely unfinished. Pure; nothing is read from Jira or GitHub."""
+    that are merely unfinished. Pure; nothing is read from Paca or GitHub."""
     errors, warnings = [], []
     policy = cfg.get('merge_policy') or {}
     approvers = policy.get('approvers') or []
@@ -388,38 +366,6 @@ def problems(cfg):
         warnings.append('clones.conductor is empty: the conductor reads the code there before it writes '
                         "a task's approach")
 
-    if jira_on(cfg):
-        jira = cfg['jira']
-        statuses = jira.get('statuses') or {}
-        for key in STATUS_KEYS:
-            if not statuses.get(key):
-                errors.append(f'jira.statuses.{key} is missing')
-        names = [str(statuses[k]).strip().lower() for k in STATUS_KEYS if statuses.get(k)]
-        for name in sorted({n for n in names if names.count(n) > 1}):
-            errors.append(f'jira.statuses: two statuses share the name {name!r}')
-        types = [str(jira.get(k) or '').strip() for k in ('story_type', 'task_type', 'bug_type')]
-        if not all(types) or len({t.lower() for t in types}) < 3:
-            errors.append('jira.story_type, task_type and bug_type must be three different work types')
-        if any(t.lower().replace('-', '') == 'subtask' for t in types):
-            errors.append('jira.task_type: sub-tasks are not used; tasks are standard Task and Bug '
-                          'items linked to the Story')
-        if not jira.get('link_type'):
-            errors.append('jira.link_type is missing')
-        if not re.fullmatch(r'[A-Z][A-Z0-9_]+', str(jira.get('project') or '')):
-            errors.append(f"jira.project: {jira.get('project')!r} is not a project key")
-        fields = jira.get('fields') or {}
-        for key in FIELD_KEYS:
-            value = fields.get(key)
-            if value and not re.fullmatch(r'customfield_\d+', value):
-                errors.append(f'jira.fields.{key}: {value!r} is not a field id (customfield_NNNNN)')
-            elif not value and key == 'delegation_id' and jira.get('require_delegation'):
-                errors.append('jira.fields.delegation_id is missing, and jira.require_delegation is true')
-            elif not value and key != 'delegation_id':
-                warnings.append(f'jira.fields.{key} is empty: the conductor has to look the field up by name')
-        if not rest_ready(cfg):
-            warnings.append('jira.rest.headers_helper is empty: the conductor hands the linked work '
-                            'items to story.py sync from a file')
-
     for found in (paca_problems(cfg), receiver_problems(cfg)):
         errors += found[0]
         warnings += found[1]
@@ -429,16 +375,6 @@ def problems(cfg):
         warnings.append('CLAUDE_CODE_EFFORT_LEVEL is set here: in an agent it wins over the effort '
                         'in team.<role>.effort')
 
-    dispatch = cfg.get('jira_dispatch') or {}
-    if dispatch.get('max_active_stories', 1) != 1:
-        errors.append('jira_dispatch.max_active_stories: one team runs one Story at a time')
-    if dispatch.get('enabled'):
-        if not rest_ready(cfg):
-            errors.append('jira_dispatch.enabled needs jira.enabled and jira.rest.headers_helper')
-        if not (cfg.get('jira') or {}).get('require_ready', True):
-            errors.append('jira_dispatch.enabled needs jira.require_ready true')
-        if int(dispatch.get('interval_seconds') or 0) < 10:
-            errors.append('jira_dispatch.interval_seconds: at least 10')
     return errors, warnings
 
 

@@ -5,8 +5,8 @@ the kit itself before it is published.
   leak_check.py FILE [FILE ...]     prints CLEAN, or one `HIT <kind> <file> line=<n>` per hit
                                     (never the matched text) and exits 1
 
-Kinds: local home paths, private and carrier-grade NAT IPv4 addresses, GitHub and Atlassian
-tokens, private keys, JWTs, and e-mail addresses other than GitHub noreply ones.
+Kinds: local home paths, private and carrier-grade NAT IPv4 addresses, GitHub tokens,
+Paca API keys, private keys, JWTs, and e-mail addresses other than GitHub noreply ones.
 """
 import re
 import sys
@@ -17,7 +17,7 @@ PATTERNS = [
         r'\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))'
         r'\.\d{1,3}\.\d{1,3}\b')),
     ('github_token', re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})')),
-    ('atlassian_token', re.compile(r'\bATATT[A-Za-z0-9_\-=]{20,}')),
+    ('paca_key', re.compile(r'paca_[0-9a-f]{20,}')),   # Paca makes `paca_` and 64 of these characters
     ('private_key', re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----')),
     ('jwt', re.compile(r'\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.')),
     ('email', re.compile(r'\b[A-Za-z0-9._%+-]+@(?!users\.noreply\.github\.com\b|example\.(?:com|org)\b|anthropic\.com\b)'

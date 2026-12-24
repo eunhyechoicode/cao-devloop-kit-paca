@@ -33,7 +33,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'bin'))
 sys.path.insert(0, HERE)
-from workplace import jira_on, load  # noqa: E402
+from workplace import board_on, load  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp, GitHubError  # noqa: E402
 from alerts import Store, notify_user, read_team, utcnow  # noqa: E402
@@ -135,14 +135,14 @@ def required_checks(cfg, gh):
 
 
 def open_story_note(cfg):
-    """What to do in Jira when the conductor cannot: it is the only one that changes it."""
+    """What to do on the board when the conductor cannot: it is the only one that changes it."""
     keys = [k for k, d in open_stories(cfg).items() if not d.get('blocked')]
     if not keys:
         return ''
     note = f" {', '.join(keys)} is open."
-    if jira_on(cfg):
-        note += (f" If it cannot go on, set it to {cfg['jira']['statuses']['blocked']} in Jira with Blocked Reason "
-                 'AGENT_FAILURE (docs/jira.md, "When the conductor cannot").')
+    if board_on(cfg):
+        note += (f" If it cannot go on, set it to {cfg['paca']['statuses']['refinement']} in Paca, with a comment that "
+                 'says AGENT_FAILURE and which status it had. Set that status again before the conductor goes on.')
     return note
 
 

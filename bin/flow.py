@@ -18,9 +18,7 @@ result belongs to.
 """
 from datetime import datetime
 
-from workplace import JOBS, LANES, jira_on, lane_role  # noqa: F401 (LANES: for story.py)
-
-board_on = jira_on      # the switch of the board, for merge_gate.py
+from workplace import JOBS, LANES, board_on, lane_role  # noqa: F401 (LANES: for story.py)
 
 TASK_STATUSES = ('todo', 'implementing', 'review', 'filter', 'fixing', 'done')
 REVIEW_STAGES = ('review', 'filter')
@@ -162,7 +160,7 @@ def _next(cfg, data):
                            + (f" not_asked={failed}" if failed else ''))
     if data.get('state') in CLOSED:
         return 'CLOSED', closed_as(data)
-    board = jira_on(cfg)
+    board = board_on(cfg)
     if data.get('merged'):
         if board and (data.get('links') or {}).get('ok') is False:
             return 'SYNC_FIRST', 'settle what the last sync found, then run story.py sync'

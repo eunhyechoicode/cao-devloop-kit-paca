@@ -15,7 +15,6 @@ B, H1, H2, H3 = '0' * 40, '1' * 40, '2' * 40, '3' * 40
 def cfg_for(state_dir):
     return {
         'state_dir': state_dir, 'repo': 'owner/repo',
-        'jira': {'enabled': True, 'site': 'example.atlassian.net'},
         'doc_tasks': {'enabled': True, 'dir': 'doc-tasks'},
         'team': {'conductor': {'label': 'Conductor M'}, 'developer': {'label': 'Dev M', 'effort': 'medium'},
                  'developer_hard': {'label': 'Dev M', 'effort': 'xhigh'},
@@ -98,7 +97,6 @@ class StoryDocTest(unittest.TestCase):
         page = self.read(self.folder(), 'README.md')
         self.assertIn('# K-1 · Points summary', page)
         self.assertIn('[#4](https://github.com/owner/repo/pull/4)', page)
-        self.assertIn('[K-1](https://example.atlassian.net/browse/K-1)', page)
         self.assertIn('- summary() returns the totals', page)
         self.assertEqual(page.count('Unchecked addition rounds totals.'), 1)   # the filter's list, not the review's too
         self.assertIn('| Filter on `1111111` | blocker | src/a.js:3 — Unchecked addition rounds totals. | '
@@ -107,6 +105,7 @@ class StoryDocTest(unittest.TestCase):
         self.assertNotIn('Check each total', page)  # the suggested fix stays on the task page
         self.assertIn('| [K-2](K-2.md) | Task | add summary() | AI, hard lane | [`2222222`]', page)
         task = self.read(self.folder(), 'K-2.md')
+        self.assertIn('# K-2 · add summary()\n\nStory: [K-1](README.md)\n', task)
         self.assertIn('| Lane | hard |', task)
         self.assertIn('| Developer | Dev M xhigh |', task)
         self.assertIn('| Review | Rev M high |', task)
@@ -171,10 +170,6 @@ class StoryDocTest(unittest.TestCase):
         self.assertEqual(story_doc.findings(text), [('nit', 'a.js:1 — long line')])
         self.assertEqual(story_doc.findings('- [major] no heading at all'), [('major', 'no heading at all')])
 
-    def test_jira_links_can_be_turned_off(self):
-        cfg = dict(self.cfg, doc_tasks={'enabled': True, 'link_jira': False})
-        self.assertEqual(story_doc.jira_link(cfg, 'K-1'), 'K-1')
-
     def test_a_persons_task_gets_a_short_page_and_needs_no_what_changed(self):
         st = story()
         st['tasks'].append({'key': 'K-4', 'summary': 'confirm on a phone', 'status': 'todo',
@@ -183,6 +178,7 @@ class StoryDocTest(unittest.TestCase):
         page = self.read(self.folder(), 'K-4.md')
         self.assertIn('| Done by | a person |', page)
         self.assertIn('| When | after the merge |', page)
+        self.assertIn('Its outcome is recorded on the board.', page)
         self.assertNotIn(story_doc.START, page)
         self.assertIn('| [K-4](K-4.md) | Task | confirm on a phone | person, after merge |', self.read(self.folder(), 'README.md'))
         code, out = quiet(story_doc.do_check, self.cfg, st, self.repo)
