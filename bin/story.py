@@ -13,18 +13,17 @@ Start
 Work items
   story.py add-task     --story KEY --task KEY --summary TEXT [--type Task|Bug] [--source agent|manual]
                         [--owner ai|human] [--after-merge] [--lane normal|hard]
-                        (record it right after creating it in Jira, before linking it. Adding a key twice
+                        (record it right after creating it as a subtask of the Story. Adding a key twice
                          changes nothing. --after-merge: a person's task that can only happen after the merge.
                          --lane: which developer, reviewer and filter do an AI task)
-  story.py sync         --story KEY [--links FILE]
-                        (compare with the Task and Bug items linked to the Story in Jira: takes over what a
-                         person added, lists what is wrong, and repeats a status change that did not reach
-                         Jira. --links: the same list as JSON, when jira.rest is not set:
-                         [{"key","type","status","labels":[...],"summary"}], the Story itself included)
-  story.py planned      --story KEY     (every task of the Story is recorded and linked; `next` says PLAN until then)
+  story.py sync         --story KEY
+                        (compare with the Task and Bug subtasks of the Story in Paca: takes over what a person
+                         added or changed, lists what is wrong, and repeats a status change that did not reach
+                         the board. One with a person among its assignees is that person's, every other the team's)
+  story.py planned      --story KEY     (every task of the Story is recorded and a subtask; `next` says PLAN until then)
   story.py drop-task    --story KEY --task KEY --note TEXT
-                        (a person decided against it, or deleted it in Jira: it leaves the record. A done one
-                         stays, because its reviews cover its commits, and no longer has to be linked)
+                        (a person decided against it, or deleted it in Paca: it leaves the record. A done one
+                         stays, because its reviews cover its commits, and no longer has to be a subtask)
   story.py next         --story KEY     (the one thing to do next, also after a restart)
   story.py task         --story KEY --task KEY --status implementing|review|filter|fixing|done
                         [--head SHA] [--base SHA] [--lane normal|hard]
@@ -52,10 +51,10 @@ Stop and go on
 Finish
   story.py merged       --story KEY     (GitHub merged it; stops with AFTER_MERGE while a person's task is open)
   story.py result       --story KEY [--tests TEXT]      (writes the Result Summary)
-  story.py reported     --story KEY --step field|comment   (it is saved in Jira / on the pull request)
+  story.py reported     --story KEY --step field|comment   (it is saved on the board / on the pull request)
   story.py close        --story KEY --result merged|abandoned
                         (merged: refused with HUMAN_OPEN, exit 5, while a person's task is open, and with
-                         REPORT_PENDING, exit 9, until the result is saved and the Jira Story is Done.
+                         REPORT_PENDING, exit 9, until the result is saved and the Story is Done in Paca.
                          abandoned: only a stopped Story; its status stays as it is)
 
 Look
@@ -80,13 +79,12 @@ from contextlib import contextmanager
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
-from workplace import jira_on, load, paca_problems, require_valid, rest_ready  # noqa: E402
+from workplace import jira_on, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   STORY_MOVES, TASK_MOVES, TASK_STATUSES, TASK_TO_JIRA, acting, armed_on_head, compare_links,
                   compare_story, hops, is_human, next_step, open_before_merge, open_human, result_text,
                   status_key, timing, verify_rows, work_snapshot)
 from dispatch_store import Claims, Refused  # noqa: E402
-from jira_client import Jira, JiraError  # noqa: E402
 from paca_api import Paca, PacaError, check_roles  # noqa: E402
 
 
@@ -266,17 +264,24 @@ def jira_lines(cfg, before, after):
     return lines
 
 
+@contextmanager
+def reading(key):
+    """Around every read of the board: when it fails, the command ends before anything is recorded."""
+    try:
+        yield
+    except PacaError as exc:
+        sys.exit(f'PACA_UNREADABLE {key}: {exc}\nhint: nothing was recorded; try again')
+
+
 # ---------------------------------------------------------------- taking a Story
 
 def admitted(cfg, args):
     """The Story's id in Paca, after checking that it may start. Exits when it may not."""
     conf = cfg['paca']
-    try:
+    with reading(args.story):
         paca = Paca(cfg)
         members, story = paca.members(), paca.task(args.story)
         blockers = paca.blockers(story['id'])
-    except PacaError as exc:
-        sys.exit(f'PACA_UNREADABLE {args.story}: {exc}\nhint: nothing was recorded; try again')
     try:
         check_roles(conf['members'], members)
     except PacaError as exc:
@@ -331,27 +336,15 @@ def do_open(cfg, args):
     return data
 
 
-# ---------------------------------------------------------------- linked work items
+# ---------------------------------------------------------------- the Story's subtasks
 
-def read_links(args, jira, key):
-    """(linked work items, the Story's own status or None)"""
-    if jira:
-        try:
-            return jira.linked_work(key), jira.story(key)['status']
-        except JiraError as exc:
-            sys.exit(f'JIRA_UNREADABLE {key}: {exc}')
-    if not args.links:
-        sys.exit('REFUSED pass --links FILE (jira.rest is not set, so this script cannot read Jira)')
-    with open(args.links) as fh:
-        try:
-            rows = json.load(fh)
-        except ValueError as exc:
-            sys.exit(f'REFUSED {args.links} is not JSON: {exc}')
-    for row in rows if isinstance(rows, list) else [None]:
-        if not isinstance(row, dict) or not all(row.get(k) for k in ('key', 'type', 'status')) \
-                or not isinstance(row.get('labels'), list):
-            sys.exit('REFUSED --links needs a JSON list of {"key","type","status","labels":[...],"summary"}')
-    return rows, next((r['status'] for r in rows if r['key'] == key), None)
+def read_links(cfg, key):
+    """(the Story's direct subtasks, each with the kinds of its assignees; the Story's own status)"""
+    with reading(key):
+        paca = Paca(cfg)
+        story, kinds = paca.task(key), {m['id']: m['kind'] for m in paca.members()}
+        return [dict(x, assignees={a: kinds.get(a) for a in x['assignees']})
+                for x in paca.subtasks(story['id'])], story['status']
 
 
 def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=False, status='todo', lane=None):
@@ -362,19 +355,18 @@ def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=
 
 def do_sync(cfg, data, linked, shown):
     found = compare_links(cfg, data, linked)
-    problem, path = compare_story(cfg, data, shown) if shown else (None, [])
+    problem, path = compare_story(cfg, data, shown)
     if problem:
         found['problems'].append(problem)
     for item in found['new']:
         data['tasks'].append(new_task(item['key'], item['summary'], item['type'], 'manual', item['owner'],
-                                      item['after_merge'], item['status']))
-        print(f"NEW {item['key']} {item['type']} owner={item['owner']}"
-              f"{' after-merge' if item['after_merge'] else ''} summary={item['summary']}")
+                                      status=item['status']))
+        print(f"NEW {item['key']} {item['type']} owner={item['owner']} summary={item['summary']}")
     for key, change in found['changed'].items():
         find_task(data, key).update(change)
         print(f"CHANGED {key} " + ' '.join(f'{k}={v}' for k, v in change.items()))
     for key in found['late']:
-        print(f'LATE {key} was linked after auto-merge was armed: it needs a follow-up Story')
+        print(f'LATE {key} was added after auto-merge was armed: it needs a follow-up Story')
     for line in found['problems']:
         print(line)
     for key, status in found['behind'].items():
@@ -412,7 +404,7 @@ def parser():
     a.add_argument('--owner', choices=['ai', 'human'], default='ai')
     a.add_argument('--after-merge', action='store_true')
     a.add_argument('--lane', choices=LANES)
-    cmd('sync').add_argument('--links')
+    cmd('sync')
     cmd('planned')
     cmd('drop-task', '--task', '--note')
     t = cmd('task', '--task')
@@ -480,7 +472,7 @@ def github_pull(cfg, number):
     return GitHubApp(cfg).get(f'pulls/{number}')
 
 
-def apply(cfg, args, data, jira, pull):
+def apply(cfg, args, data, pull):
     """Change the record for one command. Returns (line to print, exit code)."""
     cmd = args.cmd
     if cmd == 'add-task':
@@ -497,12 +489,12 @@ def apply(cfg, args, data, jira, pull):
                                       lane=args.lane))
         data['sync_due'] = True
         log(data, 'add-task', task=args.task, type=args.type, source=args.source, owner=args.owner, lane=args.lane)
-        return f'ADDED {args.task} (link it to {args.story} now)' if jira_on(cfg) else f'ADDED {args.task}', 0
+        return f'ADDED {args.task} (a subtask of {args.story})' if jira_on(cfg) else f'ADDED {args.task}', 0
 
     if cmd == 'sync':
         if not jira_on(cfg):
             return 'SYNC_SKIPPED jira is off', 0
-        found = do_sync(cfg, data, *read_links(args, jira, args.story))
+        found = do_sync(cfg, data, *read_links(cfg, args.story))
         if found['problems']:
             return f"SYNC_PROBLEMS {len(found['problems'])}", 10
         return f"SYNCED tasks={len(data['tasks'])} new={len(found['new'])}", 0
@@ -511,7 +503,7 @@ def apply(cfg, args, data, jira, pull):
         if not data['tasks']:
             sys.exit(f'REFUSED {args.story} has no tasks yet')
         if jira_on(cfg) and data.get('sync_due', True):
-            sys.exit('REFUSED run story.py sync first: every task has to be linked')
+            sys.exit('REFUSED run story.py sync first: every task has to be a subtask')
         data['planned'] = True
         log(data, 'planned')
         return f"PLANNED {args.story} tasks={len(data['tasks'])}", 0
@@ -613,7 +605,7 @@ def apply(cfg, args, data, jira, pull):
         if data.get('blocked'):
             sys.exit(f"REFUSED {args.story} is blocked ({data['blocked']['reason']}): run story.py resume first")
         if jira_on(cfg) and data.get('sync_due', True):
-            sys.exit('REFUSED run story.py sync first: someone may have linked more work')
+            sys.exit('REFUSED run story.py sync first: someone may have added more work')
         if (cfg.get('doc_tasks') or {}).get('enabled') and data.get('docs_for') != work_snapshot(data):
             sys.exit('REFUSED the task records are older than the tasks: send REFRESH_DOCS first')
         data.update(pr_head=args.head, verify_sent=args.head)
@@ -693,14 +685,6 @@ def apply(cfg, args, data, jira, pull):
         result = data.get('result')
         if not result:
             sys.exit('REFUSED run story.py result first')
-        field = cfg['jira'].get('fields', {}).get('result_summary') if jira_on(cfg) else None
-        if args.step == 'field' and jira and field:
-            try:
-                value = json.dumps(jira.field(args.story, field))
-            except JiraError as exc:
-                sys.exit(f'JIRA_UNREADABLE {args.story}: {exc}')
-            if f"/pull/{data['pr']}" not in value:
-                sys.exit(f'REFUSED Result Summary of {args.story} in Jira does not hold this result yet')
         result.setdefault('reported', {})[args.step] = now()
         if all(s in result['reported'] for s in REPORT_STEPS):
             data['jira_status'] = 'done'
@@ -724,14 +708,11 @@ def apply(cfg, args, data, jira, pull):
             if not data.get('merged') or missing:
                 print(f"REPORT_PENDING {','.join(missing) or 'merged'}")
                 sys.exit(9)
-            if jira:
-                try:
-                    status = jira.story(args.story)['status']
-                except JiraError as exc:
-                    sys.exit(f'JIRA_UNREADABLE {args.story}: {exc}')
-                if status.lower() != status_name(cfg, 'done').lower():
-                    print(f'REPORT_PENDING {args.story} is {status} in Jira')
-                    sys.exit(9)
+            with reading(args.story):
+                status = Paca(cfg).task(args.story)['status']
+            if status.lower() != status_name(cfg, 'done').lower():
+                print(f'REPORT_PENDING {args.story} is {status} in Jira')
+                sys.exit(9)
         data['state'] = args.result
         data['blocked'] = None
         log(data, 'close', result=args.result)
@@ -787,15 +768,13 @@ def write_result(cfg, data, tests):
     return f'RESULT {path}'
 
 
-def main(argv=None, cfg=None, jira=None, pull=None):
-    """`jira` and `pull` are only passed by the tests; a real run reads Jira and GitHub."""
+def main(argv=None, cfg=None, pull=None):
+    """`cfg` and `pull` are only passed by the tests; a real run reads the settings and GitHub."""
     args = parser().parse_args(argv)
     cfg = cfg or load()
     if args.cmd in ('list', 'show', 'next', 'human', 'stats'):
         look(cfg, args)
         return
-    if jira is None and rest_ready(cfg):
-        jira = Jira(cfg)
     with locked(cfg):
         if args.cmd == 'open':
             before, data = None, do_open(cfg, args)
@@ -805,7 +784,7 @@ def main(argv=None, cfg=None, jira=None, pull=None):
             if data.get('state') in CLOSED and args.cmd != 'ack':
                 sys.exit(f"REFUSED {args.story} is closed ({data['state']}): new work is a new Story")
             before = copy.deepcopy(data)
-            out, code = apply(cfg, args, data, jira, pull or (lambda n: github_pull(cfg, n)))
+            out, code = apply(cfg, args, data, pull or (lambda n: github_pull(cfg, n)))
             set_stage(data)
             if next_step(cfg, data)[0] == 'DISARM':
                 print(f'DISARM run merge_gate.py --story {args.story} --disarm now: auto-merge is still on')
