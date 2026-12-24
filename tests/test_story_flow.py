@@ -25,7 +25,7 @@ def sha(n):
     return f'{n:040x}'
 
 
-class JiraCase(PacaCase):
+class StoryCase(PacaCase):
     """Runs story.py in this process against a fresh state folder."""
 
     def setUp(self):
@@ -136,7 +136,7 @@ class JiraCase(PacaCase):
         self.result('final', 'PASS', sha(head))
 
 
-class AdmissionTest(JiraCase):
+class AdmissionTest(StoryCase):
     def refused(self, *words):
         out = self.open(code=1)
         for word in words:
@@ -156,7 +156,7 @@ class AdmissionTest(JiraCase):
                 (('Story', 'Todo', [CONDUCTOR, uid(77)]), f'it is assigned to a person: {uid(77)} (no member'),
                 (('Story', 'Todo', [DEVELOPER]), 'it is not assigned to the conductor'),
                 (('Story', 'Todo', []), 'it is not assigned to the conductor')):
-            for self.cfg['jira']['enabled'] in (True, False):   # the rule does not depend on Jira
+            for self.cfg['jira']['enabled'] in (True, False):   # the rule does not depend on the switch
                 with self.subTest(story):
                     self.server.tasks = [task(456, *story)]
                     Claims(self.cfg).put(S, uid(556), None, 'delivered')   # handed over: the place is free again
@@ -207,7 +207,7 @@ class AdmissionTest(JiraCase):
         self.open()
 
     def test_open_takes_no_delegation(self):
-        for flag in ('--delegation-id', '--story-id', '--jira-status'):
+        for flag in ('--delegation-id', '--story-id', '--status'):
             self.st('open', '--summary', 's', '--branch', 'b', '--base-sha', sha(1), flag, '1', code=2)
 
     def test_one_story_at_a_time(self):
@@ -224,11 +224,11 @@ class AdmissionTest(JiraCase):
         self.run_cli(*args)
 
     def test_wrong_settings_stop_the_start(self):
-        self.cfg['jira']['statuses']['ai_ready'] = 'AI Ready'
-        self.assertIn('jira.statuses.ai_ready is from an older kit', self.open(code=1))
+        self.cfg['clones']['task_reviewer'] = '/srv/reviewer'
+        self.assertIn('clones.task_reviewer is from an older kit', self.open(code=1))
 
 
-class LinkTest(JiraCase):
+class LinkTest(StoryCase):
     def test_next_asks_for_a_plan_after_the_first_look_at_the_board(self):
         self.open()
         self.assertTrue(self.next().startswith('SYNC_FIRST'))
@@ -398,7 +398,7 @@ class LinkTest(JiraCase):
             self.assertEqual(self.record(), before)
 
 
-class StatusTest(JiraCase):
+class StatusTest(StoryCase):
     def test_the_story_stays_in_progress_while_tasks_are_reviewed(self):
         self.open()
         self.add('APPAI-457')
@@ -531,7 +531,7 @@ class StatusTest(JiraCase):
         self.assertEqual(self.status(), 'Review')
         self.cfg['jira']['enabled'] = False                                 # without the board the command says it
         self.st('task', '--task', 'APPAI-470', '--status', 'done')
-        self.assertEqual(self.record()['jira_status'], 'review')
+        self.assertEqual(self.record()['board_status'], 'review')
         self.cfg['jira']['enabled'] = True
         self.do_task('APPAI-471', 30)
         self.assertEqual(self.status(), 'In Progress')                      # until its own verify
@@ -551,7 +551,7 @@ class StatusTest(JiraCase):
         self.assertIn('STALE', self.result('verify', 'PASS', sha(19), code=1))
 
 
-class StopTest(JiraCase):
+class StopTest(StoryCase):
     def test_each_step_comes_back_to_where_it_stopped(self):
         self.to_pull_request()
         steps = ((lambda: None, 'In Progress', 'in_progress'),
@@ -728,7 +728,7 @@ class StopTest(JiraCase):
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
 
 
-class StatsTest(JiraCase):
+class StatsTest(StoryCase):
     def test_minutes_by_step_and_who_sent_it_back(self):
         self.open()
         self.add('APPAI-457')
@@ -750,7 +750,7 @@ class StatsTest(JiraCase):
         self.assertEqual(out[2], 'TOTAL implementing=4.0 review=3.0 filter=2.0 fixing=2.0')
 
 
-class WriteTest(JiraCase):
+class WriteTest(StoryCase):
     """What story.py writes to the board, and what becomes of a write that fails."""
 
     def started(self):
@@ -782,7 +782,8 @@ class WriteTest(JiraCase):
             step = lambda status, *args: self.st('task', '--task', key, '--status', status, *args)
             review = lambda stage, verdict: self.st('review', '--task', key, '--stage', stage, '--verdict', verdict,
                                                     '--head', sha(2), '--report', 'r')
-            self.assertNotIn('JIRA', step('implementing', '--lane', lane))
+            self.assertEqual(step('implementing', '--lane', lane),
+                             f'TASK {key} status=implementing rounds=0 to=developer{hard}\n')
             self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'developer' + hard)])
             for rounds in range(3):
                 step('review', '--base', sha(1), '--head', sha(2))
@@ -795,12 +796,12 @@ class WriteTest(JiraCase):
                 if rounds < 2:
                     step('fixing')
                     self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'developer' + hard)])
-            self.assertNotIn('JIRA', step('done'))
+            self.assertEqual(step('done'), f'TASK {key} status=done rounds=2\n')
             self.assertEqual(self.written(), [(key, 'Done')])               # it keeps the assignee it has
             self.st('sync')
         self.st('pr', '--number', '7', '--head', sha(20))
         self.st('docs', '--head', sha(20))
-        self.assertNotIn('JIRA', self.st('verify', '--head', sha(20)))
+        self.assertEqual(self.st('verify', '--head', sha(20)), f'VERIFY pr=7 story={S} head={sha(20)}\n')
         self.assertEqual(self.written(), [(S, 'Review')])
         self.result('verify', 'FAIL', sha(20))
         self.assertEqual(self.written(), [(S, 'In Progress')])
@@ -1137,8 +1138,8 @@ class WriteTest(JiraCase):
         self.move('APPAI-457', 'Todo')
         self.move(S, 'In Progress')
         out = self.st('sync', code=10)
-        self.assertIn('NOT_DONE_IN_JIRA APPAI-457', out)
-        self.assertIn(f'STATUS_BEHIND {S} is In Progress in Jira, the record says Review', out)
+        self.assertIn('NOT_DONE_ON_BOARD APPAI-457', out)
+        self.assertIn(f'STATUS_BEHIND {S} is In Progress on the board, the record says Review', out)
         self.assertEqual(self.written(), [])
 
     def test_a_task_that_left_the_story_is_not_written(self):

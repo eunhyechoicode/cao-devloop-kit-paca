@@ -209,7 +209,7 @@ class SettingsTest(unittest.TestCase):
 
 
 class StoryTest(PacaCase):
-    """The record itself, with Jira off (tests/test_jira_flow.py covers it with Jira on)."""
+    """The record itself, with the board off (tests/test_story_flow.py covers it with the board on)."""
 
     def setUp(self):
         super().setUp()

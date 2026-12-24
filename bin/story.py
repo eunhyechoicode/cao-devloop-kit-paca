@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The conductor's record of each Story: its tasks, every review result, the pull request, why it
 is stopped and the round counters. Only the conductor writes it (the merge gate adds that it armed
-auto-merge); the merge gate, pr-watch and jira-dispatch read it.
+auto-merge); the merge gate, pr-watch and the dispatcher read it.
 
 Start
   story.py open         --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
@@ -85,7 +85,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 from workplace import jira_on, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
-                  TASK_STATUSES, TASK_TO_JIRA, acting, armed_on_head, compare_links, compare_story, is_human,
+                  TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, compare_links, compare_story, is_human,
                   next_step, on_board, open_before_merge, open_human, relevant, result_text, timing,
                   verify_rows, work_snapshot)
 from dispatch_store import Claims, Refused  # noqa: E402
@@ -180,7 +180,7 @@ def set_stage(data):
     if data.get('blocked'):
         data['blocked']['resume'] = status
     else:
-        data['jira_status'] = status
+        data['board_status'] = status
 
 
 def limit_check(cfg, data, name, value):
@@ -257,10 +257,10 @@ def due_writes(cfg, data):
     known to be up to the record. Without a role only the status counts: for the Story and for a done
     task. A person's task is never here, nor one that has not started or has left the Story; one that
     no sync has seen has no `board`, and `next` asks for the sync."""
-    items = [(t['key'], t, TASK_TO_JIRA[t['status']]) for t in data['tasks']
+    items = [(t['key'], t, TASK_TO_BOARD[t['status']]) for t in data['tasks']
              if not is_human(t) and t['status'] != 'todo' and t.get('board') and not t.get('detached')]
     rows = []
-    for key, item, status in items + [(data['story'], data, data['jira_status'])]:
+    for key, item, status in items + [(data['story'], data, data['board_status'])]:
         role, due = None, {'status': status_name(cfg, status)}
         if item is not data and status != 'done':
             role = acting(item, STATUS_JOB[item['status']])
@@ -408,7 +408,7 @@ def do_open(cfg, args):
     data = {'story': args.story, 'summary': args.summary, 'branch': args.branch,
             'base_sha': args.base_sha, 'state': 'tasks', 'tasks': [], 'pr': None,
             'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
-            'why': args.why or '', 'criteria': list(args.criterion), 'jira_status': 'in_progress',
+            'why': args.why or '', 'criteria': list(args.criterion), 'board_status': 'in_progress',
             'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': on_board(story)}}
     log(data, 'open')
     claims = Claims(cfg)
@@ -576,7 +576,7 @@ def apply(cfg, args, data, pull):
 
     if cmd == 'sync':
         if not jira_on(cfg):
-            return 'SYNC_SKIPPED jira is off', 0
+            return 'SYNC_SKIPPED the board is off', 0
         found = do_sync(cfg, data, *read_links(cfg, args.story))
         if found['problems']:
             return f"SYNC_PROBLEMS {len(found['problems'])}", 10
@@ -738,7 +738,7 @@ def apply(cfg, args, data, pull):
         data['extra_rounds'] = data.get('extra_rounds', 0) + max(0, args.more_rounds)
         log(data, 'resume', reason=blocked['reason'], note=args.note)
         if not data.get('merged'):
-            data['sync_due'] = True          # the answer may have been given in Jira
+            data['sync_due'] = True          # the answer may have been given on the board
             data.pop('verify_sent', None)    # and the request may have died with its agent
             if args.merge_allowed:
                 data.pop('auto_merge_off', None)
@@ -772,7 +772,7 @@ def apply(cfg, args, data, pull):
             sys.exit('REFUSED run story.py result first')
         result.setdefault('reported', {})[args.step] = now()
         if all(s in result['reported'] for s in REPORT_STEPS):
-            data['jira_status'] = 'done'
+            data['board_status'] = 'done'
         log(data, 'reported', step=args.step)
         return f'REPORTED {args.story} {args.step}', 0
 
@@ -800,7 +800,7 @@ def apply(cfg, args, data, pull):
             with reading(args.story):
                 status = Paca(cfg).task(args.story)['status']
             if status != status_name(cfg, 'done'):
-                print(f'REPORT_PENDING {args.story} is {status} in Jira')
+                print(f'REPORT_PENDING {args.story} is {status} on the board')
                 sys.exit(9)
         data['state'] = args.result
         data['blocked'] = None

@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from test_story_flow import DANA, DEVELOPER, S, JiraCase, Paca, PacaError, sha, uid
+from test_story_flow import DANA, DEVELOPER, S, Paca, PacaError, StoryCase, sha, uid
 
 REPORT = '''# Build and test
 | step | command | result |
@@ -14,7 +14,7 @@ REPORT = '''# Build and test
 '''
 
 
-class ReportingTest(JiraCase):
+class ReportingTest(StoryCase):
     def merge(self, human=False):
         self.to_pull_request()
         if human:
@@ -148,7 +148,7 @@ class ReportingTest(JiraCase):
 
     def test_a_stop_after_the_merge_never_leads_back_to_development(self):
         self.merge()
-        self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Jira rejects the field')
+        self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Paca rejects the field')
         self.assertIn('reason=INFRASTRUCTURE resume=done', self.next())
         self.st('resume', '--note', 'fixed')
         self.assertEqual(self.status(), 'Review')
