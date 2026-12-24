@@ -10,8 +10,8 @@
                                        commits go to an armed pull request)
 
 No story.py command works on the record while the gate does. When one has it for longer than LOCK_SECONDS, the
-gate says HOLD record_in_use: it has decided nothing and left auto-merge as it was. Only --disarm still turns
-it off then, and the record does not know: run it again.
+gate says HOLD record_in_use and exits 5: nothing was done, also not by --disarm, and auto-merge is as it was.
+Run the command again.
 
 Decisions (one line, exit code):
   ARM <head> lines=<n>             0   every condition holds
@@ -467,11 +467,8 @@ def main():
         with locked(cfg, LOCK_SECONDS):
             act(cfg, args)
     except RecordInUse:
-        pr = story_pull(cfg, args.story) if args.disarm else None
-        if pr and pr.get('auto_merge'):     # a merge cannot be taken back, so this does not wait
-            gh_pr(cfg, f"disarm pr={pr['number']}", 'merge', str(pr['number']), '--disable-auto')
-            print(f"DISARMED pr={pr['number']}, but not in the record")
         print('HOLD record_in_use')
+        print('hint: nothing was done, auto-merge is as it was: run this command again', file=sys.stderr)
         sys.exit(EXIT['HOLD'])
 
 

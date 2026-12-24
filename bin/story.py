@@ -134,7 +134,7 @@ def locked(cfg, limit=None):
                 fcntl.flock(fh, fcntl.LOCK_EX | (0 if limit is None else fcntl.LOCK_NB))
                 break
             except BlockingIOError:     # only with a limit
-                if limit <= 0:
+                if limit < 0.05:    # 0, but for rounding
                     raise RecordInUse from None
                 time.sleep(0.1)
                 limit -= 0.1

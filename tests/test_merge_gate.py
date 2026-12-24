@@ -365,14 +365,15 @@ class BoardHoldTest(StoryCase):
                 act()
                 self.assertEqual(self.holds(), [f'board:{what}:{S}'])
 
-    def gate(self, *flags, on=False):
+    def gate(self, *flags, on=False, down=False):
         """The whole command, with GitHub's answers left empty but for the pull request. Returns
         (what it printed, the exit code, the calls of gh)."""
         def gh_pr(*args):       # no command changes the record between the decision and what is recorded of it
             with self.assertRaises(story_cli.RecordInUse), story_cli.locked(self.cfg, 0):
                 pass
             return ''
-        pull, app = pr(head={'sha': sha(20)}, auto_merge={'merge_method': 'squash'} if on else None), mock.Mock()
+        pull, app = pr(head={'sha': sha(20)}, auto_merge={'merge_method': 'squash'} if on else None), \
+            mock.Mock(side_effect=ConnectionError if down else None)
         app.return_value.get.side_effect = lambda path, **_: pull if path == 'pulls/7' else \
             {} if path.startswith(('commits/', 'branches/')) else []
         with mock.patch.object(merge_gate, 'load', return_value=self.cfg), \
@@ -400,14 +401,16 @@ class BoardHoldTest(StoryCase):
         story_cli.record_armed(self.cfg, S, sha(20))
         before = self.record()
         with story_cli.locked(self.cfg):
-            for flags, on, calls in (((), True, []), (('--arm',), True, []), (('--rearm',), True, []),
-                                     (('--disarm',), True, ['--disable-auto']), (('--disarm',), False, [])):
-                with self.subTest(flags, on=on), mock.patch('time.sleep') as slept:
-                    out, code, called = self.gate(*flags, on=on)
+            for flags in ((), ('--arm',), ('--rearm',), ('--disarm',)):
+                with self.subTest(flags), mock.patch('time.sleep') as slept:
+                    out, code, calls = self.gate(*flags, on=True, down=True)      # GitHub is not even asked
                     self.assertEqual(slept.call_count, 2)         # 0.2 seconds
-                    says = ['DISARMED pr=7, but not in the record'] * len(calls) + ['HOLD record_in_use']
-                    self.assertEqual((out.splitlines(), code, called), (says, 5, calls))
+                    self.assertEqual((out.splitlines()[0], code, calls), ('HOLD record_in_use', 5, []))
+                    self.assertIn('auto-merge is as it was: run this command again', out)
                     self.assertEqual(self.record(), before)
+        self.assertEqual(self.gate('--disarm', on=True)[1:], (0, ['--disable-auto']))
+        self.assertEqual(self.record()['history'][-1]['event'], 'disarmed')       # by the gate, not by a person
+        self.assertNotIn('auto_merge_off', self.record())
 
     def test_who_ends_in_time_is_waited_for(self):
         held = story_cli.locked(self.cfg)
