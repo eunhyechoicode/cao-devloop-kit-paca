@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 from leak_check import scan_text  # noqa: E402
 import workplace  # noqa: E402
+from workplace import problems  # noqa: E402
 from test_paca_api import PacaCase  # noqa: E402
 
 SHA1, SHA2 = '1' * 40, '2' * 40
@@ -178,8 +179,37 @@ class WorkplaceTest(unittest.TestCase):
         self.assertNotIn('atlassian', text)
 
 
+class SettingsTest(unittest.TestCase):
+    def cfg(self, **jira):
+        with open(os.path.join(ROOT, 'workplace.json')) as fh:
+            cfg = json.load(fh)
+        cfg['jira']['fields']['delegation_id'] = 'customfield_10001'
+        cfg['jira'].update(jira)
+        return cfg
+
+    def errors(self, cfg):
+        return ' '.join(problems(cfg)[0])
+
+    def test_a_complete_setup_has_no_errors(self):
+        self.assertEqual(problems(self.cfg())[0], [])
+
+    def test_old_sub_task_and_dispatch_settings_are_named(self):
+        self.assertIn('sub-tasks are not used', self.errors(self.cfg(task_type='Subtask')))
+        cfg = self.cfg()
+        cfg['jira_dispatch']['enabled'] = True
+        self.assertIn('jira_dispatch.enabled needs', self.errors(cfg))
+        cfg = self.cfg()
+        cfg['jira_dispatch']['max_active_stories'] = 2
+        self.assertIn('one Story at a time', self.errors(cfg))
+
+    def test_the_author_cannot_be_an_approver(self):
+        cfg = self.cfg()
+        cfg['merge_policy']['approvers'] = [cfg['owner_login']]
+        self.assertIn('does not let an author approve', self.errors(cfg))
+
+
 class StoryTest(PacaCase):
-    """The record itself, with Jira off (tests/test_jira_flow.py covers it with Jira on)."""
+    """The record itself, with the board off (tests/test_story_flow.py covers it with the board on)."""
 
     def setUp(self):
         super().setUp()

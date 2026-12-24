@@ -7,10 +7,10 @@ Statuses and types go in and come out by name, members by their member id: Paca 
 account no user name, and two members may have the same display name. Every call that takes a task
 takes its key or its id.
 
-A write to a task names the status and the assignees that the caller expects, and is refused when the
-task is not like that. For a task that comes without a version this holds only for the moment of the
-read. The client sends no write twice and undoes nothing: a caller that needs two writes handles the
-case that only the first one went through.
+A write to a task names the status and the assignees that the caller expects, and the version if the
+caller has read the task before; it is refused when the task is not like that. For a task that comes
+without a version this holds only for the moment of the read. The client sends no write twice and
+undoes nothing: a caller that needs two writes handles the case that only the first one went through.
 
 Written from the source of the one supported Paca release (PACA_VERSION in bin/workplace.py). A trial
 by hand on a real server of that release did the reads and the three writes, and confirmed 5 and the
@@ -21,7 +21,7 @@ What the client assumes, each with a test in tests/test_paca_api.py:
  2. A list is data.items, with data.next_cursor as long as more follows; page_size may be 100.
  3. The task list takes ids joined by commas in status_ids, assignee_ids and task_type_ids, and a
     task has to match all three. An empty filter is no filter: every task comes back.
- 4. parent_task_id lists the direct subtasks only.
+ 4. parent_task_id lists the direct subtasks only; a subtask has its parent's id in the same field.
  5. assignee_ids and a comment's actor_id are member ids, not account ids.
  6. A `blocks` link goes from the task that blocks (source) to the blocked one (target). A task's
     links hold both directions; linked_task is the other task. One that the key may not read comes
@@ -214,7 +214,8 @@ class Paca:
         return {'id': raw['id'], 'key': f'{prefix}-{number}' if number else '', 'number': number,
                 'title': raw['title'], 'importance': raw['importance'], 'assignees': raw['assignee_ids'],
                 'type': self._name('type', types, raw.get('task_type_id')),
-                'status': self._name('status', statuses, raw.get('status_id'))}
+                'status': self._name('status', statuses, raw.get('status_id')),
+                'parent': raw.get('parent_task_id') or '', 'version': raw.get('version')}
 
     def tasks(self, statuses, assignees, types):
         """The tasks in one of the statuses, assigned to one of the members, of one of the types."""
@@ -261,23 +262,23 @@ class Paca:
                 if x['activity_type'] == 'comment']
 
     # Writes ---------------------------------------------------------------------------
-    def set_status(self, ref, status, expected_status, expected_assignees):
+    def set_status(self, ref, status, expected_status, expected_assignees, version=None):
         """Gives a task another status, if it is as the caller expects."""
         statuses = self.statuses()
         new = self._ids('status', statuses, [status])[0]
-        self._change(ref, 'status_id', new, statuses, self.members(), expected_status, expected_assignees)
+        self._change(ref, 'status_id', new, statuses, self.members(), expected_status, expected_assignees, version)
 
-    def set_assignees(self, ref, assignees, expected_status, expected_assignees):
+    def set_assignees(self, ref, assignees, expected_status, expected_assignees, version=None):
         """Replaces all assignees of a task, if it is as the caller expects."""
         members = self.members()
         new = set(self._ids('member', members, assignees, by='id'))
         if not new:
             raise PacaError(0, 'no new assignee: an empty list would clear them')
-        self._change(ref, 'assignee_ids', new, self.statuses(), members, expected_status, expected_assignees)
+        self._change(ref, 'assignee_ids', new, self.statuses(), members, expected_status, expected_assignees, version)
 
-    def _change(self, ref, field, new, statuses, members, expected_status, expected_assignees):
+    def _change(self, ref, field, new, statuses, members, expected_status, expected_assignees, version):
         """Sends the new value of one field, if the task, read now, has the expected status and
-        assignees (none: an empty list) and another value in that field."""
+        assignees (none: an empty list), the version unless that is None, and another value in that field."""
         expected = {'status_id': self._ids('status', statuses, [expected_status])[0],
                     'assignee_ids': set(self._ids('member', members, expected_assignees, by='id'))}
         raw = self._raw(ref, self.task_prefix())
@@ -291,6 +292,8 @@ class Paca:
                 who = ', '.join(names.get(i, i) for i in sorted(task['assignee_ids'])) or 'nobody'
                 return f'status {status!r}, assigned to {who}'
             raise PacaError(0, f'{ref} has {words(found)}; expected was {words(expected)}', 'conflict')
+        if version not in (None, raw.get('version')):
+            raise PacaError(0, f'{ref} was changed by someone just now', 'conflict')
         if found[field] != new:
             self._call('PATCH', f"/tasks/{raw['id']}", {field: sorted(new) if isinstance(new, set) else new},
                        raw.get('version'))

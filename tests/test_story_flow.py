@@ -5,7 +5,6 @@ import io
 import itertools
 import json
 import os
-import re
 import sys
 import tempfile
 import unittest
@@ -14,9 +13,8 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import story as story_cli  # noqa: E402
-from flow import STORY_MOVES, TASK_MOVES, status_key  # noqa: E402
 from paca_api import Paca, PacaError  # noqa: E402
-from workplace import load, problems  # noqa: E402
+from workplace import load  # noqa: E402
 from dispatch_store import Claims  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, task, uid  # noqa: E402
 
@@ -27,7 +25,7 @@ def sha(n):
     return f'{n:040x}'
 
 
-class JiraCase(PacaCase):
+class StoryCase(PacaCase):
     """Runs story.py in this process against a fresh state folder."""
 
     def setUp(self):
@@ -57,18 +55,17 @@ class JiraCase(PacaCase):
                     out.write(got)
                     got = 1
         self.assertEqual(got, code, out.getvalue())
-        self.out = out.getvalue()
-        self.apply_jira(self.out)
-        return self.out
+        return out.getvalue()
 
-    def apply_jira(self, text):
-        """Do what the conductor does with the printed JIRA lines. Only the documented moves are made,
-        so a line that needs another one fails here."""
-        for key, status in re.findall(r'^JIRA (\S+) -> ([A-Za-z ]+?)(?: \||$)', text, re.M):
-            was, to = (status_key(self.cfg, x) for x in (self.status(key), status))
-            moves = STORY_MOVES if self.item(key)['task_type_id'] == TYPE['Story'] else TASK_MOVES
-            self.assertIn(to, (was, *moves.get(was, ())), f'{key}: {was} -> {to}')
-            self.move(key, status)
+    def written(self):
+        """What was written to the board since the last call: (task, its new status or the role it went to)."""
+        words = {i: name for name, i in STATUS.items()}
+        words.update({i: role for role, i in self.cfg['paca']['members'].items()})
+        keys = {f"/tasks/{t['id']}": f"APPAI-{t['task_number']}" for t in self.server.tasks}
+        out = [(keys[path], *(words[i] for value in body.values() for i in (value if isinstance(value, list) else [value])))
+               for _, path, body, _ in self.server.writes]
+        self.server.writes.clear()
+        return out
 
     def st(self, cmd, *args, code=0):
         return self.run_cli(cmd, '--story', S, *args, code=code)
@@ -91,19 +88,23 @@ class JiraCase(PacaCase):
         """A task as the board has it."""
         return next(t for t in self.server.tasks if key == f"APPAI-{t['task_number']}")
 
+    def change(self, key, **fields):
+        """What a person does to a task: like every change, it raises the version."""
+        self.item(key).update(fields, version=self.item(key)['version'] + 1)
+
     def move(self, key, status):
-        self.item(key)['status_id'] = STATUS[status]
+        self.change(key, status_id=STATUS[status])
 
     def add(self, key, kind='Task', who=(), status='Todo', parent=456):
         """A subtask, of the Story if nothing else is said."""
         self.server.tasks.append(task(int(key[6:]), kind, status, who, parent=parent))
 
     def give(self, key, *who):
-        self.item(key)['assignee_ids'] = list(who)
+        self.change(key, assignee_ids=list(who))
 
     def take_out(self, *keys):
         for key in keys:
-            del self.item(key)['parent_task_id']
+            self.change(key, parent_task_id=None)
 
     def open(self, code=0):
         return self.st('open', '--summary', 'Login', '--branch', f'story/{S}-login', '--base-sha', sha(1), code=code)
@@ -135,7 +136,7 @@ class JiraCase(PacaCase):
         self.result('final', 'PASS', sha(head))
 
 
-class AdmissionTest(JiraCase):
+class AdmissionTest(StoryCase):
     def refused(self, *words):
         out = self.open(code=1)
         for word in words:
@@ -155,7 +156,7 @@ class AdmissionTest(JiraCase):
                 (('Story', 'Todo', [CONDUCTOR, uid(77)]), f'it is assigned to a person: {uid(77)} (no member'),
                 (('Story', 'Todo', [DEVELOPER]), 'it is not assigned to the conductor'),
                 (('Story', 'Todo', []), 'it is not assigned to the conductor')):
-            for self.cfg['jira']['enabled'] in (True, False):   # the rule does not depend on Jira
+            for self.cfg['jira']['enabled'] in (True, False):   # the rule does not depend on the switch
                 with self.subTest(story):
                     self.server.tasks = [task(456, *story)]
                     Claims(self.cfg).put(S, uid(556), None, 'delivered')   # handed over: the place is free again
@@ -167,11 +168,11 @@ class AdmissionTest(JiraCase):
             with self.subTest(status):
                 self.setUp()
                 self.server.tasks = [task(456, 'Story', status, team)]
-                self.assertIn(f'JIRA {S} -> In Progress', self.open())
+                self.open()
+                self.assertEqual((self.written(), self.item(S)['assignee_ids']), ([(S, 'In Progress')], team))
                 self.assertEqual(self.record()['story_id'], uid(556))
                 self.assertNotIn('delegation_id', self.record())
                 self.assertIn('EXISTS', self.open(code=1))
-        self.assertEqual(self.server.writes, [])
 
     def test_every_blocker_has_to_be_done(self):
         self.server.tasks += [task(500, 'Bug', 'Review'), task(501, 'Task', 'Done'), task(502, 'Task', 'Todo')]
@@ -206,7 +207,7 @@ class AdmissionTest(JiraCase):
         self.open()
 
     def test_open_takes_no_delegation(self):
-        for flag in ('--delegation-id', '--story-id', '--jira-status'):
+        for flag in ('--delegation-id', '--story-id', '--status'):
             self.st('open', '--summary', 's', '--branch', 'b', '--base-sha', sha(1), flag, '1', code=2)
 
     def test_one_story_at_a_time(self):
@@ -216,17 +217,18 @@ class AdmissionTest(JiraCase):
         self.assertIn('ACTIVE ' + S, self.run_cli(*args, code=1))
         self.assertIn('REFUSED stop', self.st('close', '--result', 'abandoned', code=1))
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'given up')
+        self.move(S, 'Refinement')
         self.st('close', '--result', 'abandoned')
-        self.assertEqual(self.status(), 'In Progress')
+        self.assertEqual(self.status(), 'Refinement')
         self.assertIn('EXISTS', self.open(code=1))
         self.run_cli(*args)
 
     def test_wrong_settings_stop_the_start(self):
-        self.cfg['jira']['statuses']['ai_ready'] = 'AI Ready'
-        self.assertIn('jira.statuses.ai_ready is from an older kit', self.open(code=1))
+        self.cfg['clones']['task_reviewer'] = '/srv/reviewer'
+        self.assertIn('clones.task_reviewer is from an older kit', self.open(code=1))
 
 
-class LinkTest(JiraCase):
+class LinkTest(StoryCase):
     def test_next_asks_for_a_plan_after_the_first_look_at_the_board(self):
         self.open()
         self.assertTrue(self.next().startswith('SYNC_FIRST'))
@@ -288,7 +290,7 @@ class LinkTest(JiraCase):
         self.assertIn('SYNCED tasks=6 new=0', self.st('sync'))
         self.assertEqual([(t['key'], t['type'], t['owner'], t['source'], t['after_merge']) for t in self.record()['tasks']],
                          [(f'APPAI-{number}', kind, owner, 'manual', False) for number, kind, _, owner in whose])
-        self.assertEqual(self.server.writes, [])
+        self.assertEqual(self.written(), [(S, 'In Progress')])
         self.st('sync', '--links', 'x', code=2)
 
     def test_a_task_that_is_no_subtask_yet_is_found_and_the_key_is_kept(self):
@@ -396,7 +398,7 @@ class LinkTest(JiraCase):
             self.assertEqual(self.record(), before)
 
 
-class StatusTest(JiraCase):
+class StatusTest(StoryCase):
     def test_the_story_stays_in_progress_while_tasks_are_reviewed(self):
         self.open()
         self.add('APPAI-457')
@@ -529,7 +531,7 @@ class StatusTest(JiraCase):
         self.assertEqual(self.status(), 'Review')
         self.cfg['jira']['enabled'] = False                                 # without the board the command says it
         self.st('task', '--task', 'APPAI-470', '--status', 'done')
-        self.assertEqual(self.record()['jira_status'], 'review')
+        self.assertEqual(self.record()['board_status'], 'review')
         self.cfg['jira']['enabled'] = True
         self.do_task('APPAI-471', 30)
         self.assertEqual(self.status(), 'In Progress')                      # until its own verify
@@ -549,7 +551,7 @@ class StatusTest(JiraCase):
         self.assertIn('STALE', self.result('verify', 'PASS', sha(19), code=1))
 
 
-class StopTest(JiraCase):
+class StopTest(StoryCase):
     def test_each_step_comes_back_to_where_it_stopped(self):
         self.to_pull_request()
         steps = ((lambda: None, 'In Progress', 'in_progress'),
@@ -557,11 +559,12 @@ class StopTest(JiraCase):
                  (lambda: self.result('verify', 'PASS', sha(20)), 'Review', 'review'))
         for act, name, resume in steps:
             act()
-            self.assertNotIn('JIRA', self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1'))
+            self.written()
+            self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1')
             self.assertEqual(self.record()['state'], 'pr')       # pr-watch keeps watching
             self.assertTrue(self.next().startswith(f'BLOCKED reason=DEPENDENCY resume={resume} '))
-            self.assertNotIn('JIRA', self.st('resume', '--note', 'it arrived'))
-            self.assertEqual(self.status(), name)
+            self.st('resume', '--note', 'it arrived')
+            self.assertEqual((self.status(), self.written()), (name, []))
             self.st('sync')
 
     def test_a_second_reason_keeps_the_first_way_back(self):
@@ -587,7 +590,8 @@ class StopTest(JiraCase):
         self.st('verify', '--head', sha(20))
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
         self.result('verify', 'FAIL', sha(20))
-        self.assertNotIn('JIRA', self.st('close', '--result', 'abandoned'))      # given up: it stays where it was
+        self.st('close', '--result', 'abandoned')
+        self.assertEqual(self.status(), 'Review')                                # given up: it stays where it was
 
     def test_a_broken_build_machine_costs_no_round_and_needs_no_commit(self):
         self.to_pull_request()
@@ -724,7 +728,7 @@ class StopTest(JiraCase):
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
 
 
-class StatsTest(JiraCase):
+class StatsTest(StoryCase):
     def test_minutes_by_step_and_who_sent_it_back(self):
         self.open()
         self.add('APPAI-457')
@@ -746,42 +750,418 @@ class StatsTest(JiraCase):
         self.assertEqual(out[2], 'TOTAL implementing=4.0 review=3.0 filter=2.0 fixing=2.0')
 
 
-class LostChangeTest(JiraCase):
-    """A printed JIRA line that never reached the board is found by the next look."""
+class WriteTest(StoryCase):
+    """What story.py writes to the board, and what becomes of a write that fails."""
 
-    def lose(self, *args, **kw):
-        keep, self.apply_jira = self.apply_jira, lambda text: None
-        try:
-            return self.st(*args, **kw)
-        finally:
-            self.apply_jira = keep
-
-    def test_a_lost_status_is_repeated_step_by_step(self):
-        self.lose('open', '--summary', 's', '--branch', 'b', '--base-sha', sha(1))
-        self.assertEqual(self.status(), 'Todo')
-        self.assertIn(f'STATUS_BEHIND {S} is Todo in Jira, the record says In Progress', self.st('sync', code=10))
-        self.assertEqual(self.status(), 'In Progress')
+    def started(self):
+        """One task under way, and everything on the board."""
+        self.open()
         self.add('APPAI-457')
         self.st('sync')
         self.st('planned')
-        self.do_task('APPAI-457', 10)
-        self.move('APPAI-457', 'Todo')
-        self.assertIn('NOT_DONE_IN_JIRA', self.st('sync', code=10))
-        self.assertEqual(self.status('APPAI-457'), 'Done')
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
+        self.written()
+
+    def to_review(self, code=0):
+        return self.st('task', '--task', 'APPAI-457', '--status', 'review', '--base', sha(1), '--head', sha(2), code=code)
+
+    def shows(self, status, *who):
+        found = self.item('APPAI-457')
+        roles = [self.cfg['paca']['members'][r] for r in who]
+        self.assertEqual((self.status('APPAI-457'), found['assignee_ids']), (status, roles))
+
+    def test_every_step_shows_with_the_role_that_has_it(self):
+        self.open()
+        self.assertEqual(self.written(), [(S, 'In Progress')])
+        self.add('APPAI-457', who=[HELPER], status='Backlog')
+        self.add('APPAI-458')
         self.st('sync')
+        self.st('planned')
+        self.assertEqual(self.written(), [])                                # nothing has started
+        for key, lane, hard in (('APPAI-457', 'normal', ''), ('APPAI-458', 'hard', '_hard')):
+            step = lambda status, *args: self.st('task', '--task', key, '--status', status, *args)
+            review = lambda stage, verdict: self.st('review', '--task', key, '--stage', stage, '--verdict', verdict,
+                                                    '--head', sha(2), '--report', 'r')
+            self.assertEqual(step('implementing', '--lane', lane),
+                             f'TASK {key} status=implementing rounds=0 to=developer{hard}\n')
+            self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'developer' + hard)])
+            for rounds in range(3):
+                step('review', '--base', sha(1), '--head', sha(2))
+                lane = '_hard' if rounds == 2 else hard                     # after two fixes the hard lane looks
+                self.assertEqual(self.written(), [(key, 'Review'), (key, 'reviewer' + lane)])
+                review('review', 'PASS')
+                step('filter')
+                self.assertEqual(self.written(), [(key, 'filter' + lane)])
+                review('filter', 'PASS' if rounds == 2 else 'FAIL')
+                if rounds < 2:
+                    step('fixing')
+                    self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'developer' + hard)])
+            self.assertEqual(step('done'), f'TASK {key} status=done rounds=2\n')
+            self.assertEqual(self.written(), [(key, 'Done')])               # it keeps the assignee it has
+            self.st('sync')
         self.st('pr', '--number', '7', '--head', sha(20))
-        self.lose('verify', '--head', sha(20))
-        self.assertIn(f'JIRA {S} -> Review', self.st('sync', code=10))
+        self.st('docs', '--head', sha(20))
+        self.assertEqual(self.st('verify', '--head', sha(20)), f'VERIFY pr=7 story={S} head={sha(20)}\n')
+        self.assertEqual(self.written(), [(S, 'Review')])
+        self.result('verify', 'FAIL', sha(20))
+        self.assertEqual(self.written(), [(S, 'In Progress')])
+        self.assertEqual(self.item(S)['assignee_ids'], [CONDUCTOR])
+
+    def test_a_task_that_was_started_before_any_sync_is_written_at_the_first_one(self):
+        self.open()
+        self.add('APPAI-457')
+        self.st('add-task', '--task', 'APPAI-457', '--summary', 'a')
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'hard')
+        self.shows('Todo')
         self.st('sync')
+        self.shows('In Progress', 'developer_hard')
+
+    def test_a_persons_subtask_is_never_written(self):
+        self.open()
+        self.add('APPAI-457')
+        self.add('APPAI-458', who=[DANA])
+        self.st('sync')
+        self.give('APPAI-457', DANA)                                        # the team's until now
+        self.st('sync')
+        self.st('planned')
+        self.written()
+        for key in ('APPAI-457', 'APPAI-458'):
+            self.move(key, 'Done')
+        self.assertIn('SYNCED', self.st('sync'))
+        self.st('pr', '--number', '7', '--head', sha(20))
+        self.assertEqual(self.written(), [])
+
+    def test_with_the_board_off_nothing_is_written(self):
+        self.cfg['jira']['enabled'] = False
+        self.open()
+        self.st('add-task', '--task', 'APPAI-457', '--summary', 'a')
+        self.st('planned')
+        self.do_task('APPAI-457', 10)
+        self.st('pr', '--number', '7', '--head', sha(20))
+        self.to_gate()
+        self.merged = True
+        self.st('merged')
+        self.st('close', '--result', 'merged')
+        self.assertEqual((self.written(), self.status()), ([], 'Todo'))
+
+    def test_a_write_that_did_not_reach_paca_is_made_by_the_next_command(self):
+        self.started()
+        self.server.instead = (503, b'down')
+        out = self.to_review()
+        self.assertIn("BOARD_BEHIND APPAI-457 was to have the status 'Review': paca 503: down", out)
+        self.assertIn('TASK APPAI-457 status=review', out)                  # the record has it, and the work goes on
+        self.assertTrue(self.next().startswith('NEXT APPAI-457 status=review'))
+        self.assertIn('BOARD_BEHIND', self.st('ack', '--note', 'n'))
+        self.server.instead = None
+        self.shows('In Progress', 'developer')
+        self.assertNotIn('BOARD', self.st('ack', '--note', 'n'))
+        self.shows('Review', 'reviewer')
+        self.assertEqual(self.written(), [('APPAI-457', 'Review'), ('APPAI-457', 'reviewer')])
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written(), [])
+
+    def test_a_write_whose_answer_was_lost_is_not_made_twice(self):
+        for role in ('reviewer', 'filter'):
+            with self.subTest(role):
+                self.setUp()
+                self.started()
+                self.server.lose = lambda paca: None
+                self.assertIn('the outcome of this write is unknown', self.to_review())
+                self.assertEqual(self.written(), [('APPAI-457', 'Review')])
+                self.assertIn('was to have the assignee reviewer', self.st('ack', '--note', 'n'))
+                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+                if role == 'filter':                                        # the work goes on while Paca is away
+                    self.server.instead = (503, b'down')
+                    self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS',
+                            '--head', sha(2), '--report', 'r')
+                    self.st('task', '--task', 'APPAI-457', '--status', 'filter')
+                self.server.lose = self.server.instead = None
+                self.st('sync')
+                self.assertEqual(self.written(), [] if role == 'reviewer' else [('APPAI-457', 'filter')])
+                self.shows('Review', role)
+
+    def test_a_write_that_was_answered_is_settled(self):
+        self.to_pull_request()
+
+        def answer_and_go(paca):
+            self.server.instead = (503, b'down')
+            paca.answer(200, {'success': True, 'data': {}})
+        self.server.lose = answer_and_go
+        self.assertNotIn('BOARD', self.st('verify', '--head', sha(20)))
+        self.assertNotIn('BOARD', self.st('ack', '--note', 'n'))
+
+    def test_only_the_second_half_of_a_hand_over_is_repeated(self):
+        for error in (PacaError(0, 'away'), PacaError(502, 'away', 'unknown')):
+            with self.subTest(error.outcome):
+                self.setUp()
+                self.started()
+                with mock.patch.object(Paca, 'set_assignees', side_effect=error):
+                    self.assertIn('BOARD_BEHIND APPAI-457 was to have the assignee reviewer', self.to_review())
+                self.assertEqual(self.written(), [('APPAI-457', 'Review')])
+                self.shows('Review', 'developer')
+                self.st('ack', '--note', 'n')
+                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+
+    def test_a_command_that_ends_in_the_middle_of_a_write_leaves_it_to_the_next(self):
+        real = Paca.set_status
+
+        def cut_off(*args):
+            real(*args)
+            raise KeyboardInterrupt
+        for then, left in ((('ack', '--note', 'n'), ('APPAI-457', 'reviewer')),
+                           (('task', '--task', 'APPAI-457', '--status', 'fixing'), ('APPAI-457', 'In Progress'))):
+            with self.subTest(then):
+                self.setUp()
+                self.started()
+                with mock.patch.object(Paca, 'set_status', cut_off), self.assertRaises(KeyboardInterrupt):
+                    self.to_review()
+                self.assertEqual(self.written(), [('APPAI-457', 'Review')])
+                self.st(*then)
+                self.assertEqual(self.written(), [left])
+
+    def test_a_task_a_person_changed_is_never_moved(self):
+        reviewer = self.cfg['paca']['members']['reviewer']
+        theirs = ((lambda: self.move('APPAI-457', 'Todo'), "has status 'Todo', assigned to Developer"),
+                  (lambda: self.move('APPAI-457', 'Review'), "has status 'Review', assigned to Developer"),   # not our Review
+                  (lambda: self.give('APPAI-457', DANA), "has status 'In Progress', assigned to Dana Kim"),
+                  # Not the first half of ours: the status goes first.
+                  (lambda: self.give('APPAI-457', reviewer), "has status 'In Progress', assigned to reviewer"))
+        for away in (False, True):
+            for change, found in theirs:
+                with self.subTest(found, away=away):
+                    self.setUp()
+                    self.started()
+                    if away:                                                # a repeat, not the first try
+                        self.server.instead = (503, b'down')
+                        self.to_review()
+                        self.server.instead = None
+                    change()
+                    before = dict(self.item('APPAI-457'))
+                    out = self.st('ack', '--note', 'n', code=11) if away else self.to_review(code=11)
+                    self.assertIn("BOARD_REFUSED APPAI-457 was to have the status 'Review'", out)
+                    self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', out)
+                    self.assertIn(found, self.record()['blocked']['note'])
+                    self.assertIn("left it with status 'In Progress', assigned to Developer", self.record()['blocked']['note'])
+                    self.assertIn('BLOCKED reason=HUMAN_DECISION resume=in_progress', self.next())
+                    self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'not put right yet', code=11))
+                    self.assertTrue(self.next().startswith('BLOCKED'))
+                    self.assertEqual((self.item('APPAI-457'), self.written()), (before, []))
+                    self.move('APPAI-457', 'In Progress')
+                    self.give('APPAI-457', DEVELOPER)
+                    self.assertNotIn('BOARD', self.st('resume', '--note', 'put right'))
+                    self.shows('Review', 'reviewer')
+                    self.st('sync')
+                    self.assertTrue(self.next().startswith('NEXT APPAI-457 status=review'))
+
+    def lost_review(self):
+        """Review went through, and its answer got lost."""
+        self.started()
+        self.server.lose = lambda paca: None
+        self.to_review()
+        self.server.lose = None
+        self.written()
+
+    def test_a_task_that_is_taken_back_after_a_lost_answer_is_not_written_again(self):
+        self.lost_review()
+        self.move('APPAI-457', 'In Progress')                               # as the record knows it, but for the version
+        note = "the last write to it has no answer, and the task was changed since; set its status to 'Review' to go on"
+        self.assertIn(note, self.st('ack', '--note', 'n', code=11))
+        self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
+        self.assertIn(note, self.st('resume', '--note', 'not put right yet', code=11))
+        self.assertEqual(self.written(), [])
+        self.move('APPAI-457', 'Review')
+        self.server.lose = lambda paca: None                                # now the answer to the second write
+        self.st('resume', '--note', 'put right')
+        self.server.lose = None
+        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+        self.give('APPAI-457', DEVELOPER)
+        self.assertIn('set its assignee to reviewer alone to go on', self.st('ack', '--note', 'n', code=11))
+        self.give('APPAI-457', self.cfg['paca']['members']['reviewer'])
+        self.st('resume', '--note', 'put right')
+        self.assertEqual((self.written(), self.record()['blocked']), ([], None))
+
+    def test_an_edit_does_not_hide_a_write_that_went_through(self):
+        self.lost_review()
+        self.change('APPAI-457', title='New')
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+
+    def test_the_end_of_another_stop_does_not_settle_a_lost_answer(self):
+        back = lambda: self.move('APPAI-457', 'In Progress')
+
+        def replaced():
+            back()
+            self.st('ack', '--note', 'n', code=11)
+            self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1', code=11)
+
+        def no_access():
+            self.server.instead = (403, b'forbidden')
+            self.assertIn('INFRASTRUCTURE', self.st('ack', '--note', 'n', code=11))
+            back()
+            self.server.instead = None
+        for stop in (replaced, no_access):
+            with self.subTest(stop.__name__):
+                self.setUp()
+                self.lost_review()
+                stop()
+                self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'it arrived', code=11))
+                self.assertEqual(self.written(), [])
+                self.move('APPAI-457', 'Review')
+                self.st('resume', '--note', 'put right')
+                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+
+    def test_nothing_comes_between_the_look_and_the_write(self):
+        for write, before in (('set_status', []), ('set_assignees', [('APPAI-457', 'Review')])):
+            with self.subTest(write):
+                self.setUp()
+                self.started()
+                real = getattr(Paca, write)
+
+                def moved_first(*args):
+                    self.change('APPAI-457', parent_task_id=uid(601))
+                    real(*args)
+                with mock.patch.object(Paca, write, moved_first):
+                    self.assertIn('was changed by someone just now', self.to_review(code=11))
+                self.assertIn(f'it is no longer a subtask of {S}', self.st('resume', '--note', 'n', code=11))
+                self.assertEqual(self.written(), before)
+
+    def test_a_person_who_is_faster_than_a_write_is_not_taken_for_the_team(self):
+        self.started()
+        self.server.meanwhile = lambda: self.move('APPAI-457', 'Review')    # so Paca answers 412
+        self.assertIn('paca 412', self.to_review(code=11))
+        self.server.meanwhile = lambda: None
+        self.written()
+        self.assertIn("it has status 'Review', assigned to Developer", self.st('resume', '--note', 'n', code=11))
+        self.assertEqual(self.written(), [])
+
+    def test_a_task_that_is_no_work_item_any_more_is_not_written(self):
+        for change, words in ((dict(parent_task_id=None), f'it is no longer a subtask of {S}'),
+                              (dict(parent_task_id=uid(601)), f'it is no longer a subtask of {S}'),
+                              (dict(task_type_id=TYPE['Epic']), 'its type is Epic now')):
+            for away in (False, True):
+                with self.subTest(words, away=away):
+                    self.setUp()
+                    self.started()
+                    if away:
+                        self.server.instead = (503, b'down')
+                        self.to_review()
+                        self.server.instead = None
+                    self.change('APPAI-457', **change)
+                    self.assertIn(words, self.st('sync', code=11) if away else self.to_review(code=11))
+                    self.assertEqual((self.written(), self.record()['blocked']['reason']), ([], 'HUMAN_DECISION'))
+                    self.st('drop-task', '--task', 'APPAI-457', '--note', 'taken out')
+                    self.st('resume', '--note', 'n')
+                    self.assertEqual(self.written(), [])
+
+    def test_a_task_of_someone_who_left_the_project_that_a_person_took_is_a_stop(self):
+        self.started()
+        self.give('APPAI-457', DANA)
+        self.server.lists['/members'] = [m for m in self.server.lists['/members'] if m['id'] != DEVELOPER]
+        self.assertIn(f"assigned to Dana Kim; the team left it with status 'In Progress', assigned to {DEVELOPER}",
+                      self.to_review(code=11))
+        self.assertEqual(self.written(), [])
+
+    def test_a_subtask_without_a_status_cannot_start(self):
+        self.open()
+        self.add('APPAI-457', status=None)
+        self.add('APPAI-458', who=[DANA], status=None)                      # a person's may be like that
+        self.st('add-task', '--task', 'APPAI-457', '--summary', 'a')
+        self.assertIn('SYNC_PROBLEMS 1', self.st('sync', code=10))
+        self.assertIn('NO_STATUS APPAI-457', self.st('sync', code=10))
+        self.assertTrue(self.next().startswith('SYNC_FIRST'))
+        self.move('APPAI-457', 'Todo')
+        self.st('sync')
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
+        self.shows('In Progress', 'developer')
+
+    def test_the_stop_names_the_field_that_is_written(self):
+        self.started()
+        self.to_review()
+        self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
+        self.give('APPAI-457', DANA)
+        self.assertIn('BOARD_REFUSED APPAI-457 was to have the assignee filter: ',
+                      self.st('task', '--task', 'APPAI-457', '--status', 'filter', code=11))
+
+    def test_a_refused_write_stops_the_story(self):
+        for answer, reason, words in (((403, b'forbidden'), 'INFRASTRUCTURE', 'paca 403: forbidden'),
+                                      ((412, b'{}'), 'HUMAN_DECISION', 'paca 412: nothing was changed'),
+                                      ((409, b'a blocker is open'), 'INFRASTRUCTURE', 'paca 409: a blocker is open')):
+            for write, what in (('set_status', "the status 'Review'"), ('set_assignees', 'the assignee reviewer')):
+                with self.subTest(answer, write=write):
+                    self.setUp()
+                    self.started()
+                    real = getattr(Paca, write)
+
+                    def refuse(*args):
+                        self.answer_writes_with(*answer)
+                        real(*args)
+                    with mock.patch.object(Paca, write, refuse):
+                        out = self.to_review(code=11)
+                    self.assertIn(f'BOARD_REFUSED APPAI-457 was to have {what}: {words}', out)
+                    self.assertEqual(self.record()['blocked']['reason'], reason)
+                    self.assertEqual(self.record()['tasks'][0]['status'], 'review')
+                    self.server.instead, self.server.meanwhile = None, lambda: None
+                    self.st('resume', '--note', 'settled')
+                    self.shows('Review', 'reviewer')
+
+    def test_a_refused_write_does_not_replace_a_stop_that_is_there(self):
+        self.started()
+        self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1')
+        self.move('APPAI-457', 'Todo')
+        self.assertIn('BOARD_REFUSED', self.to_review(code=11))
+        self.assertEqual(self.record()['blocked']['note'], 'waits for APPAI-1')
+        self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'it arrived', code=11))
+        self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
+
+    def test_a_story_that_is_given_up_after_a_refused_write_is_left_as_it_is(self):
+        self.started()
+        self.move('APPAI-457', 'Todo')
+        self.to_review(code=11)
+        out = self.st('sync', code=11)
+        self.assertEqual((out.count('BOARD_REFUSED'), 'SYNCED' in out), (1, False))
+        self.assertNotIn('BOARD', self.st('close', '--result', 'abandoned'))
+        self.assertEqual((self.written(), self.record()['blocked'], self.next()), ([], None, 'CLOSED abandoned'))
+
+    def test_sync_first_writes_what_is_missing_and_then_compares(self):
+        self.server.meanwhile = lambda: setattr(self.server, 'instead', (503, b'down'))
+        self.assertIn(f"BOARD_BEHIND {S} was to have the status 'In Progress'", self.open())
+        self.assertIn('BOARD_BEHIND', self.st('sync', code=1))              # it cannot look either
+        self.server.instead, self.server.meanwhile = None, lambda: None
+        self.assertEqual(self.status(), 'Todo')
+        self.assertIn('SYNCED tasks=0', self.st('sync'))
+        self.assertEqual(self.status(), 'In Progress')
+
+    def test_what_a_person_moved_back_is_named_and_left_alone(self):
+        self.to_pull_request()
+        self.to_gate()
+        self.written()
+        self.move('APPAI-457', 'Todo')
+        self.move(S, 'In Progress')
+        out = self.st('sync', code=10)
+        self.assertIn('NOT_DONE_ON_BOARD APPAI-457', out)
+        self.assertIn(f'STATUS_BEHIND {S} is In Progress on the board, the record says Review', out)
+        self.assertEqual(self.written(), [])
+
+    def test_a_task_that_left_the_story_is_not_written(self):
+        self.started()
+        self.server.instead = (503, b'down')
+        self.to_review()
+        for stage in ('review', 'filter'):
+            self.st('review', '--task', 'APPAI-457', '--stage', stage, '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
+        self.st('task', '--task', 'APPAI-457', '--status', 'done')
+        self.st('drop-task', '--task', 'APPAI-457', '--note', 'deleted in Paca')
+        self.server.instead = None
+        self.server.tasks.pop()
+        self.st('sync')
+        self.assertEqual(self.written(), [])
 
     def test_a_story_a_person_took_back_into_refinement_is_never_moved(self):
         self.to_pull_request()
         self.move(S, 'Refinement')
-        out = self.st('sync', code=10)
-        self.assertIn('STATUS_CONFLICT', out)
-        self.assertNotIn('JIRA ' + S, out)
+        self.assertIn('STATUS_CONFLICT', self.st('sync', code=10))
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
-        self.assertNotIn('JIRA ' + S, self.st('sync', code=10))
+        self.st('sync', code=10)
+        self.assertEqual(self.status(), 'Refinement')
         self.move(S, 'In Progress')             # they put it back
         self.st('resume', '--note', 'n')
         self.st('sync')
@@ -797,38 +1177,10 @@ class LostChangeTest(JiraCase):
         self.to_pull_request()
         self.to_gate()
         self.assertEqual(self.status(), 'Review')
+        self.written()
         self.st('docs', '--head', sha(21))
-        self.assertNotIn('JIRA', self.st('verify', '--head', sha(21)))
-        self.assertEqual(self.status(), 'Review')
-
-
-class SettingsTest(unittest.TestCase):
-    def cfg(self, **jira):
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            cfg = json.load(fh)
-        cfg['jira']['fields']['delegation_id'] = 'customfield_10001'
-        cfg['jira'].update(jira)
-        return cfg
-
-    def errors(self, cfg):
-        return ' '.join(problems(cfg)[0])
-
-    def test_a_complete_setup_has_no_errors(self):
-        self.assertEqual(problems(self.cfg())[0], [])
-
-    def test_old_sub_task_and_dispatch_settings_are_named(self):
-        self.assertIn('sub-tasks are not used', self.errors(self.cfg(task_type='Subtask')))
-        cfg = self.cfg()
-        cfg['jira_dispatch']['enabled'] = True
-        self.assertIn('jira_dispatch.enabled needs', self.errors(cfg))
-        cfg = self.cfg()
-        cfg['jira_dispatch']['max_active_stories'] = 2
-        self.assertIn('one Story at a time', self.errors(cfg))
-
-    def test_the_author_cannot_be_an_approver(self):
-        cfg = self.cfg()
-        cfg['merge_policy']['approvers'] = [cfg['owner_login']]
-        self.assertIn('does not let an author approve', self.errors(cfg))
+        self.st('verify', '--head', sha(21))
+        self.assertEqual((self.status(), self.written()), ('Review', []))
 
 
 if __name__ == '__main__':

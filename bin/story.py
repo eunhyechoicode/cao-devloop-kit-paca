@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The conductor's record of each Story: its tasks, every review result, the pull request, why it
 is stopped and the round counters. Only the conductor writes it (the merge gate adds that it armed
-auto-merge); the merge gate, pr-watch and jira-dispatch read it.
+auto-merge); the merge gate, pr-watch and the dispatcher read it.
 
 Start
   story.py open         --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
@@ -18,8 +18,8 @@ Work items
                          --lane: which developer, reviewer and filter do an AI task)
   story.py sync         --story KEY
                         (compare with the Task and Bug subtasks of the Story in Paca: takes over what a person
-                         added or changed, lists what is wrong, and repeats a status change that did not reach
-                         the board. One with a person among its assignees is that person's, every other the team's)
+                         added or changed and lists what is wrong. One with a person among its assignees is that
+                         person's, every other the team's)
   story.py planned      --story KEY     (every task of the Story is recorded and a subtask; `next` says PLAN until then)
   story.py drop-task    --story KEY --task KEY --note TEXT
                         (a person decided against it, or deleted it in Paca: it leaves the record. A done one
@@ -61,14 +61,18 @@ Look
   story.py human | show --story KEY,  story.py list
   story.py stats        --story KEY     (minutes by step, and which review sent a task back)
 
-After a write, every Jira change that is now due is printed as `JIRA <KEY> -> <status>`: do those,
-in order. Every write is atomic and locked, and appends to the Story's history. A round counter that
+Every command that changes the record then brings Paca up to it: the status of the Story and of each
+subtask that the team has started, and as its assignee the role that has it now. When Paca cannot be reached, it prints
+BOARD_BEHIND and the next command repeats what is missing. When Paca refuses a write, or a person has
+changed the task meanwhile, it prints BOARD_REFUSED, stops the Story and exits 11: the command itself is
+recorded, and after the board is put right `resume` goes on.
+
+Every write to the record is atomic and locked, and appends to the Story's history. A round counter that
 passes its limit (workplace.json limits) prints LIMIT_EXCEEDED, stops the Story with RETRY_LIMIT in
 the same write and exits 4: no further fix is recorded until a person allows more rounds. What is
 left for the conductor is its final check for that person (FINAL_CHECK).
 """
 import argparse
-import copy
 import fcntl
 import json
 import os
@@ -81,9 +85,9 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 from workplace import jira_on, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
-                  STORY_MOVES, TASK_MOVES, TASK_STATUSES, TASK_TO_JIRA, acting, armed_on_head, compare_links,
-                  compare_story, hops, is_human, next_step, open_before_merge, open_human, result_text,
-                  status_key, timing, verify_rows, work_snapshot)
+                  TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, compare_links, compare_story, is_human,
+                  next_step, on_board, open_before_merge, open_human, relevant, result_text, timing,
+                  verify_rows, work_snapshot)
 from dispatch_store import Claims, Refused  # noqa: E402
 from paca_api import Paca, PacaError, check_roles  # noqa: E402
 
@@ -176,7 +180,7 @@ def set_stage(data):
     if data.get('blocked'):
         data['blocked']['resume'] = status
     else:
-        data['jira_status'] = status
+        data['board_status'] = status
 
 
 def limit_check(cfg, data, name, value):
@@ -237,31 +241,112 @@ def record_gate_wait(cfg, key):
         write_story(cfg, data)
 
 
-# ---------------------------------------------------------------- what is due in Jira
+# ---------------------------------------------------------------- what is due on the board
 
 def status_name(cfg, key):
     return cfg['paca']['statuses'][key]
 
 
-def status_lines(cfg, key, path):
-    """One `JIRA` line per status on the way."""
-    return [f'JIRA {key} -> {status_name(cfg, step)}' for step in path]
+def missing(board, due):
+    """The field to write next, or None: the status goes before the assignees."""
+    return next((field for field in due if due[field] != board['seen'][field]), None)
 
 
-def jira_lines(cfg, before, after):
-    """`JIRA` lines for every status this command changed. `sync` finds one that got lost."""
-    if not jira_on(cfg):
-        return []
-    lines, old = [], {t['key']: t for t in (before or {}).get('tasks', [])}
-    for task in after['tasks']:
-        was = TASK_TO_JIRA[old.get(task['key'], {'status': 'todo'})['status']]
-        due = TASK_TO_JIRA[task['status']]
-        if not is_human(task) and due != was and task['key'] in old:
-            lines += status_lines(cfg, task['key'], hops(TASK_MOVES, was, due) or [due])
-    was, due = (before or {}).get('jira_status'), after.get('jira_status')
-    if due != was:
-        lines += status_lines(cfg, after['story'], hops(STORY_MOVES, was, due) or [due])
-    return lines
+def due_writes(cfg, data):
+    """[(key, its `board`, what has to be there, the role that has it now or None)] where the board is not
+    known to be up to the record. Without a role only the status counts: for the Story and for a done
+    task. A person's task is never here, nor one that has not started or has left the Story; one that
+    no sync has seen has no `board`, and `next` asks for the sync."""
+    items = [(t['key'], t, TASK_TO_BOARD[t['status']]) for t in data['tasks']
+             if not is_human(t) and t['status'] != 'todo' and t.get('board') and not t.get('detached')]
+    rows = []
+    for key, item, status in items + [(data['story'], data, data['board_status'])]:
+        role, due = None, {'status': status_name(cfg, status)}
+        if item is not data and status != 'done':
+            role = acting(item, STATUS_JOB[item['status']])
+            due['assignees'] = [cfg['paca']['members'][role]]
+        if 'sent' in item['board'] or missing(item['board'], due):
+            rows.append((key, item['board'], due, role))
+    return rows
+
+
+def look_again(cfg, data, paca, key, board):
+    """Read a task before a write to it, and return its version, which that write is then bound to. The
+    task has to be as the team left it: as `seen`, or as the one write whose answer is missing (`sent`)
+    leaves it, which is then taken over. As `seen`, but with another version than the kept one, that
+    write may have been taken back: a conflict, like anything else. Changes that cancel out are none."""
+    def people(ids):
+        names = {m['id']: m['name'] for m in paca.members()}
+        return ', '.join(names.get(i, i) for i in ids) or 'nobody'
+
+    task, seen, sent = paca.task(key), board['seen'], board.get('sent')
+    found, why = on_board(task), None
+    if key != data['story'] and task['parent'] != data['story_id']:
+        why = f"it is no longer a subtask of {data['story']}"
+    elif key != data['story'] and not relevant(cfg, [task]):
+        why = f"its type is {task['type'] or 'none'} now, so it is no work item"
+    elif sent and found == dict(seen, **{sent['field']: sent['value']}):
+        board['seen'] = found
+    elif found != seen:
+        why = (f"it has status {found['status']!r}, assigned to {people(found['assignees'])}; the team left it "
+               f"with status {seen['status']!r}, assigned to {people(seen['assignees'])}")
+    elif sent and sent['version'] != task['version']:
+        right = (f"status to {sent['value']!r}" if sent['field'] == 'status' else
+                 f"assignee to {people(sent['value'])} alone")
+        why = f'the last write to it has no answer, and the task was changed since; set its {right} to go on'
+    if why:
+        raise PacaError(0, why, 'conflict')
+    board.pop('sent', None)
+    return task['version']
+
+
+def write_field(cfg, data, paca, key, board, field, value, version):
+    """One write. The record holds it as `sent` from just before until its outcome is known."""
+    seen, write = board['seen'], {'status': paca.set_status, 'assignees': paca.set_assignees}[field]
+    board['sent'] = {'field': field, 'value': value, 'version': version}
+    write_story(cfg, data)
+    try:
+        write(key, value, seen['status'], seen['assignees'], version)
+        seen[field] = value
+    except PacaError as exc:
+        if exc.outcome != 'unknown':
+            del board['sent']
+        raise
+    del board['sent']
+
+
+def write_board(cfg, data):
+    """Write to Paca what is due by the record, which is saved already, one field at a time. The first write
+    that fails ends it. Returns None, BOARD_BEHIND or BOARD_REFUSED.
+
+    The way out of every stop here is to put the task right on the board, as the note says, and then
+    `resume`. After a lost answer nothing tells a write that was taken back from one that was not done
+    and an edit of, say, the title: then a person sets that one field by hand."""
+    if not jira_on(cfg) or data['state'] in CLOSED:
+        return None
+    for key, board, due, role in due_writes(cfg, data):
+        while 'sent' in board or missing(board, due):
+            field = missing(board, due) or 'status'
+            try:
+                paca = Paca(cfg)
+                version = look_again(cfg, data, paca, key, board)
+                if missing(board, due):
+                    field = missing(board, due)
+                    write_field(cfg, data, paca, key, board, field, due[field], version)
+                write_story(cfg, data)
+            except PacaError as exc:
+                what = f"the status {due['status']!r}" if field == 'status' else f'the assignee {role}'
+                note = f'{key} was to have {what}: {exc}'
+                refused = exc.outcome == 'conflict' or 400 <= exc.status < 500
+                print(f'BOARD_REFUSED {note}' if refused else
+                      f'BOARD_BEHIND {note}\nhint: the next command tries again')
+                if refused and not data.get('blocked'):   # a stop that is there keeps its own question
+                    stop(data, 'HUMAN_DECISION' if exc.outcome else 'INFRASTRUCTURE', note)
+                    set_stage(data)
+                    print(f"BLOCKED {data['story']} reason={data['blocked']['reason']}")
+                write_story(cfg, data)
+                return 'BOARD_REFUSED' if refused else 'BOARD_BEHIND'
+    return None
 
 
 @contextmanager
@@ -276,7 +361,7 @@ def reading(key):
 # ---------------------------------------------------------------- taking a Story
 
 def admitted(cfg, args):
-    """The Story's id in Paca, after checking that it may start. Exits when it may not."""
+    """The Story as Paca has it, after checking that it may start. Exits when it may not."""
     conf = cfg['paca']
     with reading(args.story):
         paca = Paca(cfg)
@@ -308,7 +393,7 @@ def admitted(cfg, args):
         with claims.locked():
             claims.drop(args.story)   # nothing started, so it may be handed over again later
         sys.exit(f'NOT_ADMITTED {args.story} {why}')
-    return story['id']
+    return story
 
 
 def do_open(cfg, args):
@@ -318,12 +403,13 @@ def do_open(cfg, args):
         sys.exit(f'configuration_error: {unfinished[0]}')
     if read_story(cfg, args.story, must_exist=False):
         sys.exit(f'EXISTS {args.story}\nhint: use `story.py next` to resume it')
-    story_id = admitted(cfg, args)
+    story = admitted(cfg, args)
+    story_id = story['id']
     data = {'story': args.story, 'summary': args.summary, 'branch': args.branch,
             'base_sha': args.base_sha, 'state': 'tasks', 'tasks': [], 'pr': None,
             'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
-            'why': args.why or '', 'criteria': list(args.criterion), 'jira_status': 'in_progress',
-            'sync_due': True, 'planned': False, 'story_id': story_id}
+            'why': args.why or '', 'criteria': list(args.criterion), 'board_status': 'in_progress',
+            'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': on_board(story)}}
     log(data, 'open')
     claims = Claims(cfg)
     with claims.locked():
@@ -355,7 +441,7 @@ def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=
 
 def do_sync(cfg, data, linked, shown):
     found = compare_links(cfg, data, linked)
-    problem, path = compare_story(cfg, data, shown)
+    problem, _ = compare_story(cfg, data, shown)
     if problem:
         found['problems'].append(problem)
     for item in found['new']:
@@ -365,15 +451,12 @@ def do_sync(cfg, data, linked, shown):
     for key, change in found['changed'].items():
         find_task(data, key).update(change)
         print(f"CHANGED {key} " + ' '.join(f'{k}={v}' for k, v in change.items()))
+    for key, state in found['seen'].items():
+        find_task(data, key)['board'] = {'seen': state}
     for key in found['late']:
         print(f'LATE {key} was added after auto-merge was armed: it needs a follow-up Story')
     for line in found['problems']:
         print(line)
-    for key, status in found['behind'].items():
-        path_done = hops(TASK_MOVES, status_key(cfg, status), 'done') or ['done']
-        print('\n'.join(status_lines(cfg, key, path_done)))
-    if path:
-        print('\n'.join(status_lines(cfg, data['story'], path)))
     data['sync_due'] = bool(found['problems'])
     data['links'] = {'at': now(), 'ok': not found['problems']}
     log(data, 'sync', new=[i['key'] for i in found['new']], problems=found['problems'])
@@ -493,7 +576,7 @@ def apply(cfg, args, data, pull):
 
     if cmd == 'sync':
         if not jira_on(cfg):
-            return 'SYNC_SKIPPED jira is off', 0
+            return 'SYNC_SKIPPED the board is off', 0
         found = do_sync(cfg, data, *read_links(cfg, args.story))
         if found['problems']:
             return f"SYNC_PROBLEMS {len(found['problems'])}", 10
@@ -655,7 +738,7 @@ def apply(cfg, args, data, pull):
         data['extra_rounds'] = data.get('extra_rounds', 0) + max(0, args.more_rounds)
         log(data, 'resume', reason=blocked['reason'], note=args.note)
         if not data.get('merged'):
-            data['sync_due'] = True          # the answer may have been given in Jira
+            data['sync_due'] = True          # the answer may have been given on the board
             data.pop('verify_sent', None)    # and the request may have died with its agent
             if args.merge_allowed:
                 data.pop('auto_merge_off', None)
@@ -689,7 +772,7 @@ def apply(cfg, args, data, pull):
             sys.exit('REFUSED run story.py result first')
         result.setdefault('reported', {})[args.step] = now()
         if all(s in result['reported'] for s in REPORT_STEPS):
-            data['jira_status'] = 'done'
+            data['board_status'] = 'done'
         log(data, 'reported', step=args.step)
         return f'REPORTED {args.story} {args.step}', 0
 
@@ -710,10 +793,14 @@ def apply(cfg, args, data, pull):
             if not data.get('merged') or missing:
                 print(f"REPORT_PENDING {','.join(missing) or 'merged'}")
                 sys.exit(9)
+            due = [key for key, *_ in due_writes(cfg, data)]
+            if due:
+                print(f"REPORT_PENDING {','.join(due)} not on the board yet")
+                sys.exit(9)
             with reading(args.story):
                 status = Paca(cfg).task(args.story)['status']
             if status != status_name(cfg, 'done'):
-                print(f'REPORT_PENDING {args.story} is {status} in Jira')
+                print(f'REPORT_PENDING {args.story} is {status} on the board')
                 sys.exit(9)
         data['state'] = args.result
         data['blocked'] = None
@@ -779,25 +866,26 @@ def main(argv=None, cfg=None, pull=None):
         return
     with locked(cfg):
         if args.cmd == 'open':
-            before, data = None, do_open(cfg, args)
+            data = do_open(cfg, args)
             out, code = f'OPENED {args.story} branch={args.branch}', 0
         else:
             data = read_story(cfg, args.story)
             if data.get('state') in CLOSED and args.cmd != 'ack':
                 sys.exit(f"REFUSED {args.story} is closed ({data['state']}): new work is a new Story")
-            before = copy.deepcopy(data)
+            if args.cmd == 'sync' or args.cmd == 'close' and args.result == 'merged':
+                if write_board(cfg, data) == 'BOARD_REFUSED':   # these look at the board: first what is missing there
+                    sys.exit(11)
             out, code = apply(cfg, args, data, pull or (lambda n: github_pull(cfg, n)))
             set_stage(data)
-            if next_step(cfg, data)[0] == 'DISARM':
-                print(f'DISARM run merge_gate.py --story {args.story} --disarm now: auto-merge is still on')
             write_story(cfg, data)
+        trouble = write_board(cfg, data)
+        if next_step(cfg, data)[0] == 'DISARM':
+            print(f'DISARM run merge_gate.py --story {args.story} --disarm now: auto-merge is still on')
         # The conductor's last action, for pr-watch's "conductor idle without acting" check.
         with open(os.path.join(cfg['state_dir'], 'conductor-last-action'), 'w') as fh:
             fh.write(now() + '\n')
     print(out)
-    for line in jira_lines(cfg, before, data):
-        print(line)
-    sys.exit(code)
+    sys.exit(code or (11 if trouble == 'BOARD_REFUSED' else 0))
 
 
 if __name__ == '__main__':

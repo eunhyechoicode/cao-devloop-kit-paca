@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from test_jira_flow import DANA, DEVELOPER, S, JiraCase, Paca, PacaError, sha, uid
+from test_story_flow import DANA, DEVELOPER, S, Paca, PacaError, StoryCase, sha, uid
 
 REPORT = '''# Build and test
 | step | command | result |
@@ -14,7 +14,7 @@ REPORT = '''# Build and test
 '''
 
 
-class ReportingTest(JiraCase):
+class ReportingTest(StoryCase):
     def merge(self, human=False):
         self.to_pull_request()
         if human:
@@ -46,7 +46,8 @@ class ReportingTest(JiraCase):
         self.st('reported', '--step', 'field')
         self.assertTrue(self.next().startswith('REPORT comment'))
         self.assertEqual(self.status(), 'Review')
-        self.assertIn(f'JIRA {S} -> Done', self.st('reported', '--step', 'comment'))
+        self.st('reported', '--step', 'comment')
+        self.assertEqual(self.status(), 'Done')
         self.st('close', '--result', 'merged')
         self.assertEqual(self.next(), 'CLOSED merged')
 
@@ -63,7 +64,7 @@ class ReportingTest(JiraCase):
         self.st('result')
         self.st('reported', '--step', 'field')
         self.st('reported', '--step', 'comment')
-        self.move(S, 'Review')    # the move did not go through
+        self.move(S, 'Review')                    # a person moved it back
         self.assertIn('REPORT_PENDING', self.st('close', '--result', 'merged', code=9))
         self.server.lists['/task-statuses'].append({'id': uid(19), 'name': 'DONE'})
         self.item(S)['status_id'] = uid(19)       # another status than Done
@@ -72,9 +73,24 @@ class ReportingTest(JiraCase):
             self.assertIn('PACA_UNREADABLE', self.st('close', '--result', 'merged', code=1))
         self.assertEqual(self.record()['state'], 'pr')
 
+    def test_closing_writes_what_is_missing_first(self):
+        self.merge()
+        self.st('result')
+        self.st('reported', '--step', 'field')
+        self.server.instead = (503, b'down')
+        self.assertIn('BOARD_BEHIND', self.st('reported', '--step', 'comment'))
+        self.assertIn(f'REPORT_PENDING {S} not on the board yet', self.st('close', '--result', 'merged', code=9))
+        self.server.instead = None
+        self.move(S, 'Refinement')
+        self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', self.st('close', '--result', 'merged', code=11))
+        self.move(S, 'Review')
+        self.st('resume', '--note', 'put back')
+        self.assertEqual(self.next(), 'REPORT done')
+        self.st('close', '--result', 'merged')
+        self.assertEqual((self.status(), self.next()), ('Done', 'CLOSED merged'))
+
     def test_a_check_after_the_merge_keeps_the_story_blocked(self):
-        out = self.merge(human=True)
-        self.assertNotIn('JIRA', out)
+        self.merge(human=True)
         self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE resume=done'))
         self.assertIn('HUMAN_OPEN APPAI-470', self.st('close', '--result', 'merged', code=5))
         self.assertIn('HUMAN_OPEN', self.st('resume', '--note', 'n', code=1))
@@ -126,13 +142,13 @@ class ReportingTest(JiraCase):
     def test_another_stop_does_not_skip_the_check_after_the_merge(self):
         self.merge(human=True)
         self.st('block', '--reason', 'AGENT_FAILURE', '--note', 'the developer is gone')
-        self.assertNotIn('JIRA', self.st('resume', '--note', 'it is back'))
+        self.st('resume', '--note', 'it is back')
         self.assertEqual(self.status(), 'Review')
         self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE resume=done'))
 
     def test_a_stop_after_the_merge_never_leads_back_to_development(self):
         self.merge()
-        self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Jira rejects the field')
+        self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Paca rejects the field')
         self.assertIn('reason=INFRASTRUCTURE resume=done', self.next())
         self.st('resume', '--note', 'fixed')
         self.assertEqual(self.status(), 'Review')

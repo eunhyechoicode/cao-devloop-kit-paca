@@ -270,7 +270,8 @@ class PacaTest(PacaCase):
         rows = self.paca.tasks(['Backlog', 'Todo'], [CONDUCTOR], ['Story'])
         self.assertEqual([t['key'] for t in rows], ['DEV-7', 'DEV-8', 'DEV-14'])
         self.assertEqual(rows[1], {'id': uid(108), 'key': 'DEV-8', 'number': 8, 'title': 'Title 8', 'importance': 30,
-                                   'assignees': [DANA, CONDUCTOR], 'type': 'Story', 'status': 'Todo'})
+                                   'assignees': [DANA, CONDUCTOR], 'type': 'Story', 'status': 'Todo',
+                                   'parent': '', 'version': 208})
         self.assertEqual([q.get('cursor') for q in self.asked('/tasks')], [None, '2'])
         self.assertEqual([q.get('cursor') for q in self.asked('/task-statuses')], [None, '2', '4'])   # read once
 
@@ -506,6 +507,18 @@ class PacaTest(PacaCase):
         del self.server.tasks[0]['version']
         self.paca.set_status('DEV-7', 'Review', 'Backlog', [CONDUCTOR])
         self.assertEqual([version for *_, version in self.sent()], ['"0"', None])
+
+    def test_a_write_is_bound_to_the_version_that_the_caller_read(self):
+        both = [DANA, CONDUCTOR]
+        for write, args in ((self.paca.set_status, ('Review', 'Todo', both)),
+                            (self.paca.set_assignees, ([DEVELOPER], 'Todo', both))):
+            self.server.tasks[1] = task(8, 'Story', 'Todo', both, 30)
+            self.server.writes.clear()
+            for version in (207, 209):
+                error = self.fails(write, 'DEV-8', *args, version)
+                self.assertEqual((error.status, error.outcome, self.sent()), (0, 'conflict', []))
+            write('DEV-8', *args, 208)
+            self.assertEqual([version for *_, version in self.sent()], ['"208"'])
 
     def test_what_the_project_lacks_is_never_written(self):
         both = [DANA, CONDUCTOR]
