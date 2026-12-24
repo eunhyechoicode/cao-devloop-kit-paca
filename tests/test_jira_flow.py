@@ -357,9 +357,11 @@ class LinkTest(JiraCase):
 
     def test_a_persons_task_follows_the_board_and_is_never_done_for_them(self):
         self.open()
+        self.add('APPAI-458', who=[DANA], status='Done')             # done before the first look
         self.add('APPAI-457', who=[DANA])
         self.st('sync')
         self.st('planned')
+        self.assertEqual([t['status'] for t in self.record()['tasks']], ['done', 'todo'])
         self.assertTrue(self.next().startswith('WAIT_HUMAN APPAI-457'))
         for status in ('implementing', 'review', 'filter', 'fixing'):
             self.assertIn("is a person's task", self.st('task', '--task', 'APPAI-457', '--status', status, code=1))
