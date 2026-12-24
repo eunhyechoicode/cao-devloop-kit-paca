@@ -963,24 +963,66 @@ class WriteTest(JiraCase):
     def test_a_task_that_is_taken_back_after_a_lost_answer_is_not_written_again(self):
         self.lost_review()
         self.move('APPAI-457', 'In Progress')                               # as the record knows it, but for the version
-        self.assertIn('the last write to it has no answer, and the task was changed since', self.st('ack', '--note', 'n', code=11))
-        self.assertEqual((self.written(), self.record()['blocked']['reason']), ([], 'HUMAN_DECISION'))
-        self.st('resume', '--note', 'Review is right')                      # a person has looked
-        self.assertEqual(self.written(), [('APPAI-457', 'Review'), ('APPAI-457', 'reviewer')])
-        self.setUp()
+        note = "the last write to it has no answer, and the task was changed since; set its status to 'Review' to go on"
+        self.assertIn(note, self.st('ack', '--note', 'n', code=11))
+        self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
+        self.assertIn(note, self.st('resume', '--note', 'not put right yet', code=11))
+        self.assertEqual(self.written(), [])
+        self.move('APPAI-457', 'Review')
+        self.server.lose = lambda paca: None                                # now the answer to the second write
+        self.st('resume', '--note', 'put right')
+        self.server.lose = None
+        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+        self.give('APPAI-457', DEVELOPER)
+        self.assertIn('set its assignee to reviewer alone to go on', self.st('ack', '--note', 'n', code=11))
+        self.give('APPAI-457', self.cfg['paca']['members']['reviewer'])
+        self.st('resume', '--note', 'put right')
+        self.assertEqual((self.written(), self.record()['blocked']), ([], None))
+
+    def test_an_edit_does_not_hide_a_write_that_went_through(self):
         self.lost_review()
-        self.change('APPAI-457', title='New')                               # Review is there: that write is known
+        self.change('APPAI-457', title='New')
         self.st('ack', '--note', 'n')
         self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
 
-    def test_only_the_stop_for_a_lost_answer_settles_it(self):
-        self.lost_review()
-        self.move('APPAI-457', 'In Progress')
-        self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1', code=11)
-        self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'it arrived', code=11))     # nobody was asked yet
-        self.assertEqual(self.written(), [])
-        self.st('resume', '--note', 'Review is right')
-        self.shows('Review', 'reviewer')
+    def test_the_end_of_another_stop_does_not_settle_a_lost_answer(self):
+        back = lambda: self.move('APPAI-457', 'In Progress')
+
+        def replaced():
+            back()
+            self.st('ack', '--note', 'n', code=11)
+            self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1', code=11)
+
+        def no_access():
+            self.server.instead = (403, b'forbidden')
+            self.assertIn('INFRASTRUCTURE', self.st('ack', '--note', 'n', code=11))
+            back()
+            self.server.instead = None
+        for stop in (replaced, no_access):
+            with self.subTest(stop.__name__):
+                self.setUp()
+                self.lost_review()
+                stop()
+                self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'it arrived', code=11))
+                self.assertEqual(self.written(), [])
+                self.move('APPAI-457', 'Review')
+                self.st('resume', '--note', 'put right')
+                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+
+    def test_nothing_comes_between_the_look_and_the_write(self):
+        for write, before in (('set_status', []), ('set_assignees', [('APPAI-457', 'Review')])):
+            with self.subTest(write):
+                self.setUp()
+                self.started()
+                real = getattr(Paca, write)
+
+                def moved_first(*args):
+                    self.change('APPAI-457', parent_task_id=uid(601))
+                    real(*args)
+                with mock.patch.object(Paca, write, moved_first):
+                    self.assertIn('was changed by someone just now', self.to_review(code=11))
+                self.assertIn(f'it is no longer a subtask of {S}', self.st('resume', '--note', 'n', code=11))
+                self.assertEqual(self.written(), before)
 
     def test_a_person_who_is_faster_than_a_write_is_not_taken_for_the_team(self):
         self.started()

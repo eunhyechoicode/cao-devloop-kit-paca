@@ -508,6 +508,18 @@ class PacaTest(PacaCase):
         self.paca.set_status('DEV-7', 'Review', 'Backlog', [CONDUCTOR])
         self.assertEqual([version for *_, version in self.sent()], ['"0"', None])
 
+    def test_a_write_is_bound_to_the_version_that_the_caller_read(self):
+        both = [DANA, CONDUCTOR]
+        for write, args in ((self.paca.set_status, ('Review', 'Todo', both)),
+                            (self.paca.set_assignees, ([DEVELOPER], 'Todo', both))):
+            self.server.tasks[1] = task(8, 'Story', 'Todo', both, 30)
+            self.server.writes.clear()
+            for version in (207, 209):
+                error = self.fails(write, 'DEV-8', *args, version)
+                self.assertEqual((error.status, error.outcome, self.sent()), (0, 'conflict', []))
+            write('DEV-8', *args, 208)
+            self.assertEqual([version for *_, version in self.sent()], ['"208"'])
+
     def test_what_the_project_lacks_is_never_written(self):
         both = [DANA, CONDUCTOR]
         for write, args, missing in (

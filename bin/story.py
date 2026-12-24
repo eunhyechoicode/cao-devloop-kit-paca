@@ -271,10 +271,14 @@ def due_writes(cfg, data):
 
 
 def look_again(cfg, data, paca, key, board):
-    """Read a task before a write to it, and return its version. It has to be as the team left it (`seen`),
-    or like that with the one write whose answer is missing (`sent`), which is then taken over.
-    Anything else is a conflict. So is a task as `seen` with another version than before that write:
-    the write may have gone through, and a person has taken it back."""
+    """Read a task before a write to it, and return its version, which that write is then bound to. The
+    task has to be as the team left it: as `seen`, or as the one write whose answer is missing (`sent`)
+    leaves it, which is then taken over. As `seen`, but with another version than the kept one, that
+    write may have been taken back: a conflict, like anything else. Changes that cancel out are none."""
+    def people(ids):
+        names = {m['id']: m['name'] for m in paca.members()}
+        return ', '.join(names.get(i, i) for i in ids) or 'nobody'
+
     task, seen, sent = paca.task(key), board['seen'], board.get('sent')
     found, why = on_board(task), None
     if key != data['story'] and task['parent'] != data['story_id']:
@@ -284,12 +288,12 @@ def look_again(cfg, data, paca, key, board):
     elif sent and found == dict(seen, **{sent['field']: sent['value']}):
         board['seen'] = found
     elif found != seen:
-        names = {m['id']: m['name'] for m in paca.members()}
-        has, had = (f"status {x['status']!r}, assigned to " + (', '.join(names.get(a, a) for a in x['assignees'])
-                                                                or 'nobody') for x in (found, seen))
-        why = f'it has {has}; the team left it with {had}'
-    elif sent and sent['version'] not in (None, task['version']):
-        why = 'the last write to it has no answer, and the task was changed since'
+        why = (f"it has status {found['status']!r}, assigned to {people(found['assignees'])}; the team left it "
+               f"with status {seen['status']!r}, assigned to {people(seen['assignees'])}")
+    elif sent and sent['version'] != task['version']:
+        right = (f"status to {sent['value']!r}" if sent['field'] == 'status' else
+                 f"assignee to {people(sent['value'])} alone")
+        why = f'the last write to it has no answer, and the task was changed since; set its {right} to go on'
     if why:
         raise PacaError(0, why, 'conflict')
     board.pop('sent', None)
@@ -302,7 +306,7 @@ def write_field(cfg, data, paca, key, board, field, value, version):
     board['sent'] = {'field': field, 'value': value, 'version': version}
     write_story(cfg, data)
     try:
-        write(key, value, seen['status'], seen['assignees'])
+        write(key, value, seen['status'], seen['assignees'], version)
         seen[field] = value
     except PacaError as exc:
         if exc.outcome != 'unknown':
@@ -315,8 +319,9 @@ def write_board(cfg, data):
     """Write to Paca what is due by the record, which is saved already, one field at a time. The first write
     that fails ends it. Returns None, BOARD_BEHIND or BOARD_REFUSED.
 
-    After a lost answer nothing on the board tells an edit of, say, the title from a move and back:
-    either stops the Story once. `resume` after that stop goes on, because a person has looked."""
+    The way out of every stop here is to put the task right on the board, as the note says, and then
+    `resume`. After a lost answer nothing tells a write that was taken back from one that was not done
+    and an edit of, say, the title: then a person sets that one field by hand."""
     if not jira_on(cfg) or data['state'] in CLOSED:
         return None
     for key, board, due, role in due_writes(cfg, data):
@@ -338,8 +343,6 @@ def write_board(cfg, data):
                 if refused and not data.get('blocked'):   # a stop that is there keeps its own question
                     stop(data, 'HUMAN_DECISION' if exc.outcome else 'INFRASTRUCTURE', note)
                     set_stage(data)
-                    if 'sent' in board:
-                        board['sent']['told'] = True      # for `resume`
                     print(f"BLOCKED {data['story']} reason={data['blocked']['reason']}")
                 write_story(cfg, data)
                 return 'BOARD_REFUSED' if refused else 'BOARD_BEHIND'
@@ -733,10 +736,6 @@ def apply(cfg, args, data, pull):
             sys.exit(f"HUMAN_OPEN {','.join(left)}")
         data['blocked'] = None
         data['extra_rounds'] = data.get('extra_rounds', 0) + max(0, args.more_rounds)
-        for item in [data, *data['tasks']]:
-            sent = (item.get('board') or {}).get('sent') or {}
-            if sent.pop('told', False):
-                sent['version'] = None       # the stop was about this write: a person has looked at the task
         log(data, 'resume', reason=blocked['reason'], note=args.note)
         if not data.get('merged'):
             data['sync_due'] = True          # the answer may have been given in Jira
