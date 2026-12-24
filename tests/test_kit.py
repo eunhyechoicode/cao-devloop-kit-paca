@@ -101,6 +101,74 @@ class WorkplaceTest(unittest.TestCase):
                       errors)
         self.assertIn('team.filter_hard is missing: each lane needs its developer, reviewer and filter', errors)
 
+    PACA = {'url': 'https://paca.example.org', 'project_id': '6d1f0c1e-0000-4000-8000-000000000001',
+            'key_file': '/srv/paca.key', 'task_prefix': 'DEV',
+            'members': {role: f'6d1f0c1e-0000-4000-8000-0000000001{i:02d}'
+                        for i, role in enumerate(('conductor',) + workplace.CLONE_ROLES)}}
+
+    def paca(self, **changes):
+        cfg = workplace.load(self.kit)
+        cfg['paca'] = workplace._merge(workplace._merge(cfg['paca'], self.PACA), changes)
+        return workplace.paca_problems(cfg)
+
+    def test_paca_settings_that_are_not_filled_in_are_a_warning(self):
+        errors, warnings = workplace.paca_problems(workplace.load(self.kit))
+        self.assertEqual((errors, len(warnings)), ([], 1))
+        for name in ('url', 'project_id', 'key_file', 'task_prefix', 'members.filter_hard'):
+            self.assertIn(name, warnings[0])
+        self.assertEqual(self.paca(), ([], []))
+        self.assertEqual(self.paca(statuses={'review': ''}), ([], ['paca is unfinished, empty: statuses.review']))
+
+    def test_the_paca_prefix_has_one_to_ten_characters(self):
+        for prefix in ('D', '7', 'ABCDEFGH10'):
+            self.assertEqual(self.paca(task_prefix=prefix), ([], []))
+        for prefix in ('ABCDEFGHI10', 'dev', 'DE-V', 'DEV\n', 7):
+            self.assertEqual(self.paca(task_prefix=prefix),
+                             (['paca.task_prefix must be one to ten capital letters and digits'], []))
+
+    def test_a_malformed_paca_setting_is_an_error_that_does_not_repeat_it(self):
+        for name, value in (('url', 'paca.example.org'), ('url', 'https://me:secret@paca.example.org'),
+                            ('url', 'https://paca.example.org/?key=secret'), ('url', 'https://:123'),
+                            ('url', 'https://paca.example.org:secret'), ('project_id', 'secret'),
+                            ('key_file', 'secret'), ('version', 'secret'), ('version', 'v9.99.9')):
+            errors, warnings = self.paca(**{name: value})
+            self.assertEqual((len(errors), warnings), (1, []), value)
+            self.assertIn(f'paca.{name} must be ', errors[0])
+            self.assertNotIn('secret', errors[0])
+        self.assertEqual(self.paca(members={'filter': 'secret'})[0],
+                         ["paca.members.filter must be a member's id (a UUID in small letters)"])
+        for name in (['Bug'], '  '):
+            self.assertEqual(self.paca(types={'bug': name})[0], ['paca.types.bug must be a name'])
+        self.assertIn(workplace.PACA_VERSION, self.paca(version='v9.99.9')[0][0])
+        for url in ('http://127.0.0.1:3000', 'http://[::1]:3000/paca/', 'https://paca.example.org/sub'):
+            self.assertEqual(self.paca(url=url), ([], []), url)
+
+    def test_two_paca_settings_with_one_value(self):
+        self.assertEqual(self.paca(statuses={'backlog': 'Todo'}, types={'bug': 'Task'},
+                                   members={'reviewer': self.PACA['members']['developer']})[0],
+                         ['paca.statuses: backlog, todo must differ from each other',
+                          'paca.types: task, bug must differ from each other',
+                          'paca.members: developer, reviewer must differ from each other'])
+
+    def test_workplace_check_covers_paca(self):
+        def check(paca):
+            with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
+                json.dump({'jira': {'enabled': False}, 'paca': paca}, fh)
+            return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
+                                  capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
+        res = check(dict(self.PACA, key_file='~/paca.key'))   # load() expands ~
+        self.assertEqual((res.returncode, 'paca' in res.stdout), (0, False), res.stdout)
+        res = check({'task_prefix': 'ABCDEFGHI10'})
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('ERROR paca.task_prefix', res.stdout)
+        self.assertIn('WARN paca is unfinished', res.stdout)
+        for paca, name in ((['secret'], 'paca'), (dict(self.PACA, statuses=['secret']), 'paca.statuses'),
+                           (dict(self.PACA, key_file=99), 'paca.key_file')):
+            res = check(paca)
+            self.assertEqual((res.returncode, res.stderr), (1, ''))
+            self.assertIn(f'ERROR {name} must be an ', res.stdout)
+            self.assertNotIn('secret', res.stdout)
+
     def test_jira_can_be_disabled(self):
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
             json.dump({'jira': {'enabled': False}}, fh)

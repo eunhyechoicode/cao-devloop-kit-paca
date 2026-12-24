@@ -15,6 +15,31 @@
     "private_key_path": "",
     "bot_login": ""
   },
+  "paca": {
+    "url": "",
+    "project_id": "",
+    "key_file": "",
+    "task_prefix": "",
+    "version": "v0.24.0",
+    "statuses": {
+      "refinement": "Refinement",
+      "backlog": "Backlog",
+      "todo": "Todo",
+      "in_progress": "In Progress",
+      "review": "Review",
+      "done": "Done"
+    },
+    "types": { "story": "Story", "task": "Task", "bug": "Bug" },
+    "members": {
+      "conductor": "",
+      "developer": "",
+      "developer_hard": "",
+      "reviewer": "",
+      "reviewer_hard": "",
+      "filter": "",
+      "filter_hard": ""
+    }
+  },
   "jira": {
     "enabled": true,
     "site": "your-site.atlassian.net",

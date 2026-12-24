@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""A client for one Paca project (https://github.com/Paca-AI/paca), with the key of a service
+account (never printed). It reads, and it writes three things only: a task's status, a task's
+assignees and a comment. Library only.
+
+Statuses and types go in and come out by name, members by their member id: Paca gives a service
+account no user name, and two members may have the same display name. Every call that takes a task
+takes its key or its id.
+
+A write to a task names the status and the assignees that the caller expects, and is refused when the
+task is not like that. For a task that comes without a version this holds only for the moment of the
+read. The client sends no write twice and undoes nothing: a caller that needs two writes handles the
+case that only the first one went through.
+
+Written from the source of the one supported Paca release (PACA_VERSION in bin/workplace.py). A trial
+by hand on a real server of that release did the reads and the three writes, and confirmed 5 and the
+empty status filter of 3. It did not try the version check (11) or a list of more than one page (2).
+What the client assumes, each with a test in tests/test_paca_api.py:
+
+ 1. An answer is {"success": true, "data": {...}}; an error has an HTTP status of 400 or more.
+ 2. A list is data.items, with data.next_cursor as long as more follows; page_size may be 100.
+ 3. The task list takes ids joined by commas in status_ids, assignee_ids and task_type_ids, and a
+    task has to match all three. An empty filter is no filter: every task comes back.
+ 4. parent_task_id lists the direct subtasks only.
+ 5. assignee_ids and a comment's actor_id are member ids, not account ids.
+ 6. A `blocks` link goes from the task that blocks (source) to the blocked one (target). A task's
+    links hold both directions; linked_task is the other task. One that the key may not read comes
+    without number and status.
+ 7. Comments are the activities of type "comment"; actor_id is missing when the account is gone.
+ 8. The project carries its prefix as task_id_prefix. A task may have no status and no type.
+ 9. Two statuses or types of a project may have the same name.
+10. PATCH tasks/<id> changes only the fields it is sent, but for one: assignee_ids also switches the
+    task's assignment_mode from auto to manual. It replaces all assignees; an empty list clears them.
+11. A task has a `version`, which every change of the task raises, also one of its assignees. A PATCH
+    with If-Match: "<version>" is done only at that version; else the answer is 412 and nothing is
+    changed.
+12. POST tasks/<id>/activities/comments takes {"content": {"text": ...}}.
+13. A write that is answered with 400 to 499 was not done. After any other answer that is not Paca's
+    success it may have been.
+"""
+import http.client
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from workplace import UUID
+
+TIMEOUT = 20      # seconds, for one request
+PAGE_SIZE = 100   # the most that every list accepts
+
+
+class PacaError(RuntimeError):
+    """`outcome` says what became of a write: '' it was not done; 'conflict' it was not done, because
+    the task is not as the caller expected; 'unknown' it may have been done."""
+    WORDS = {'': '', 'conflict': 'nothing was changed: ', 'unknown': 'the outcome of this write is unknown: '}
+
+    def __init__(self, status, detail, outcome=''):
+        super().__init__(f'paca {status}: {self.WORDS[outcome]}{detail}')
+        self.status = status
+        self.outcome = outcome
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None   # never carry the key to another address
+
+
+def read_key(path):
+    try:
+        with open(path, encoding='ascii', errors='replace') as fh:
+            if os.fstat(fh.fileno()).st_mode & 0o077:
+                raise PacaError(0, f'{path} is open to group or others; it needs mode 0600')
+            key = fh.read().strip()
+    except OSError as exc:
+        raise PacaError(0, f'cannot read {path}: {exc.strerror}') from None
+    # Anything else would end up in the text of http.client's own error.
+    if not re.fullmatch(r'[!-~]+', key):
+        raise PacaError(0, f'{path} does not hold one key')
+    return key
+
+
+class Paca:
+    def __init__(self, cfg):
+        self.paca = cfg['paca']
+        empty = [f'paca.{k}' for k in ('url', 'project_id', 'key_file', 'task_prefix') if not self.paca[k]]
+        if empty:
+            raise PacaError(0, f"not set: {', '.join(empty)}")
+        self.base = f"{self.paca['url'].rstrip('/')}/api/v1/projects/{self.paca['project_id']}"
+        self._key = None
+        self._open = urllib.request.build_opener(_NoRedirect).open
+
+    def _call(self, method, path, body=None, version=None, **params):
+        """The `data` of Paca's answer. With a version, the request holds only for that one."""
+        key = self._key = self._key or read_key(self.paca['key_file'])
+        url = self.base + path + ('?' + urllib.parse.urlencode(params) if params else '')
+        headers = {'Accept': 'application/json', 'X-API-Key': key}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers['Content-Type'] = 'application/json'
+        if version is not None:
+            headers['If-Match'] = f'"{version}"'
+        maybe_done = '' if method == 'GET' else 'unknown'
+        try:
+            req = urllib.request.Request(url, data=data, method=method, headers=headers)
+            with self._open(req, timeout=TIMEOUT) as resp:
+                answer = json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401:
+                self._key = None   # a replaced key is read again on the next call
+            with exc:   # left open, Python warns about it with the server's own words
+                if exc.code == 412 and version is not None:
+                    raise PacaError(412, 'the task has changed since it was read', 'conflict') from None
+                try:
+                    detail = exc.read().decode(errors='replace').strip() or exc.reason
+                except (OSError, http.client.HTTPException):
+                    detail = exc.reason   # the status counts, also without the rest
+            raise PacaError(exc.code, detail.replace(key, '<key>')[:200],
+                            '' if 400 <= exc.code < 500 else maybe_done) from None
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            detail = f'{type(exc).__name__}: {getattr(exc, "reason", exc)}'
+            # A URLError: no connection, or not all of the request was sent. All others come later.
+            raise PacaError(0, detail.replace(key, '<key>')[:200],
+                            '' if isinstance(exc, urllib.error.URLError) else maybe_done) from None
+        data = answer.get('data') if isinstance(answer, dict) and answer.get('success') is True else None
+        if not isinstance(data, dict):
+            raise PacaError(0, f'{method} {path}: this is not an answer of Paca', maybe_done)
+        return data
+
+    def _items(self, path, **params):
+        """Every item of a list, from all its pages."""
+        rows = []
+        while True:
+            page = self._call('GET', path, page_size=PAGE_SIZE, **params)
+            if not isinstance(page.get('items'), list):
+                raise PacaError(0, f'GET {path}: the answer holds no list')
+            rows += page['items']
+            if not page.get('next_cursor'):
+                return rows
+            params['cursor'] = page['next_cursor']
+
+    # The project ----------------------------------------------------------------------
+    def statuses(self):
+        return [{'id': x['id'], 'name': x['name']} for x in self._items('/task-statuses')]
+
+    def types(self):
+        return [{'id': x['id'], 'name': x['name']} for x in self._items('/task-types')]
+
+    def fields(self):
+        return [{'key': x['field_key'], 'name': x['display_name'], 'type': x['field_type']}
+                for x in self._items('/custom-fields')]
+
+    def members(self):
+        """`kind` is human, agent or service_account."""
+        return [{'id': x['id'], 'name': x['full_name'] or x['username'], 'kind': x['member_type']}
+                for x in self._items('/members')]
+
+    def task_prefix(self):
+        """The project's prefix. The settings must have the same one: the kit writes keys with it."""
+        found = self._call('GET', '')['task_id_prefix']
+        if found != self.paca['task_prefix']:
+            raise PacaError(0, f"paca.task_prefix is {self.paca['task_prefix']!r}, the project's is {found!r}")
+        return found
+
+    def _setup(self):
+        """What _task needs of the project, as it is now: each public read asks for it once."""
+        return self.task_prefix(), self.statuses(), self.types()
+
+    def _ids(self, what, rows, wanted, by='name'):
+        """The ids of the wanted statuses, types or members. The project has to have each one once."""
+        ids = []
+        for value in wanted:
+            found = [x['id'] for x in rows if x[by] == value]
+            if len(found) != 1:
+                has = ', '.join(x['name'] if by == 'name' else f"{x['name']} ({x['id']})" for x in rows)
+                raise PacaError(0, f"the project has {len(found) or 'no'} {what} {value!r}; it has: {has}")
+            ids += found
+        return ids
+
+    def _filter(self, what, rows, wanted, by='name'):
+        """The same as the value of a filter: never an empty one, which Paca would answer with every
+        task."""
+        ids = self._ids(what, rows, wanted, by)
+        if not ids:
+            raise PacaError(0, f'no {what} to look for')
+        return ','.join(ids)
+
+    def _name(self, what, rows, wanted):
+        """The name of a task's status or type, '' when the task has none."""
+        if not wanted:
+            return ''
+        for x in rows:
+            if x['id'] == wanted:
+                return x['name']
+        raise PacaError(0, f'a task has the {what} {wanted}, which the project does not list')
+
+    # Tasks ----------------------------------------------------------------------------
+    def _task(self, raw, prefix, statuses, types):
+        number = raw['task_number']
+        return {'id': raw['id'], 'key': f'{prefix}-{number}' if number else '', 'number': number,
+                'title': raw['title'], 'importance': raw['importance'], 'assignees': raw['assignee_ids'],
+                'type': self._name('type', types, raw.get('task_type_id')),
+                'status': self._name('status', statuses, raw.get('status_id'))}
+
+    def tasks(self, statuses, assignees, types):
+        """The tasks in one of the statuses, assigned to one of the members, of one of the types."""
+        setup = _, all_statuses, all_types = self._setup()
+        rows = self._items('/tasks', status_ids=self._filter('status', all_statuses, statuses),
+                           assignee_ids=self._filter('member', self.members(), assignees, by='id'),
+                           task_type_ids=self._filter('type', all_types, types))
+        return [self._task(x, *setup) for x in rows]
+
+    def _raw(self, ref, prefix):
+        if re.fullmatch(UUID, ref):
+            return self._call('GET', f'/tasks/{ref}')
+        if not re.fullmatch(prefix + '-[1-9][0-9]*', ref):
+            raise PacaError(0, f'{ref!r} is no task id and no key such as {prefix}-1')
+        return self._call('GET', f"/tasks/by-number/{ref.rpartition('-')[2]}")
+
+    def _task_id(self, ref, prefix):
+        return ref if re.fullmatch(UUID, ref) else self._raw(ref, prefix)['id']
+
+    def task(self, ref):
+        setup = self._setup()
+        return self._task(self._raw(ref, setup[0]), *setup)
+
+    def subtasks(self, ref):
+        """The direct subtasks of a task."""
+        setup = self._setup()
+        rows = self._items('/tasks', parent_task_id=self._task_id(ref, setup[0]))
+        return [self._task(x, *setup) for x in rows]
+
+    def blockers(self, ref):
+        """The tasks that block a task, done or not. One that the key may not read has the key ''
+        and the status '', so it never passes for a finished one."""
+        setup = self._setup()
+        task_id = self._task_id(ref, setup[0])
+        return [self._task(x['linked_task'], *setup) for x in self._items(f'/tasks/{task_id}/links')
+                if x['link_type'] == 'blocks' and x['target_task_id'] == task_id]
+
+    def comments(self, ref):
+        """A task's comments, newest first. `author` is a member id, '' when the account is gone;
+        `content` is what Paca stores: a list of BlockNote blocks, or {"text": ...}."""
+        return [{'id': x['id'], 'author': x.get('actor_id') or '', 'author_name': x['actor_name'],
+                 'content': x['content'], 'created_at': x['created_at']}
+                for x in self._items(f'/tasks/{self._task_id(ref, self.task_prefix())}/activities')
+                if x['activity_type'] == 'comment']
+
+    # Writes ---------------------------------------------------------------------------
+    def set_status(self, ref, status, expected_status, expected_assignees):
+        """Gives a task another status, if it is as the caller expects."""
+        statuses = self.statuses()
+        new = self._ids('status', statuses, [status])[0]
+        self._change(ref, 'status_id', new, statuses, self.members(), expected_status, expected_assignees)
+
+    def set_assignees(self, ref, assignees, expected_status, expected_assignees):
+        """Replaces all assignees of a task, if it is as the caller expects."""
+        members = self.members()
+        new = set(self._ids('member', members, assignees, by='id'))
+        if not new:
+            raise PacaError(0, 'no new assignee: an empty list would clear them')
+        self._change(ref, 'assignee_ids', new, self.statuses(), members, expected_status, expected_assignees)
+
+    def _change(self, ref, field, new, statuses, members, expected_status, expected_assignees):
+        """Sends the new value of one field, if the task, read now, has the expected status and
+        assignees (none: an empty list) and another value in that field."""
+        expected = {'status_id': self._ids('status', statuses, [expected_status])[0],
+                    'assignee_ids': set(self._ids('member', members, expected_assignees, by='id'))}
+        raw = self._raw(ref, self.task_prefix())
+        found = {'status_id': raw.get('status_id'), 'assignee_ids': set(raw['assignee_ids'])}
+        if found != expected:
+            names = {s['id']: s['name'] for s in statuses}
+            names.update({m['id']: f"{m['name']} ({m['id']})" for m in members})
+
+            def words(task):
+                status = names.get(task['status_id'], task['status_id'])
+                who = ', '.join(names.get(i, i) for i in sorted(task['assignee_ids'])) or 'nobody'
+                return f'status {status!r}, assigned to {who}'
+            raise PacaError(0, f'{ref} has {words(found)}; expected was {words(expected)}', 'conflict')
+        if found[field] != new:
+            self._call('PATCH', f"/tasks/{raw['id']}", {field: sorted(new) if isinstance(new, set) else new},
+                       raw.get('version'))
+
+    def add_comment(self, ref, text):
+        """Adds a comment of plain text, whatever the task's state. An @name in it stays text: it
+        notifies nobody."""
+        task_id = self._task_id(ref, self.task_prefix())
+        self._call('POST', f'/tasks/{task_id}/activities/comments', {'content': {'text': text}})
