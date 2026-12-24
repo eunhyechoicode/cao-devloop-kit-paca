@@ -29,13 +29,14 @@ class LeakCheckTest(unittest.TestCase):
             'home_path': 'log at /home/alice/work/x',
             'private_ip': 'server 100.64.0.1:9889',
             'github_token': 'token ghs_' + 'A' * 30,
-            'paca_key': 'X-API-Key: paca_' + '3f9a7c01' * 8,
+            'paca_key': 'the key is _paca_' + '3f9a7c01' * 8 + '_',
             'private_key': '-----BEGIN RSA PRIVATE KEY-----',
             'email': 'mail alice@company.io',
             'jwt': 'eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxMjM0NSJ9.sig',
         }
         for kind, text in cases.items():
             self.assertIn(kind, [k for k, _ in scan_text(text)], kind)
+        self.assertEqual(scan_text('{"log": "x\\npaca_' + '3f9a7c01' * 8 + '"}'), [('paca_key', 1)])   # an n stands before it
 
 
 class WorkplaceTest(unittest.TestCase):
