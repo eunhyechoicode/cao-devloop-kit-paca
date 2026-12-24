@@ -281,7 +281,9 @@ class PacaTest(PacaCase):
         self.assertEqual((by_key['id'], by_key['importance'], by_key['status']), (uid(112), 3, 'Done'))
         self.assertEqual(self.paca.task(uid(112)), by_key)
         self.assertEqual(self.paca.task(uid(109))['key'], 'DEV-9')
-        self.assertEqual(self.fails(self.paca.task, 'DEV-99').status, 404)
+        for ref in ('DEV-99', uid(599)):                  # story.py takes a Story for deleted by this
+            exc = self.fails(self.paca.task, ref)
+            self.assertEqual((exc.status, 'TASK_NOT_FOUND' in str(exc)), (404, True))
 
     def test_a_task_without_type_and_status(self):
         found = self.paca.task('DEV-16')

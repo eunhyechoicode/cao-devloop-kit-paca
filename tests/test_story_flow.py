@@ -12,6 +12,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
+import merge_gate  # noqa: E402
 import story as story_cli  # noqa: E402
 from paca_api import Paca, PacaError  # noqa: E402
 from workplace import load  # noqa: E402
@@ -597,7 +598,7 @@ class StopTest(StoryCase):
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
         self.result('verify', 'FAIL', sha(20))
         self.st('close', '--result', 'abandoned')
-        self.assertEqual(self.status(), 'Review')                                # given up: it stays where it was
+        self.assertEqual(self.status(), 'Refinement')                            # given up: the result moves nothing
 
     def test_a_broken_build_machine_costs_no_round_and_needs_no_commit(self):
         self.to_pull_request()
@@ -735,7 +736,7 @@ class StopTest(StoryCase):
 
 
 class AskTest(StoryCase):
-    """A stop that asks a person, and what answers it."""
+    """A stop that asks a person, and what answers it; and how a Story ends without a merge."""
 
     QUESTION = 'HUMAN_DECISION: which disk'
 
@@ -808,9 +809,7 @@ class AskTest(StoryCase):
         gone = uid(99)
         for name, act in (('nothing', lambda: None), ('service account', lambda: self.comment(DEVELOPER)),
                           ('the conductor', lambda: self.comment(CONDUCTOR)), ('agent', lambda: self.comment(HELPER)),
-                          ('account is gone', lambda: self.comment(None)), ('left the project', lambda: self.comment(gone)),
-                          ('conductor is off too', lambda: self.give(S, LEE)),
-                          ('only the conductor is off', lambda: self.give(S, DANA))):
+                          ('account is gone', lambda: self.comment(None)), ('left the project', lambda: self.comment(gone))):
             with self.subTest(name):
                 self.setUp()
                 self.comment(DANA, 'Before the question.')
@@ -1042,6 +1041,164 @@ class AskTest(StoryCase):
                 self.ask(LEE, 'which size')
                 self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size'), (S, 'conductor', 'Lee')])
                 self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))   # that answered the first
+
+    def lost(self, how, found, *cmd):
+        """The command that finds the Story lost says so, and after it nothing is done or written any more."""
+        self.server.writes.clear()
+        out = self.st(*cmd, code=12)
+        self.assertIn(f'{how.upper()} {S} {found}', out)
+        self.assertEqual((self.record()['state'], self.record()['blocked']), ('abandoned', None))
+        self.assertEqual(self.record()['ended']['how'], how)
+        for args in (('sync',), ('resume', '--note', 'n'), ('verify', '--head', sha(20)), ('close', '--result', 'abandoned')):
+            self.assertIn(f'REFUSED {S} is closed (abandoned {how}: {found}', self.st(*args, code=1))
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.server.writes, [])
+
+    def test_a_story_a_person_took_over_or_deleted_ends_where_it_is_read(self):
+        def bug():
+            self.add('APPAI-458', 'Bug')
+            self.st('sync')
+
+        def merged():
+            self.merged = True
+            self.st('merged')
+            self.merged = False
+            self.st('result', '--tests', 'all pass')
+            self.st('reported', '--step', 'field')
+            self.st('reported', '--step', 'comment')
+
+        def unasked():
+            self.failing('comment', (503, b'down'))
+            self.ask()
+            self.works()
+
+        def giving_up():
+            self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+            self.failing('comment', (503, b'down'))
+            self.st('close', '--result', 'abandoned', code=9)
+            self.works()
+        resume = ('resume', '--note', 'n')
+        for name, before, cmd in (
+                ('sync', lambda: None, ('sync',)),
+                ('a write to the Story', lambda: None, ('verify', '--head', sha(20))),
+                ('a write to a subtask', bug, ('task', '--task', 'APPAI-458', '--status', 'implementing', '--lane', 'hard')),
+                ('the last look', merged, ('close', '--result', 'merged')),
+                ('a question waits', self.ask, resume), ('a comment came too', lambda: self.ask() and self.comment(LEE), resume),
+                ('answered in chat', self.ask, (*resume, '--answered-in-chat')),
+                ('the question is not out', unasked, ('ack', '--note', 'n')),
+                ('while it is given up', giving_up, ('ack', '--note', 'n'))):
+            for who, found in (((DANA,), f'it is assigned to Dana Kim ({DANA}), no longer to the conductor'),
+                               ((), 'it is assigned to nobody'), (None, 'Paca has no such task any more')):
+                with self.subTest(name, found=found):
+                    self.setUp()
+                    self.build()
+                    before()
+                    if who is None:
+                        self.server.tasks.remove(self.item(S))
+                    else:
+                        self.give(S, *who)
+                    self.lost('deleted' if who is None else 'taken_over', found, *cmd)
+
+    def test_only_a_story_that_paca_does_not_know_is_deleted(self):
+        self.build()
+        before = self.record()
+        for answer in ((404, b'{"error_code":"PROJECT_NOT_FOUND"}'), (403, b'forbidden'), (503, b'down')):
+            self.server.instead = answer
+            self.assertIn('PACA_UNREADABLE', self.st('sync', code=1))
+            self.assertEqual(self.record(), before)
+        self.works()
+        self.add('APPAI-458', 'Bug')
+        self.st('sync')
+        self.server.tasks.remove(self.item('APPAI-458'))              # a subtask is a stop, as before
+        out = self.st('task', '--task', 'APPAI-458', '--status', 'implementing', '--lane', 'hard', code=11)
+        self.assertIn('BOARD_REFUSED APPAI-458', out)
+
+    def test_auto_merge_goes_off_when_the_story_is_lost(self):
+        for how, act in (('taken_over', lambda: self.give(S, DANA)),
+                         ('deleted', lambda: self.server.tasks.remove(self.item(S)))):
+            with self.subTest(how):
+                self.setUp()
+                self.build()
+                self.to_gate()
+                story_cli.record_armed(self.cfg, S, sha(20))
+                act()
+                self.assertIn(f'DISARM run merge_gate.py --story {S} --disarm now', self.st('sync', code=12))
+                self.assertIn(f'--disarm, then: CLOSED abandoned {how}', self.next())
+                pull = {'number': 7, 'state': 'open', 'base': {'ref': self.cfg['base_branch']}, 'user': {'login': 'owner'},
+                        'head': {'sha': sha(20)}, 'auto_merge': {'merge_method': 'squash'}}
+                self.assertEqual(merge_gate.decide(self.cfg, self.record(), pull, [], [], [], [], {}, {}, {}, 'bot'),
+                                 ('DENY', 'story_closed'))
+                with mock.patch.object(merge_gate, 'gh_pr') as gh, contextlib.redirect_stdout(io.StringIO()):
+                    self.assertTrue(merge_gate.turn_off(self.cfg, S, pull))
+                self.assertIn('--disable-auto', gh.call_args.args)
+                self.assertTrue(self.next().startswith(f'CLOSED abandoned {how}'))
+
+    GIVEN_UP = 'The team gives this Story up. HUMAN_DECISION: which disk'
+
+    def give_up(self, code=0):
+        return self.st('close', '--result', 'abandoned', code=code)
+
+    def test_a_story_that_is_given_up_says_why_and_goes_to_refinement(self):
+        for asks in (False, True):
+            with self.subTest(asks=asks):
+                self.setUp()
+                self.ask() if asks else self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+                self.written()
+                self.assertIn(f'CLOSED {S} abandoned', self.give_up())
+                self.assertEqual(self.written(), [(S, self.GIVEN_UP)] + [(S, 'conductor')] * asks + [(S, 'Refinement')])
+                self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
+                self.assertEqual((self.record()['blocked'], self.next()), (None, 'CLOSED abandoned'))
+                self.assertIn('is closed (abandoned)', self.st('sync', code=1))
+
+    def test_giving_up_stops_at_a_write_that_paca_refuses(self):
+        for kind, asks, what, done in (
+                ('comment', True, 'the comment that the team gives it up', 0), ('off', True, 'the assignee conductor', 1),
+                ('off', False, "the status 'Refinement'", 1)):
+            with self.subTest(what):
+                self.setUp()
+                self.ask() if asks else self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+                self.written()
+                self.failing(kind, (403, b'forbidden'))
+                out, note = self.give_up(code=11), f'{S} was to have {what}: paca 403'
+                self.assertIn(f'BOARD_REFUSED {note}', out)
+                self.assertIn(f'BLOCKED {S} reason=INFRASTRUCTURE', out)
+                self.assertRegex(self.next(), f'^BLOCKED reason=INFRASTRUCTURE .* note={note}')
+                self.assertNotIn('not_asked', self.next())
+                self.works()
+                self.assertEqual(len(self.written()), done + 1)          # the last one is what was refused
+                self.give_up()
+                self.assertEqual([c['content']['text'] for c in self.server.activities[456]].count(self.GIVEN_UP), 1)
+                self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
+
+    def test_giving_up_goes_on_where_it_did_not_reach_paca(self):
+        for kind in ('comment', 'off'):
+            for lost in (False, True):                                    # done, and only the answer is missing
+                for then, code in ((('close', '--result', 'abandoned'), 0), (('ack', '--note', 'n'), 0), (('sync',), 1)):
+                    with self.subTest(kind, lost=lost, then=then[0]):
+                        self.setUp()
+                        self.ask()
+                        self.failing(kind, (503, b'down'))
+                        if lost:
+                            self.server.meanwhile = lambda: 'content' in self.server.writes[-1][2] and kind == 'off' \
+                                or setattr(self.server, 'lose', lambda paca: None)
+                        self.assertIn(f'REPORT_PENDING {S}', self.give_up(code=9))
+                        self.assertRegex(self.next(), f'^CLOSE --result abandoned not_done={S} was to have')
+                        self.works()
+                        out = self.st(*then, code=code)
+                        self.assertIn('is closed' if code else 'CLOSED' if then[0] == 'close' else 'ACK', out)
+                        texts = [c['content']['text'] for c in self.server.activities[456]]
+                        self.assertEqual(texts.count(self.GIVEN_UP), 1)
+                        self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
+                        self.assertEqual(self.next(), 'CLOSED abandoned')
+
+    def test_no_approval_merges_a_story_that_is_being_given_up(self):
+        self.st('block', '--reason', 'HUMAN_APPROVAL', '--note', 'too large')
+        self.server.instead = (503, b'down')
+        self.give_up(code=9)
+        self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')     # the gate holds on this one
+        self.works()
+        self.give_up()
+        self.assertEqual(self.written()[0], (S, 'The team gives this Story up. HUMAN_APPROVAL: too large'))
 
     def test_a_question_waits_also_when_the_story_stops_again(self):
         self.ask()
@@ -1484,14 +1641,15 @@ class WriteTest(StoryCase):
         self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'it arrived', code=11))
         self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
 
-    def test_a_story_that_is_given_up_after_a_refused_write_is_left_as_it_is(self):
+    def test_the_subtasks_of_a_story_that_is_given_up_are_left_as_they_are(self):
         self.started()
         self.move('APPAI-457', 'Todo')
         self.to_review(code=11)
         out = self.st('sync', code=11)
         self.assertEqual((out.count('BOARD_REFUSED'), 'SYNCED' in out), (1, False))
         self.assertNotIn('BOARD', self.st('close', '--result', 'abandoned'))
-        self.assertEqual((self.written(), self.record()['blocked'], self.next()), ([], None, 'CLOSED abandoned'))
+        self.assertEqual({key for key, *_ in self.written()}, {S})
+        self.assertEqual((self.status('APPAI-457'), self.next()), ('Todo', 'CLOSED abandoned'))
 
     def test_sync_first_writes_what_is_missing_and_then_compares(self):
         self.server.meanwhile = lambda: setattr(self.server, 'instead', (503, b'down'))

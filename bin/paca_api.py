@@ -39,6 +39,8 @@ What the client assumes, each with a test in tests/test_paca_api.py:
     answers with the new comment, its id included.
 13. A write that is answered with 400 to 499 was not done. After any other answer that is not Paca's
     success it may have been.
+14. A task that the project does not have, or no longer has, is answered with 404 and the error_code
+    TASK_NOT_FOUND, by its number and by its id. One that the key may not read is answered with 403.
 """
 import http.client
 import json

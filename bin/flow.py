@@ -13,7 +13,8 @@ lane has its own developer, reviewer and filter. On one commit the reviewer revi
 keeps each blocker it can confirm and drops the others with a reason; only the filter's verdict
 decides between a fix and done.
 The Story's own record keeps `state` (tasks, pr, merged, abandoned), which pr-watch relies on,
-and next to it `board_status`, `blocked` and the head commits each result belongs to.
+and next to it `board_status`, `blocked`, how it `ended` without a merge, and the head commits each
+result belongs to.
 """
 from datetime import datetime
 
@@ -111,15 +112,26 @@ def next_step(cfg, data):
     return word, detail
 
 
+def closed_as(data):
+    """`merged` or `abandoned`; when the Story was taken from the team, also how, and what was found."""
+    end = data.get('ended') or {'how': 'given_up'}
+    return data['state'] + ('' if end['how'] == 'given_up' else f" {end['how']}: {end['found']}")
+
+
 def _next(cfg, data):
     blocked = data.get('blocked')
     if blocked:
-        failed = (blocked.get('question') or {}).get('failed')
+        question = blocked.get('question') or {}
+        failed = question.get('failed')
+        if question and not question['person']:      # the team gives the Story up
+            if failed != blocked['note']:
+                return 'CLOSE', '--result abandoned' + (f' not_done={failed}' if failed else '')
+            failed = None                            # refused: the note says it, and a person has to act
         return 'BLOCKED', (f"reason={blocked['reason']} resume={blocked['resume']} "
                            f"step={blocked.get('step') or '-'} note={blocked.get('note') or '-'}"
                            + (f" not_asked={failed}" if failed else ''))
     if data.get('state') in CLOSED:
-        return 'CLOSED', data['state']
+        return 'CLOSED', closed_as(data)
     board = jira_on(cfg)
     if data.get('merged'):
         if board and (data.get('links') or {}).get('ok') is False:
