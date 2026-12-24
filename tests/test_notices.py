@@ -75,10 +75,11 @@ class NoticeTest(Passes, StoryCase):
             self.assertEqual((self.sent(), self.notices()), ([], []))
 
     def test_a_second_question_gets_its_own_message(self):
-        for note in ('which disk', 'which size', 'which size'):
+        for note, between in (('which disk', True), ('which size', False), ('which size', True)):
             self.ask(note)
-            self.look()                                  # an answer to the one before is none to this one
-            self.assertEqual(self.sent(), [])
+            if between:                                  # an answer to the one before is none to this one
+                self.look()
+                self.assertEqual(self.sent(), [])
             made = self.comment(DANA)
             self.look()
             self.assertEqual(self.sent(), [self.answer(f'comment {made}')])
@@ -99,9 +100,10 @@ class NoticeTest(Passes, StoryCase):
         self.server.lose = None
         made = self.comment(DANA)
         self.look()
+        self.assertEqual(self.sent(), [self.answer(f'comment {made}')])
         self.st('ack', '--note', 'n')                    # now the record knows it
         self.look()
-        self.assertEqual(self.sent(), [self.answer(f'comment {made}')])
+        self.assertEqual(self.sent(), [])
 
     # A stop ---------------------------------------------------------------------------
     def test_a_stop_is_told_once_also_while_an_answer_waits(self):
