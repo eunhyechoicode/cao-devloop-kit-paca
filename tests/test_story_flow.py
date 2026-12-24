@@ -12,13 +12,16 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
+import merge_gate  # noqa: E402
 import story as story_cli  # noqa: E402
 from paca_api import Paca, PacaError  # noqa: E402
 from workplace import load  # noqa: E402
 from dispatch_store import Claims  # noqa: E402
-from test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, task, uid  # noqa: E402
+from test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, activity,  # noqa: E402
+                           member, task, uid)
 
 S = 'APPAI-456'
+LEE = uid(41)
 
 
 def sha(n):
@@ -58,11 +61,12 @@ class StoryCase(PacaCase):
         return out.getvalue()
 
     def written(self):
-        """What was written to the board since the last call: (task, its new status or the role it went to)."""
+        """What was written to the board since the last call: (task, its new status, whom it went to or the comment)."""
         words = {i: name for name, i in STATUS.items()}
-        words.update({i: role for role, i in self.cfg['paca']['members'].items()})
+        words.update({i: role for role, i in self.cfg['paca']['members'].items()}, **{DANA: 'Dana', LEE: 'Lee'})
         keys = {f"/tasks/{t['id']}": f"APPAI-{t['task_number']}" for t in self.server.tasks}
         out = [(keys[path], *(words[i] for value in body.values() for i in (value if isinstance(value, list) else [value])))
+               if 'content' not in body else (keys[path.split('/activities')[0]], body['content']['text'])
                for _, path, body, _ in self.server.writes]
         self.server.writes.clear()
         return out
@@ -123,6 +127,9 @@ class StoryCase(PacaCase):
     def to_pull_request(self):
         """Open, one task done, the pull request open on head 20."""
         self.open()
+        self.build()
+
+    def build(self):
         self.add('APPAI-457')
         self.st('sync')
         self.st('planned')
@@ -591,7 +598,7 @@ class StopTest(StoryCase):
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
         self.result('verify', 'FAIL', sha(20))
         self.st('close', '--result', 'abandoned')
-        self.assertEqual(self.status(), 'Review')                                # given up: it stays where it was
+        self.assertEqual(self.status(), 'Refinement')                            # given up: the result moves nothing
 
     def test_a_broken_build_machine_costs_no_round_and_needs_no_commit(self):
         self.to_pull_request()
@@ -726,6 +733,585 @@ class StopTest(StoryCase):
         self.st('resume', '--note', 'it is back')
         self.st('sync')
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
+
+
+class AskTest(StoryCase):
+    """A stop that asks a person, and what answers it; and how a Story ends without a merge."""
+
+    QUESTION = 'HUMAN_DECISION: which disk'
+
+    def setUp(self):
+        super().setUp()
+        self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+        self.open()
+        self.written()
+
+    def ask(self, who=DANA, note='which disk', code=0):
+        return self.st('block', '--reason', 'HUMAN_DECISION', '--note', note, '--ask', who, code=code)
+
+    def comment(self, author, text='The first.'):
+        new = dict(activity(27, 'comment', author, 'Name', {'text': text}), id=uid(next(self.server.ids)))
+        self.server.activities.setdefault(456, []).insert(0, new)
+        return new['id']
+
+    def question(self):
+        return self.record()['blocked']['question']
+
+    def on_story(self):
+        return self.item(S)['assignee_ids']
+
+    def failing(self, kind, how):
+        """Paca answers so from the first write of that kind on: a `comment`, or assignees with (`add`) or
+        without (`off`) a person."""
+        def answer():
+            _, _, body, _ = self.server.writes[-1]
+            if kind == ('comment' if 'content' in body else 'add' if len(body.get('assignee_ids', '-')) > 1 else 'off'):
+                self.server.instead = how
+        self.server.meanwhile = answer
+
+    def works(self):
+        self.server.meanwhile, self.server.instead, self.server.lose = lambda: None, None, None
+
+    def test_a_question_shows_on_the_story_and_the_status_stays(self):
+        self.ask()
+        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+        self.assertEqual((self.status(), self.on_story()), ('In Progress', [DANA, CONDUCTOR]))
+        asked = self.question()
+        self.assertEqual((asked['person'], asked['comment']), (DANA, self.server.activities[456][0]['id']))
+        self.assertRegex(asked['at'], r'^\d{4}-\d\d-\d\dT')
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written(), [])
+
+    def test_a_stop_that_asks_nobody_writes_nothing(self):
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+        self.assertNotIn('question', self.record()['blocked'])
+        self.assertNotIn('answer', self.st('resume', '--note', 'n'))
+        self.assertEqual((self.written(), self.on_story()), ([], [CONDUCTOR]))
+
+    def test_each_kind_of_answer_goes_on_with_the_conductor_alone(self):
+        for name, answer, args in (('comment', lambda: self.comment(DANA), ()),
+                                   ('comment', lambda: self.comment(LEE), ()),      # not only the one who was asked
+                                   ('left', lambda: self.give(S, CONDUCTOR), ()),
+                                   ('in chat', lambda: None, ('--answered-in-chat',))):
+            with self.subTest(name):
+                self.setUp()
+                self.ask()
+                self.written()
+                made = answer()
+                self.comment(DEVELOPER)                                             # the newest is none
+                self.assertIn(f'answer={name}', self.st('resume', '--note', 'n', *args))
+                kind = next(e for e in self.record()['history'] if e['event'] == 'resume')['answer']
+                self.assertTrue(kind == f'comment {made}' if made else kind.startswith(name), kind)
+                self.assertEqual(self.written(), [] if name == 'left' else [(S, 'conductor')])
+                self.assertEqual((self.on_story(), self.record()['blocked']), ([CONDUCTOR], None))
+
+    def test_what_is_no_answer(self):
+        gone = uid(99)
+        for name, act in (('nothing', lambda: None), ('service account', lambda: self.comment(DEVELOPER)),
+                          ('the conductor', lambda: self.comment(CONDUCTOR)), ('agent', lambda: self.comment(HELPER)),
+                          ('account is gone', lambda: self.comment(None)), ('left the project', lambda: self.comment(gone))):
+            with self.subTest(name):
+                self.setUp()
+                self.comment(DANA, 'Before the question.')
+                self.ask()
+                self.written()
+                act()
+                before = self.record()
+                self.assertIn(f'REFUSED {S} waits for an answer', self.st('resume', '--note', 'n', code=1))
+                self.assertEqual((self.record(), self.written()), (before, []))
+        self.server.instead = (503, b'down')
+        self.assertIn('PACA_UNREADABLE', self.st('resume', '--note', 'n', code=1))
+        self.assertEqual(self.record(), before)
+
+    def test_only_the_word_in_chat_allows_a_merge(self):
+        self.ask()
+        self.comment(DANA, 'Merge it.')
+        self.assertIn('REFUSED --merge-allowed', self.st('resume', '--note', 'n', '--merge-allowed', code=1))
+        self.assertIsNotNone(self.record()['blocked'])
+        self.st('resume', '--note', 'n', '--merge-allowed', '--answered-in-chat')
+
+    def test_a_question_that_paca_refuses_says_so_and_is_asked_later(self):
+        for kind, what, done in (('comment', f'{S} was to have the question to {DANA}', []),
+                                 ('add', f'{S} was to have the assignee conductor and {DANA}', [(S, self.QUESTION)])):
+            with self.subTest(kind):
+                self.setUp()
+                self.failing(kind, (403, b'forbidden'))
+                self.assertIn(f'BOARD_REFUSED {what}: paca 403', self.ask(code=11))
+                self.assertIn(f'note=which disk not_asked={what}: paca 403', self.next())
+                self.server.instead = None                                  # it can be read
+                self.assertIn(f'REFUSED {S} waits', self.st('resume', '--note', 'n', code=11))
+                self.works()
+                self.written()
+                self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))   # asks, and does not go on
+                self.assertEqual(done + self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+                self.assertNotIn('not_asked', self.next())
+
+    def test_a_person_paca_does_not_take_off_is_a_stop(self):
+        self.ask()
+        self.comment(DANA)
+        self.failing('off', (403, b'forbidden'))
+        self.assertIn(f'BLOCKED {S} reason=INFRASTRUCTURE', self.st('resume', '--note', 'n', code=11))
+        self.assertIn(f'note={S} was to have the assignee conductor: paca 403', self.next())
+        self.works()
+        self.st('resume', '--note', 'n')
+        self.assertEqual(self.on_story(), [CONDUCTOR])
+
+    def test_what_did_not_reach_paca_is_made_by_the_next_command(self):
+        for kind in ('comment', 'add', 'off'):
+            with self.subTest(kind):
+                self.setUp()
+                self.failing(kind, (503, b'down'))
+                out = self.ask()
+                if kind == 'off':
+                    self.comment(DANA)
+                    out = self.st('resume', '--note', 'n')
+                self.assertIn('BOARD_BEHIND', out)
+                self.works()
+                self.st('ack', '--note', 'n')
+                self.assertEqual(self.on_story(), [CONDUCTOR] if kind == 'off' else [DANA, CONDUCTOR])
+                texts = [c['content']['text'] for c in self.server.activities[456]]
+                self.assertEqual(texts.count(self.QUESTION), 1)
+
+    def test_a_question_whose_answer_from_paca_was_lost_is_not_posted_twice(self):
+        for again in (lambda: self.st('ack', '--note', 'n'), self.ask, lambda: self.st('resume', '--note', 'n', code=1)):
+            self.setUp()
+            old = self.comment(CONDUCTOR, self.QUESTION)              # asked once before, and answered
+            self.comment(DANA)
+            self.server.lose = lambda paca: None
+            self.assertIn('BOARD_BEHIND', self.ask())
+            self.works()
+            self.server.activities[456][0]['actor_id'] = DEVELOPER    # the key may be another account's
+            again()
+            self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+            self.assertNotIn(self.question()['comment'], (None, old))
+            self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))
+
+    def test_only_a_new_comment_with_its_text_is_the_question(self):
+        self.comment(CONDUCTOR, self.QUESTION)                        # asked once before
+        self.failing('comment', (503, b'down'))
+        self.ask()
+        self.works()
+        self.written()
+        self.comment(CONDUCTOR, 'Something else.')
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written()[0], (S, self.QUESTION))
+
+    def test_a_command_that_ends_after_the_question_does_not_post_it_twice(self):
+        real = Paca.add_comment
+
+        def cut_off(*args):
+            real(*args)
+            raise KeyboardInterrupt
+        with mock.patch.object(Paca, 'add_comment', cut_off), self.assertRaises(KeyboardInterrupt):
+            self.ask()
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+
+    def still_there(self):
+        """Dana answered, and Paca refused to take them off."""
+        self.ask()
+        self.comment(DANA)
+        self.failing('off', (403, b'forbidden'))
+        self.st('resume', '--note', 'n', code=11)
+        self.works()
+        self.written()
+
+    def test_who_leaves_while_the_next_question_is_posted_has_not_answered_it(self):
+        leave = lambda: self.on_story() == [CONDUCTOR] or self.give(S, CONDUCTOR)
+        for lose, instead in ((None, None), (lambda paca: None, None), (None, (503, b'down'))):
+            with self.subTest(lose=bool(lose), instead=instead):
+                self.setUp()
+                self.still_there()
+                self.server.meanwhile = lambda: (leave(), setattr(self.server, 'instead', instead))
+                self.server.lose = lose
+                self.ask(note='which size')
+                self.works()
+                self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))
+                self.assertEqual(self.on_story(), [DANA, CONDUCTOR])
+                texts = [c['content']['text'] for c in self.server.activities[456]]
+                self.assertEqual(texts.count('HUMAN_DECISION: which size'), 1)
+
+    def test_who_leaves_before_the_next_question_is_no_conflict(self):
+        for who in (DANA, LEE):
+            with self.subTest(who):
+                self.setUp()
+                self.still_there()
+                self.give(S, CONDUCTOR)
+                self.ask(who, 'which size')
+                self.assertEqual(self.on_story(), sorted([who, CONDUCTOR]))
+
+    def test_who_stayed_on_the_story_is_asked_again_and_answers_by_leaving(self):
+        self.still_there()
+        self.ask(note='which size')
+        self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size')])
+        self.give(S, CONDUCTOR)
+        self.assertIn('answer=left', self.st('resume', '--note', 'n'))
+
+    def test_the_one_before_may_leave_also_when_the_next_one_could_not_be_added(self):
+        for leaves in (True, False):
+            with self.subTest(leaves=leaves):
+                self.setUp()
+                self.still_there()
+                self.failing('add', (403, b'forbidden'))
+                self.ask(LEE, 'which size', code=11)
+                self.works()
+                self.written()
+                if leaves:
+                    self.give(S, CONDUCTOR)
+                    self.st('ack', '--note', 'n')
+                    self.assertEqual(self.written(), [(S, 'conductor', 'Lee')])
+                self.comment(LEE)
+                self.assertNotIn('BOARD', self.st('resume', '--note', 'n'))
+                self.assertEqual(self.on_story(), [CONDUCTOR])
+
+    def test_a_person_somebody_else_added_is_taken_off_too(self):
+        for end in (lambda: self.comment(DANA) and self.st('resume', '--note', 'n'),
+                    lambda: self.st('resume', '--note', 'n', '--answered-in-chat'), lambda: self.st('merged'), self.give_up):
+            self.setUp()
+            self.build()
+            self.failing('add', (403, b'forbidden'))
+            self.ask(code=11)
+            self.works()
+            self.give(S, CONDUCTOR, DANA)
+            self.merged = end != self.give_up
+            end()
+            self.merged = False
+            self.assertEqual((self.on_story(), self.record()['blocked']), ([CONDUCTOR], None))
+
+    def test_a_lost_answer_about_the_storys_status_is_not_forgotten(self):
+        self.ask()                                                    # so its assignees count too
+        self.st('resume', '--note', 'n', '--answered-in-chat')
+        self.build()
+        self.server.lose = lambda paca: None
+        self.st('verify', '--head', sha(20))
+        self.works()
+        self.move(S, 'In Progress')
+        self.written()
+        self.assertIn("set its status to 'Review' to go on", self.st('ack', '--note', 'n', code=11))
+        self.assertEqual(self.written(), [])
+
+    def add_lost(self):
+        """Dana was asked and added, and the answer to the second got lost."""
+        self.failing('add', None)
+        real = self.server.meanwhile
+        self.server.meanwhile = lambda: (real(), 'content' in self.server.writes[-1][2]
+                                         or setattr(self.server, 'lose', lambda paca: None))
+        self.assertIn('BOARD_BEHIND', self.ask())
+        self.works()
+        self.written()
+
+    def test_a_lost_answer_about_the_one_before_does_not_hold_the_next_question(self):
+        self.add_lost()
+        self.give(S, CONDUCTOR)
+        self.server.instead = (503, b'down')
+        self.st('resume', '--note', 'n', '--answered-in-chat')
+        self.works()
+        self.ask(LEE, 'which size')
+        self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size'), (S, 'conductor', 'Lee')])
+
+    def test_a_person_added_without_an_answer_from_paca(self):
+        for act, code in ((lambda: self.comment(DANA), 0), (lambda: self.give(S, CONDUCTOR), 11)):
+            with self.subTest(code=code):
+                self.setUp()
+                self.add_lost()
+                act()                                                 # to leave may also be an add that was not done
+                self.st('resume', '--note', 'n', code=code)
+                self.assertEqual(self.written(), [] if code else [(S, 'conductor')])
+                self.st('resume', '--note', 'n', *(['--answered-in-chat'] if code else []), code=0 if code else 1)
+                self.assertEqual((self.on_story(), self.written()), ([CONDUCTOR], []))
+
+    def test_no_second_question_while_one_waits(self):
+        for lost in (False, True):                                           # then only its posting was tried
+            with self.subTest(lost=lost):
+                self.setUp()
+                self.server.lose = (lambda paca: None) if lost else None
+                self.ask()
+                self.works()
+                before = self.record()
+                for who, note in ((LEE, 'which disk'), (DANA, 'which size')):
+                    out = self.ask(who, note, code=1)
+                    self.assertIn(f"REFUSED {S} waits for an answer of {DANA} to '{self.QUESTION}'", out)
+                    self.assertIn('--answered-in-chat', out)
+                self.assertEqual(self.record(), before)
+                self.ask()                                                   # the same one is no second one
+                self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+                self.comment(DANA)
+                self.st('resume', '--note', 'n')
+                self.written()
+                self.ask(LEE, 'which size')
+                self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size'), (S, 'conductor', 'Lee')])
+                self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))   # that answered the first
+
+    def lost(self, how, found, *cmd):
+        """The command that finds the Story lost says so, and after it nothing is done or written any more."""
+        self.server.writes.clear()
+        out = self.st(*cmd, code=12)
+        self.assertIn(f'{how.upper()} {S} {found}', out)
+        self.assertEqual((self.record()['state'], self.record()['blocked']), ('abandoned', None))
+        self.assertEqual(self.record()['ended']['how'], how)
+        for args in (('sync',), ('resume', '--note', 'n'), ('verify', '--head', sha(20)), ('close', '--result', 'abandoned')):
+            self.assertIn(f'REFUSED {S} is closed (abandoned {how}: {found}', self.st(*args, code=1))
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.server.writes, [])
+
+    def test_a_story_a_person_took_over_or_deleted_ends_where_it_is_read(self):
+        def bug():
+            self.add('APPAI-458', 'Bug')
+            self.st('sync')
+
+        def merged():
+            self.merged = True
+            self.st('merged')
+            self.merged = False
+            self.st('result', '--tests', 'all pass')
+            self.st('reported', '--step', 'field')
+            self.st('reported', '--step', 'comment')
+
+        def unasked():
+            self.failing('comment', (503, b'down'))
+            self.ask()
+            self.works()
+
+        def giving_up():
+            self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+            self.failing('comment', (503, b'down'))
+            self.st('close', '--result', 'abandoned', code=9)
+            self.works()
+        resume = ('resume', '--note', 'n')
+        for name, before, cmd in (
+                ('sync', lambda: None, ('sync',)),
+                ('a write to the Story', lambda: None, ('verify', '--head', sha(20))),
+                ('a write to a subtask', bug, ('task', '--task', 'APPAI-458', '--status', 'implementing', '--lane', 'hard')),
+                ('the last look', merged, ('close', '--result', 'merged')),
+                ('a question waits', self.ask, resume), ('a comment came too', lambda: self.ask() and self.comment(LEE), resume),
+                ('answered in chat', self.ask, (*resume, '--answered-in-chat')),
+                ('the question is not out', unasked, ('ack', '--note', 'n')),
+                ('while it is given up', giving_up, ('ack', '--note', 'n'))):
+            for who, found in (((DANA,), f'it is assigned to Dana Kim ({DANA}), no longer to the conductor'),
+                               ((), 'it is assigned to nobody'), (None, 'Paca has no such task any more')):
+                with self.subTest(name, found=found):
+                    self.setUp()
+                    self.build()
+                    before()
+                    if who is None:
+                        self.server.tasks.remove(self.item(S))
+                    else:
+                        self.give(S, *who)
+                    self.lost('deleted' if who is None else 'taken_over', found, *cmd)
+
+    def test_only_a_story_that_paca_does_not_know_is_deleted(self):
+        self.build()
+        before = self.record()
+        for answer in ((404, b'{"error_code":"PROJECT_NOT_FOUND"}'), (403, b'forbidden'), (503, b'down')):
+            self.server.instead = answer
+            self.assertIn('PACA_UNREADABLE', self.st('sync', code=1))
+            self.assertEqual(self.record(), before)
+        self.works()
+        self.add('APPAI-458', 'Bug')
+        self.st('sync')
+        self.server.tasks.remove(self.item('APPAI-458'))              # a subtask is a stop, as before
+        out = self.st('task', '--task', 'APPAI-458', '--status', 'implementing', '--lane', 'hard', code=11)
+        self.assertIn('BOARD_REFUSED APPAI-458', out)
+
+    def test_auto_merge_goes_off_when_the_story_is_lost(self):
+        for how, act in (('taken_over', lambda: self.give(S, DANA)),
+                         ('deleted', lambda: self.server.tasks.remove(self.item(S)))):
+            with self.subTest(how):
+                self.setUp()
+                self.build()
+                self.to_gate()
+                story_cli.record_armed(self.cfg, S, sha(20))
+                act()
+                self.assertIn(f'DISARM run merge_gate.py --story {S} --disarm now', self.st('sync', code=12))
+                self.assertIn(f'--disarm, then: CLOSED abandoned {how}', self.next())
+                pull = {'number': 7, 'state': 'open', 'base': {'ref': self.cfg['base_branch']}, 'user': {'login': 'owner'},
+                        'head': {'sha': sha(20)}, 'auto_merge': {'merge_method': 'squash'}}
+                self.assertEqual(merge_gate.decide(self.cfg, self.record(), pull, [], [], [], [], {}, {}, {}, 'bot'),
+                                 ('DENY', 'story_closed'))
+                with mock.patch.object(merge_gate, 'gh_pr') as gh, contextlib.redirect_stdout(io.StringIO()):
+                    self.assertTrue(merge_gate.turn_off(self.cfg, S, pull))
+                self.assertIn('--disable-auto', gh.call_args.args)
+                self.assertTrue(self.next().startswith(f'CLOSED abandoned {how}'))
+
+    def test_a_take_over_counts_also_when_the_members_cannot_be_read(self):
+        self.build()
+        self.to_gate()
+        story_cli.record_armed(self.cfg, S, sha(20))
+        self.give(S, DANA)
+        del self.server.lists['/members']
+        out = self.st('sync', code=12)
+        self.assertIn(f'TAKEN_OVER {S} it is assigned to {DANA}, no longer', out)
+        self.assertIn('DISARM', out)
+
+    GIVEN_UP = 'The team gives this Story up. HUMAN_DECISION: which disk'
+
+    def give_up(self, code=0):
+        return self.st('close', '--result', 'abandoned', code=code)
+
+    def test_a_story_that_is_given_up_says_why_and_goes_to_refinement(self):
+        for asks in (False, True):
+            with self.subTest(asks=asks):
+                self.setUp()
+                self.ask() if asks else self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+                self.written()
+                self.assertIn(f'CLOSED {S} abandoned', self.give_up())
+                self.assertEqual(self.written(), [(S, self.GIVEN_UP)] + [(S, 'conductor')] * asks + [(S, 'Refinement')])
+                self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
+                self.assertEqual((self.record()['blocked'], self.next()), (None, 'CLOSED abandoned'))
+                self.assertIn('is closed (abandoned)', self.st('sync', code=1))
+
+    def test_a_person_may_move_only_a_story_that_is_given_up(self):
+        for lost in (False, True):                                    # the write of its status before that
+            with self.subTest(lost=lost):
+                self.setUp()
+                self.build()
+                self.server.lose = (lambda paca: None) if lost else None
+                self.move(S, 'In Progress' if lost else 'Review')         # where it goes next, but not by the team
+                self.assertIn('BOARD_BEHIND' if lost else 'BOARD_REFUSED',
+                              self.st('verify', '--head', sha(20), code=0 if lost else 11))
+                self.works()
+                self.move(S, 'Refinement')
+                self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n', code=11)
+                self.give_up()
+                self.assertEqual(self.status(), 'Refinement')
+
+    def test_a_story_is_given_up_only_when_a_last_look_finds_it_so(self):
+        back, right = lambda: self.move(S, 'In Progress'), lambda: self.move(S, 'Refinement')
+        for asks, change, undo in ((False, back, right), (True, back, right),
+                                   (False, lambda: self.give(S, CONDUCTOR, DANA), lambda: self.give(S, CONDUCTOR))):
+            with self.subTest(asks=asks):
+                self.setUp()
+                self.ask() if asks else self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+                right()                                                    # by hand, so nothing is left to write but ...
+                self.failing('off', (403, b'forbidden')) if asks else setattr(self.server, 'lose', lambda paca: None)
+                self.give_up(code=11 if asks else 9)                       # ... taking Dana off, or the comment
+                self.works()
+                change()
+                self.assertIn(f'BOARD_REFUSED {S}', self.give_up(code=11))
+                self.assertTrue(self.next().startswith('BLOCKED'))
+                undo()
+                self.give_up()
+                self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
+        self.setUp()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+        right()
+        self.server.meanwhile = lambda: self.give(S, DANA)                 # just before the comment
+        self.assertIn(f'TAKEN_OVER {S}', self.give_up(code=12))
+        self.setUp()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+        with mock.patch.object(story_cli, 'end', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.give_up()                                                 # all is written, and there it ended
+        back()
+        self.assertIn(f'BOARD_REFUSED {S}', self.give_up(code=11))
+
+    def test_giving_up_with_the_board_off_writes_nothing(self):
+        self.cfg['jira']['enabled'] = False
+        self.assertIn(f'CLOSED {S} abandoned', self.give_up())
+        self.assertEqual((self.written(), self.next()), ([], 'CLOSED abandoned'))
+
+    def test_giving_up_stops_at_a_write_that_paca_refuses(self):
+        for kind, asks, what, done in (
+                ('comment', True, 'the comment that the team gives it up', 0), ('off', True, 'the assignee conductor', 1),
+                ('off', False, "the status 'Refinement'", 1)):
+            with self.subTest(what):
+                self.setUp()
+                self.ask() if asks else self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+                self.written()
+                self.failing(kind, (403, b'forbidden'))
+                out, note = self.give_up(code=11), f'{S} was to have {what}: paca 403'
+                self.assertIn(f'BOARD_REFUSED {note}', out)
+                self.assertIn(f'BLOCKED {S} reason=INFRASTRUCTURE', out)
+                self.assertRegex(self.next(), f'^BLOCKED reason=INFRASTRUCTURE .* note={note}')
+                self.assertNotIn('not_asked', self.next())
+                self.works()
+                self.assertEqual(len(self.written()), done + 1)          # the last one is what was refused
+                self.give_up()
+                self.assertEqual([c['content']['text'] for c in self.server.activities[456]].count(self.GIVEN_UP), 1)
+                self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
+
+    def test_giving_up_goes_on_where_it_did_not_reach_paca(self):
+        for kind in ('comment', 'off'):
+            for lost in (False, True):                                    # done, and only the answer is missing
+                for then, code in ((('close', '--result', 'abandoned'), 0), (('ack', '--note', 'n'), 0), (('sync',), 1)):
+                    with self.subTest(kind, lost=lost, then=then[0]):
+                        self.setUp()
+                        self.ask()
+                        self.failing(kind, (503, b'down'))
+                        if lost:
+                            self.server.meanwhile = lambda: 'content' in self.server.writes[-1][2] and kind == 'off' \
+                                or setattr(self.server, 'lose', lambda paca: None)
+                        self.assertIn(f'REPORT_PENDING {S}', self.give_up(code=9))
+                        self.assertRegex(self.next(), f'^CLOSE --result abandoned not_done={S} was to have')
+                        self.works()
+                        out = self.st(*then, code=code)
+                        self.assertIn('is closed' if code else 'CLOSED' if then[0] == 'close' else 'ACK', out)
+                        texts = [c['content']['text'] for c in self.server.activities[456]]
+                        self.assertEqual(texts.count(self.GIVEN_UP), 1)
+                        self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
+                        self.assertEqual(self.next(), 'CLOSED abandoned')
+
+    def test_no_approval_merges_a_story_that_is_being_given_up(self):
+        self.st('block', '--reason', 'HUMAN_APPROVAL', '--note', 'too large')
+        self.server.instead = (503, b'down')
+        self.give_up(code=9)
+        self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')     # the gate holds on this one
+        self.works()
+        self.give_up()
+        self.assertEqual(self.written()[0], (S, 'The team gives this Story up. HUMAN_APPROVAL: too large'))
+
+    def test_a_question_waits_also_when_the_story_stops_again(self):
+        self.ask()
+        self.written()
+        self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'disk full')
+        self.assertIn('note=disk full', self.next())
+        self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))
+        self.assertEqual(self.written(), [])
+
+    def test_a_question_gets_out_when_another_write_is_refused(self):
+        bug = ('task', '--task', 'APPAI-458', '--status')
+        for changed, then in ((S, ('verify', '--head', sha(20))),
+                              ('APPAI-458', (*bug, 'review', '--base', sha(20), '--head', sha(21)))):
+            with self.subTest(changed):
+                self.setUp()
+                self.build()
+                if changed != S:
+                    self.add('APPAI-458', 'Bug')
+                    self.st('sync')
+                    self.st(*bug, 'implementing', '--lane', 'normal')
+                self.move(changed, 'Refinement')
+                self.assertIn(f'BOARD_REFUSED {changed}', self.st(*then, code=11))
+                self.written()
+                self.ask(code=11)
+                self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+                self.assertNotIn('not_asked', self.next())
+                self.give(S, CONDUCTOR) if changed == S else self.comment(DANA)
+                self.st('ack', '--note', 'n', code=11)                               # who left is not added again
+                self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', self.st('resume', '--note', 'n', code=11))
+                self.assertEqual((self.on_story(), self.status(changed)), ([CONDUCTOR], 'Refinement'))
+
+    def test_a_merge_ends_the_question(self):
+        for left in (False, True):
+            with self.subTest(left=left):
+                self.setUp()
+                self.build()
+                self.ask()
+                self.written()
+                if left:
+                    self.give(S, CONDUCTOR)
+                self.merged = True
+                self.st('merged')
+                self.assertEqual((self.on_story(), self.record()['blocked']), ([CONDUCTOR], None))
+                self.merged = False
+
+    def test_only_a_person_of_the_project_is_asked(self):
+        for who in (DEVELOPER, HELPER, uid(99)):
+            self.assertIn(f'{who} is no human member of the project', self.ask(who, code=11))
+            self.st('resume', '--note', 'n', code=11)
+            self.assertEqual(self.written(), [])
+        self.ask()                                                    # it was never posted: this one takes its place
+        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+        self.cfg['jira']['enabled'] = False
+        self.assertIn('REFUSED --ask needs the board', self.ask(code=1))
 
 
 class StatsTest(StoryCase):
@@ -975,8 +1561,9 @@ class WriteTest(StoryCase):
         self.server.lose = None
         self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
         self.give('APPAI-457', DEVELOPER)
-        self.assertIn('set its assignee to reviewer alone to go on', self.st('ack', '--note', 'n', code=11))
-        self.give('APPAI-457', self.cfg['paca']['members']['reviewer'])
+        reviewer = self.cfg['paca']['members']['reviewer']
+        self.assertIn(f'set its assignee to reviewer ({reviewer}) alone to go on', self.st('ack', '--note', 'n', code=11))
+        self.give('APPAI-457', reviewer)
         self.st('resume', '--note', 'put right')
         self.assertEqual((self.written(), self.record()['blocked']), ([], None))
 
@@ -1057,7 +1644,7 @@ class WriteTest(StoryCase):
         self.started()
         self.give('APPAI-457', DANA)
         self.server.lists['/members'] = [m for m in self.server.lists['/members'] if m['id'] != DEVELOPER]
-        self.assertIn(f"assigned to Dana Kim; the team left it with status 'In Progress', assigned to {DEVELOPER}",
+        self.assertIn(f"assigned to Dana Kim ({DANA}); the team left it with status 'In Progress', assigned to {DEVELOPER}",
                       self.to_review(code=11))
         self.assertEqual(self.written(), [])
 
@@ -1113,14 +1700,15 @@ class WriteTest(StoryCase):
         self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'it arrived', code=11))
         self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
 
-    def test_a_story_that_is_given_up_after_a_refused_write_is_left_as_it_is(self):
+    def test_the_subtasks_of_a_story_that_is_given_up_are_left_as_they_are(self):
         self.started()
         self.move('APPAI-457', 'Todo')
         self.to_review(code=11)
         out = self.st('sync', code=11)
         self.assertEqual((out.count('BOARD_REFUSED'), 'SYNCED' in out), (1, False))
         self.assertNotIn('BOARD', self.st('close', '--result', 'abandoned'))
-        self.assertEqual((self.written(), self.record()['blocked'], self.next()), ([], None, 'CLOSED abandoned'))
+        self.assertEqual({key for key, *_ in self.written()}, {S})
+        self.assertEqual((self.status('APPAI-457'), self.next()), ('Todo', 'CLOSED abandoned'))
 
     def test_sync_first_writes_what_is_missing_and_then_compares(self):
         self.server.meanwhile = lambda: setattr(self.server, 'instead', (503, b'down'))

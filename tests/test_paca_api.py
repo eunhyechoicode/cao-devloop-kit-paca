@@ -109,7 +109,7 @@ class StandIn(BaseHTTPRequestHandler):
             if (self.command, path) == ('POST', here + '/activities/comments'):
                 if not body['content']['text'].strip():
                     return 400, 'ACTIVITY_CONTENT_INVALID'
-                new = activity(26, 'comment', CONDUCTOR, 'Conductor', body['content'])
+                new = dict(activity(26, 'comment', CONDUCTOR, 'Conductor', body['content']), id=uid(next(self.server.ids)))
                 self.server.activities.setdefault(t['task_number'], []).insert(0, new)
                 return 201, new
         return 404, 'TASK_NOT_FOUND'
@@ -183,6 +183,7 @@ class PacaCase(unittest.TestCase):
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), StandIn)
         self.server.key, self.server.prefix, self.server.seen, self.server.instead = KEY, 'DEV', [], None
         self.server.writes, self.server.meanwhile, self.server.lose = [], lambda: None, None
+        self.server.ids = itertools.count(700)
         self.server.lists = {
             '/task-statuses': [{'id': i, 'name': n, 'category': 'todo'} for n, i in STATUS.items()],
             '/task-types': [{'id': i, 'name': n} for n, i in TYPE.items()],
@@ -280,7 +281,9 @@ class PacaTest(PacaCase):
         self.assertEqual((by_key['id'], by_key['importance'], by_key['status']), (uid(112), 3, 'Done'))
         self.assertEqual(self.paca.task(uid(112)), by_key)
         self.assertEqual(self.paca.task(uid(109))['key'], 'DEV-9')
-        self.assertEqual(self.fails(self.paca.task, 'DEV-99').status, 404)
+        for ref in ('DEV-99', uid(599)):                  # story.py takes a Story for deleted by this
+            exc = self.fails(self.paca.task, ref)
+            self.assertEqual((exc.status, 'TASK_NOT_FOUND' in str(exc)), (404, True))
 
     def test_a_task_without_type_and_status(self):
         found = self.paca.task('DEV-16')
@@ -458,14 +461,14 @@ class PacaTest(PacaCase):
 
     def test_a_comment_is_added_whatever_the_task_is_like(self):
         self.server.meanwhile = lambda: self.server.tasks[2].update(version=999, assignee_ids=[])
-        for ref in ('DEV-9', uid(109)):
-            self.paca.add_comment(ref, 'One line,\nand one for @dana')
+        ids = [self.paca.add_comment(ref, 'One line,\nand one for @dana') for ref in ('DEV-9', uid(109))]
         comment = ('POST', f'/tasks/{uid(109)}/activities/comments',
                    {'content': {'text': 'One line,\nand one for @dana'}}, None)
         self.assertEqual(self.sent(), [comment, comment])
         self.assertEqual([path for path, _ in self.server.seen], ['', '/tasks/by-number/9', ''])
         self.assertEqual([(c['author'], c['content']) for c in self.paca.comments('DEV-9')],
                          [(CONDUCTOR, comment[2]['content'])] * 2)
+        self.assertEqual([c['id'] for c in self.paca.comments('DEV-9')], ids[::-1])
 
     def test_a_task_that_is_not_as_expected_is_left_alone(self):
         cases = (('DEV-8', 'Backlog', [DANA, CONDUCTOR], "status 'Todo'", "status 'Backlog'"),
