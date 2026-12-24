@@ -81,7 +81,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 from workplace import jira_on, load, paca_problems, require_valid, rest_ready  # noqa: E402
-from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, RESUMABLE, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
+from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   STORY_MOVES, TASK_MOVES, TASK_STATUSES, TASK_TO_JIRA, acting, armed_on_head, compare_links,
                   compare_story, hops, is_human, next_step, open_before_merge, open_human, result_text,
                   status_key, timing, verify_rows, work_snapshot)
@@ -163,12 +163,18 @@ def log(data, event, **fields):
     data['updated_at'] = now()
 
 
-def set_stage(data, status):
-    """The status the work has reached. A stopped Story keeps the one it has and remembers where it
-    goes on, for example when a verify result arrives after the stop. After the merge only
-    `reported` moves it."""
-    if data.get('merged'):
+def set_stage(data):
+    """The status the work has reached, worked out from the record after every command. The Story is in
+    Review when no task is under way and the last thing that counts is a verify, or a result that is
+    no FAIL; what counts besides is an AI task that was done, because it brings new commits. Otherwise
+    it is In Progress. A stopped Story keeps the status it has and remembers where it goes on. After
+    the merge only `reported` moves it, and a closed one stays where it is."""
+    if data.get('merged') or data['state'] in CLOSED:
         return
+    last = next((e for e in reversed(data['history']) if e['event'] in ('verify', 'pr-result')
+                 or e['event'] == 'task' and e['status'] == 'done' and e['owner'] == 'ai'), {'event': 'open'})
+    checked = last['event'] in ('verify', 'pr-result') and last.get('verdict') != 'FAIL'
+    status = 'review' if checked and not under_way(data) else 'in_progress'
     if data.get('blocked'):
         data['blocked']['resume'] = status
     else:
@@ -517,9 +523,6 @@ def apply(cfg, args, data, jira, pull):
             task['detached'] = args.note
         else:
             data['tasks'].remove(task)   # commits it left behind are unreviewed: the gate names them
-            left = next_step(cfg, dict(data, blocked=None, sync_due=False))[0]
-            if left in ('VERIFY_SENT', 'FINAL_REVIEW', 'GATE'):
-                set_stage(data, 'review')   # where the Story was before this task was started
         data['sync_due'] = True
         log(data, 'drop-task', task=args.task, note=args.note, status=task['status'], head=task.get('head'))
         return f'DROPPED {args.task}' + (' (done: it stays in the record)' if kept else ''), 0
@@ -566,9 +569,7 @@ def apply(cfg, args, data, jira, pull):
             data['sync_due'] = True
             if data.get('pr') and not is_human(task):
                 data['pr_head'] = task['head']   # earlier verify and final results no longer count
-        elif not is_human(task) and args.status != 'todo':
-            set_stage(data, 'in_progress')   # also a Bug found while the pull request was open
-        log(data, 'task', task=args.task, status=args.status, head=args.head)
+        log(data, 'task', task=args.task, status=args.status, head=args.head, owner=task['owner'])
         to = '' if is_human(task) or args.status == 'done' else f" to={acting(task, STATUS_JOB[args.status])}"
         return f"TASK {args.task} status={args.status} rounds={task['rounds']}{to}", code
 
@@ -616,7 +617,6 @@ def apply(cfg, args, data, jira, pull):
         if (cfg.get('doc_tasks') or {}).get('enabled') and data.get('docs_for') != work_snapshot(data):
             sys.exit('REFUSED the task records are older than the tasks: send REFRESH_DOCS first')
         data.update(pr_head=args.head, verify_sent=args.head)
-        set_stage(data, 'review')
         log(data, 'verify', head=args.head)
         return f"VERIFY pr={data['pr']} story={args.story} head={args.head}", 0
 
@@ -636,8 +636,6 @@ def apply(cfg, args, data, jira, pull):
             if limit_check(cfg, data, 'pr_fix_rounds' if key == 'pr_rounds' else 'final_review_rounds', data[key]):
                 what = 'the build and test check' if args.stage == 'verify' else 'the acceptance review'
                 stopped, code = '\n' + stop_at_limit(data, f'The pull request failed {what} {data[key]} times.'), 4
-        if args.verdict != 'ENV_FAIL':
-            set_stage(data, 'in_progress' if args.verdict == 'FAIL' or under_way(data) else 'review')
         log(data, 'pr-result', stage=args.stage, verdict=args.verdict, head=args.head)
         return (f"PR_RESULT {args.stage}={args.verdict} pr_rounds={data['pr_rounds']} "
                 f"final_rounds={data['final_rounds']}{stopped}"), code
@@ -663,7 +661,6 @@ def apply(cfg, args, data, jira, pull):
         data['extra_rounds'] = data.get('extra_rounds', 0) + max(0, args.more_rounds)
         log(data, 'resume', reason=blocked['reason'], note=args.note)
         if not data.get('merged'):
-            data['jira_status'] = blocked['resume']
             data['sync_due'] = True          # the answer may have been given in Jira
             data.pop('verify_sent', None)    # and the request may have died with its agent
             if args.merge_allowed:
@@ -745,15 +742,12 @@ def apply(cfg, args, data, jira, pull):
 def stop(data, reason, note):
     """Stop the Story. `state` stays as it is, so pr-watch keeps watching an open pull request."""
     prev = data.get('blocked') or {}
-    current = data.get('jira_status')
-    resume = prev.get('resume') or (current if current in RESUMABLE else 'in_progress')
-    if data.get('merged'):
-        resume = 'done'   # whatever stops it now, nothing is built again
     busy = under_way(data)
     # The same reason again is the same stop with a better note: pr-watch alerts once for each `at`.
     since = (prev.get('at') if prev.get('reason') == reason else None) or now()
     data['blocked'] = {
-        'reason': reason, 'note': note, 'at': since, 'resume': resume,
+        'reason': reason, 'note': note, 'at': since,
+        'resume': 'done',   # after the merge nothing is built again; before it, set_stage says where
         'step': prev.get('step') or (f"{busy['key']}:{busy['status']}" if busy else
                                      ('after-merge' if data.get('merged') else 'pr' if data.get('pr') else 'tasks')),
         'task': busy['key'] if busy else None,
@@ -812,6 +806,7 @@ def main(argv=None, cfg=None, jira=None, pull=None):
                 sys.exit(f"REFUSED {args.story} is closed ({data['state']}): new work is a new Story")
             before = copy.deepcopy(data)
             out, code = apply(cfg, args, data, jira, pull or (lambda n: github_pull(cfg, n)))
+            set_stage(data)
             if next_step(cfg, data)[0] == 'DISARM':
                 print(f'DISARM run merge_gate.py --story {args.story} --disarm now: auto-merge is still on')
             write_story(cfg, data)

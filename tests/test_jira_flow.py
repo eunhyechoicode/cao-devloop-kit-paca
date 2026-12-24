@@ -419,38 +419,68 @@ class StatusTest(JiraCase):
         self.assertEqual(self.next(), f'VERIFY pr=7 head={sha(30)}')
 
     def test_work_a_person_adds_while_the_pull_request_is_open_joins_the_story(self):
-        stop = lambda: stopped and self.st('block', '--reason', 'DEPENDENCY', '--note', 'n')
-        go_on = lambda: stopped and self.st('resume', '--note', 'n')
+        stop = lambda: self.st('block', '--reason', 'DEPENDENCY', '--note', 'n')
+        go_on = lambda: self.st('resume', '--note', 'n')
         start = lambda: self.st('task', '--task', 'APPAI-461', '--status', 'implementing', '--lane', 'normal')
+
+        def with_a_bug(stage='verify'):
+            self.setUp()
+            self.to_pull_request()
+            self.st('verify', '--head', sha(20))
+            if stage == 'final':
+                self.result('verify', 'PASS', sha(20))
+            self.jira.add('APPAI-461', 'Bug')
+            self.assertIn('NEW APPAI-461', self.st('sync'))
+            self.assertTrue(self.next().startswith('NEXT APPAI-461'))
+
+        def drop():
+            self.jira.links.remove('APPAI-461')
+            self.assertIn('UNLINKED APPAI-461', self.st('sync', code=10))
+            self.st('drop-task', '--task', 'APPAI-461', '--note', 'not wanted')
+
         for stage, started, stopped in itertools.product(('verify', 'final'), (False, True), (False, True)):
             with self.subTest(stage=stage, started_before_the_result=started, stopped=stopped):
-                self.setUp()
-                self.to_pull_request()
-                self.st('verify', '--head', sha(20))
-                if stage == 'final':
-                    self.result('verify', 'PASS', sha(20))
-                self.jira.add('APPAI-461', 'Bug')
-                self.assertIn('NEW APPAI-461', self.st('sync'))
-                self.assertTrue(self.next().startswith('NEXT APPAI-461'))
+                with_a_bug(stage)
                 if started:
                     start()
-                stop()
+                if stopped:
+                    stop()
                 self.result(stage, 'PASS', sha(20))
-                go_on()
+                if stopped:
+                    go_on()
                 if not started:
                     self.assertEqual(self.status(), 'Review')
                     start()
                 self.assertEqual(self.status(), 'In Progress')
                 self.st('sync')
                 self.assertTrue(self.next().startswith('NEXT APPAI-461 status=implementing'))
-                stop()
-                self.jira.links.remove('APPAI-461')
-                self.assertIn('UNLINKED APPAI-461', self.st('sync', code=10))
-                self.st('drop-task', '--task', 'APPAI-461', '--note', 'not wanted')
-                go_on()
+                if stopped:
+                    stop()
+                drop()
+                if stopped:
+                    go_on()
                 self.st('sync')
                 self.assertTrue(self.next().startswith('FINAL_REVIEW' if stage == 'verify' else 'GATE'))
                 self.assertEqual(self.status(), 'Review')
+        steps = {'start': start, 'stop': stop, 'go_on': go_on, 'drop': drop}
+        for order, status in (('start ENV_FAIL drop', 'Review'), ('ENV_FAIL start drop', 'Review'),
+                              ('stop go_on start drop', 'Review'), ('FAIL start drop', 'In Progress')):
+            with self.subTest(order):
+                with_a_bug()
+                for step in order.split():
+                    steps[step]() if step in steps else self.result('verify', step, sha(20))
+                self.assertEqual(self.status(), status)
+
+    def test_only_new_code_takes_a_checked_story_out_of_review(self):
+        self.to_pull_request()
+        self.to_gate()
+        self.jira.add('APPAI-470', labels=['human'])
+        self.jira.add('APPAI-471', 'Bug')
+        self.st('sync')
+        self.st('task', '--task', 'APPAI-470', '--status', 'done')          # a person's: it brings no commit
+        self.assertEqual(self.status(), 'Review')
+        self.do_task('APPAI-471', 30)
+        self.assertEqual(self.status(), 'In Progress')                      # until its own verify
 
     def test_work_added_after_arming_is_for_a_follow_up_story(self):
         self.to_pull_request()
@@ -502,6 +532,10 @@ class StopTest(JiraCase):
                 self.st('resume', '--note', 'n')
                 self.assertEqual(self.status(), then)
                 self.st('sync')
+        self.st('verify', '--head', sha(20))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+        self.result('verify', 'FAIL', sha(20))
+        self.assertNotIn('JIRA', self.st('close', '--result', 'abandoned'))      # given up: it stays where it was
 
     def test_a_broken_build_machine_costs_no_round_and_needs_no_commit(self):
         self.to_pull_request()

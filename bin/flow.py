@@ -29,7 +29,6 @@ STATUS_JOB = {'todo': 'developer', 'implementing': 'developer', 'fixing': 'devel
 # A normal-lane task that needed this many fixes has its later reviews and filters done by the hard
 # lane. The fixes stay with the developer who wrote the task.
 HARDER_AFTER_FIXES = 2
-RESUMABLE = ('in_progress', 'review')
 REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE',
            'RETRY_LIMIT', 'AFTER_MERGE')
 REPORT_STEPS = ('field', 'comment')
