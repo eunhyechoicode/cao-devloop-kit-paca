@@ -28,7 +28,7 @@ from alerts import notify_user, read_team, utcnow  # noqa: E402
 from cao_api import Cao  # noqa: E402
 from gh_app import GitHubApp  # noqa: E402
 from paca_api import Paca  # noqa: E402
-from story_store import Claims, Refused  # noqa: E402
+from story_store import Claims  # noqa: E402
 from choose import choose  # noqa: E402
 
 SENDER = 'devloop-receiver'
@@ -99,12 +99,9 @@ def one_pass(cfg, store, paca, gh, cao, alerts):
     terminal = conductor(cfg, store, cao, alerts, key)
     if not terminal:
         return
-    try:
-        with claims.locked():   # story.py open may have run since the list was read
-            claims.check(key, story_id)
-            claim = claims.put(key, story_id, 'sending')
-    except Refused as exc:
-        return store.log(f'{key} was not handed over: {exc}')
+    with claims.locked():
+        claims.check(key, story_id)   # story.py open may have run since the list was read: then this pass ends here
+        claim = claims.put(key, story_id, 'sending')
     ok, answer = cao.deliver(terminal, SENDER, message(claim))
     with claims.locked():
         if ok:
