@@ -128,7 +128,7 @@ class CheckTest(PacaCase):
 
     def test_a_key_in_the_wrong_place_is_not_printed(self):
         good, receiver = self.conf, self.receiver
-        for name, value, lines in (('url', f'http://me:{KEY}@127.0.0.1:1', ('SETTINGS paca.url', 'PACA cannot be read')),
+        for name, value, lines in (('url', f'http://me:{KEY}@127.0.0.1', ('SETTINGS paca.url', 'PACA cannot be read')),
                                    ('key_file', KEY, ('SETTINGS paca.key_file', 'PACA cannot be read')),
                                    ('task_prefix', KEY, ('SETTINGS paca.task_prefix', 'PREFIX ')),
                                    ('types', dict(good['types'], bug=KEY), ('TYPES paca.types.bug',)),
