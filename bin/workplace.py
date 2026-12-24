@@ -143,6 +143,15 @@ def team_table(cfg):
                      for role, spec in cfg['team'].items())
 
 
+def paca_tokens(cfg):
+    """The conductor's MCP server for the board and its tools, as lines of the profile; '' with the board off."""
+    if not board_on(cfg):
+        return {'PACA_TOOLS': '', 'PACA_MCP_BLOCK': ''}
+    from paca_mcp import TOOLS   # it imports this module
+    return {'PACA_TOOLS': '\n'.join(f'  - "@paca/{tool}"' for tool in TOOLS),
+            'PACA_MCP_BLOCK': f"  paca:\n    type: stdio\n    command: {cfg['kit']}/bin/paca_mcp.py\n    args: []"}
+
+
 def tokens_for(cfg, role):
     spec = cfg['team'][role]
     return {
@@ -158,8 +167,7 @@ def tokens_for(cfg, role):
         'EFFORT_BLOCK': effort_block(spec),
         'WORKDIR': spec['workdir'],
         'CAO_TOKEN_ENV': dotted(cfg, 'cao.token_env') or 'CAO_AUTH_LOCAL_TOKEN',
-        # The conductor's template still has these of the old board; nothing fills them any more.
-        **dict.fromkeys(('JIRA_PROJECT', 'JIRA_SITE', 'JIRA_MCP_BLOCK', 'JIRA_TOOL'), ''),
+        **paca_tokens(cfg),
         'LANE': lane_of(role),
         'EFFORT': spec.get('effort') or 'model default',
         'TEAM_TABLE': team_table(cfg),
@@ -296,6 +304,16 @@ def paca_problems(cfg):
     return errors, [f"paca is unfinished, empty: {', '.join(empty)}"] if empty else []
 
 
+def mcp_problems(cfg):
+    """Errors of `paca.mcp`, how the conductor's MCP server for the board is run (bin/paca_mcp.py)."""
+    mcp = dotted(cfg, 'paca.mcp')
+    return [f'paca.mcp.{name} must be {words}' for name, form, words in (
+        ('runner', r'\S.*', 'the program that runs a package, such as npx'),
+        ('package', r'(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*', "the package's name without a version"),
+        ('version', r'[0-9]+\.[0-9]+\.[0-9]+', f'one exact version, such as {PACA_VERSION[1:]}, no range and no tag'))
+            if not re.fullmatch(form, str(dotted(mcp, name, '')))]
+
+
 def receiver_problems(cfg):
     """(errors, warnings) of `paca_receiver`, the settings of paca-receiver/. No message repeats a value here either."""
     receiver = cfg.get('paca_receiver', {})
@@ -369,6 +387,8 @@ def problems(cfg):
     for found in (paca_problems(cfg), receiver_problems(cfg)):
         errors += found[0]
         warnings += found[1]
+    if board_on(cfg):
+        errors += mcp_problems(cfg)
     errors += tool_problems(cfg)
     errors += effort_problems(cfg)
     if os.environ.get('CLAUDE_CODE_EFFORT_LEVEL'):

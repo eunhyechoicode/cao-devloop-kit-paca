@@ -5,7 +5,7 @@ Library only.
 Most pull requests merge without a person. Two kinds wait for one: a change larger than
 limits.max_changed_lines, and a pull request an approver marked with the label
 merge_policy.manual_approval_label. Only a GitHub review by someone in merge_policy.approvers
-counts, and only on the current head: not the App's approval, not a comment, not a Jira status.
+counts, and only on the current head: not the App's approval, not a comment, not a status on the board.
 """
 OPINIONS = ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED')
 

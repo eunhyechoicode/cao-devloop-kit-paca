@@ -220,7 +220,7 @@ class AgentToolsTest(unittest.TestCase):
         self.assertRegex(text, r'chunkhound research --path-filter \S+ "')
 
     def test_failed_calls_are_searched_by_teammate_not_by_key(self):
-        """--failed looks only at the output of failed calls, which hardly ever names the Jira key."""
+        """--failed looks only at the output of failed calls, which hardly ever names the task's key."""
         line = next(l for l in agent_tools.TEXT['agentsview'].splitlines() if '--failed' in l)
         self.assertNotIn('<KEY>', line)
         self.assertIn('--regex', line)

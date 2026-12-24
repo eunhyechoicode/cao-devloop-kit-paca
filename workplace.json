@@ -22,6 +22,7 @@
     "key_file": "",
     "task_prefix": "",
     "version": "v0.24.0",
+    "mcp": { "runner": "npx", "package": "@paca-ai/paca-mcp", "version": "0.24.0" },
     "statuses": {
       "refinement": "Refinement",
       "backlog": "Backlog",
