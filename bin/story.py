@@ -301,13 +301,16 @@ def due_writes(cfg, data):
         elif item is not data and status != 'done':
             role = acting(item, STATUS_JOB[item['status']])
             due['assignees'] = [members[role]]
-        if 'sent' in item['board'] or missing(item['board'], due) or item is data and unposted(data):
+        if giving_up(data) or 'sent' in item['board'] or missing(item['board'], due) or item is data and unposted(data):
             rows.append((key, item['board'], due, role))
     return rows
 
 
 def named(paca, ids):
-    names = {m['id']: f"{m['name']} ({m['id']})" for m in paca.members()}
+    try:
+        names = {m['id']: f"{m['name']} ({m['id']})" for m in paca.members()}
+    except PacaError:
+        names = {}      # what was found counts without the names too
     return ', '.join(names.get(i, i) for i in ids) or 'nobody'
 
 
@@ -450,13 +453,15 @@ def write_board(cfg, data):
         return None
     for key, board, due, role in due_writes(cfg, data):
         asked = asking(data) if key == data['story'] else None
-        while 'sent' in board or missing(board, due) or asked and unposted(data):
+        last = giving_up(data)      # it is given up only when one more look finds nothing left to write
+        while last or 'sent' in board or missing(board, due) or asked and unposted(data):
             field = 'question' if asked and unposted(data) else missing(board, due) or 'status'
             try:
                 paca = Paca(cfg)
                 if field == 'question':
                     ask(cfg, data, paca, board, due)
                 else:
+                    last = last and bool(missing(board, due))
                     task = look_again(cfg, data, paca, key, board, due, field)
                     if missing(board, due) == field:      # the look may have settled it
                         write_field(cfg, data, paca, key, board, field, due[field], task)

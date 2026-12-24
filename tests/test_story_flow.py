@@ -1133,6 +1133,16 @@ class AskTest(StoryCase):
                 self.assertIn('--disable-auto', gh.call_args.args)
                 self.assertTrue(self.next().startswith(f'CLOSED abandoned {how}'))
 
+    def test_a_take_over_counts_also_when_the_members_cannot_be_read(self):
+        self.build()
+        self.to_gate()
+        story_cli.record_armed(self.cfg, S, sha(20))
+        self.give(S, DANA)
+        del self.server.lists['/members']
+        out = self.st('sync', code=12)
+        self.assertIn(f'TAKEN_OVER {S} it is assigned to {DANA}, no longer', out)
+        self.assertIn('DISARM', out)
+
     GIVEN_UP = 'The team gives this Story up. HUMAN_DECISION: which disk'
 
     def give_up(self, code=0):
@@ -1164,6 +1174,29 @@ class AskTest(StoryCase):
                 self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n', code=11)
                 self.give_up()
                 self.assertEqual(self.status(), 'Refinement')
+
+    def test_a_story_is_given_up_only_when_a_last_look_finds_it_so(self):
+        back, right = lambda: self.move(S, 'In Progress'), lambda: self.move(S, 'Refinement')
+        for asks, change, undo in ((False, back, right), (True, back, right),
+                                   (False, lambda: self.give(S, CONDUCTOR, DANA), lambda: self.give(S, CONDUCTOR))):
+            with self.subTest(asks=asks):
+                self.setUp()
+                self.ask() if asks else self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+                right()                                                    # by hand, so nothing is left to write but ...
+                self.failing('off', (403, b'forbidden')) if asks else setattr(self.server, 'lose', lambda paca: None)
+                self.give_up(code=11 if asks else 9)                       # ... taking Dana off, or the comment
+                self.works()
+                change()
+                self.assertIn(f'BOARD_REFUSED {S}', self.give_up(code=11))
+                self.assertTrue(self.next().startswith('BLOCKED'))
+                undo()
+                self.give_up()
+                self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
+        self.setUp()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+        right()
+        self.server.meanwhile = lambda: self.give(S, DANA)                 # just before the comment
+        self.assertIn(f'TAKEN_OVER {S}', self.give_up(code=12))
 
     def test_giving_up_with_the_board_off_writes_nothing(self):
         self.cfg['jira']['enabled'] = False
