@@ -128,15 +128,20 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_a_malformed_paca_setting_is_an_error_that_does_not_repeat_it(self):
         for name, value in (('url', 'paca.example.org'), ('url', 'https://me:secret@paca.example.org'),
-                            ('url', 'https://paca.example.org/?key=secret'), ('project_id', 'secret'),
-                            ('key_file', 'secret'), ('version', 'secret'), ('version', 'v0.24')):
+                            ('url', 'https://paca.example.org/?key=secret'), ('url', 'https://:123'),
+                            ('url', 'https://paca.example.org:secret'), ('project_id', 'secret'),
+                            ('key_file', 'secret'), ('version', 'secret'), ('version', 'v9.99.9')):
             errors, warnings = self.paca(**{name: value})
             self.assertEqual((len(errors), warnings), (1, []), value)
             self.assertIn(f'paca.{name} must be ', errors[0])
             self.assertNotIn('secret', errors[0])
         self.assertEqual(self.paca(members={'filter': 'secret'})[0],
                          ["paca.members.filter must be a member's id (a UUID in small letters)"])
-        self.assertEqual(self.paca(types={'bug': ['Bug']})[0], ['paca.types.bug must be a name'])
+        for name in (['Bug'], '  '):
+            self.assertEqual(self.paca(types={'bug': name})[0], ['paca.types.bug must be a name'])
+        self.assertIn(workplace.PACA_VERSION, self.paca(version='v9.99.9')[0][0])
+        for url in ('http://127.0.0.1:3000', 'http://[::1]:3000/paca/', 'https://paca.example.org/sub'):
+            self.assertEqual(self.paca(url=url), ([], []), url)
 
     def test_two_paca_settings_with_one_value(self):
         self.assertEqual(self.paca(statuses={'backlog': 'Todo'}, types={'bug': 'Task'},
@@ -157,6 +162,12 @@ class WorkplaceTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn('ERROR paca.task_prefix', res.stdout)
         self.assertIn('WARN paca is unfinished', res.stdout)
+        for paca, name in ((['secret'], 'paca'), (dict(self.PACA, statuses=['secret']), 'paca.statuses'),
+                           (dict(self.PACA, key_file=99), 'paca.key_file')):
+            res = check(paca)
+            self.assertEqual((res.returncode, res.stderr), (1, ''))
+            self.assertIn(f'ERROR {name} must be an ', res.stdout)
+            self.assertNotIn('secret', res.stdout)
 
     def test_jira_can_be_disabled(self):
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:

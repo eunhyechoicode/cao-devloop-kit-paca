@@ -67,11 +67,14 @@ def load(kit=None):
     cfg.pop('_about', None)
     cfg['kit'] = kit
     for path in ('github_app.private_key_path', 'cao.token_env_file', 'jira.headers_helper',
-                 'jira.rest.headers_helper', 'paca.key_file'):
+                 'jira.rest.headers_helper'):
         parent, _, leaf = path.rpartition('.')
         node = dotted(cfg, parent)
         if isinstance(node, dict) and node.get(leaf):
             node[leaf] = os.path.expanduser(node[leaf])
+    key_file = dotted(cfg, 'paca.key_file')
+    if isinstance(key_file, str):   # anything else is for paca_problems() to report
+        cfg['paca']['key_file'] = os.path.expanduser(key_file)
     for role in cfg.get('clones', {}):
         cfg['clones'][role] = os.path.expanduser(cfg['clones'][role])
     for role, spec in cfg.get('team', {}).items():
@@ -257,13 +260,15 @@ def tool_problems(cfg):
 
 
 UUID = r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+PACA_VERSION = 'v0.24.0'   # the one release that bin/paca_api.py is written for
 # A setting of `paca` -> the form of its value, and that form in words.
 PACA_FORMS = {
-    'url': (r'https?://[^\s/?#@]+(/[^\s?#@]*)?', 'an http(s) address without a login, query or fragment'),
+    'url': (r'https?://(\[[^\s/?#@]+\]|[^\s/?#@:]+)(:[0-9]+)?(/[^\s?#@]*)?',
+            'an http(s) address with a host, without a login, query or fragment; a port is a number'),
     'project_id': (UUID, "the project's id (a UUID in small letters)"),
     'key_file': (r'/.+', 'an absolute path'),
     'task_prefix': (r'[A-Z0-9]{1,10}', 'one to ten capital letters and digits'),
-    'version': (r'v[0-9]+\.[0-9]+\.[0-9]+', 'a Paca release such as v0.24.0'),
+    'version': (re.escape(PACA_VERSION), f'{PACA_VERSION}, the one supported release'),
 }
 PACA_NAMES = {
     'statuses': ('refinement', 'backlog', 'todo', 'in_progress', 'review', 'done'),
@@ -275,7 +280,9 @@ PACA_NAMES = {
 def paca_problems(cfg):
     """(errors, warnings) of `paca`. No message repeats a value: a key pasted into the wrong
     setting must not be printed."""
-    paca = cfg.get('paca') or {}
+    paca = cfg.get('paca', {})
+    if not isinstance(paca, dict):
+        return ['paca must be an object'], []
     errors, empty = [], []
 
     def check(name, value, form, words):
@@ -287,8 +294,11 @@ def paca_problems(cfg):
     for name, (form, words) in PACA_FORMS.items():
         check(name, paca.get(name), form, words)
     for group, keys in PACA_NAMES.items():
-        values = paca.get(group) or {}
-        form, words = (UUID, "a member's id (a UUID in small letters)") if group == 'members' else ('.+', 'a name')
+        values = paca.get(group, {})
+        if not isinstance(values, dict):
+            errors.append(f'paca.{group} must be an object')
+            continue
+        form, words = (UUID, "a member's id (a UUID in small letters)") if group == 'members' else (r'.*\S.*', 'a name')
         for key in keys:
             check(f'{group}.{key}', values.get(key), form, words)
         users = {}

@@ -2,6 +2,7 @@
 says, two items to a page. No real server was asked, so these tests also hold the assumptions that
 the module lists."""
 import contextlib
+import gc
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import unittest
 import urllib.parse
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,6 +27,7 @@ def uid(n):
 
 
 PROJECT = uid(1)
+BASE = f'/api/v1/projects/{PROJECT}'
 STATUS = {name: uid(11 + i) for i, name in
           enumerate(('Refinement', 'Backlog', 'Todo', 'In Progress', 'Review', 'Done'))}
 TYPE = {name: uid(21 + i) for i, name in enumerate(('Task', 'Bug', 'Story', 'Epic'))}
@@ -58,11 +61,11 @@ class StandIn(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def answer(self, status, body, headers=()):
+    def answer(self, status, body, headers=(), reason=None):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
         if not status:   # no HTTP at all
             return self.wfile.write(raw)
-        self.send_response(status)
+        self.send_response(status, reason)
         for name, value in dict({'Content-Length': str(len(raw))}, **dict(headers)).items():
             self.send_header(name, value)
         self.end_headers()
@@ -72,7 +75,7 @@ class StandIn(BaseHTTPRequestHandler):
         paca = self.server
         url = urllib.parse.urlsplit(self.path)
         query = dict(urllib.parse.parse_qsl(url.query))
-        path = url.path.replace(f'/api/v1/projects/{PROJECT}', '', 1)
+        path = url.path[len(BASE):] if url.path.startswith(BASE) else f'not a route: {url.path}'
         paca.seen.append((path, query))
         if paca.instead:
             return self.answer(*paca.instead)
@@ -92,7 +95,7 @@ class StandIn(BaseHTTPRequestHandler):
     def data(self, path, query):
         paca = self.server
         if path == '':
-            return {'id': PROJECT, 'name': 'Demo', 'task_id_prefix': 'DEV'}
+            return {'id': PROJECT, 'name': 'Demo', 'task_id_prefix': paca.prefix}
         if path in paca.lists:
             return paca.lists[path]
         if path == '/tasks':
@@ -104,13 +107,15 @@ class StandIn(BaseHTTPRequestHandler):
                     rows = [t for t in rows if wanted & set(
                         t[field] if field == 'assignee_ids' else [t.get(field)])]
             return rows
-        _, _, ref, *rest = path.split('/')
-        if ref == 'by-number':
-            return next((t for t in paca.tasks if str(t['task_number']) == rest[0]), None)
-        found = next((t for t in paca.tasks if t['id'] == ref), None)
-        if not rest or not found:
-            return found
-        return paca.activities if rest == ['activities'] else self.links(ref)
+        for t in paca.tasks:
+            here = f"/tasks/{t['id']}"
+            if path in (here, f"/tasks/by-number/{t['task_number']}"):
+                return t
+            if path == here + '/links':
+                return self.links(t['id'])
+            if path == here + '/activities':
+                return paca.activities.get(t['task_number'], [])
+        return None   # no such task, or no such route
 
     def links(self, task_id):
         rows = []
@@ -133,7 +138,7 @@ class PacaTest(unittest.TestCase):
         self.key_file = os.path.join(self.dir, 'paca.key')
         self.write_key(KEY + '\n')
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), StandIn)
-        self.server.key, self.server.seen, self.server.instead = KEY, [], None
+        self.server.key, self.server.prefix, self.server.seen, self.server.instead = KEY, 'DEV', [], None
         self.server.lists = {
             '/task-statuses': [{'id': i, 'name': n, 'category': 'todo'} for n, i in STATUS.items()],
             '/task-types': [{'id': i, 'name': n} for n, i in TYPE.items()],
@@ -160,11 +165,11 @@ class PacaTest(unittest.TestCase):
                              (uid(108), uid(114), 'blocks'), (uid(116), uid(108), 'duplicates'),
                              (uid(112), uid(108), 'blocks')]
         text = [{'type': 'paragraph', 'content': [{'type': 'text', 'text': 'Which one?', 'styles': {}}]}]
-        self.server.activities = [
+        self.server.activities = {7: [activity(25, 'comment', HELPER, 'helper', {'text': 'On DEV-7.'})], 8: [
             activity(24, 'comment', DANA, 'Dana Kim', {'text': 'The second.'}),
             activity(23, 'task.updated', DEVELOPER, 'Developer', {'changes': []}),
             activity(22, 'comment', DEVELOPER, 'Developer', text),
-            activity(21, 'comment', None, '', {'text': 'Written by someone who left.'})]
+            activity(21, 'comment', None, '', {'text': 'Written by someone who left.'})]}
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -193,11 +198,13 @@ class PacaTest(unittest.TestCase):
         self.assertEqual(rows[1], {'id': uid(108), 'key': 'DEV-8', 'number': 8, 'title': 'Title 8', 'importance': 30,
                                    'assignees': [DANA, CONDUCTOR], 'type': 'Story', 'status': 'Todo'})
         self.assertEqual([q.get('cursor') for q in self.asked('/tasks')], [None, '2'])
+        self.assertEqual([q.get('cursor') for q in self.asked('/task-statuses')], [None, '2', '4'])   # read once
 
     def test_one_task_by_its_key_or_its_id(self):
         by_key = self.paca.task('DEV-12')
         self.assertEqual((by_key['id'], by_key['importance'], by_key['status']), (uid(112), 3, 'Done'))
         self.assertEqual(self.paca.task(uid(112)), by_key)
+        self.assertEqual(self.paca.task(uid(109))['key'], 'DEV-9')
         self.assertEqual(self.fails(self.paca.task, 'DEV-99').status, 404)
 
     def test_a_task_without_type_and_status(self):
@@ -208,11 +215,12 @@ class PacaTest(unittest.TestCase):
         for ref in ('OPS-8', 'DEV-0', 'dev-8', 'DEV-8/links', '8', ''):
             for call in (self.paca.task, self.paca.subtasks, self.paca.blockers, self.paca.comments):
                 self.assertIn(repr(ref), str(self.fails(call, ref)))
-        self.assertEqual({path for path, _ in self.server.seen}, {''})   # only the project's prefix
+        self.assertEqual([path for path, _ in self.server.seen if path.startswith('/tasks')], [])
 
     def test_subtasks_are_the_direct_ones(self):
         for ref in ('DEV-8', uid(108)):
             self.assertEqual([t['key'] for t in self.paca.subtasks(ref)], ['DEV-10', 'DEV-11', 'DEV-12'])
+        self.assertEqual([t['key'] for t in self.paca.subtasks(uid(110))], ['DEV-13'])
 
     def test_blockers_are_the_tasks_that_block_this_one(self):
         self.assertEqual([(t['key'], t['status']) for t in self.paca.blockers('DEV-8')],
@@ -232,6 +240,8 @@ class PacaTest(unittest.TestCase):
         self.assertEqual(rows[0]['content'], {'text': 'The second.'})
         self.assertEqual(rows[1]['content'][0]['content'][0]['text'], 'Which one?')
         self.assertEqual(rows[1]['created_at'], '2026-12-22T08:00:00Z')
+        self.assertEqual([c['author'] for c in self.paca.comments(uid(107))], [HELPER])
+        self.assertEqual(self.paca.comments('DEV-9'), [])
 
     def test_the_projects_own_setup(self):
         self.assertEqual([(m['id'], m['name'], m['kind']) for m in self.paca.members()],
@@ -258,7 +268,8 @@ class PacaTest(unittest.TestCase):
 
     def test_the_key_is_in_no_error_and_no_output(self):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), warnings.catch_warnings():
+            warnings.simplefilter('always')   # ResourceWarning too
             # An answer that repeats the request; the second one is cut in the middle of the key.
             for status, before in ((500, ''), (500, 'x' * 180), (0, '')):
                 self.server.instead = (status, f'{before}X-API-Key: {KEY}\r\n'.encode())
@@ -266,6 +277,9 @@ class PacaTest(unittest.TestCase):
                 self.assertEqual(error.status, status)
                 self.assertIn('X-API-Key: <key>', str(error))
                 self.assertNotIn(KEY[:6], str(error))
+            self.server.instead = (500, b'', (), f'bad {KEY}')
+            self.assertIn('bad <key>', str(self.fails(self.paca.task_prefix)))
+            gc.collect()
         self.assertEqual(out.getvalue(), '')
 
     def test_a_refused_key_is_read_again(self):
@@ -283,13 +297,11 @@ class PacaTest(unittest.TestCase):
             self.assertEqual(self.fails(self.paca.task_prefix).status, status)
             self.assertEqual([path for path, _ in self.server.seen], [''])
 
-    def test_an_error_carries_its_status_and_the_time_to_wait(self):
-        self.server.instead = (429, {'success': False, 'error': 'too many requests'}, {'Retry-After': '17'})
+    def test_an_error_carries_its_status_and_what_paca_says(self):
+        self.server.instead = (429, {'success': False, 'error': 'too many requests'})
         error = self.fails(self.paca.task_prefix)
-        self.assertEqual((error.status, error.retry_after), (429, 17))
+        self.assertEqual(error.status, 429)
         self.assertIn('too many requests', str(error))
-        self.server.instead = (503, b'')
-        self.assertIsNone(self.fails(self.paca.task_prefix).retry_after)
 
     def test_an_answer_that_is_not_pacas(self):
         for body in (b'<html>Sign in</html>', b'\xff', [], {'data': {'items': []}}, {'success': True},
@@ -314,7 +326,8 @@ class PacaTest(unittest.TestCase):
                  ((['Todo'], [CONDUCTOR], ['']), "no type ''", 'Epic'),
                  (([], [CONDUCTOR], ['Story']), 'no status', ''),
                  ((['Todo'], [], ['Story']), 'no member', ''),
-                 ((['Todo'], [CONDUCTOR], []), 'no type', ''))
+                 ((['Todo'], [CONDUCTOR], []), 'no type', ''),
+                 ((iter(()), [CONDUCTOR], ['Story']), 'no status', ''))   # an iterator is always true
         for args, missing, has in cases:
             text = str(self.fails(self.paca.tasks, *args))
             self.assertIn(missing, text)
@@ -325,12 +338,17 @@ class PacaTest(unittest.TestCase):
         self.server.lists['/task-statuses'].append({'id': uid(19), 'name': 'Todo'})
         self.assertIn("2 status 'Todo'", str(self.fails(self.paca.tasks, ['Todo'], [CONDUCTOR], ['Story'])))
 
-    def test_a_status_added_since_is_found_by_the_next_call(self):
-        self.paca.statuses()
-        self.server.lists['/task-statuses'].append({'id': uid(19), 'name': 'Waiting'})
+    def test_every_read_sees_the_project_as_it_is_now(self):
+        self.assertEqual(self.paca.task('DEV-7')['status'], 'Backlog')
+        self.server.lists['/task-statuses'][1]['name'] = 'Later'
+        self.assertIn("no status 'Backlog'", str(self.fails(self.paca.tasks, ['Backlog'], [CONDUCTOR], ['Story'])))
+        self.assertEqual(self.paca.task('DEV-7')['status'], 'Later')
+        self.server.prefix = 'NEW'
+        self.assertIn("the project's is 'NEW'", str(self.fails(self.paca.task, 'DEV-7')))
+
+    def test_a_status_that_the_project_does_not_list(self):
         self.server.tasks[0]['status_id'] = uid(19)
         self.assertIn(uid(19), str(self.fails(self.paca.task, 'DEV-7')))
-        self.assertEqual(self.paca.task('DEV-7')['status'], 'Waiting')
 
     def test_settings_that_do_not_fit_the_project(self):
         self.cfg['paca']['task_prefix'] = 'OPS'

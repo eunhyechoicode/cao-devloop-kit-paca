@@ -6,11 +6,10 @@ Statuses and types go in and come out by name, members by their member id: Paca 
 account no user name, and two members may have the same display name. Every call that takes a task
 takes its key or its id.
 
-Written from the source of the Paca release in `paca.version` (v0.24.0). Nothing here was proven
-on a real server. What it assumes, each with a test in tests/test_paca_api.py:
+Written from the source of the one supported Paca release (PACA_VERSION in bin/workplace.py).
+Nothing here was proven on a real server. What it assumes, each with a test in tests/test_paca_api.py:
 
- 1. An answer is {"success": true, "data": {...}}; an error has an HTTP status of 400 or more, and
-    Retry-After is in seconds.
+ 1. An answer is {"success": true, "data": {...}}; an error has an HTTP status of 400 or more.
  2. A list is data.items, with data.next_cursor as long as more follows; page_size may be 100.
  3. The task list takes ids joined by commas in status_ids, assignee_ids and task_type_ids, and a
     task has to match all three. An empty filter is no filter: every task comes back.
@@ -38,10 +37,9 @@ PAGE_SIZE = 100   # the most that every list accepts
 
 
 class PacaError(RuntimeError):
-    def __init__(self, status, detail, retry_after=None):
+    def __init__(self, status, detail):
         super().__init__(f'paca {status}: {detail}')
         self.status = status
-        self.retry_after = retry_after
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -71,8 +69,6 @@ class Paca:
             raise PacaError(0, f"not set: {', '.join(empty)}")
         self.base = f"{self.paca['url'].rstrip('/')}/api/v1/projects/{self.paca['project_id']}"
         self._key = None
-        self._prefix = None
-        self._lists = {}
         self._open = urllib.request.build_opener(_NoRedirect).open
 
     def _call(self, method, path, **params):
@@ -88,10 +84,9 @@ class Paca:
             except urllib.error.HTTPError as exc:
                 if exc.code == 401:
                     self._key = None   # a replaced key is read again on the next call
-                wait = exc.headers.get('Retry-After') or ''
-                detail = exc.read().decode(errors='replace').strip() or exc.reason
-                raise PacaError(exc.code, detail.replace(key, '<key>')[:200],
-                                int(wait) if wait.isdecimal() else None) from None
+                with exc:   # left open, Python warns about it with the server's own words
+                    detail = exc.read().decode(errors='replace').strip() or exc.reason
+                raise PacaError(exc.code, detail.replace(key, '<key>')[:200]) from None
         except (OSError, http.client.HTTPException, ValueError) as exc:
             detail = f'{type(exc).__name__}: {getattr(exc, "reason", exc)}'
             raise PacaError(0, detail.replace(key, '<key>')[:200]) from None
@@ -113,41 +108,35 @@ class Paca:
             params['cursor'] = page['next_cursor']
 
     # The project ----------------------------------------------------------------------
-    def _once(self, path):
-        """A list of the project's own setup, read once in the life of this client."""
-        if path not in self._lists:
-            self._lists[path] = self._items(path)
-        return self._lists[path]
-
     def statuses(self):
-        return [{'id': x['id'], 'name': x['name']} for x in self._once('/task-statuses')]
+        return [{'id': x['id'], 'name': x['name']} for x in self._items('/task-statuses')]
 
     def types(self):
-        return [{'id': x['id'], 'name': x['name']} for x in self._once('/task-types')]
+        return [{'id': x['id'], 'name': x['name']} for x in self._items('/task-types')]
 
     def fields(self):
         return [{'key': x['field_key'], 'name': x['display_name'], 'type': x['field_type']}
-                for x in self._once('/custom-fields')]
+                for x in self._items('/custom-fields')]
 
     def members(self):
         """`kind` is human, agent or service_account."""
         return [{'id': x['id'], 'name': x['full_name'] or x['username'], 'kind': x['member_type']}
-                for x in self._once('/members')]
+                for x in self._items('/members')]
 
     def task_prefix(self):
         """The project's prefix. The settings must have the same one: the kit writes keys with it."""
-        if self._prefix is None:
-            found = self._call('GET', '')['task_id_prefix']
-            if found != self.paca['task_prefix']:
-                raise PacaError(0, f"paca.task_prefix is {self.paca['task_prefix']!r}, the project's is {found!r}")
-            self._prefix = found
-        return self._prefix
+        found = self._call('GET', '')['task_id_prefix']
+        if found != self.paca['task_prefix']:
+            raise PacaError(0, f"paca.task_prefix is {self.paca['task_prefix']!r}, the project's is {found!r}")
+        return found
+
+    def _setup(self):
+        """What _task needs of the project, as it is now: each public read asks for it once."""
+        return self.task_prefix(), self.statuses(), self.types()
 
     def _filter(self, what, rows, wanted, by='name'):
         """The wanted statuses, types or members as the value of a filter: never an empty one, which
         Paca would answer with every task."""
-        if not wanted:
-            raise PacaError(0, f'no {what} to look for')
         ids = []
         for value in wanted:
             found = [x['id'] for x in rows if x[by] == value]
@@ -155,6 +144,8 @@ class Paca:
                 has = ', '.join(x['name'] if by == 'name' else f"{x['name']} ({x['id']})" for x in rows)
                 raise PacaError(0, f"the project has {len(found) or 'no'} {what} {value!r}; it has: {has}")
             ids += found
+        if not ids:
+            raise PacaError(0, f'no {what} to look for')
         return ','.join(ids)
 
     def _name(self, what, rows, wanted):
@@ -164,43 +155,50 @@ class Paca:
         for x in rows:
             if x['id'] == wanted:
                 return x['name']
-        self._lists.clear()   # added since the lists were read: the next call reads them again
-        raise PacaError(0, f'the project had no {what} {wanted} when this client read its lists')
+        raise PacaError(0, f'a task has the {what} {wanted}, which the project does not list')
 
     # Tasks ----------------------------------------------------------------------------
-    def _task(self, raw):
+    def _task(self, raw, prefix, statuses, types):
         number = raw['task_number']
-        return {'id': raw['id'], 'key': f'{self.task_prefix()}-{number}' if number else '', 'number': number,
+        return {'id': raw['id'], 'key': f'{prefix}-{number}' if number else '', 'number': number,
                 'title': raw['title'], 'importance': raw['importance'], 'assignees': raw['assignee_ids'],
-                'type': self._name('type', self.types(), raw.get('task_type_id')),
-                'status': self._name('status', self.statuses(), raw.get('status_id'))}
+                'type': self._name('type', types, raw.get('task_type_id')),
+                'status': self._name('status', statuses, raw.get('status_id'))}
 
     def tasks(self, statuses, assignees, types):
         """The tasks in one of the statuses, assigned to one of the members, of one of the types."""
-        rows = self._items('/tasks', status_ids=self._filter('status', self.statuses(), statuses),
+        setup = _, all_statuses, all_types = self._setup()
+        rows = self._items('/tasks', status_ids=self._filter('status', all_statuses, statuses),
                            assignee_ids=self._filter('member', self.members(), assignees, by='id'),
-                           task_type_ids=self._filter('type', self.types(), types))
-        return [self._task(x) for x in rows]
+                           task_type_ids=self._filter('type', all_types, types))
+        return [self._task(x, *setup) for x in rows]
+
+    def _raw(self, ref, prefix):
+        if re.fullmatch(UUID, ref):
+            return self._call('GET', f'/tasks/{ref}')
+        if not re.fullmatch(prefix + '-[1-9][0-9]*', ref):
+            raise PacaError(0, f'{ref!r} is no task id and no key such as {prefix}-1')
+        return self._call('GET', f"/tasks/by-number/{ref.rpartition('-')[2]}")
+
+    def _task_id(self, ref, prefix):
+        return ref if re.fullmatch(UUID, ref) else self._raw(ref, prefix)['id']
 
     def task(self, ref):
-        if re.fullmatch(UUID, ref):
-            return self._task(self._call('GET', f'/tasks/{ref}'))
-        if not re.fullmatch(self.task_prefix() + '-[1-9][0-9]*', ref):
-            raise PacaError(0, f'{ref!r} is no task id and no key such as {self.task_prefix()}-1')
-        return self._task(self._call('GET', f"/tasks/by-number/{ref.rpartition('-')[2]}"))
-
-    def _task_id(self, ref):
-        return ref if re.fullmatch(UUID, ref) else self.task(ref)['id']
+        setup = self._setup()
+        return self._task(self._raw(ref, setup[0]), *setup)
 
     def subtasks(self, ref):
         """The direct subtasks of a task."""
-        return [self._task(x) for x in self._items('/tasks', parent_task_id=self._task_id(ref))]
+        setup = self._setup()
+        rows = self._items('/tasks', parent_task_id=self._task_id(ref, setup[0]))
+        return [self._task(x, *setup) for x in rows]
 
     def blockers(self, ref):
         """The tasks that block a task, done or not. One that the key may not read has the key ''
         and the status '', so it never passes for a finished one."""
-        task_id = self._task_id(ref)
-        return [self._task(x['linked_task']) for x in self._items(f'/tasks/{task_id}/links')
+        setup = self._setup()
+        task_id = self._task_id(ref, setup[0])
+        return [self._task(x['linked_task'], *setup) for x in self._items(f'/tasks/{task_id}/links')
                 if x['link_type'] == 'blocks' and x['target_task_id'] == task_id]
 
     def comments(self, ref):
@@ -208,5 +206,5 @@ class Paca:
         `content` is what Paca stores: a list of BlockNote blocks, or {"text": ...}."""
         return [{'id': x['id'], 'author': x.get('actor_id') or '', 'author_name': x['actor_name'],
                  'content': x['content'], 'created_at': x['created_at']}
-                for x in self._items(f'/tasks/{self._task_id(ref)}/activities')
+                for x in self._items(f'/tasks/{self._task_id(ref, self.task_prefix())}/activities')
                 if x['activity_type'] == 'comment']
