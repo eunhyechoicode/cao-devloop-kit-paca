@@ -867,7 +867,8 @@ class WriteTest(JiraCase):
                 self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
                 if role == 'filter':                                        # the work goes on while Paca is away
                     self.server.instead = (503, b'down')
-                    self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
+                    self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS',
+                            '--head', sha(2), '--report', 'r')
                     self.st('task', '--task', 'APPAI-457', '--status', 'filter')
                 self.server.lose = self.server.instead = None
                 self.st('sync')
@@ -887,12 +888,17 @@ class WriteTest(JiraCase):
                 self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
 
     def test_a_command_that_ends_in_the_middle_of_a_write_leaves_it_to_the_next(self):
-        self.started()
-        with mock.patch.object(Paca, 'set_assignees', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
-            self.to_review()
-        self.written()
-        self.st('ack', '--note', 'n')
-        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+        for then, left in ((('ack', '--note', 'n'), ('APPAI-457', 'reviewer')),
+                           (('task', '--task', 'APPAI-457', '--status', 'fixing'), ('APPAI-457', 'In Progress'))):
+            with self.subTest(then):
+                self.setUp()
+                self.started()
+                with mock.patch.object(Paca, 'set_assignees', side_effect=KeyboardInterrupt), \
+                        self.assertRaises(KeyboardInterrupt):
+                    self.to_review()
+                self.assertEqual(self.written(), [('APPAI-457', 'Review')])
+                self.st(*then)
+                self.assertEqual(self.written(), [left])
 
     def test_a_task_a_person_changed_is_never_moved(self):
         reviewer = self.cfg['paca']['members']['reviewer']
@@ -943,7 +949,8 @@ class WriteTest(JiraCase):
                     with mock.patch.object(Paca, write, refuse):
                         out = self.to_review(code=11)
                     self.assertIn(f'BOARD_REFUSED APPAI-457 was to have {what}: {words}', out)
-                    self.assertEqual((self.record()['blocked']['reason'], self.record()['tasks'][0]['status']), (reason, 'review'))
+                    self.assertEqual(self.record()['blocked']['reason'], reason)
+                    self.assertEqual(self.record()['tasks'][0]['status'], 'review')
                     self.server.instead, self.server.meanwhile = None, lambda: None
                     self.st('resume', '--note', 'settled')
                     self.shows('Review', 'reviewer')
@@ -956,6 +963,15 @@ class WriteTest(JiraCase):
         self.assertEqual(self.record()['blocked']['note'], 'waits for APPAI-1')
         self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'it arrived', code=11))
         self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
+
+    def test_a_story_that_is_given_up_after_a_refused_write_is_left_as_it_is(self):
+        self.started()
+        self.move('APPAI-457', 'Todo')
+        self.to_review(code=11)
+        out = self.st('sync', code=11)
+        self.assertEqual((out.count('BOARD_REFUSED'), 'SYNCED' in out), (1, True))
+        self.assertNotIn('BOARD', self.st('close', '--result', 'abandoned'))
+        self.assertEqual((self.written(), self.record()['blocked'], self.next()), ([], None, 'CLOSED abandoned'))
 
     def test_sync_first_writes_what_is_missing_and_then_compares(self):
         self.server.meanwhile = lambda: setattr(self.server, 'instead', (503, b'down'))
