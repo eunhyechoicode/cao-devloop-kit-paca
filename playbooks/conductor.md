@@ -171,7 +171,9 @@ them with `blocks`, from the one that comes first: an order that only a text nam
 work outside the Story that runs. First ask the user what is open, and look for a task like it
 (`search_tasks`). Create it in **Refinement**, assigned to **nobody**, always with the type **Story** (the
 project's default can be another, which never starts, and you cannot change it later), and link it with
-`relates_to` to the Story it came from. Tell the user its key and what is still open.
+`relates_to` to the Story it came from. A draft for work outside the Story that runs says why it is needed
+and which Story it came from. If that Story cannot be finished without it, also stop with `HUMAN_DECISION` and
+`--ask` (section 7); the draft still waits for its approval. Tell the user its key and what is still open.
 
 A draft starts when a person approves it: they move it to Todo and assign you, or the user names it in
 chat to start. Then read it, and only when it is in Refinement and assigned to nobody `update_task` with
