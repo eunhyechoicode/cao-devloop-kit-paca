@@ -86,7 +86,7 @@ class Claims:
         """Raise Refused unless this Story may be opened now."""
         rows = self.all()
         for row in rows:
-            if row['story_id'] and (row['story'] == key) != (row['story_id'] == story_id):
+            if (row['story'] == key) != (row['story_id'] == story_id):
                 raise Refused(f"MISMATCH {key} has the id {story_id}: {row['story']} was taken as {row['story_id']}")
         if has_record(self.cfg, key):
             raise Refused(f'EXISTS {key}')

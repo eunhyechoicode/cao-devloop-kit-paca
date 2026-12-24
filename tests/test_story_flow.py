@@ -287,6 +287,11 @@ class AdmissionTest(StoryCase):
         self.move(S, 'Todo')
         self.assertIn('REFUSED state_corrupt:', self.open(code=1))    # and does not start from the old one again
 
+    def test_a_damaged_record_counts_as_an_open_story(self):
+        with open(story_cli.story_path(self.cfg, 'APPAI-1'), 'w') as fh:
+            fh.write('{')
+        self.assertIn('REFUSED ACTIVE APPAI-1', self.open(code=1))
+
     def test_open_waits_for_the_list(self):
         with Claims(self.cfg).locked():
             other = threading.Thread(target=self.open)
