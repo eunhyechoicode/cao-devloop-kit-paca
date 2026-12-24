@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
 """A client for one Paca project (https://github.com/Paca-AI/paca), with the key of a service
-account (never printed). So far it only reads. Library only.
+account (never printed). It reads, and it writes three things only: a task's status, a task's
+assignees and a comment. Library only.
 
 Statuses and types go in and come out by name, members by their member id: Paca gives a service
 account no user name, and two members may have the same display name. Every call that takes a task
 takes its key or its id.
 
-Written from the source of the one supported Paca release (PACA_VERSION in bin/workplace.py).
-Nothing here was proven on a real server. What it assumes, each with a test in tests/test_paca_api.py:
+A write to a task names the status and the assignees that the caller expects, and is refused when the
+task is not like that. For a task that comes without a version this holds only for the moment of the
+read. The client sends no write twice and undoes nothing: a caller that needs two writes handles the
+case that only the first one went through.
+
+Written from the source of the one supported Paca release (PACA_VERSION in bin/workplace.py). A trial
+by hand on a real server of that release did the reads and the three writes, and confirmed 5 and the
+empty status filter of 3. It did not try the version check (11) or a list of more than one page (2).
+What the client assumes, each with a test in tests/test_paca_api.py:
 
  1. An answer is {"success": true, "data": {...}}; an error has an HTTP status of 400 or more.
  2. A list is data.items, with data.next_cursor as long as more follows; page_size may be 100.
@@ -21,6 +29,14 @@ Nothing here was proven on a real server. What it assumes, each with a test in t
  7. Comments are the activities of type "comment"; actor_id is missing when the account is gone.
  8. The project carries its prefix as task_id_prefix. A task may have no status and no type.
  9. Two statuses or types of a project may have the same name.
+10. PATCH tasks/<id> changes only the fields it is sent; assignee_ids replaces all assignees, and an
+    empty list clears them.
+11. A task has a `version`, which every change of the task raises, also one of its assignees. A PATCH
+    with If-Match: "<version>" is done only at that version; else the answer is 412 and nothing is
+    changed.
+12. POST tasks/<id>/activities/comments takes {"content": {"text": ...}}.
+13. A write that is answered with 400 to 499 was not done. After any other answer that is not Paca's
+    success it may have been.
 """
 import http.client
 import json
@@ -37,9 +53,14 @@ PAGE_SIZE = 100   # the most that every list accepts
 
 
 class PacaError(RuntimeError):
-    def __init__(self, status, detail):
-        super().__init__(f'paca {status}: {detail}')
+    """`outcome` says what became of a write: '' it was not done; 'conflict' it was not done, because
+    the task is not as the caller expected; 'unknown' it may have been done."""
+    WORDS = {'': '', 'conflict': 'nothing was changed: ', 'unknown': 'the outcome of this write is unknown: '}
+
+    def __init__(self, status, detail, outcome=''):
+        super().__init__(f'paca {status}: {self.WORDS[outcome]}{detail}')
         self.status = status
+        self.outcome = outcome
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -71,28 +92,42 @@ class Paca:
         self._key = None
         self._open = urllib.request.build_opener(_NoRedirect).open
 
-    def _call(self, method, path, **params):
-        """The `data` of Paca's answer."""
+    def _call(self, method, path, body=None, version=None, **params):
+        """The `data` of Paca's answer. With a version, the request holds only for that one."""
         key = self._key = self._key or read_key(self.paca['key_file'])
         url = self.base + path + ('?' + urllib.parse.urlencode(params) if params else '')
         headers = {'Accept': 'application/json', 'X-API-Key': key}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers['Content-Type'] = 'application/json'
+        if version is not None:
+            headers['If-Match'] = f'"{version}"'
+        maybe_done = '' if method == 'GET' else 'unknown'
         try:
-            try:
-                req = urllib.request.Request(url, method=method, headers=headers)
-                with self._open(req, timeout=TIMEOUT) as resp:
-                    answer = json.loads(resp.read())
-            except urllib.error.HTTPError as exc:
-                if exc.code == 401:
-                    self._key = None   # a replaced key is read again on the next call
-                with exc:   # left open, Python warns about it with the server's own words
+            req = urllib.request.Request(url, data=data, method=method, headers=headers)
+            with self._open(req, timeout=TIMEOUT) as resp:
+                answer = json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401:
+                self._key = None   # a replaced key is read again on the next call
+            with exc:   # left open, Python warns about it with the server's own words
+                if exc.code == 412 and version is not None:
+                    raise PacaError(412, 'the task has changed since it was read', 'conflict') from None
+                try:
                     detail = exc.read().decode(errors='replace').strip() or exc.reason
-                raise PacaError(exc.code, detail.replace(key, '<key>')[:200]) from None
+                except (OSError, http.client.HTTPException):
+                    detail = exc.reason   # the status counts, also without the rest
+            raise PacaError(exc.code, detail.replace(key, '<key>')[:200],
+                            '' if 400 <= exc.code < 500 else maybe_done) from None
         except (OSError, http.client.HTTPException, ValueError) as exc:
             detail = f'{type(exc).__name__}: {getattr(exc, "reason", exc)}'
-            raise PacaError(0, detail.replace(key, '<key>')[:200]) from None
+            # A URLError: no connection, or not all of the request was sent. All others come later.
+            raise PacaError(0, detail.replace(key, '<key>')[:200],
+                            '' if isinstance(exc, urllib.error.URLError) else maybe_done) from None
         data = answer.get('data') if isinstance(answer, dict) and answer.get('success') is True else None
         if not isinstance(data, dict):
-            raise PacaError(0, f'{method} {path}: this is not an answer of Paca')
+            raise PacaError(0, f'{method} {path}: this is not an answer of Paca', maybe_done)
         return data
 
     def _items(self, path, **params):
@@ -134,9 +169,8 @@ class Paca:
         """What _task needs of the project, as it is now: each public read asks for it once."""
         return self.task_prefix(), self.statuses(), self.types()
 
-    def _filter(self, what, rows, wanted, by='name'):
-        """The wanted statuses, types or members as the value of a filter: never an empty one, which
-        Paca would answer with every task."""
+    def _ids(self, what, rows, wanted, by='name'):
+        """The ids of the wanted statuses, types or members. The project has to have each one once."""
         ids = []
         for value in wanted:
             found = [x['id'] for x in rows if x[by] == value]
@@ -144,6 +178,12 @@ class Paca:
                 has = ', '.join(x['name'] if by == 'name' else f"{x['name']} ({x['id']})" for x in rows)
                 raise PacaError(0, f"the project has {len(found) or 'no'} {what} {value!r}; it has: {has}")
             ids += found
+        return ids
+
+    def _filter(self, what, rows, wanted, by='name'):
+        """The same as the value of a filter: never an empty one, which Paca would answer with every
+        task."""
+        ids = self._ids(what, rows, wanted, by)
         if not ids:
             raise PacaError(0, f'no {what} to look for')
         return ','.join(ids)
@@ -208,3 +248,44 @@ class Paca:
                  'content': x['content'], 'created_at': x['created_at']}
                 for x in self._items(f'/tasks/{self._task_id(ref, self.task_prefix())}/activities')
                 if x['activity_type'] == 'comment']
+
+    # Writes ---------------------------------------------------------------------------
+    def set_status(self, ref, status, expected_status, expected_assignees):
+        """Gives a task another status, if it is as the caller expects."""
+        statuses = self.statuses()
+        new = self._ids('status', statuses, [status])[0]
+        self._change(ref, 'status_id', new, statuses, self.members(), expected_status, expected_assignees)
+
+    def set_assignees(self, ref, assignees, expected_status, expected_assignees):
+        """Replaces all assignees of a task, if it is as the caller expects."""
+        members = self.members()
+        new = set(self._ids('member', members, assignees, by='id'))
+        if not new:
+            raise PacaError(0, 'no new assignee: an empty list would clear them')
+        self._change(ref, 'assignee_ids', new, self.statuses(), members, expected_status, expected_assignees)
+
+    def _change(self, ref, field, new, statuses, members, expected_status, expected_assignees):
+        """Sends the new value of one field, if the task, read now, has the expected status and
+        assignees (none: an empty list) and another value in that field."""
+        expected = {'status_id': self._ids('status', statuses, [expected_status])[0],
+                    'assignee_ids': set(self._ids('member', members, expected_assignees, by='id'))}
+        raw = self._raw(ref, self.task_prefix())
+        found = {'status_id': raw.get('status_id'), 'assignee_ids': set(raw['assignee_ids'])}
+        if found != expected:
+            names = {s['id']: s['name'] for s in statuses}
+            names.update({m['id']: f"{m['name']} ({m['id']})" for m in members})
+
+            def words(task):
+                status = names.get(task['status_id'], task['status_id'])
+                who = ', '.join(names.get(i, i) for i in sorted(task['assignee_ids'])) or 'nobody'
+                return f'status {status!r}, assigned to {who}'
+            raise PacaError(0, f'{ref} has {words(found)}; expected was {words(expected)}', 'conflict')
+        if found[field] != new:
+            self._call('PATCH', f"/tasks/{raw['id']}", {field: sorted(new) if isinstance(new, set) else new},
+                       raw.get('version'))
+
+    def add_comment(self, ref, text):
+        """Adds a comment of plain text, whatever the task's state. An @name in it stays text: it
+        notifies nobody."""
+        task_id = self._task_id(ref, self.task_prefix())
+        self._call('POST', f'/tasks/{task_id}/activities/comments', {'content': {'text': text}})

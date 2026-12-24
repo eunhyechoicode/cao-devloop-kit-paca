@@ -4,6 +4,7 @@ the module lists."""
 import contextlib
 import gc
 import io
+import itertools
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 import urllib.parse
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,7 +45,7 @@ def member(member_id, kind, username, full_name):
 
 def task(number, kind, status, assignees=(), importance=0, parent=None):
     out = {'id': uid(100 + number), 'task_number': number, 'title': f'Title {number}', 'importance': importance,
-           'assignee_ids': list(assignees), 'custom_fields': {}}
+           'assignee_ids': list(assignees), 'custom_fields': {}, 'version': 200 + number}
     for field, value in (('task_type_id', TYPE.get(kind)), ('status_id', STATUS.get(status)),
                          ('parent_task_id', parent and uid(100 + parent))):
         if value:
@@ -71,11 +73,49 @@ class StandIn(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def route(self):
+        url = urllib.parse.urlsplit(self.path)
+        path = url.path[len(BASE):] if url.path.startswith(BASE) else f'not a route: {url.path}'
+        return path, dict(urllib.parse.parse_qsl(url.query))
+
+    def do_PATCH(self):
+        paca = self.server
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        paca.writes.append((self.command, self.route()[0], body, self.headers))
+        paca.meanwhile()
+        if paca.instead:
+            return self.answer(*paca.instead)
+        if self.headers.get('X-API-Key') != paca.key:
+            return self.answer(401, {'success': False, 'error_code': 'UNAUTHENTICATED', 'error': 'no such key'})
+        status, data = self.write(self.route()[0], body)
+        if status >= 400:
+            return self.answer(status, {'success': False, 'error_code': data, 'error': 'refused'})
+        if paca.lose:   # done, and the answer does not arrive as it should
+            return paca.lose(self)
+        self.answer(status, {'success': True, 'data': data})
+
+    do_POST = do_PATCH
+
+    def write(self, path, body):
+        for t in self.server.tasks:
+            here = f"/tasks/{t['id']}"
+            if (self.command, path) == ('PATCH', here):
+                version = (self.headers.get('If-Match') or '').strip('"')
+                if version and int(version) != t['version']:
+                    return 412, 'VERSION_CONFLICT'
+                t.update(body, version=t.get('version', 0) + 1)
+                return 200, t
+            if (self.command, path) == ('POST', here + '/activities/comments'):
+                if not body['content']['text'].strip():
+                    return 400, 'ACTIVITY_CONTENT_INVALID'
+                new = activity(26, 'comment', CONDUCTOR, 'Conductor', body['content'])
+                self.server.activities.setdefault(t['task_number'], []).insert(0, new)
+                return 201, new
+        return 404, 'TASK_NOT_FOUND'
+
     def do_GET(self):
         paca = self.server
-        url = urllib.parse.urlsplit(self.path)
-        query = dict(urllib.parse.parse_qsl(url.query))
-        path = url.path[len(BASE):] if url.path.startswith(BASE) else f'not a route: {url.path}'
+        path, query = self.route()
         paca.seen.append((path, query))
         if paca.instead:
             return self.answer(*paca.instead)
@@ -139,6 +179,7 @@ class PacaTest(unittest.TestCase):
         self.write_key(KEY + '\n')
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), StandIn)
         self.server.key, self.server.prefix, self.server.seen, self.server.instead = KEY, 'DEV', [], None
+        self.server.writes, self.server.meanwhile, self.server.lose = [], lambda: None, None
         self.server.lists = {
             '/task-statuses': [{'id': i, 'name': n, 'category': 'todo'} for n, i in STATUS.items()],
             '/task-types': [{'id': i, 'name': n} for n, i in TYPE.items()],
@@ -191,6 +232,24 @@ class PacaTest(unittest.TestCase):
     def asked(self, path):
         return [query for seen, query in self.server.seen if seen == path]
 
+    def sent(self):
+        return [(method, path, body, headers.get('If-Match')) for method, path, body, headers in self.server.writes]
+
+    def each_write(self):
+        """The three writes, each to DEV-8 as it was at first and with an empty log."""
+        expected = 'Todo', [DANA, CONDUCTOR]
+        for write in (lambda: self.paca.set_status('DEV-8', 'Review', *expected),
+                      lambda: self.paca.set_assignees('DEV-8', [DEVELOPER], *expected),
+                      lambda: self.paca.add_comment('DEV-8', 'Hello')):
+            self.server.tasks[1] = task(8, 'Story', 'Todo', [DANA, CONDUCTOR], 30)
+            self.server.activities[8] = []
+            self.server.instead = None
+            self.server.writes.clear()
+            yield write
+
+    def answer_writes_with(self, *instead):
+        self.server.meanwhile = lambda: setattr(self.server, 'instead', instead)
+
     # What it reads --------------------------------------------------------------------
     def test_tasks_by_status_assignee_and_type(self):
         rows = self.paca.tasks(['Backlog', 'Todo'], [CONDUCTOR], ['Story'])
@@ -215,6 +274,9 @@ class PacaTest(unittest.TestCase):
         for ref in ('OPS-8', 'DEV-0', 'dev-8', 'DEV-8/links', '8', ''):
             for call in (self.paca.task, self.paca.subtasks, self.paca.blockers, self.paca.comments):
                 self.assertIn(repr(ref), str(self.fails(call, ref)))
+            self.assertIn(repr(ref), str(self.fails(self.paca.set_status, ref, 'Done', 'Todo', [DANA])))
+            self.assertIn(repr(ref), str(self.fails(self.paca.add_comment, ref, 'Hello')))
+        self.assertEqual(self.sent(), [])
         self.assertEqual([path for path, _ in self.server.seen if path.startswith('/tasks')], [])
 
     def test_subtasks_are_the_direct_ones(self):
@@ -279,6 +341,10 @@ class PacaTest(unittest.TestCase):
                 self.assertNotIn(KEY[:6], str(error))
             self.server.instead = (500, b'', (), f'bad {KEY}')
             self.assertIn('bad <key>', str(self.fails(self.paca.task_prefix)))
+            for status in (400, 500, 0):
+                self.answer_writes_with(status, f'X-API-Key: {KEY}\r\n'.encode())
+                for write in self.each_write():
+                    self.assertIn('X-API-Key: <key>', str(self.fails(write)))
             gc.collect()
         self.assertEqual(out.getvalue(), '')
 
@@ -311,9 +377,9 @@ class PacaTest(unittest.TestCase):
             self.assertEqual(self.fails(self.paca.statuses).status, 0, body)
 
     def test_a_broken_connection(self):
-        for status in (200, 500):
+        for status, named in ((200, 0), (500, 500)):
             self.server.instead = (status, b'{"succ', {'Content-Length': '90'})
-            self.assertEqual(self.fails(self.paca.statuses).status, 0)
+            self.assertEqual(self.fails(self.paca.statuses).status, named)
         self.server.shutdown()
         self.server.server_close()
         self.assertEqual(self.fails(self.paca.statuses).status, 0)
@@ -355,6 +421,155 @@ class PacaTest(unittest.TestCase):
         self.assertIn("'OPS', the project's is 'DEV'", str(self.fails(self.paca.task, 'OPS-8')))
         self.cfg['paca']['task_prefix'] = ''
         self.assertIn('paca.task_prefix', str(self.fails(Paca, self.cfg)))
+
+    # What it writes -------------------------------------------------------------------
+    def test_a_new_status(self):
+        self.paca.set_status('DEV-8', 'In Progress', 'Todo', [CONDUCTOR, DANA])
+        self.assertEqual(self.sent(), [('PATCH', f'/tasks/{uid(108)}', {'status_id': STATUS['In Progress']}, '"208"')])
+        self.assertEqual(self.server.writes[0][3]['Content-Type'], 'application/json')
+        found = self.paca.task('DEV-8')
+        self.assertEqual((found['status'], found['assignees']), ('In Progress', [DANA, CONDUCTOR]))
+        self.paca.set_status(uid(107), 'Done', 'Backlog', [CONDUCTOR])
+        self.assertEqual(self.paca.task('DEV-7')['status'], 'Done')
+
+    def test_new_assignees(self):
+        self.paca.set_assignees('DEV-8', iter([DEVELOPER, DANA, DEVELOPER]), 'Todo', iter([DANA, CONDUCTOR]))
+        self.paca.set_assignees('DEV-11', [HELPER], 'Todo', [])   # nobody had it
+        self.assertEqual(self.sent(), [
+            ('PATCH', f'/tasks/{uid(108)}', {'assignee_ids': [DANA, DEVELOPER]}, '"208"'),
+            ('PATCH', f'/tasks/{uid(111)}', {'assignee_ids': [HELPER]}, '"211"')])
+        self.assertEqual(self.paca.task('DEV-8')['status'], 'Todo')
+
+    def test_a_comment_is_added_whatever_the_task_is_like(self):
+        self.server.meanwhile = lambda: self.server.tasks[2].update(version=999, assignee_ids=[])
+        for ref in ('DEV-9', uid(109)):
+            self.paca.add_comment(ref, 'One line,\nand one for @dana')
+        comment = ('POST', f'/tasks/{uid(109)}/activities/comments',
+                   {'content': {'text': 'One line,\nand one for @dana'}}, None)
+        self.assertEqual(self.sent(), [comment, comment])
+        self.assertEqual([path for path, _ in self.server.seen], ['', '/tasks/by-number/9', ''])
+        self.assertEqual([(c['author'], c['content']) for c in self.paca.comments('DEV-9')],
+                         [(CONDUCTOR, comment[2]['content'])] * 2)
+
+    def test_a_task_that_is_not_as_expected_is_left_alone(self):
+        cases = (('DEV-8', 'Backlog', [DANA, CONDUCTOR], "status 'Todo'", "status 'Backlog'"),
+                 ('DEV-8', 'Todo', [DANA], f'Conductor ({CONDUCTOR})', f'assigned to Dana Kim ({DANA})'),
+                 ('DEV-8', 'Todo', [DANA, CONDUCTOR, HELPER], f'Conductor ({CONDUCTOR})', f'helper ({HELPER})'),
+                 ('DEV-8', 'Todo', [], f'Conductor ({CONDUCTOR})', 'assigned to nobody'),
+                 ('DEV-11', 'Todo', [DANA], 'assigned to nobody', f'Dana Kim ({DANA})'),
+                 ('DEV-16', 'Todo', [], 'status None', "status 'Todo'"),
+                 ('DEV-7', 'Todo', [], f"status '{uid(19)}', assigned to {uid(39)}", 'nobody'))
+        self.server.tasks[0].update(status_id=uid(19), assignee_ids=[uid(39)])   # what the project no longer lists
+        for versioned in (True, False):
+            for ref, status, assignees, found, expected in cases:
+                # The second value is the one the task has: it is compared all the same.
+                for write in (lambda: self.paca.set_status(ref, 'Review', status, assignees),
+                              lambda: self.paca.set_status(ref, 'Todo', status, assignees),
+                              lambda: self.paca.set_assignees(ref, [DANA, CONDUCTOR], status, assignees)):
+                    error = self.fails(write)
+                    self.assertEqual((error.status, error.outcome), (0, 'conflict'))
+                    has, _, wanted = str(error).partition('; expected was ')
+                    self.assertIn(f'nothing was changed: {ref} has ', has)
+                    self.assertIn(found, has)
+                    self.assertIn(expected, wanted)
+            for t in self.server.tasks:
+                t.pop('version', None)
+        self.assertEqual(self.sent(), [])
+
+    def test_the_version_that_is_sent(self):
+        self.server.tasks[1]['version'] = 0
+        self.paca.set_status('DEV-8', 'Review', 'Todo', [DANA, CONDUCTOR])
+        del self.server.tasks[0]['version']
+        self.paca.set_status('DEV-7', 'Review', 'Backlog', [CONDUCTOR])
+        self.assertEqual([version for *_, version in self.sent()], ['"0"', None])
+
+    def test_what_the_project_lacks_is_never_written(self):
+        both = [DANA, CONDUCTOR]
+        for write, args, missing in (
+                (self.paca.set_status, ('Testing', 'Todo', both), "no status 'Testing'"),
+                (self.paca.set_status, ('Done', 'Testing', both), "no status 'Testing'"),
+                (self.paca.set_status, ('Done', 'Todo', [DANA, uid(39)]), f"no member '{uid(39)}'"),
+                (self.paca.set_assignees, ([DANA, uid(39)], 'Todo', both), f"no member '{uid(39)}'"),
+                (self.paca.set_assignees, ([DANA], 'Testing', both), "no status 'Testing'"),
+                (self.paca.set_assignees, ([DANA], 'Todo', [uid(39)]), f"no member '{uid(39)}'"),
+                (self.paca.set_assignees, ([], 'Todo', both), 'no new assignee'),
+                (self.paca.set_assignees, (iter(()), 'Todo', both), 'no new assignee')):
+            error = self.fails(write, 'DEV-8', *args)
+            self.assertIn(missing, str(error))
+            self.assertEqual(error.outcome, '')
+        self.server.lists['/task-statuses'].append({'id': uid(19), 'name': 'Todo'})
+        self.assertIn("2 status 'Todo'", str(self.fails(self.paca.set_status, 'DEV-8', 'Done', 'Todo', both)))
+        self.assertIn("2 status 'Todo'", str(self.fails(self.paca.set_status, 'DEV-7', 'Todo', 'Backlog', [CONDUCTOR])))
+        self.assertEqual(self.sent(), [])
+
+    def test_a_write_that_would_change_nothing_is_not_sent(self):
+        self.paca.set_status('DEV-8', 'Todo', 'Todo', [DANA, CONDUCTOR])
+        self.paca.set_assignees('DEV-8', [CONDUCTOR, DANA], 'Todo', [DANA, CONDUCTOR])
+        self.assertEqual(self.sent(), [])
+
+    def test_a_task_that_changes_after_the_read_is_left_alone(self):
+        def change():
+            self.server.tasks[1].update(importance=31, version=209)
+        cut = (412, b'{"succ', {'Content-Length': '90'})
+        for meanwhile in (change, *(lambda i=i: setattr(self.server, 'instead', i)
+                                    for i in (cut, (412, b'<html>'), (412, b'')))):
+            self.server.meanwhile = meanwhile
+            for write in itertools.islice(self.each_write(), 2):   # the writes to a task
+                error = self.fails(write)
+                self.assertEqual((error.status, error.outcome), (412, 'conflict'))
+                self.assertIn('nothing was changed', str(error))
+                self.assertEqual([version for *_, version in self.sent()], ['"208"'])
+                now = self.server.tasks[1]
+                self.assertEqual((now['status_id'], now['assignee_ids']), (STATUS['Todo'], [DANA, CONDUCTOR]))
+
+    def test_a_refused_write_was_not_done(self):
+        for instead in ((403, {'success': False, 'error': 'forbidden'}), (409, b'{"succ', {'Content-Length': '90'}),
+                        (429, b'')):
+            self.answer_writes_with(*instead)
+            for write in self.each_write():
+                error = self.fails(write)
+                self.assertEqual((error.status, error.outcome, len(self.sent())), (instead[0], '', 1))
+        self.server.meanwhile = lambda: None
+        self.server.instead = None
+        self.assertEqual(self.fails(self.paca.add_comment, 'DEV-8', ' ').status, 400)
+
+    def test_a_write_whose_answer_is_lost_has_an_unknown_outcome(self):
+        over = threading.Event()
+        self.addCleanup(over.set)
+        for lose, status in ((lambda paca: None, 0), (lambda paca: over.wait(5), 0),
+                             (lambda paca: paca.answer(200, b'{"succ', {'Content-Length': '90'}), 0),
+                             (lambda paca: paca.answer(200, b'<html>Sign in</html>'), 0),
+                             (lambda paca: paca.answer(200, {'success': False}), 0),
+                             (lambda paca: paca.answer(500, {'success': False}), 500),
+                             (lambda paca: paca.answer(504, b'{"succ', {'Content-Length': '90'}), 504)):
+            self.server.lose = lose
+            for write in self.each_write():
+                with unittest.mock.patch('paca_api.TIMEOUT', 0.5):
+                    error = self.fails(write)
+                self.assertEqual((error.status, error.outcome, len(self.sent())), (status, 'unknown', 1))
+                self.assertIn('the outcome of this write is unknown', str(error))
+                now = self.server.tasks[1]   # it was done
+                self.assertTrue(now['version'] == 209 or self.server.activities[8])
+
+    def test_a_write_that_never_reached_paca_was_not_done(self):
+        read = self.paca._raw
+
+        def read_and_stop(*args):
+            found = read(*args)
+            self.server.shutdown()
+            self.server.server_close()
+            return found
+        self.paca._raw = read_and_stop
+        error = self.fails(self.paca.set_status, 'DEV-8', 'Review', 'Todo', [DANA, CONDUCTOR])
+        self.assertEqual((error.status, error.outcome), (0, ''))
+
+    def test_a_write_does_not_follow_a_redirect(self):
+        for status in (301, 302, 303, 307, 308):
+            self.answer_writes_with(status, b'', {'Location': '/elsewhere'})
+            for write in self.each_write():
+                error = self.fails(write)
+                self.assertEqual((error.status, error.outcome, len(self.sent())), (status, 'unknown', 1))
+        self.assertEqual([path for path, _ in self.server.seen if 'elsewhere' in path], [])
 
 
 if __name__ == '__main__':
