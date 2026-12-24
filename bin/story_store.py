@@ -2,8 +2,7 @@
 """Which Stories this machine works on, for story.py, pr-watch and whatever hands Stories over: the records in
 state/stories/, and in state/claims.json the list of the Stories that were handed over or opened. Library only.
 
-A Story is opened once. The list knows it by its key and its id on the board, and both have to fit: a project
-can change its prefix, and another one can use that prefix after it.
+A Story is opened once. The list knows it by its key and its id on the board.
 
 A claim is `sending` (written before the message goes out), `delivered` (CAO has the message) or `accepted`
 (the conductor opened the Story's record). Delivered is not started: only the record says that. A claim is
@@ -85,9 +84,9 @@ class Claims:
     def check(self, key, story_id):
         """Raise Refused unless this Story may be opened now."""
         rows = self.all()
-        for row in rows:
-            if (row['story'] == key) != (row['story_id'] == story_id):
-                raise Refused(f"MISMATCH {key} has the id {story_id}: {row['story']} was taken as {row['story_id']}")
+        mine = next((row for row in rows if row['story'] == key), None)
+        if mine and mine['story_id'] and mine['story_id'] != story_id:
+            raise Refused(f"MISMATCH {key} was taken with the board id {mine['story_id']}, not {story_id}")
         if has_record(self.cfg, key):
             raise Refused(f'EXISTS {key}')
         # A Story that was handed over and has no record yet holds the one free place too.

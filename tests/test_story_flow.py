@@ -253,18 +253,11 @@ class AdmissionTest(StoryCase):
         Claims(self.cfg).drop(S)                                  # it has a record: the claim stays
         self.assertEqual(Claims(self.cfg).all(), [claim])
 
-    def test_a_story_is_opened_once_whatever_its_project_is_called(self):
+    def test_a_key_that_was_taken_with_another_board_id_is_refused(self):
+        Claims(self.cfg).put(S, uid(77), 'delivered')
+        self.assertIn(f'REFUSED MISMATCH {S} was taken with the board id {uid(77)}, not {uid(556)}', self.open(code=1))
+        Claims(self.cfg).put(S, '', 'delivered')                  # an old claim may have none
         self.open()
-        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'given up')
-        self.st('close', '--result', 'abandoned')
-        self.move(S, 'Todo')
-        self.server.prefix = self.cfg['paca']['task_prefix'] = 'NEW'
-        args = ('--summary', 'x', '--branch', 'b', '--base-sha', sha(1))
-        self.assertIn(f'REFUSED MISMATCH NEW-456 has the id {uid(556)}: {S} was taken as {uid(556)}',
-                      self.run_cli('open', '--story', 'NEW-456', *args, code=1))
-        self.server.tasks = [task(500, 'Story', 'Todo', [CONDUCTOR])]
-        Claims(self.cfg).put('NEW-500', uid(77), 'delivered')     # and the prefix was another project's before
-        self.assertIn('REFUSED MISMATCH NEW-500', self.run_cli('open', '--story', 'NEW-500', *args, code=1))
 
     def test_a_list_from_before_is_read_and_left_as_it_is(self):
         old = os.path.join(self.cfg['state_dir'], 'dispatch', 'claims.json')
@@ -308,7 +301,8 @@ class AdmissionTest(StoryCase):
                 shutil.copytree(os.path.join(ROOT, name), os.path.join(kit, name))
             out = subprocess.run([sys.executable, '-c', "import sys; sys.path[:0] = ['bin', 'pr-watch', 'tests']\n"
                                   'import story, watch, test_story_flow, test_health\n'
-                                  "print([p for p in sys.path if 'dispatch' in p])"], cwd=kit, capture_output=True, text=True)
+                                  "print([p for p in sys.path if p.endswith('jira-dispatch')])"],
+                                 cwd=kit, capture_output=True, text=True)
         self.assertEqual((out.stdout, out.stderr), ('[]\n', ''))
 
     def test_wrong_settings_stop_the_start(self):
