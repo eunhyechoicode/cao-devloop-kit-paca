@@ -17,6 +17,10 @@ Not seen in a trial, but read in CAO's source, so assumed here:
 - `delivery` is `failed` in CAO's answer when nothing was typed and CAO will not try again: the Story may be handed
   over anew. Any other answer without success may have reached the conductor, and so may a message that the inbox
   shows as failed: neither is sent again.
+- `GET /sessions/<name>` gives {"session": {"status"}, "terminals": [{"id", "status"}]}. It is 404 when the session
+  is gone, also while CAO still lists its old terminals (after a restart of the machine), and `terminated` when only
+  a terminal that failed to start is left of it. The conductor runs when neither is so and its own status is not
+  `error`; while it works, asks a person or is `unknown`, the message waits in its inbox.
 Two events of Paca for the same change lead to one read or to two. The second one finds the claim or the record.
 """
 import os
@@ -25,7 +29,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from alerts import notify_user, read_team, utcnow  # noqa: E402
-from cao_api import Cao  # noqa: E402
+from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp  # noqa: E402
 from paca_api import Paca  # noqa: E402
 from story_store import Claims  # noqa: E402
@@ -82,12 +86,9 @@ def look(cfg, store, notify=notify_user):
 def one_pass(cfg, store, paca, gh, cao, alerts):
     claims = Claims(cfg)
     for claim in claims.given():
-        if holds(cfg, store, claims, claim, cao, alerts):
-            alerts.keep('story:')
-            return
-    if load(cfg['kit']).get('paused'):   # read again at each pass, so that it needs no restart
-        alerts.keep('')
-        return store.log('the kit is paused: nothing is handed over')
+        settle(cfg, store, claims, claim, cao, alerts)
+    if paused(cfg, store):
+        return alerts.keep('')
     choice = choose(cfg, paca, gh)
     if choice.problem:
         raise Failed(choice.problem)
@@ -105,6 +106,8 @@ def one_pass(cfg, store, paca, gh, cao, alerts):
         return
     with claims.locked():
         claims.check(key, story_id)   # story.py open may have run since the list was read: then this pass ends here
+        if paused(cfg, store):        # and so may the pause have begun
+            return
         claim = claims.put(key, story_id, 'sending')
     ok, answer = cao.deliver(terminal, SENDER, message(claim))
     with claims.locked():
@@ -117,19 +120,26 @@ def one_pass(cfg, store, paca, gh, cao, alerts):
     store.log(f"{key} was handed over, claim={claim['claim']}")
 
 
-def holds(cfg, store, claims, claim, cao, alerts):
-    """Settles a claim without a record. False when it is given up, because its message never arrived."""
+def paused(cfg, store):
+    if load(cfg['kit']).get('paused'):   # read from the file each time, so that it needs no restart
+        store.log('the kit is paused: nothing is handed over')
+        return True
+
+
+def settle(cfg, store, claims, claim, cao, alerts):
+    """Settles a claim without a record: it is given up when its message never arrived. Else it holds the place, and
+    choose() gives no Story."""
     key = claim['story']
     if claim['state'] == 'sending':
         terminal = conductor(cfg, store, cao, alerts, key)
         if not terminal:
-            return True
+            return
         arrived = any(f"claim={claim['claim']}" in m['message'].splitlines()
                       for m in cao.inbox(terminal, limit=50, sender_id=SENDER))
         with claims.locked():
             claims.delivered(claim) if arrived else claims.drop(key)
         store.log(f"{key}: the message of claim={claim['claim']} {'is there' if arrived else 'never arrived'}")
-        return arrived
+        return
     waits = utcnow() - datetime.strptime(claim['updated_at'], '%Y-%m-%dT%H:%M:%S%z')
     if waits.total_seconds() >= cfg['paca_receiver']['open_within_seconds']:
         alerts.tell(f"open:{claim['claim']}", f'the conductor has not opened {key}',
@@ -137,14 +147,20 @@ def holds(cfg, store, claims, claim, cao, alerts):
                     'Story starts until it has one. Look at the conductor. If it never saw the message, tell it to '
                     f'start {key}.')
     store.log(f'{key} was handed over and is not open yet')
-    return True
 
 
 def conductor(cfg, store, cao, alerts, key):
     """The terminal of the conductor. None when it does not run, and then the user is told that `key` waits."""
     team = read_team(cfg) or {}
     terminal = ((team.get('roles') or {}).get('conductor') or {}).get('id')
-    if terminal and terminal in {t['id'] for t in cao.session_terminals(team['session'])}:
+    try:
+        found = cao.get(f"/sessions/{team['session']}") if terminal else None
+    except CaoError as exc:
+        if exc.status != 404:
+            raise
+        found = None
+    if found and found['session']['status'] != 'terminated' and any(
+            t['id'] == terminal and t['status'] != 'error' for t in found['terminals']):
         return terminal
     store.log(f'{key} waits: the conductor is not running')
     alerts.tell('team', 'a Story waits, but the conductor is not running',

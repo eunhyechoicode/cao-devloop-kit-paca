@@ -30,12 +30,14 @@ class Cao:
     def __init__(self):
         self.messages, self.terminals = [], ['c1']
         self.before = self.after = self.down = None
+        self.session, self.status = 'detached', 'idle'
         self.delivery, self.meanwhile = 'queued', lambda: None
 
-    def session_terminals(self, session):
+    def get(self, path):
         if self.down:
             raise self.down
-        return [{'id': i} for i in self.terminals]
+        return {'session': {'id': path.split('/sessions/')[1], 'status': self.session},
+                'terminals': [{'id': i, 'status': self.status} for i in self.terminals]}
 
     def deliver(self, terminal, sender, message):
         if self.before:
@@ -167,9 +169,8 @@ class HandOverTest(BoardCase):
         self.assertEqual(self.claims(), [])
 
     def test_a_story_opened_by_hand_after_the_choice(self):
-        running = self.cao.session_terminals
-        with mock.patch.object(self.cao, 'session_terminals',
-                               lambda session: self.record('DEV-3', 'tasks') or running(session)):
+        running = self.cao.get
+        with mock.patch.object(self.cao, 'get', lambda path: self.record('DEV-3', 'tasks') or running(path)):
             self.look()
         self.assertEqual((self.handed(), self.claims()), ([], []))
 
@@ -208,6 +209,20 @@ class HandOverTest(BoardCase):
         self.look()
         self.told('the conductor is not running')   # it ran meanwhile, so it is told again
 
+    def test_a_conductor_whose_session_is_gone_or_that_is_in_error_does_not_run(self):
+        for name, value, runs in (('down', CaoError(404, "Session 'devloop' not found"), None),
+                                  ('session', 'terminated', 'active'), ('status', 'error', 'unknown')):
+            setattr(self.cao, name, value)              # its terminal is still in CAO's list
+            self.look()
+            self.look()
+            self.assertEqual((self.handed(), self.claims()), ([], []), name)
+            self.told('the conductor is not running')
+            setattr(self.cao, name, runs)
+            self.look()
+            self.assertEqual(self.handed(), ['DEV-8'])
+            self.cao.messages.clear()
+            Claims(self.cfg).drop('DEV-8')
+
     def test_a_claim_waits_for_the_conductor_too(self):
         self.cao.after = TimeoutError()
         self.look()
@@ -231,12 +246,21 @@ class HandOverTest(BoardCase):
             self.cao.messages.clear()
             Claims(self.cfg).drop('DEV-8')
         with open(self.store.path('log.md')) as fh:
-            self.assertEqual(fh.read().count('the kit is paused'), 2)
+            self.assertEqual(fh.read().count('the kit is paused'), 4)
         self.server.tasks[0]['assignee_ids'].append(DANA)
         for paused in (False, True, False):
             self.pause(paused)
             self.look()
         self.told('Dana Kim')                           # a pause does not make it new
+
+    def test_a_pause_that_begins_while_github_is_read(self):
+        read = self.gh.get
+        with mock.patch.object(self.gh, 'get', lambda *a, **k: self.pause(True) or read(*a, **k)):
+            self.look()
+        self.assertEqual((self.handed(), self.claims()), ([], []))
+        self.pause(False)
+        self.look()
+        self.assertEqual(self.handed(), ['DEV-8'])
 
     # What the user is told ------------------------------------------------------------
     def test_a_story_that_is_not_opened_in_time(self):
@@ -266,6 +290,15 @@ class HandOverTest(BoardCase):
         self.server.tasks[0]['assignee_ids'].append(DANA)
         self.look()
         self.told('Dana Kim')                           # it was gone meanwhile
+
+    def test_a_reason_is_told_while_another_story_waits_to_be_opened(self):
+        self.look()
+        self.stories(8, 9)
+        self.server.tasks[1]['assignee_ids'].append(DANA)
+        self.look()
+        self.look()
+        self.told('DEV-9 was not started')
+        self.assertEqual((self.handed(), self.claims()), (['DEV-8'], [('DEV-8', 'delivered')]))
 
     def test_a_branch_is_told_once_also_when_other_stories_run_in_between(self):
         self.stories(8, 9)
