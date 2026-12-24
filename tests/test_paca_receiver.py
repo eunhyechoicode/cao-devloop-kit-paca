@@ -264,9 +264,12 @@ class ServerTest(unittest.TestCase):
 
     def run_it(self, project=PROJECT, **changes):
         """receiver.py as a process, with the settings of this test."""
-        shutil.copy(os.path.join(ROOT, 'workplace.json'), self.dir)
+        with open(os.path.join(ROOT, 'workplace.json')) as fh:
+            shared = json.load(fh)
+        with open(os.path.join(self.dir, 'workplace.json'), 'w') as fh:
+            json.dump({name: shared[name] for name in ('paca', 'paca_receiver', 'team', 'clones')}, fh)
         with open(os.path.join(self.dir, 'workplace.local.json'), 'w') as fh:
-            json.dump({'jira': {'enabled': False}, 'paca': {'project_id': project},
+            json.dump({'paca': {'project_id': project},
                        'paca_receiver': dict(self.cfg['paca_receiver'], port=self.port, **changes)}, fh)
         res = subprocess.Popen([sys.executable, os.path.join(ROOT, 'paca-receiver', 'receiver.py')], text=True,
                                env=dict(os.environ, DEVLOOP_KIT=self.dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
