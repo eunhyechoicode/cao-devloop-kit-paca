@@ -1,9 +1,10 @@
 """After the merge: a person's last check, the Result Summary, and closing the Story only when the
-result has really reached Jira."""
+Story is Done on the board."""
 import os
 import unittest
+from unittest import mock
 
-from test_jira_flow import S, JiraCase, sha
+from test_jira_flow import DANA, DEVELOPER, S, JiraCase, Paca, PacaError, sha, uid
 
 REPORT = '''# Build and test
 | step | command | result |
@@ -17,7 +18,8 @@ class ReportingTest(JiraCase):
     def merge(self, human=False):
         self.to_pull_request()
         if human:
-            self.jira.add('APPAI-470', labels=['human', 'after-merge'])
+            self.add('APPAI-470', who=[DANA])
+            self.st('add-task', '--task', 'APPAI-470', '--summary', 's', '--owner', 'human', '--after-merge')
             self.st('sync')
             self.st('docs', '--head', sha(20))
         self.st('verify', '--head', sha(20))
@@ -30,7 +32,7 @@ class ReportingTest(JiraCase):
         self.merged = True
         return self.st('merged')
 
-    def test_the_result_reaches_jira_before_the_story_is_done(self):
+    def test_the_result_is_reported_before_the_story_is_done(self):
         self.merge()
         self.assertEqual(self.status(), 'Review')
         self.assertTrue(self.next().startswith('REPORT result'))
@@ -41,8 +43,6 @@ class ReportingTest(JiraCase):
         for part in ('https://github.com/owner/repo/pull/7', sha(20), 'test: 42 passed', 'APPAI-457', 'Left to check: nothing'):
             self.assertIn(part, text)
         self.assertTrue(self.next().startswith('REPORT field'))
-        self.assertIn('does not hold this result yet', self.st('reported', '--step', 'field', code=1))
-        self.jira.fields['customfield_10004'] = text
         self.st('reported', '--step', 'field')
         self.assertTrue(self.next().startswith('REPORT comment'))
         self.assertEqual(self.status(), 'Review')
@@ -54,45 +54,88 @@ class ReportingTest(JiraCase):
         self.merge()
         self.st('result')
         before = self.record()['tasks']
-        self.st('reported', '--step', 'field', code=1)
         self.assertTrue(self.next().startswith('REPORT field'))
         self.assertIn('RESULT', self.st('result'))
         self.assertEqual(self.record()['tasks'], before)
 
-    def test_closing_needs_the_done_status_in_jira(self):
+    def test_closing_needs_the_done_status_on_the_board(self):
         self.merge()
-        with open(self.st('result').split('RESULT ', 1)[1].split('\n')[0]) as fh:
-            self.jira.fields['customfield_10004'] = fh.read()
+        self.st('result')
         self.st('reported', '--step', 'field')
         self.st('reported', '--step', 'comment')
-        self.jira.items[S]['status'] = 'Review'    # the transition did not go through
+        self.move(S, 'Review')    # the move did not go through
         self.assertIn('REPORT_PENDING', self.st('close', '--result', 'merged', code=9))
+        self.server.lists['/task-statuses'].append({'id': uid(19), 'name': 'DONE'})
+        self.item(S)['status_id'] = uid(19)       # another status than Done
+        self.assertIn('REPORT_PENDING', self.st('close', '--result', 'merged', code=9))
+        with mock.patch.object(Paca, 'task', side_effect=PacaError(503, 'down')):
+            self.assertIn('PACA_UNREADABLE', self.st('close', '--result', 'merged', code=1))
+        self.assertEqual(self.record()['state'], 'pr')
 
     def test_a_check_after_the_merge_keeps_the_story_blocked(self):
         out = self.merge(human=True)
-        self.assertIn(f'JIRA {S} -> Blocked | Blocked Reason=AFTER_MERGE | Resume Status=Done', out)
+        self.assertNotIn('JIRA', out)
+        self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE resume=done'))
         self.assertIn('HUMAN_OPEN APPAI-470', self.st('close', '--result', 'merged', code=5))
         self.assertIn('HUMAN_OPEN', self.st('resume', '--note', 'n', code=1))
         self.assertIn('HUMAN_OPEN', self.st('result', code=1))
-        self.jira.items['APPAI-470']['status'] = 'Done'
+        self.move('APPAI-470', 'Done')
         self.st('sync')
         self.st('resume', '--note', 'checked on a phone')
-        self.assertEqual(self.status(), 'Blocked')   # until the result is saved: never back to In Progress
+        self.assertEqual(self.status(), 'Review')   # until the result is saved: never back to In Progress
+        self.assertTrue(self.next().startswith('REPORT result'))
+
+    def test_a_check_after_the_merge_is_not_lost_when_it_changes_hands(self):
+        self.merge(human=True)
+        for who in ([], [DEVELOPER]):
+            self.give('APPAI-470', *who)
+            self.assertIn('OWNER_CHANGED APPAI-470', self.st('sync', code=10))
+            self.assertIn('HUMAN_OPEN APPAI-470', self.st('resume', '--note', 'n', code=1))
+        self.give('APPAI-470', DANA)
+        self.move('APPAI-470', 'Done')
+        self.st('sync')
+        self.st('resume', '--note', 'checked')
+        self.assertTrue(self.next().startswith('REPORT result'))
+
+    def test_the_report_waits_for_a_clean_sync(self):
+        self.merge(human=True)
+        self.move('APPAI-470', 'Done')
+        self.take_out('APPAI-457')
+        self.assertIn('NOT_A_SUBTASK APPAI-457', self.st('sync', code=10))
+        self.st('resume', '--note', 'checked')
+        self.assertTrue(self.next().startswith('SYNC_FIRST'))
+        self.move('APPAI-470', 'Todo')            # reopened: first what is wrong, then the wait for the person
+        self.st('sync', code=10)
+        self.assertTrue(self.next().startswith('SYNC_FIRST'))
+        self.item('APPAI-457')['parent_task_id'] = uid(556)
+        self.st('sync')
+        self.assertEqual(self.next(), 'AFTER_MERGE APPAI-470')
+        self.move('APPAI-470', 'Done')
+        self.st('sync')
+        self.assertTrue(self.next().startswith('REPORT result'))
+
+    def test_a_sync_that_is_only_due_does_not_hold_the_report(self):
+        self.to_pull_request()
+        self.to_gate()
+        self.st('block', '--reason', 'DEPENDENCY', '--note', 'n')
+        self.st('resume', '--note', 'n')          # asks for a sync; the person merges before it
+        self.merged = True
+        self.st('merged')
         self.assertTrue(self.next().startswith('REPORT result'))
 
     def test_another_stop_does_not_skip_the_check_after_the_merge(self):
         self.merge(human=True)
         self.st('block', '--reason', 'AGENT_FAILURE', '--note', 'the developer is gone')
-        out = self.st('resume', '--note', 'it is back')
-        self.assertIn('Blocked Reason=AFTER_MERGE | Resume Status=Done', out)
-        self.assertEqual(self.status(), 'Blocked')
-        self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE'))
+        self.assertNotIn('JIRA', self.st('resume', '--note', 'it is back'))
+        self.assertEqual(self.status(), 'Review')
+        self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE resume=done'))
 
     def test_a_stop_after_the_merge_never_leads_back_to_development(self):
         self.merge()
-        self.assertIn('Resume Status=Done', self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Jira rejects the field'))
+        self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Jira rejects the field')
+        self.assertIn('reason=INFRASTRUCTURE resume=done', self.next())
         self.st('resume', '--note', 'fixed')
-        self.assertEqual(self.status(), 'Blocked')
+        self.assertEqual(self.status(), 'Review')
         self.assertTrue(self.next().startswith('REPORT result'))
         self.assertIn('is merged', self.st('close', '--result', 'abandoned', code=1))
 

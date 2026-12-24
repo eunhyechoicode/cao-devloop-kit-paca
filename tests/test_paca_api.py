@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 from paca_api import Paca, PacaError  # noqa: E402
+from workplace import PACA_NAMES  # noqa: E402
 
 KEY = 'paca-key-3f9a7c'
 
@@ -171,7 +172,9 @@ class StandIn(BaseHTTPRequestHandler):
         return rows
 
 
-class PacaTest(unittest.TestCase):
+class PacaCase(unittest.TestCase):
+    """The stand-in and its board; the tests of story.py use it too."""
+
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
@@ -218,6 +221,16 @@ class PacaTest(unittest.TestCase):
                              'key_file': self.key_file, 'task_prefix': 'DEV'}}
         self.paca = Paca(self.cfg)
 
+    def board(self, prefix, number):
+        """Only the Story <prefix>-<number>, which may start, and a member for each role of the kit.
+        Returns the settings of `paca` for it."""
+        roles = dict(zip(PACA_NAMES['members'], (CONDUCTOR, DEVELOPER, *(uid(n) for n in range(35, 40)))))
+        self.server.prefix = prefix
+        self.server.tasks, self.server.links = [task(number, 'Story', 'Todo', [CONDUCTOR])], []
+        self.server.lists['/members'] += [member(i, 'service_account', '', role) for role, i in roles.items()
+                                          if i not in (CONDUCTOR, DEVELOPER)]
+        return dict(self.cfg['paca'], task_prefix=prefix, members=roles)
+
     def write_key(self, text, mode=0o600):
         with open(self.key_file, 'w') as fh:
             fh.write(text)
@@ -250,6 +263,8 @@ class PacaTest(unittest.TestCase):
     def answer_writes_with(self, *instead):
         self.server.meanwhile = lambda: setattr(self.server, 'instead', instead)
 
+
+class PacaTest(PacaCase):
     # What it reads --------------------------------------------------------------------
     def test_tasks_by_status_assignee_and_type(self):
         rows = self.paca.tasks(['Backlog', 'Todo'], [CONDUCTOR], ['Story'])

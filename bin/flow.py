@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""The rules of one Story's run, without any I/O: which Jira status goes with which internal
-step, what comes next, how the Story's linked Jira work items compare with the record, and the
+"""The rules of one Story's run, without any I/O: which status of the board goes with which internal
+step, what comes next, how the Story's subtasks on the board compare with the record, and the
 text of the final report. story.py, merge_gate.py and the tests use it. Library only.
 
-Internal steps and Jira statuses are kept apart on purpose. A task is `implementing`, `review`,
-`filter`, `fixing` or `done` here; Jira only ever shows To Do, In Progress, Review and Done.
+Internal steps and the statuses of the board are kept apart on purpose. A task is `implementing`,
+`review`, `filter`, `fixing` or `done` here; the board only ever shows Todo, In Progress, Review and
+Done. A Story is taken from Backlog or Todo; nothing here moves one out of Refinement. A stop has no
+status of its own: it is `blocked` in the record, and the Story keeps the status it had.
 
 A task runs in one lane, normal or hard, which the conductor chooses before the work starts. Each
 lane has its own developer, reviewer and filter. On one commit the reviewer reviews, then the filter
@@ -27,38 +29,35 @@ STATUS_JOB = {'todo': 'developer', 'implementing': 'developer', 'fixing': 'devel
 # A normal-lane task that needed this many fixes has its later reviews and filters done by the hard
 # lane. The fixes stay with the developer who wrote the task.
 HARDER_AFTER_FIXES = 2
-RESUMABLE = ('in_progress', 'testing', 'review')
 REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE',
            'RETRY_LIMIT', 'AFTER_MERGE')
 REPORT_STEPS = ('field', 'comment')
 CLOSED = ('merged', 'abandoned')
 
-# The transitions the Jira workflow has to offer (docs/jira.md). Where no direct one exists, the
-# kit goes through the statuses between, for example Review, In Progress, Testing.
-STORY_MOVES = {'ready': ('in_progress',), 'in_progress': ('testing', 'blocked'),
-               'testing': ('review', 'in_progress', 'blocked'), 'review': ('in_progress', 'done', 'blocked'),
-               'blocked': ('in_progress', 'testing', 'review', 'done')}
+# The moves the kit makes. Where there is no direct one, it goes through the statuses between, for
+# example In Progress, Review, Done.
+STORY_MOVES = {'backlog': ('in_progress',), 'todo': ('in_progress',), 'in_progress': ('review',),
+               'review': ('in_progress', 'done')}
 TASK_MOVES = {'todo': ('in_progress',), 'in_progress': ('review',), 'review': ('in_progress', 'done')}
 
 
 def hops(moves, start, end):
-    """The statuses to pass through from start to end, end included; None when there is no way.
-    Blocked is never only passed through."""
+    """The statuses to pass through from start to end, end included; None when there is no way."""
     paths, seen = [[start]], {start}
     while paths:
         path = paths.pop(0)
         if path[-1] == end:
             return path[1:]
         for step in moves.get(path[-1], ()):
-            if step not in seen and (step != 'blocked' or step == end):
+            if step not in seen:
                 seen.add(step)
                 paths.append(path + [step])
     return None
 
 
 def status_key(cfg, name):
-    """The kit's word for a Jira status name, or None for a name it does not know."""
-    return next((k for k, v in cfg['jira']['statuses'].items() if v.lower() == str(name).lower()), None)
+    """The kit's word for the name of a status, or None for a name it does not know."""
+    return next((k for k, v in cfg['paca']['statuses'].items() if v == name), None)
 
 
 def is_human(task):
@@ -123,6 +122,8 @@ def _next(cfg, data):
         return 'CLOSED', data['state']
     jira = jira_on(cfg)
     if data.get('merged'):
+        if jira and (data.get('links') or {}).get('ok') is False:
+            return 'SYNC_FIRST', 'settle what the last sync found, then run story.py sync'
         left = open_human(data)
         if left:
             return 'AFTER_MERGE', ','.join(t['key'] for t in left)
@@ -168,44 +169,34 @@ def _next(cfg, data):
     return 'GATE', f'pr={n} head={head}'
 
 
-# ---------------------------------------------------------------- linked Jira work items
+# ---------------------------------------------------------------- the Story's subtasks
 
-def relevant(cfg, linked):
-    """Only Task and Bug items of the AI project count. The person's original Story, and anything
-    in another project, never becomes work."""
-    jira = cfg['jira']
-    types = {jira['task_type'].lower(): jira['task_type'], jira['bug_type'].lower(): jira['bug_type']}
-    prefix = jira['project'] + '-'
-    return [dict(item, type=types[item['type'].lower()]) for item in linked
-            if item['key'].startswith(prefix) and item['type'].lower() in types]
+def relevant(cfg, subtasks):
+    """Only a Task or a Bug is a work item."""
+    return [item for item in subtasks if item['type'] in (cfg['paca']['types'][k] for k in ('task', 'bug'))]
 
 
 def classify(cfg, item):
-    """(owner, after_merge, problem) from the labels. No owner label means `ai`."""
-    names = cfg['jira']['labels']
-    labels = {str(x).lower() for x in item.get('labels') or []}
-    ai, human = names['ai'].lower() in labels, names['human'].lower() in labels
-    after = names['after_merge'].lower() in labels
-    owner = 'human' if human else 'ai'
-    if ai and human:
-        return owner, after, f"has both labels {names['ai']} and {names['human']}"
-    if after and not human:
-        return owner, after, f"{names['after_merge']} is only for a {names['human']} task"
-    if human and item['type'] == cfg['jira']['bug_type']:
-        return owner, after, f"{names['human']} is only for a {cfg['jira']['task_type']}"
-    return owner, after, None
+    """(owner, problem) from the assignees, {member id: kind}. A human member makes it that person's, and
+    so does one who left the project (no kind: nothing says any more what they were). Otherwise it is
+    the team's, also when nobody is assigned. A role is a member of the settings who is still there."""
+    person = any(kind in ('human', None) for kind in item['assignees'].values())
+    role = any(kind and member in cfg['paca']['members'].values() for member, kind in item['assignees'].items())
+    return 'human' if person else 'ai', 'is assigned to a person and to a role at once' if person and role else None
 
 
 def compare_links(cfg, data, linked):
-    """The Story's linked Task and Bug items against the record. Pure; changes nothing.
+    """The Story's direct subtasks (`linked`) against the record. Pure; changes nothing. After the merge
+    nothing is built again, so the record then follows the board only in whether a person's task is
+    done; any other difference is a problem, and `next` waits for a clean sync.
 
-    new       items to add to the record (a person, or a lost reply, put them in Jira)
-    late      items linked after auto-merge was armed: follow-up work, not part of this Story
-    changed   {key: {field: value}} the record should take over from Jira
-    behind    {key: status name Jira still shows} of reviewed tasks whose Done did not reach Jira
-    problems  lines that stop the loop until someone fixes Jira
+    new       items to add to the record (a person, or a lost reply, put them on the board)
+    late      items added after auto-merge was armed: follow-up work, not part of this Story
+    changed   {key: {field: value}} the record should take over from the board
+    behind    {key: status name the board still shows} of reviewed tasks whose Done did not reach it
+    problems  lines that stop the loop until someone settles them
     """
-    done_name = cfg['jira']['statuses']['done'].lower()
+    done_name = cfg['paca']['statuses']['done']
     recorded = {t['key']: t for t in data.get('tasks', [])}
     out = {'new': [], 'late': [], 'changed': {}, 'behind': {}, 'problems': []}
     seen = set()
@@ -214,29 +205,29 @@ def compare_links(cfg, data, linked):
         if key in seen:
             continue
         seen.add(key)
-        owner, after, why = classify(cfg, item)
-        jira_done = str(item.get('status') or '').lower() == done_name
+        owner, why = classify(cfg, item)
+        jira_done = item['status'] == done_name
         task = recorded.get(key)
         if not task and (armed_on_head(data) or data.get('merged')):
             out['late'].append(key)
             continue
         if why:
-            out['problems'].append(f'LABEL_CONFLICT {key} {why}')
+            out['problems'].append(f'ASSIGNEE_CONFLICT {key} {why}')
+            continue
+        if owner == 'ai' and jira_done and (not task or task['status'] != 'done'):
+            out['problems'].append(f'DONE_WITHOUT_REVIEW {key} is Done on the board without its reviews')
             continue
         if not task:
-            if jira_done and owner == 'ai':
-                out['problems'].append(f'DONE_WITHOUT_REVIEW {key} is Done in Jira but this Story never ran it')
-                continue
-            out['new'].append({'key': key, 'type': item['type'], 'summary': item.get('summary') or key,
-                               'owner': owner, 'after_merge': after,
+            out['new'].append({'key': key, 'type': item['type'], 'summary': item['title'], 'owner': owner,
                                'status': 'done' if jira_done else 'todo'})
             continue
-        if (task.get('owner', 'ai'), bool(task.get('after_merge'))) != (owner, after):
-            if task['status'] != 'todo':
+        if task.get('owner', 'ai') != owner:
+            if task['status'] != 'todo' or data.get('merged'):
                 out['problems'].append(f'OWNER_CHANGED {key} is already {task["status"]} as '
                                        f"{task.get('owner', 'ai')}")
                 continue
-            out['changed'].setdefault(key, {}).update(owner=owner, after_merge=after)
+            # The mark goes too: with it, a task of the team would never be built.
+            out['changed'].setdefault(key, {}).update(owner=owner, after_merge=False)
         if owner == 'human':
             status = 'done' if jira_done else 'todo'
             if task['status'] != status:
@@ -247,18 +238,16 @@ def compare_links(cfg, data, linked):
                                    f"{item.get('status')}")
     for key, task in recorded.items():
         if key not in seen and not task.get('detached'):
-            out['problems'].append(f"UNLINKED {key} is not linked to {data['story']}")
+            out['problems'].append(f"NOT_A_SUBTASK {key} is no longer a subtask of {data['story']}")
     return out
 
 
 def compare_story(cfg, data, shown):
     """The Story's status in Jira against the record: (problem line or None, statuses to go through)."""
-    due, seen, names = data.get('jira_status'), status_key(cfg, shown), cfg['jira']['statuses']
+    due, seen, names = data.get('jira_status'), status_key(cfg, shown), cfg['paca']['statuses']
     if not due or seen == due:
         return None, []
-    says = f"{data['story']} is {shown} in Jira, the record says {names[due]}"
-    if seen == 'blocked':
-        return f'BLOCKED_IN_JIRA {says}', []
+    says = f"{data['story']} is {shown or 'without a status'} in Jira, the record says {names[due]}"
     path = hops(STORY_MOVES, seen, due)
     return (f'STATUS_BEHIND {says}', path) if path else (f'STATUS_CONFLICT {says}', [])
 
