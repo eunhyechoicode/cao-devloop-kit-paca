@@ -107,7 +107,7 @@ class DecideTest(unittest.TestCase):
 
     def test_a_signed_body_that_is_not_the_plugins(self):
         for raw in (b'{no json', b'\xff', b'[]', b'null', b'{}', body('task.created', actor='left out'),
-                    body('task.comment.added', data=None), body('left out')):
+                    body('task.created', actor=None), body('task.comment.added', data=None), body('left out')):
             self.refused(400, 'form', raw)
 
     def test_another_project(self):

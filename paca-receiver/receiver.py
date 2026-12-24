@@ -88,7 +88,7 @@ def decide(cfg, secret, path, headers, read):
 
 def fresh(sent_at, seconds):
     try:   # without the decimals: Python 3.10 does not read nine of them
-        sent = datetime.strptime(re.sub(r'(\.[0-9]+)?Z$', '+0000', sent_at), '%Y-%m-%dT%H:%M:%S%z')
+        sent = datetime.strptime(re.sub(r'\.[0-9]+Z$', 'Z', sent_at), '%Y-%m-%dT%H:%M:%S%z')
     except (TypeError, ValueError):
         return False
     return (utcnow() - sent).total_seconds() <= seconds
