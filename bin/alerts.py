@@ -57,7 +57,7 @@ def read_team(cfg):
 
 def notify_user(cfg, store, title, body, dry_run=False):
     """Alert the human directly: an issue by the App that @-mentions the owner (GitHub sends the
-    notification), plus an optional webhook and an optional command."""
+    notification), plus an optional webhook and an optional command. True when one of them took it."""
     text = f"@{cfg['owner_login']} {body}"
     if scan_text(text):
         text = f"@{cfg['owner_login']} {title} (details withheld by the leak check; see state/{store.name}/log.md)"
@@ -91,3 +91,4 @@ def notify_user(cfg, store, title, body, dry_run=False):
         res = subprocess.run(cmd, shell=True, input=f'{title}\n{text}\n', text=True, capture_output=True)
         sent.append('command' if res.returncode == 0 else f'command_failed:{res.returncode}')
     store.log(f'USER_ALERT {title} -> {", ".join(sent)}')
+    return any(channel in sent for channel in ('github', 'webhook', 'command'))

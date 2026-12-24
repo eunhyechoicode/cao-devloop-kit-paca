@@ -18,6 +18,7 @@ It never creates, restarts or deletes an agent, and never writes to GitHub excep
 issue and, through the gate, to turn auto-merge off: it never arms and never merges. GitHub can still
 merge between two looks. Repeated findings are sent once, then again only every renotify_seconds while
 they last; a stopped Story is sent once for each stop, and so is auto-merge that was turned off.
+An alert that no channel took is sent again at the next tick.
 Wakes are written ahead to state/watch/pending.jsonl and removed only after CAO confirms them,
 so a restart can repeat a wake but never lose one.
 """
@@ -89,7 +90,7 @@ def armed_stories(cfg, store, alerts, counters, now, renotify, dry_run=False):
             in_use = counters.get('record_in_use', 0) + 1
         if code == 0 or (code == EXIT['HOLD'] and in_use < 2):
             continue
-        keys.append(f'gate:{story}')
+        keys.append(f'gate:{story}:{code}')     # a record in use must not hide a failure
         if due(alerts, keys[-1], now, renotify):
             new.append((keys[-1], f"- GATE not_checked: {story} pr#{data['pr']} auto-merge is on: {said}",
                         f'[devloop] {story}: auto-merge is on and the gate cannot check it',
@@ -188,7 +189,7 @@ def flush_pending(cfg, store, cao, conductor_id, dry_run=False):
         else:
             try:
                 ok, _ = cao.deliver(conductor_id, SENDER, msg)
-            except CaoError as exc:
+            except (CaoError, OSError) as exc:      # OSError: CAO hangs, or hangs up
                 store.log(f'deliver failed: {exc}')
                 ok = False
         if not ok:
@@ -255,7 +256,7 @@ def tick(cfg, store, dry_run=False):
             if not dry_run:
                 store.write('agents.json', snaps)
             counters['cao_errors'] = 0
-        except CaoError as exc:
+        except (CaoError, OSError) as exc:
             counters['cao_errors'] += 1
             findings = []
             store.log(f'CAO read failed ({counters["cao_errors"]}): {exc}')
@@ -265,7 +266,7 @@ def tick(cfg, store, dry_run=False):
                 if due(alerts, key, now, renotify):
                     user_alerts.append((key, '[devloop] pr-watch cannot reach the CAO server',
                                         f'pr-watch could not read the CAO server {counters["cao_errors"]} times in a row '
-                                        f'({exc.status}). The agents cannot be checked or woken.'))
+                                        f'({getattr(exc, "status", exc)}). The agents cannot be checked or woken.'))
         for f in findings:
             key = f"health:{f['role']}:{f['kind']}"
             active.add(key)
@@ -324,8 +325,8 @@ def tick(cfg, store, dry_run=False):
     if conductor_id:
         flush_pending(cfg, store, cao, conductor_id, dry_run)
     for key, title, body in user_alerts:
-        notify_user(cfg, store, title, body, dry_run)
-        alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
+        if notify_user(cfg, store, title, body, dry_run):       # else it is due again at the next tick
+            alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
     for key in list(alerts):
         if key not in active:
             store.log(f'RESOLVED {key}')

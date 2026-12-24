@@ -1,3 +1,4 @@
+import itertools
 import json
 import os
 import subprocess
@@ -11,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'pr-watch'))
 import health  # noqa: E402
 import watch  # noqa: E402
+import alerts as alerts_module  # noqa: E402
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900}
@@ -219,6 +221,12 @@ class ArmedStoryTest(unittest.TestCase):
             told.append(len(self.look()))
         self.assertEqual(told, [0, 0, 0, 1, 0, 0])
 
+    def test_a_failure_after_a_record_in_use_is_told_too(self):
+        told = []
+        for self.answer in ((5, 'HOLD record_in_use', ''), (5, 'HOLD record_in_use', ''), (1, 'HOLD x', 'FAILED disarm')):
+            told += [line.split(' is on: ')[1] for line, *_ in self.look()]
+        self.assertEqual(told, ['HOLD record_in_use', 'HOLD x; FAILED disarm'])
+
     def test_a_dry_run_only_has_the_gate_decide(self):
         self.answer = (5, 'HOLD board:NOT_READ:503\n', '')
         with mock.patch('builtins.print') as out:
@@ -226,22 +234,38 @@ class ArmedStoryTest(unittest.TestCase):
         self.assertEqual(self.asked, [['K-1']] * 2)
         self.assertIn('HOLD board:NOT_READ:503', out.call_args.args[0])
 
+    def tick(self, github=TimeoutError('timed out'), cao_read=TimeoutError('timed out'), deliver=((True, None),), took=True):
+        """One tick without CAO's status and GitHub: (the wakes given to CAO, the titles of the user's alerts)."""
+        team = {'session': 's', 'roles': {'conductor': {'id': 'c0'}}}
+        with mock.patch.object(watch, 'read_team', return_value=team), mock.patch.object(watch, 'Cao') as cao, \
+                mock.patch.object(watch, 'notify_user', return_value=took) as notify, \
+                mock.patch.object(watch, 'GitHubApp', side_effect=github):
+            cao.return_value.session_terminals.side_effect = cao_read
+            cao.return_value.deliver.side_effect = deliver
+            watch.tick(self.cfg, self.store)
+        return [c.args[2] for c in cao.return_value.deliver.call_args_list], [c.args[2] for c in notify.call_args_list]
+
     def test_the_tick_tells_the_conductor_and_the_user_also_without_github(self):
         self.answer = (1, '', 'TimeoutError: The read operation timed out')
-        team = {'session': 's', 'roles': {'conductor': {'id': 'c0'}}}
-        for error in (watch.GitHubError(0, 'no route'), TimeoutError('timed out')):
-            with self.subTest(error), mock.patch.object(watch, 'read_team', return_value=team), \
-                    mock.patch.object(watch, 'Cao') as cao, mock.patch.object(watch, 'notify_user') as notify, \
-                    mock.patch.object(watch, 'GitHubApp', side_effect=error):
-                cao.return_value.session_terminals.side_effect = watch.CaoError(0, 'down')
-                cao.return_value.deliver.return_value = (True, None)
+        for github, cao in ((watch.GitHubError(0, 'no route'), watch.CaoError(0, 'refused')), (TimeoutError(), TimeoutError())):
+            with self.subTest(cao):
                 self.store.write('alerts.json', {})
-                watch.tick(self.cfg, self.store)
-                watch.tick(self.cfg, self.store)
-                [call] = cao.return_value.deliver.call_args_list
-                self.assertIn('\n- GATE not_checked: K-1 pr#7', call.args[2])
-                self.assertEqual([c.args[2] for c in notify.call_args_list if 'gate' in c.args[2]],
-                                 ['[devloop] K-1: auto-merge is on and the gate cannot check it'])
+                self.store.write('counters.json', {'github_errors': 0, 'cao_errors': 0})
+                [wake], alerts = self.tick(github, cao)
+                self.assertIn('\n- GATE not_checked: K-1 pr#7', wake)
+                self.assertEqual(alerts, ['[devloop] K-1: auto-merge is on and the gate cannot check it'])
+                self.assertEqual(self.tick(github, cao), ([], ['[devloop] pr-watch cannot reach the CAO server']))
+
+    def test_a_cao_that_hangs_does_not_keep_the_alert_from_the_user(self):
+        self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z', 'why': 'HOLD x'})
+        [wake], alerts = self.tick(deliver=TimeoutError('timed out'))
+        self.assertEqual(alerts, ['[devloop] K-1: auto-merge is not on any more'])
+        self.assertEqual(self.tick()[0], [wake])                  # the conductor gets it when CAO answers again
+
+    def test_an_alert_that_no_channel_took_is_sent_again(self):
+        self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z', 'why': 'HOLD x'})
+        sent = [sum('any more' in title for title in self.tick(took=took)[1]) for took in (False, False, True, True)]
+        self.assertEqual(sent, [1, 1, 1, 0])
 
     def test_the_pull_request_of_an_ended_story_still_wakes_nobody(self):
         self.write('K-2', state='abandoned', pr=8, armed={'head': 'h'})
@@ -249,6 +273,19 @@ class ArmedStoryTest(unittest.TestCase):
         gh = mock.Mock()
         gh.get.return_value = [{'number': n, 'user': {'login': 'owner'}, 'head': {'ref': f'story/K-{n}'}} for n in (8, 9)]
         self.assertEqual(watch.watched_prs(self.cfg, gh), [7, 9])
+
+
+class NotifyTest(unittest.TestCase):
+    def test_it_says_whether_a_channel_took_the_alert(self):
+        cfg = {'kit': 'kit', 'owner_login': 'owner', 'watch': {'notify_webhook_env': 'HOOK', 'notify_command': 'say'}}
+        for issue, hook, command in itertools.product((True, False), repeat=3):
+            with self.subTest(issue=issue, hook=hook, command=command), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), mock.patch.object(alerts_module, 'GitHubApp'), \
+                    mock.patch('urllib.request.urlopen', side_effect=None if hook else OSError('refused')), \
+                    mock.patch('subprocess.run', side_effect=[mock.Mock(returncode=int(not ok), stderr='no')
+                                                              for ok in (issue, command)]):
+                cfg['state_dir'] = tmp
+                self.assertEqual(watch.notify_user(cfg, watch.Store(cfg), 't', 'b'), issue or hook or command)
 
 
 if __name__ == '__main__':
