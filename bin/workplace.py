@@ -67,7 +67,7 @@ def load(kit=None):
     cfg.pop('_about', None)
     cfg['kit'] = kit
     for path in ('github_app.private_key_path', 'cao.token_env_file', 'jira.headers_helper',
-                 'jira.rest.headers_helper'):
+                 'jira.rest.headers_helper', 'paca.key_file'):
         parent, _, leaf = path.rpartition('.')
         node = dotted(cfg, parent)
         if isinstance(node, dict) and node.get(leaf):
@@ -256,6 +256,50 @@ def tool_problems(cfg):
     return out
 
 
+UUID = r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+# A setting of `paca` -> the form of its value, and that form in words.
+PACA_FORMS = {
+    'url': (r'https?://[^\s/?#@]+(/[^\s?#@]*)?', 'an http(s) address without a login, query or fragment'),
+    'project_id': (UUID, "the project's id (a UUID in small letters)"),
+    'key_file': (r'/.+', 'an absolute path'),
+    'task_prefix': (r'[A-Z0-9]{1,10}', 'one to ten capital letters and digits'),
+    'version': (r'v[0-9]+\.[0-9]+\.[0-9]+', 'a Paca release such as v0.24.0'),
+}
+PACA_NAMES = {
+    'statuses': ('refinement', 'backlog', 'todo', 'in_progress', 'review', 'done'),
+    'types': ('story', 'task', 'bug'),
+    'members': ('conductor',) + CLONE_ROLES,
+}
+
+
+def paca_problems(cfg):
+    """(errors, warnings) of `paca`. No message repeats a value: a key pasted into the wrong
+    setting must not be printed."""
+    paca = cfg.get('paca') or {}
+    errors, empty = [], []
+
+    def check(name, value, form, words):
+        if value in (None, ''):
+            empty.append(name)
+        elif not isinstance(value, str) or not re.fullmatch(form, value):
+            errors.append(f'paca.{name} must be {words}')
+
+    for name, (form, words) in PACA_FORMS.items():
+        check(name, paca.get(name), form, words)
+    for group, keys in PACA_NAMES.items():
+        values = paca.get(group) or {}
+        form, words = (UUID, "a member's id (a UUID in small letters)") if group == 'members' else ('.+', 'a name')
+        for key in keys:
+            check(f'{group}.{key}', values.get(key), form, words)
+        users = {}
+        for key in keys:
+            if values.get(key):
+                users.setdefault(str(values[key]), []).append(key)
+        errors += [f"paca.{group}: {', '.join(same)} must differ from each other"
+                   for same in users.values() if len(same) > 1]
+    return errors, [f"paca is unfinished, empty: {', '.join(empty)}"] if empty else []
+
+
 def jira_on(cfg):
     return bool((cfg.get('jira') or {}).get('enabled'))
 
@@ -329,6 +373,9 @@ def problems(cfg):
             warnings.append('jira.rest.headers_helper is empty: the conductor hands the linked work '
                             'items to story.py sync from a file')
 
+    paca_errors, paca_warnings = paca_problems(cfg)
+    errors += paca_errors
+    warnings += paca_warnings
     errors += tool_problems(cfg)
     errors += effort_problems(cfg)
     if os.environ.get('CLAUDE_CODE_EFFORT_LEVEL'):
