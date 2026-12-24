@@ -1074,7 +1074,7 @@ def main(argv=None, cfg=None, pull=None):
                 out, code = f'OPENED {args.story} branch={args.branch}', 0
             else:
                 data = read_story(cfg, args.story)
-                if giving_up(data) and args.cmd not in ('ack', 'close'):
+                if giving_up(data) and args.cmd != 'close':
                     give_up(cfg, data)
                 if data.get('state') in CLOSED and args.cmd != 'ack':
                     sys.exit(f"REFUSED {args.story} is closed ({closed_as(data)}): new work is a new Story")

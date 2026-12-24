@@ -966,14 +966,14 @@ class AskTest(StoryCase):
 
     def test_a_person_somebody_else_added_is_taken_off_too(self):
         for end in (lambda: self.comment(DANA) and self.st('resume', '--note', 'n'),
-                    lambda: self.st('resume', '--note', 'n', '--answered-in-chat'), lambda: self.st('merged')):
+                    lambda: self.st('resume', '--note', 'n', '--answered-in-chat'), lambda: self.st('merged'), self.give_up):
             self.setUp()
             self.build()
             self.failing('add', (403, b'forbidden'))
             self.ask(code=11)
             self.works()
             self.give(S, CONDUCTOR, DANA)
-            self.merged = True
+            self.merged = end != self.give_up
             end()
             self.merged = False
             self.assertEqual((self.on_story(), self.record()['blocked']), ([CONDUCTOR], None))
@@ -1149,6 +1149,26 @@ class AskTest(StoryCase):
                 self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
                 self.assertEqual((self.record()['blocked'], self.next()), (None, 'CLOSED abandoned'))
                 self.assertIn('is closed (abandoned)', self.st('sync', code=1))
+
+    def test_a_person_may_move_only_a_story_that_is_given_up(self):
+        for lost in (False, True):                                    # the write of its status before that
+            with self.subTest(lost=lost):
+                self.setUp()
+                self.build()
+                self.server.lose = (lambda paca: None) if lost else None
+                self.move(S, 'In Progress' if lost else 'Review')         # where it goes next, but not by the team
+                self.assertIn('BOARD_BEHIND' if lost else 'BOARD_REFUSED',
+                              self.st('verify', '--head', sha(20), code=0 if lost else 11))
+                self.works()
+                self.move(S, 'Refinement')
+                self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n', code=11)
+                self.give_up()
+                self.assertEqual(self.status(), 'Refinement')
+
+    def test_giving_up_with_the_board_off_writes_nothing(self):
+        self.cfg['jira']['enabled'] = False
+        self.assertIn(f'CLOSED {S} abandoned', self.give_up())
+        self.assertEqual((self.written(), self.next()), ([], 'CLOSED abandoned'))
 
     def test_giving_up_stops_at_a_write_that_paca_refuses(self):
         for kind, asks, what, done in (
