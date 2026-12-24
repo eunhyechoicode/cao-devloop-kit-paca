@@ -200,7 +200,7 @@ class NoticeTest(Passes, StoryCase):
                 self.ask()
                 act()
                 fail(True)
-                for told in ((), (), ('3 reads in a row failed',)):
+                for told in ((), (), ('the conductor may not hear of an answer or a stop on the board.',)):
                     self.look()
                     self.told(*told)
                 self.assertEqual((self.sent(), self.notices()), ([], []))

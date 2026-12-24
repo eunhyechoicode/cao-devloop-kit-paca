@@ -83,7 +83,7 @@ def look(cfg, store, notify=notify_user):
         if failures >= FAILURES:
             alerts.tell('failing', 'no Story can be handed over',
                         f'{failures} reads in a row failed: {str(exc)[:200]}. No new Story starts, and '
-                        'the conductor hears of no answer and no stop on the board.')
+                        'the conductor may not hear of an answer or a stop on the board.')
     store.write('failures.json', failures)
 
 
