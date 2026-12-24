@@ -161,7 +161,7 @@ class WrapperTest(PacaCase):
         self.assertEqual(json.loads(res.stdout)['result']['content'][0]['text'], 'done with <key>')
         self.assertEqual(sorted(res.stderr.splitlines()), ['a plugin prints <key>', 'failed with <key>'])
 
-    def test_a_key_file_that_the_scripts_refuse_starts_nothing(self):
+    def test_a_bad_key_file_or_setting_starts_nothing(self):
         for change, words in ((lambda: self.write_key(KEY, 0o640), 'is open to group or others; it needs mode 0600'),
                               (lambda: self.write_key(''), 'does not hold one key'),
                               (lambda: os.remove(self.key_file), 'cannot read')):
@@ -173,6 +173,8 @@ class WrapperTest(PacaCase):
         self.write_key(KEY)
         self.conf['project_id'] = ''      # without it the server would take a call for every project
         self.assertIn('not set: paca.project_id', self.run_wrapper().stderr)
+        self.conf['mcp']['version'] = 'latest'
+        self.assertIn('paca.mcp.version must be one exact version', self.run_wrapper().stderr)
         self.assertFalse(os.path.exists(self.seen))
 
     def test_it_ends_while_its_input_is_still_open(self):
