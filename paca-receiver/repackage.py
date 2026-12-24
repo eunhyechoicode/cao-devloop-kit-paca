@@ -24,6 +24,7 @@ import io
 import ipaddress
 import json
 import os
+import pathlib
 import re
 import sys
 import tarfile
@@ -36,7 +37,7 @@ RELEASE = f'https://github.com/Paca-AI/paca-plugin-webhook/releases/download/{VE
 REDIRECT = 'release-assets.githubusercontent.com'
 CHECKSUMS, MANIFEST = 'checksums.txt', 'webhook-plugin-manifest.tar.gz'
 FILES = ('webhook-backend-wasm.tar.gz', 'webhook-frontend-dist.tar.gz', 'webhook-migrations.tar.gz', MANIFEST)
-KIT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+KIT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
 class OnlyGitHub(urllib.request.HTTPRedirectHandler):
@@ -99,7 +100,8 @@ def main():
     to = os.path.realpath(args.to)
     if not is_host(args.host):
         sys.exit('REFUSED --host has to be one host name or IPv4 address, without https://, a port or *')
-    if os.path.commonpath([to, KIT]) == KIT:
+    # The same folder, not the same text: a file system may ignore the case of a name.
+    if any(os.path.exists(p) and os.path.samefile(p, KIT) for p in (to, *pathlib.Path(to).parents)):
         sys.exit('REFUSED --to is in this repository, which holds nothing of the plugin')
     if os.path.exists(to):
         sys.exit(f'REFUSED {to} exists already')

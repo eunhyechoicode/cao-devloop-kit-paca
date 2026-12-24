@@ -55,6 +55,12 @@ def signed(raw, secret=SECRET):
             'X-Paca-Signature': 'sha256=' + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()}
 
 
+def certificate(folder):
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
+                    '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', os.path.join(folder, 'key_file'),
+                    '-out', os.path.join(folder, 'cert_file')], check=True, capture_output=True)
+
+
 def settings(folder, **changes):
     return {'state_dir': os.path.join(folder, 'state'), 'paca': {'project_id': PROJECT}, 'paca_receiver': dict({
         'address': '127.0.0.1', 'port': 0, 'path': '/paca', 'max_body_bytes': 5000, 'max_age_seconds': 300,
@@ -218,9 +224,7 @@ class ServerTest(unittest.TestCase):
     def setUpClass(cls):
         cls.made = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, cls.made)
-        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
-                        '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', os.path.join(cls.made, 'key_file'),
-                        '-out', os.path.join(cls.made, 'cert_file')], check=True, capture_output=True)
+        certificate(cls.made)
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()

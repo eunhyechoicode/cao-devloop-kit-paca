@@ -41,6 +41,8 @@ What the client assumes, each with a test in tests/test_paca_api.py:
     success it may have been.
 14. A task that the project does not have, or no longer has, is answered with 404 and the error_code
     TASK_NOT_FOUND, by its number and by its id. One that the key may not read is answered with 403.
+15. GET /api/v1/version, outside the project, needs no key. `current` is the tag of the release, as
+    v0.24.0; a build that was given no tag says "dev". (Read in the source, not tried.)
 """
 import http.client
 import json
@@ -91,15 +93,19 @@ def read_key(path):
     return key
 
 
-def check_roles(roles, members):
-    """Raises an error that names the first role in `roles` (paca.members of the settings) whose member
-    is no service account among the project's `members`."""
+def wrong_roles(roles, members):
+    """A line for each role in `roles` (paca.members of the settings) whose member is no service account
+    among the project's `members`."""
     kinds = {m['id']: m['kind'] for m in members}
-    for role, member in roles.items():
-        kind = kinds.get(member)
-        if kind != 'service_account':
-            raise PacaError(0, f'paca.members.{role} has to be a service account of the project; it is '
-                               + (f'of the kind {kind}' if kind else 'no member of it'))
+    return [f'paca.members.{role} has to be a service account of the project; it is '
+            + (f'of the kind {kinds[member]}' if member in kinds else 'no member of it')
+            for role, member in roles.items() if kinds.get(member) != 'service_account']
+
+
+def check_roles(roles, members):
+    """Raises an error with the first of wrong_roles()."""
+    for line in wrong_roles(roles, members):
+        raise PacaError(0, line)
 
 
 class Paca:
@@ -108,14 +114,15 @@ class Paca:
         empty = [f'paca.{k}' for k in ('url', 'project_id', 'key_file', 'task_prefix') if not self.paca[k]]
         if empty:
             raise PacaError(0, f"not set: {', '.join(empty)}")
-        self.base = f"{self.paca['url'].rstrip('/')}/api/v1/projects/{self.paca['project_id']}"
+        self.api = f"{self.paca['url'].rstrip('/')}/api/v1"
+        self.base = f"{self.api}/projects/{self.paca['project_id']}"
         self._key = None
         self._open = urllib.request.build_opener(_NoRedirect).open
 
-    def _call(self, method, path, body=None, version=None, **params):
+    def _call(self, method, path, body=None, version=None, base=None, **params):
         """The `data` of Paca's answer. With a version, the request holds only for that one."""
         key = self._key = self._key or read_key(self.paca['key_file'])
-        url = self.base + path + ('?' + urllib.parse.urlencode(params) if params else '')
+        url = (base or self.base) + path + ('?' + urllib.parse.urlencode(params) if params else '')
         headers = {'Accept': 'application/json', 'X-API-Key': key}
         data = None
         if body is not None:
@@ -163,6 +170,9 @@ class Paca:
             params['cursor'] = page['next_cursor']
 
     # The project ----------------------------------------------------------------------
+    def version(self):
+        return self._call('GET', '/version', base=self.api)['current']
+
     def statuses(self):
         return [{'id': x['id'], 'name': x['name']} for x in self._items('/task-statuses')]
 
@@ -178,9 +188,12 @@ class Paca:
         return [{'id': x['id'], 'name': x['full_name'] or x['username'], 'kind': x['member_type']}
                 for x in self._items('/members')]
 
+    def prefix(self):
+        return self._call('GET', '')['task_id_prefix']
+
     def task_prefix(self):
         """The project's prefix. The settings must have the same one: the kit writes keys with it."""
-        found = self._call('GET', '')['task_id_prefix']
+        found = self.prefix()
         if found != self.paca['task_prefix']:
             raise PacaError(0, f"paca.task_prefix is {self.paca['task_prefix']!r}, the project's is {found!r}")
         return found

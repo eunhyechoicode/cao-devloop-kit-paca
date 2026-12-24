@@ -190,18 +190,27 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def read_secret(receiver):
+    secret = read_private(receiver['secret_file'])
+    if not secret:
+        raise PacaError(0, f"{receiver['secret_file']} is empty")
+    return secret
+
+
+def tls(receiver):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    try:
+        context.load_cert_chain(receiver['cert_file'], receiver['key_file'])
+    except OSError as exc:
+        raise OSError(f'paca_receiver.cert_file and key_file: {exc}') from None
+    return context
+
+
 class Receiver(ThreadingHTTPServer):
     def __init__(self, cfg, store):
         receiver = cfg['paca_receiver']
         self.cfg, self.store, self.hints = cfg, store, queue.Queue(WAITING)
-        self.secret = read_private(receiver['secret_file'])
-        if not self.secret:
-            raise PacaError(0, f"{receiver['secret_file']} is empty")
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        try:
-            context.load_cert_chain(receiver['cert_file'], receiver['key_file'])
-        except OSError as exc:
-            raise OSError(f'paca_receiver.cert_file and key_file: {exc}') from None
+        self.secret, context = read_secret(receiver), tls(receiver)
         super().__init__((receiver['address'], receiver['port']), Handler)
         self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
         threading.Thread(target=worker, args=(cfg, store, self.hints), daemon=True).start()

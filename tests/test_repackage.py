@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -151,6 +152,17 @@ class RepackageTest(unittest.TestCase):
         self.refused('exists already')
         self.assertEqual(os.listdir(self.to), [])
         self.assertFalse(os.path.exists(os.path.join(ROOT, 'work', 'plugin')))
+
+    def test_the_repository_in_another_spelling(self):
+        link = os.path.join(self.dir, 'repackage.py')
+        os.symlink(os.path.join(ROOT, 'paca-receiver', 'repackage.py'), link)
+        res = subprocess.run([sys.executable, link, '--host', HOST, '--to', os.path.join(ROOT, 'work', 'plugin')], text=True,
+                             capture_output=True, env=dict(os.environ, https_proxy='http://127.0.0.1:1'))   # never to GitHub
+        self.assertIn('in this repository', res.stderr)
+        other = ROOT.swapcase()
+        if not os.path.exists(other):
+            self.skipTest('names in another case are other names here')
+        self.refused('in this repository', to=os.path.join(other, 'work', 'plugin'))
 
     def test_an_error_while_it_writes_leaves_nothing(self):
         with mock.patch.object(repackage.os, 'rename', side_effect=OSError('disk full')):
