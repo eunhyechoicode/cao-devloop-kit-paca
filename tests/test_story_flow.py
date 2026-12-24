@@ -1485,6 +1485,7 @@ class WriteTest(StoryCase):
         self.cfg['paca']['enabled'] = False
         self.open()
         self.st('add-task', '--task', 'APPAI-457', '--summary', 'a')
+        self.assertIn('SYNC_SKIPPED', self.st('sync'))
         self.st('planned')
         self.do_task('APPAI-457', 10)
         self.st('pr', '--number', '7', '--head', sha(20))
