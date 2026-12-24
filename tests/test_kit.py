@@ -22,12 +22,14 @@ class LeakCheckTest(unittest.TestCase):
         self.assertEqual(scan_text('npm test passed, see src/wallet.js:12 and /tmp/review.md'), [])
         self.assertEqual(scan_text('Co-Authored-By: Claude <noreply@anthropic.com>'), [])
         self.assertEqual(scan_text('1922440+someone@users.noreply.github.com'), [])
+        self.assertEqual(scan_text('paca_receiver_settings_that_are_not_filled_in, and paca_3f9a7c01 as Paca lists a key'), [])
 
     def test_hits(self):
         cases = {
             'home_path': 'log at /home/alice/work/x',
             'private_ip': 'server 100.64.0.1:9889',
             'github_token': 'token ghs_' + 'A' * 30,
+            'paca_key': 'X-API-Key: paca_' + '3f9a7c01' * 8,
             'private_key': '-----BEGIN RSA PRIVATE KEY-----',
             'email': 'mail alice@company.io',
             'jwt': 'eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxMjM0NSJ9.sig',
