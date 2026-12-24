@@ -78,7 +78,8 @@ class CheckTest(PacaCase):
                   'STATUSES paca.statuses.done: the project has 2', 'TYPES paca.types.bug: the project has none',
                   'MEMBERS paca.members.reviewer ', 'MEMBERS paca.members.filter ')
         lines = self.found(*starts)
-        for line, words in zip(lines[3:], ("'OPS'", 'Refinement, Backlog, In Progress, Done, Done', '', '', '', 'human', 'no member')):
+        for line, words in zip(lines[3:], ("'OPS'", 'has: Refinement, Backlog, In Progress, Done, Done', '', '', '', 'human',
+                                           'no member')):
             self.assertIn(words, line)
         self.assertEqual(self.run_it(), (1, lines + ['FOUND 10']))
 

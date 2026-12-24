@@ -154,7 +154,8 @@ class RepackageTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(ROOT, 'work', 'plugin')))
 
     def test_the_repository_in_another_spelling(self):
-        link = os.path.join(self.dir, 'repackage.py')
+        link = os.path.join(self.dir, 'bin', 'repackage.py')
+        os.mkdir(os.path.dirname(link))
         os.symlink(os.path.join(ROOT, 'paca-receiver', 'repackage.py'), link)
         res = subprocess.run([sys.executable, link, '--host', HOST, '--to', os.path.join(ROOT, 'work', 'plugin')], text=True,
                              capture_output=True, env=dict(os.environ, https_proxy='http://127.0.0.1:1'))   # never to GitHub
