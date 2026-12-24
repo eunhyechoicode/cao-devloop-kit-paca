@@ -314,6 +314,14 @@ class PacaTest(PacaCase):
         hidden = self.paca.blockers('DEV-14')[1]
         self.assertEqual((hidden['id'], hidden['key'], hidden['status']), (uid(999), '', ''))
 
+    def test_blockers_and_their_blockers_with_one_look_at_the_project(self):
+        self.server.links += [(uid(999), uid(108), 'blocks'), (uid(107), uid(109), 'blocks'), (uid(110), uid(112), 'blocks')]
+        found = self.paca.blockers_through([uid(114), uid(108)], 'Done')
+        self.assertEqual({i: [t['key'] for t in rows] for i, rows in found.items()}, {
+            uid(114): ['DEV-8'], uid(108): ['DEV-9', 'DEV-12', ''], uid(109): ['DEV-7'], uid(107): []})
+        self.assertEqual(found[uid(108)], self.paca.blockers('DEV-8'))
+        self.assertEqual(len(self.asked('')), 2)   # one for each of the two calls
+
     def test_comments_with_their_authors(self):
         rows = self.paca.comments('DEV-8')
         self.assertEqual([(c['author'], c['author_name']) for c in rows],

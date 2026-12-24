@@ -27,8 +27,8 @@ def now():
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 
 
-def open_stories(cfg):
-    """{key: record} of every Story this machine has not finished. An unreadable record counts
+def records(cfg):
+    """{key: record} of every Story of this machine. An unreadable record counts
     as unfinished, so a damaged file can never start a second Story."""
     out, folder = {}, os.path.join(cfg['state_dir'], 'stories')
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
@@ -39,9 +39,19 @@ def open_stories(cfg):
                 data = json.load(fh)
         except (OSError, ValueError):
             data = {'story': name[:-5], 'state': 'unreadable'}
-        if data.get('state') not in CLOSED:
-            out[name[:-5]] = data
+        out[name[:-5]] = data
     return out
+
+
+def open_stories(cfg):
+    """The records of the Stories this machine has not finished."""
+    return {key: data for key, data in records(cfg).items() if data.get('state') not in CLOSED}
+
+
+def record_of(found, key, story_id):
+    """The key under which a Story is among the records `found`, or None. The id on the board counts too: a Story
+    has another key after the project's prefix was changed."""
+    return key if key in found else next((k for k, data in found.items() if data.get('story_id') == story_id), None)
 
 
 def has_record(cfg, key):
@@ -79,18 +89,23 @@ class Claims:
             os.fsync(fh.fileno())
         os.replace(tmp, self.path)
 
+    def busy(self):
+        """The Stories that hold the one free place: the open ones, and those that were handed over and have no
+        record yet."""
+        given = [row['story'] for row in self.all()
+                 if row['state'] != 'accepted' and not has_record(self.cfg, row['story'])]
+        return list(dict.fromkeys([*open_stories(self.cfg), *given]))
+
     def check(self, key, story_id):
         """Raise Refused unless this Story may be opened now."""
         rows = self.all()
         mine = next((row for row in rows if row['story'] == key), None)
         if mine and mine['story_id'] != story_id:
             raise Refused(f"MISMATCH {key} was taken with the board id {mine['story_id']}, not {story_id}")
-        if has_record(self.cfg, key):
-            raise Refused(f'EXISTS {key}')
-        # A Story that was handed over and has no record yet holds the one free place too.
-        busy = [*open_stories(self.cfg), *(row['story'] for row in rows if row['state'] != 'accepted'
-                                           and not has_record(self.cfg, row['story']))]
-        busy = [k for k in dict.fromkeys(busy) if k != key]
+        record = record_of(records(self.cfg), key, story_id)
+        if record:
+            raise Refused(f'EXISTS {record}')
+        busy = [k for k in self.busy() if k != key]
         if busy:
             raise Refused(f"ACTIVE {','.join(busy)}: one Story at a time")
 

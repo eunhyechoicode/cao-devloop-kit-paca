@@ -36,6 +36,7 @@ REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', '
            'RETRY_LIMIT', 'AFTER_MERGE')
 REPORT_STEPS = ('field', 'comment')
 CLOSED = ('merged', 'abandoned')
+STARTS = ('backlog', 'todo')      # where a Story may start
 
 # How a Story moves: from its status on the board, compare_story tells whether it is only behind.
 STORY_MOVES = {'backlog': ('in_progress',), 'todo': ('in_progress',), 'in_progress': ('review',),
@@ -59,6 +60,33 @@ def hops(moves, start, end):
 def status_key(cfg, name):
     """The kit's word for the name of a status, or None for a name it does not know."""
     return next((k for k, v in cfg['paca']['statuses'].items() if v == name), None)
+
+
+def unfinished(cfg, blockers):
+    """The blockers that are not Done. One that the key may not read has no status, so it is one of them."""
+    return [b for b in blockers if b['status'] != cfg['paca']['statuses']['done']]
+
+
+def not_admitted(cfg, story, members, blockers):
+    """Why a Story, as Paca has it, may not start, or None."""
+    conf = cfg['paca']
+    names = {m['id']: m['name'] for m in members}
+    team = [m['id'] for m in members if m['kind'] != 'human']
+    # Someone who left the project is still an assignee, and nothing says any more what they were.
+    people = [names.get(a, f'{a} (no member any more)') for a in story['assignees'] if a not in team]
+    start, done = [conf['statuses'][k] for k in STARTS], conf['statuses']['done']
+    waits_for = [b['key'] or f"{b['id']} (the key may not read it)" for b in unfinished(cfg, blockers)]
+    if story['type'] != conf['types']['story']:
+        return f"type={story['type'] or 'none'}, only a {conf['types']['story']} starts a run"
+    if story['status'] not in start:
+        return f"status={story['status'] or 'none'}, not {' or '.join(start)}"
+    if people:
+        return f"it is assigned to a person: {', '.join(people)}"
+    if conf['members']['conductor'] not in story['assignees']:
+        return 'it is not assigned to the conductor'
+    if waits_for:
+        return f"it is blocked by {', '.join(waits_for)}, not {done} yet"
+    return None
 
 
 def is_human(task):

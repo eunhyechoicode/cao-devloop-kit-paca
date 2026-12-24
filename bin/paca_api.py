@@ -258,9 +258,22 @@ class Paca:
         """The tasks that block a task, done or not. One that the key may not read has the key ''
         and the status '', so it never passes for a finished one."""
         setup = self._setup()
-        task_id = self._task_id(ref, setup[0])
+        return self._blockers(self._task_id(ref, setup[0]), setup)
+
+    def _blockers(self, task_id, setup):
         return [self._task(x['linked_task'], *setup) for x in self._items(f'/tasks/{task_id}/links')
                 if x['link_type'] == 'blocks' and x['target_task_id'] == task_id]
+
+    def blockers_through(self, task_ids, done):
+        """{task id: its blockers, as blockers() gives them} of these tasks and, in turn, of each blocker that has
+        another status than `done` and that the key may read. One request for each task."""
+        setup, out, left = self._setup(), {}, list(task_ids)
+        while left:
+            task_id = left.pop()
+            if task_id not in out:
+                out[task_id] = self._blockers(task_id, setup)
+                left += [b['id'] for b in out[task_id] if b['key'] and b['status'] != done]
+        return out
 
     def comments(self, ref):
         """A task's comments, newest first. `author` is a member id, '' when the account is gone;

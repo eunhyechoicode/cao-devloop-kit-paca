@@ -97,8 +97,8 @@ sys.path.insert(0, HERE)
 from workplace import jira_on, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, closed_as, compare_links, compare_story,
-                  is_human, next_step, on_board, open_before_merge, open_human, relevant, result_text, timing,
-                  verify_rows, work_snapshot)
+                  is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant, result_text,
+                  timing, verify_rows, work_snapshot)
 from paca_api import Paca, PacaError, check_roles  # noqa: E402
 from story_store import Claims, Refused, now  # noqa: E402
 
@@ -514,32 +514,15 @@ def reading(key):
 
 def admitted(cfg, args):
     """The Story as Paca has it, after checking that it may start. Exits when it may not."""
-    conf = cfg['paca']
     with reading(args.story):
         paca = Paca(cfg)
         members, story = paca.members(), paca.task(args.story)
         blockers = paca.blockers(story['id'])
     try:
-        check_roles(conf['members'], members)
+        check_roles(cfg['paca']['members'], members)
     except PacaError as exc:
         sys.exit(f'configuration_error: {exc}')
-    names = {m['id']: m['name'] for m in members}
-    team = [m['id'] for m in members if m['kind'] != 'human']
-    # Someone who left the project is still an assignee, and nothing says any more what they were.
-    people = [names.get(a, f'{a} (no member any more)') for a in story['assignees'] if a not in team]
-    start, done = [status_name(cfg, k) for k in ('backlog', 'todo')], status_name(cfg, 'done')
-    unfinished = [b['key'] or f"{b['id']} (the key may not read it)" for b in blockers if b['status'] != done]
-    why = None
-    if story['type'] != conf['types']['story']:
-        why = f"type={story['type'] or 'none'}, only a {conf['types']['story']} starts a run"
-    elif story['status'] not in start:
-        why = f"status={story['status'] or 'none'}, not {' or '.join(start)}"
-    elif people:
-        why = f"it is assigned to a person: {', '.join(people)}"
-    elif conf['members']['conductor'] not in story['assignees']:
-        why = 'it is not assigned to the conductor'
-    elif unfinished:
-        why = f"it is blocked by {', '.join(unfinished)}, not {done} yet"
+    why = not_admitted(cfg, story, members, blockers)
     if why:
         claims = Claims(cfg)
         with claims.locked():
