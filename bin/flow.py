@@ -217,6 +217,9 @@ def compare_links(cfg, data, linked):
         if why:
             out['problems'].append(f'ASSIGNEE_CONFLICT {key} {why}')
             continue
+        if owner == 'ai' and not item['status']:
+            out['problems'].append(f'NO_STATUS {key} has no status on the board')
+            continue
         if owner == 'ai' and jira_done and (not task or task['status'] != 'done'):
             out['problems'].append(f'DONE_WITHOUT_REVIEW {key} is Done on the board without its reviews')
             continue

@@ -21,7 +21,7 @@ What the client assumes, each with a test in tests/test_paca_api.py:
  2. A list is data.items, with data.next_cursor as long as more follows; page_size may be 100.
  3. The task list takes ids joined by commas in status_ids, assignee_ids and task_type_ids, and a
     task has to match all three. An empty filter is no filter: every task comes back.
- 4. parent_task_id lists the direct subtasks only.
+ 4. parent_task_id lists the direct subtasks only; a subtask has its parent's id in the same field.
  5. assignee_ids and a comment's actor_id are member ids, not account ids.
  6. A `blocks` link goes from the task that blocks (source) to the blocked one (target). A task's
     links hold both directions; linked_task is the other task. One that the key may not read comes
@@ -214,7 +214,8 @@ class Paca:
         return {'id': raw['id'], 'key': f'{prefix}-{number}' if number else '', 'number': number,
                 'title': raw['title'], 'importance': raw['importance'], 'assignees': raw['assignee_ids'],
                 'type': self._name('type', types, raw.get('task_type_id')),
-                'status': self._name('status', statuses, raw.get('status_id'))}
+                'status': self._name('status', statuses, raw.get('status_id')),
+                'parent': raw.get('parent_task_id') or '', 'version': raw.get('version')}
 
     def tasks(self, statuses, assignees, types):
         """The tasks in one of the statuses, assigned to one of the members, of one of the types."""

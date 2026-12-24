@@ -270,7 +270,8 @@ class PacaTest(PacaCase):
         rows = self.paca.tasks(['Backlog', 'Todo'], [CONDUCTOR], ['Story'])
         self.assertEqual([t['key'] for t in rows], ['DEV-7', 'DEV-8', 'DEV-14'])
         self.assertEqual(rows[1], {'id': uid(108), 'key': 'DEV-8', 'number': 8, 'title': 'Title 8', 'importance': 30,
-                                   'assignees': [DANA, CONDUCTOR], 'type': 'Story', 'status': 'Todo'})
+                                   'assignees': [DANA, CONDUCTOR], 'type': 'Story', 'status': 'Todo',
+                                   'parent': '', 'version': 208})
         self.assertEqual([q.get('cursor') for q in self.asked('/tasks')], [None, '2'])
         self.assertEqual([q.get('cursor') for q in self.asked('/task-statuses')], [None, '2', '4'])   # read once
 

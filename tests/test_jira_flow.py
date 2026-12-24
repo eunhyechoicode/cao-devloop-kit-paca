@@ -88,19 +88,23 @@ class JiraCase(PacaCase):
         """A task as the board has it."""
         return next(t for t in self.server.tasks if key == f"APPAI-{t['task_number']}")
 
+    def change(self, key, **fields):
+        """What a person does to a task: like every change, it raises the version."""
+        self.item(key).update(fields, version=self.item(key)['version'] + 1)
+
     def move(self, key, status):
-        self.item(key)['status_id'] = STATUS[status]
+        self.change(key, status_id=STATUS[status])
 
     def add(self, key, kind='Task', who=(), status='Todo', parent=456):
         """A subtask, of the Story if nothing else is said."""
         self.server.tasks.append(task(int(key[6:]), kind, status, who, parent=parent))
 
     def give(self, key, *who):
-        self.item(key)['assignee_ids'] = list(who)
+        self.change(key, assignee_ids=list(who))
 
     def take_out(self, *keys):
         for key in keys:
-            del self.item(key)['parent_task_id']
+            self.change(key, parent_task_id=None)
 
     def open(self, code=0):
         return self.st('open', '--summary', 'Login', '--branch', f'story/{S}-login', '--base-sha', sha(1), code=code)
@@ -888,13 +892,17 @@ class WriteTest(JiraCase):
                 self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
 
     def test_a_command_that_ends_in_the_middle_of_a_write_leaves_it_to_the_next(self):
+        real = Paca.set_status
+
+        def cut_off(*args):
+            real(*args)
+            raise KeyboardInterrupt
         for then, left in ((('ack', '--note', 'n'), ('APPAI-457', 'reviewer')),
                            (('task', '--task', 'APPAI-457', '--status', 'fixing'), ('APPAI-457', 'In Progress'))):
             with self.subTest(then):
                 self.setUp()
                 self.started()
-                with mock.patch.object(Paca, 'set_assignees', side_effect=KeyboardInterrupt), \
-                        self.assertRaises(KeyboardInterrupt):
+                with mock.patch.object(Paca, 'set_status', cut_off), self.assertRaises(KeyboardInterrupt):
                     self.to_review()
                 self.assertEqual(self.written(), [('APPAI-457', 'Review')])
                 self.st(*then)
@@ -903,6 +911,7 @@ class WriteTest(JiraCase):
     def test_a_task_a_person_changed_is_never_moved(self):
         reviewer = self.cfg['paca']['members']['reviewer']
         theirs = ((lambda: self.move('APPAI-457', 'Todo'), "has status 'Todo', assigned to Developer"),
+                  (lambda: self.move('APPAI-457', 'Review'), "has status 'Review', assigned to Developer"),   # not our Review
                   (lambda: self.give('APPAI-457', DANA), "has status 'In Progress', assigned to Dana Kim"),
                   # Not the first half of ours: the status goes first.
                   (lambda: self.give('APPAI-457', reviewer), "has status 'In Progress', assigned to reviewer"))
@@ -921,7 +930,7 @@ class WriteTest(JiraCase):
                     self.assertIn("BOARD_REFUSED APPAI-457 was to have the status 'Review'", out)
                     self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', out)
                     self.assertIn(found, self.record()['blocked']['note'])
-                    self.assertIn("expected was status 'In Progress', assigned to Developer", self.record()['blocked']['note'])
+                    self.assertIn("left it with status 'In Progress', assigned to Developer", self.record()['blocked']['note'])
                     self.assertIn('BLOCKED reason=HUMAN_DECISION resume=in_progress', self.next())
                     self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'not put right yet', code=11))
                     self.assertTrue(self.next().startswith('BLOCKED'))
@@ -932,6 +941,93 @@ class WriteTest(JiraCase):
                     self.shows('Review', 'reviewer')
                     self.st('sync')
                     self.assertTrue(self.next().startswith('NEXT APPAI-457 status=review'))
+
+    def lost_review(self):
+        """Review went through, and its answer got lost."""
+        self.started()
+        self.server.lose = lambda paca: None
+        self.to_review()
+        self.server.lose = None
+        self.written()
+
+    def test_a_task_that_is_taken_back_after_a_lost_answer_is_not_written_again(self):
+        self.lost_review()
+        self.move('APPAI-457', 'In Progress')                               # as the record knows it, but for the version
+        self.assertIn('the last write to it has no answer, and the task was changed since', self.st('ack', '--note', 'n', code=11))
+        self.assertEqual((self.written(), self.record()['blocked']['reason']), ([], 'HUMAN_DECISION'))
+        self.st('resume', '--note', 'Review is right')                      # a person has looked
+        self.assertEqual(self.written(), [('APPAI-457', 'Review'), ('APPAI-457', 'reviewer')])
+        self.setUp()
+        self.lost_review()
+        self.change('APPAI-457', title='New')                               # Review is there: that write is known
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+
+    def test_only_the_stop_for_a_lost_answer_settles_it(self):
+        self.lost_review()
+        self.move('APPAI-457', 'In Progress')
+        self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1', code=11)
+        self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'it arrived', code=11))     # nobody was asked yet
+        self.assertEqual(self.written(), [])
+        self.st('resume', '--note', 'Review is right')
+        self.shows('Review', 'reviewer')
+
+    def test_a_person_who_is_faster_than_a_write_is_not_taken_for_the_team(self):
+        self.started()
+        self.server.meanwhile = lambda: self.move('APPAI-457', 'Review')    # so Paca answers 412
+        self.assertIn('paca 412', self.to_review(code=11))
+        self.server.meanwhile = lambda: None
+        self.written()
+        self.assertIn("it has status 'Review', assigned to Developer", self.st('resume', '--note', 'n', code=11))
+        self.assertEqual(self.written(), [])
+
+    def test_a_task_that_is_no_work_item_any_more_is_not_written(self):
+        for change, words in ((dict(parent_task_id=None), f'it is no longer a subtask of {S}'),
+                              (dict(parent_task_id=uid(601)), f'it is no longer a subtask of {S}'),
+                              (dict(task_type_id=TYPE['Epic']), 'its type is Epic now')):
+            for away in (False, True):
+                with self.subTest(words, away=away):
+                    self.setUp()
+                    self.started()
+                    if away:
+                        self.server.instead = (503, b'down')
+                        self.to_review()
+                        self.server.instead = None
+                    self.change('APPAI-457', **change)
+                    self.assertIn(words, self.st('sync', code=11) if away else self.to_review(code=11))
+                    self.assertEqual((self.written(), self.record()['blocked']['reason']), ([], 'HUMAN_DECISION'))
+                    self.st('drop-task', '--task', 'APPAI-457', '--note', 'taken out')
+                    self.st('resume', '--note', 'n')
+                    self.assertEqual(self.written(), [])
+
+    def test_a_task_of_someone_who_left_the_project_that_a_person_took_is_a_stop(self):
+        self.started()
+        self.give('APPAI-457', DANA)
+        self.server.lists['/members'] = [m for m in self.server.lists['/members'] if m['id'] != DEVELOPER]
+        self.assertIn(f"assigned to Dana Kim; the team left it with status 'In Progress', assigned to {DEVELOPER}",
+                      self.to_review(code=11))
+        self.assertEqual(self.written(), [])
+
+    def test_a_subtask_without_a_status_cannot_start(self):
+        self.open()
+        self.add('APPAI-457', status=None)
+        self.add('APPAI-458', who=[DANA], status=None)                      # a person's may be like that
+        self.st('add-task', '--task', 'APPAI-457', '--summary', 'a')
+        self.assertIn('SYNC_PROBLEMS 1', self.st('sync', code=10))
+        self.assertIn('NO_STATUS APPAI-457', self.st('sync', code=10))
+        self.assertTrue(self.next().startswith('SYNC_FIRST'))
+        self.move('APPAI-457', 'Todo')
+        self.st('sync')
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
+        self.shows('In Progress', 'developer')
+
+    def test_the_stop_names_the_field_that_is_written(self):
+        self.started()
+        self.to_review()
+        self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
+        self.give('APPAI-457', DANA)
+        self.assertIn('BOARD_REFUSED APPAI-457 was to have the assignee filter: ',
+                      self.st('task', '--task', 'APPAI-457', '--status', 'filter', code=11))
 
     def test_a_refused_write_stops_the_story(self):
         for answer, reason, words in (((403, b'forbidden'), 'INFRASTRUCTURE', 'paca 403: forbidden'),
@@ -969,7 +1065,7 @@ class WriteTest(JiraCase):
         self.move('APPAI-457', 'Todo')
         self.to_review(code=11)
         out = self.st('sync', code=11)
-        self.assertEqual((out.count('BOARD_REFUSED'), 'SYNCED' in out), (1, True))
+        self.assertEqual((out.count('BOARD_REFUSED'), 'SYNCED' in out), (1, False))
         self.assertNotIn('BOARD', self.st('close', '--result', 'abandoned'))
         self.assertEqual((self.written(), self.record()['blocked'], self.next()), ([], None, 'CLOSED abandoned'))
 
