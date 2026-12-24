@@ -98,6 +98,9 @@ class JiraCase(PacaCase):
         """A subtask, of the Story if nothing else is said."""
         self.server.tasks.append(task(int(key[6:]), kind, status, who, parent=parent))
 
+    def give(self, key, *who):
+        self.item(key)['assignee_ids'] = list(who)
+
     def take_out(self, *keys):
         for key in keys:
             del self.item(key)['parent_task_id']
@@ -307,16 +310,29 @@ class LinkTest(JiraCase):
         self.st('sync')
         self.assertFalse(self.next().startswith('SYNC_FIRST'))
 
-    def give(self, key, *who):
-        self.item(key)['assignee_ids'] = list(who)
-
     def test_a_subtask_of_a_person_and_a_role_at_once_stops_the_loop(self):
         self.open()
+        self.cfg['paca']['members']['filter_hard'] = uid(78)                # a role that left: a person, by the rule
         self.add('APPAI-457', who=[DEVELOPER, DANA])                        # not recorded yet
         self.stops_until('ASSIGNEE_CONFLICT APPAI-457', lambda: self.give('APPAI-457', DEVELOPER))
         self.give('APPAI-457', CONDUCTOR, uid(77))                          # recorded
         self.stops_until('ASSIGNEE_CONFLICT APPAI-457', lambda: self.give('APPAI-457'))
         self.assertEqual([t['owner'] for t in self.record()['tasks']], ['ai'])
+        self.give('APPAI-457', DEVELOPER, uid(78))
+        self.stops_until('ASSIGNEE_CONFLICT APPAI-457', lambda: self.give('APPAI-457', uid(78)))
+        self.assertEqual([t['owner'] for t in self.record()['tasks']], ['human'])
+
+    def test_names_that_differ_only_in_case_are_other_names(self):
+        self.open()
+        self.server.lists['/task-types'].append({'id': uid(29), 'name': 'task'})
+        self.server.lists['/task-statuses'] += [{'id': uid(18), 'name': 'IN PROGRESS'}, {'id': uid(19), 'name': 'DONE'}]
+        self.add('APPAI-457', who=[DANA])
+        self.add('APPAI-458')
+        self.item('APPAI-457')['status_id'], self.item('APPAI-458')['task_type_id'] = uid(19), uid(29)
+        self.st('sync')
+        self.assertEqual([(t['key'], t['status']) for t in self.record()['tasks']], [('APPAI-457', 'todo')])
+        self.item(S)['status_id'] = uid(18)
+        self.assertIn(f'STATUS_CONFLICT {S} is IN PROGRESS', self.st('sync', code=10))
 
     def test_a_subtask_changes_hands_until_the_team_has_started_it(self):
         self.open()
@@ -363,7 +379,7 @@ class LinkTest(JiraCase):
         self.st('planned')
         self.assertEqual([t['status'] for t in self.record()['tasks']], ['done', 'todo'])
         self.assertTrue(self.next().startswith('WAIT_HUMAN APPAI-457'))
-        for status in ('implementing', 'review', 'filter', 'fixing'):
+        for status in ('implementing', 'review', 'filter', 'fixing', 'done', 'todo'):
             self.assertIn("is a person's task", self.st('task', '--task', 'APPAI-457', '--status', status, code=1))
         self.move('APPAI-457', 'Done')
         self.assertIn('CHANGED APPAI-457 status=done', self.st('sync'))
@@ -508,8 +524,13 @@ class StatusTest(JiraCase):
         self.add('APPAI-470', who=[DANA])
         self.add('APPAI-471', 'Bug')
         self.st('sync')
-        self.st('task', '--task', 'APPAI-470', '--status', 'done')          # a person's: it brings no commit
+        self.move('APPAI-470', 'Done')                                      # a person's: it brings no commit
+        self.st('sync')
         self.assertEqual(self.status(), 'Review')
+        self.cfg['jira']['enabled'] = False                                 # without the board the command says it
+        self.st('task', '--task', 'APPAI-470', '--status', 'done')
+        self.assertEqual(self.record()['jira_status'], 'review')
+        self.cfg['jira']['enabled'] = True
         self.do_task('APPAI-471', 30)
         self.assertEqual(self.status(), 'In Progress')                      # until its own verify
 

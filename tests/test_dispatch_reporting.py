@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from test_jira_flow import DANA, S, JiraCase, Paca, PacaError, sha
+from test_jira_flow import DANA, DEVELOPER, S, JiraCase, Paca, PacaError, sha, uid
 
 REPORT = '''# Build and test
 | step | command | result |
@@ -65,6 +65,9 @@ class ReportingTest(JiraCase):
         self.st('reported', '--step', 'comment')
         self.move(S, 'Review')    # the move did not go through
         self.assertIn('REPORT_PENDING', self.st('close', '--result', 'merged', code=9))
+        self.server.lists['/task-statuses'].append({'id': uid(19), 'name': 'DONE'})
+        self.item(S)['status_id'] = uid(19)       # another status than Done
+        self.assertIn('REPORT_PENDING', self.st('close', '--result', 'merged', code=9))
         with mock.patch.object(Paca, 'task', side_effect=PacaError(503, 'down')):
             self.assertIn('PACA_UNREADABLE', self.st('close', '--result', 'merged', code=1))
         self.assertEqual(self.record()['state'], 'pr')
@@ -80,6 +83,44 @@ class ReportingTest(JiraCase):
         self.st('sync')
         self.st('resume', '--note', 'checked on a phone')
         self.assertEqual(self.status(), 'Review')   # until the result is saved: never back to In Progress
+        self.assertTrue(self.next().startswith('REPORT result'))
+
+    def test_a_check_after_the_merge_is_not_lost_when_it_changes_hands(self):
+        self.merge(human=True)
+        for who in ([], [DEVELOPER]):
+            self.give('APPAI-470', *who)
+            self.assertIn('OWNER_CHANGED APPAI-470', self.st('sync', code=10))
+            self.assertIn('HUMAN_OPEN APPAI-470', self.st('resume', '--note', 'n', code=1))
+        self.give('APPAI-470', DANA)
+        self.move('APPAI-470', 'Done')
+        self.st('sync')
+        self.st('resume', '--note', 'checked')
+        self.assertTrue(self.next().startswith('REPORT result'))
+
+    def test_the_report_waits_for_a_clean_sync(self):
+        self.merge(human=True)
+        self.move('APPAI-470', 'Done')
+        self.take_out('APPAI-457')
+        self.assertIn('NOT_A_SUBTASK APPAI-457', self.st('sync', code=10))
+        self.st('resume', '--note', 'checked')
+        self.assertTrue(self.next().startswith('SYNC_FIRST'))
+        self.move('APPAI-470', 'Todo')            # reopened: first what is wrong, then the wait for the person
+        self.st('sync', code=10)
+        self.assertTrue(self.next().startswith('SYNC_FIRST'))
+        self.item('APPAI-457')['parent_task_id'] = uid(556)
+        self.st('sync')
+        self.assertEqual(self.next(), 'AFTER_MERGE APPAI-470')
+        self.move('APPAI-470', 'Done')
+        self.st('sync')
+        self.assertTrue(self.next().startswith('REPORT result'))
+
+    def test_a_sync_that_is_only_due_does_not_hold_the_report(self):
+        self.to_pull_request()
+        self.to_gate()
+        self.st('block', '--reason', 'DEPENDENCY', '--note', 'n')
+        self.st('resume', '--note', 'n')          # asks for a sync; the person merges before it
+        self.merged = True
+        self.st('merged')
         self.assertTrue(self.next().startswith('REPORT result'))
 
     def test_another_stop_does_not_skip_the_check_after_the_merge(self):

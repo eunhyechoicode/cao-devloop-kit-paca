@@ -521,6 +521,8 @@ def apply(cfg, args, data, pull):
 
     if cmd == 'task':
         task, code = find_task(data, args.task), 0
+        if is_human(task) and jira_on(cfg):
+            sys.exit(f"REFUSED {args.task} is a person's task: it follows the board, run story.py sync")
         if is_human(task) and args.status not in ('todo', 'done'):
             sys.exit(f"REFUSED {args.task} is a person's task: only todo or done")
         if not is_human(task) and args.status in ('implementing', 'fixing') and data.get('blocked'):
@@ -710,7 +712,7 @@ def apply(cfg, args, data, pull):
                 sys.exit(9)
             with reading(args.story):
                 status = Paca(cfg).task(args.story)['status']
-            if status.lower() != status_name(cfg, 'done').lower():
+            if status != status_name(cfg, 'done'):
                 print(f'REPORT_PENDING {args.story} is {status} in Jira')
                 sys.exit(9)
         data['state'] = args.result
