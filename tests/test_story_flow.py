@@ -258,6 +258,13 @@ class AdmissionTest(StoryCase):
         Claims(self.cfg).put(S, uid(77), 'delivered')
         self.assertIn(f'REFUSED MISMATCH {S} was taken with the board id {uid(77)}, not {uid(556)}', self.open(code=1))
 
+    def test_a_story_that_ran_under_another_key_is_not_opened_again(self):
+        path = story_cli.story_path(self.cfg, 'OLD-456')
+        with open(path, 'w') as fh:
+            json.dump({'story': 'OLD-456', 'state': 'abandoned', 'story_id': uid(556)}, fh)
+        self.assertIn('REFUSED EXISTS OLD-456', self.open(code=1))
+        self.assertEqual((os.path.exists(story_cli.story_path(self.cfg, S)), Claims(self.cfg).all()), (False, []))
+
     def test_the_list_of_the_old_dispatcher_is_not_touched(self):
         old = os.path.join(self.cfg['state_dir'], 'dispatch', 'claims.json')
         os.makedirs(os.path.dirname(old))

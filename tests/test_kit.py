@@ -194,7 +194,8 @@ class WorkplaceTest(unittest.TestCase):
         self.assertEqual(self.receiver(address='0.0.0.0', listen_on_every_interface=True), ([], []))
 
     def test_receiver_settings_that_are_not_filled_in_are_a_warning(self):
-        names = ['address', 'port', 'path', 'cert_file', 'key_file', 'secret_file', 'max_body_bytes', 'max_age_seconds']
+        names = ['address', 'port', 'path', 'cert_file', 'key_file', 'secret_file', 'max_body_bytes', 'max_age_seconds',
+                 'read_interval_seconds', 'open_within_seconds']
         self.assertEqual(self.receiver(**dict.fromkeys(names, '')),
                          ([], [f"paca_receiver is unfinished, empty: {', '.join(names)}"]))
 
@@ -202,7 +203,8 @@ class WorkplaceTest(unittest.TestCase):
         for name, values in (('address', ('secret', '0', '::', 7)), ('port', ('9890', 0, 65536, True)),
                              ('path', ('secret', '/paca?secret', '//secret', 7)), ('cert_file', ('secret', 7)),
                              ('key_file', ('secret', 7)), ('secret_file', ('secret', 7)),
-                             ('max_body_bytes', ('secret', 0, 1.5)), ('max_age_seconds', ('secret', -1))):
+                             ('max_body_bytes', ('secret', 0, 1.5)), ('max_age_seconds', ('secret', -1)),
+                             ('read_interval_seconds', ('secret', 0)), ('open_within_seconds', ('secret', 0))):
             for value in values:
                 errors, warnings = self.receiver(**{name: value})
                 self.assertEqual((len(errors), warnings), (1, []), (name, value))

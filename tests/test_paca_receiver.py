@@ -4,6 +4,7 @@ import hmac
 import http.client
 import json
 import os
+import queue
 import shutil
 import socket
 import ssl
@@ -21,6 +22,7 @@ sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import receiver  # noqa: E402
 from alerts import Store, utcnow  # noqa: E402
+from workplace import PACA_NAMES  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, PROJECT, uid  # noqa: E402
 
 SECRET, TEXT = 'the-shared-secret', 'Please start with the login page.'
@@ -56,6 +58,7 @@ def signed(raw, secret=SECRET):
 def settings(folder, **changes):
     return {'state_dir': os.path.join(folder, 'state'), 'paca': {'project_id': PROJECT}, 'paca_receiver': dict({
         'address': '127.0.0.1', 'port': 0, 'path': '/paca', 'max_body_bytes': 5000, 'max_age_seconds': 300,
+        'read_interval_seconds': 600, 'open_within_seconds': 900,
         **{name: os.path.join(folder, name) for name in ('cert_file', 'key_file', 'secret_file')}}, **changes)}
 
 
@@ -130,6 +133,83 @@ class DecideTest(unittest.TestCase):
             self.assertEqual(self.decide(body('task.created', sent_at=value))[0], 200, value)
 
 
+class Stop(BaseException):
+    """Ends the worker of a test."""
+
+
+class Hints(queue.Queue):
+    """Waiting for a hint costs no time: the clock of the test goes on instead."""
+
+    def __init__(self):
+        super().__init__()
+        self.now = 0
+
+    def get(self, block=True, timeout=None):
+        try:
+            return super().get(False)
+        except queue.Empty:
+            self.now += timeout or 0
+            if self.now > 5000:   # a read that the test waits for does not come
+                raise Stop from None
+            raise
+
+
+class WorkerTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.cfg = settings(self.dir)
+        self.store, self.hints, self.reads = Store(self.cfg, 'paca-receiver'), Hints(), []
+
+    def record(self, key, state):
+        os.makedirs(os.path.join(self.cfg['state_dir'], 'stories'), exist_ok=True)
+        with open(os.path.join(self.cfg['state_dir'], 'stories', key + '.json'), 'w') as fh:
+            json.dump({'story': key, 'state': state}, fh)
+
+    def run_worker(self, *during):
+        """Runs the worker until it has read the board once for each of `during`, which are called in those reads.
+        Returns the times of the reads and the reasons in the log."""
+        left = list(during)
+
+        def look(cfg, store):
+            self.reads.append(self.hints.now)
+            left.pop(0)()
+            if not left:
+                raise Stop
+        with mock.patch.object(receiver, 'look', look), \
+                mock.patch.object(receiver.time, 'monotonic', lambda: self.hints.now), self.assertRaises(Stop):
+            receiver.worker(self.cfg, self.store, self.hints)
+        with open(self.store.path('log.md')) as fh:
+            return self.reads, [line.split('the board is read: ')[1].strip() for line in fh if 'is read: ' in line]
+
+    def test_the_board_is_read_at_the_start_and_at_the_interval(self):
+        reads, why = self.run_worker(*[lambda: None] * 3)
+        self.assertEqual((reads, why), ([5, 605, 1205], ['the start', 'the interval', 'the interval']))
+
+    def test_hints_that_wait_lead_to_one_read_and_one_during_a_read_to_one_more(self):
+        def come(count):
+            return lambda: [self.hints.put({'event': 'task.updated'}) for _ in range(count)]
+        reads, why = self.run_worker(come(3), come(1), come(0), come(0))
+        self.assertEqual((reads, why), ([5, 5, 5, 605], ['the start', 'a hint', 'a hint', 'the interval']))
+        with open(self.store.path('log.md')) as fh:
+            self.assertEqual(fh.read().count('hint {"event": "task.updated"}'), 4)
+
+    def test_the_end_of_a_story_leads_to_a_read(self):
+        self.record('DEV-3', 'pr')
+        reads, why = self.run_worker(lambda: self.record('DEV-3', 'merged'), lambda: self.record('DEV-4', 'tasks'),
+                                     lambda: self.record('DEV-4', 'abandoned'), lambda: None)
+        self.assertEqual((reads, why), ([5, 10, 610, 615], ['the start', 'the end of DEV-3', 'the interval',
+                                                            'the end of DEV-4']))
+
+    def test_a_read_that_fails_does_not_end_the_worker(self):
+        def fail():
+            raise RuntimeError('no luck')
+        reads, _ = self.run_worker(fail, lambda: None)
+        self.assertEqual(reads, [5, 605])
+        with open(self.store.path('log.md')) as fh:
+            self.assertIn("the worker goes on after an error: RuntimeError('no luck')", fh.read())
+
+
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
 class ServerTest(unittest.TestCase):
     """The receiver itself, over TLS on the loopback address, with a certificate that is made here."""
@@ -149,6 +229,10 @@ class ServerTest(unittest.TestCase):
             shutil.copy(os.path.join(self.made, name), self.dir)
         self.write_secret(SECRET + '\n')
         self.cfg = settings(self.dir)
+        for name, value in (('look', mock.Mock()), ('TICK', 0.01)):   # no board is read here
+            patch = mock.patch.object(receiver, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def write_secret(self, text, mode=0o600):
         path = os.path.join(self.dir, 'secret_file')
@@ -157,7 +241,21 @@ class ServerTest(unittest.TestCase):
         os.chmod(path, mode)
 
     def start(self):
-        server = receiver.Receiver(self.cfg, Store(self.cfg, 'paca-receiver'))
+        ended, work = threading.Event(), receiver.worker
+
+        def worker(*args):
+            try:
+                work(*args)
+            except SystemExit:
+                ended.set()
+
+        def end_worker():   # one that goes on would read the board in the middle of another test
+            with mock.patch.object(receiver, 'look', side_effect=SystemExit):
+                server.hints.put({})
+                self.assertTrue(ended.wait(20))
+        with mock.patch.object(receiver, 'worker', worker):
+            server = receiver.Receiver(self.cfg, Store(self.cfg, 'paca-receiver'))
+        self.addCleanup(end_worker)
         self.port = server.server_address[1]
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -214,24 +312,23 @@ class ServerTest(unittest.TestCase):
         go, done = threading.Event(), []
         self.addCleanup(go.set)
 
-        def work(store, hint):
+        def look(cfg, store):
             go.wait(20)
-            done.append(hint['event'])
-        with mock.patch.object(receiver, 'work', work):
+            done.append(1)
+        self.log('the board is read: the start')
+        with mock.patch.object(receiver, 'look', look):
             self.assertEqual(self.send(body('task.created'))[0], 200)
+            self.log('the board is read: a hint')
             self.assertEqual(self.send(body('task.updated'))[0], 200)
             self.assertEqual(done, [])
             go.set()
             for _ in range(500):
                 if len(done) < 2:
                     time.sleep(0.01)
-        self.assertEqual(done, ['task.created', 'task.updated'])
+        self.assertEqual(done, [1, 1])
 
-    def test_work_that_fails_does_not_end_the_worker(self):
+    def test_a_log_that_cannot_be_written_ends_nothing(self):
         self.start()
-        with mock.patch.object(receiver, 'work', side_effect=RuntimeError('no luck')):
-            self.send(body('task.created'))
-            self.log("the work on a hint failed: RuntimeError('no luck')")
         with mock.patch.object(Store, 'log', side_effect=OSError(28, 'No space left on device')), \
                 mock.patch.object(sys, 'stderr') as err:
             self.assertEqual(self.send(body('task.created'))[0], 200)
@@ -247,7 +344,8 @@ class ServerTest(unittest.TestCase):
             self.start()
             go, busy = threading.Event(), threading.Event()
             self.addCleanup(go.set)
-            with mock.patch.object(receiver, 'work', lambda store, hint: (busy.set(), go.wait(20))):
+            self.log('the board is read: the start')
+            with mock.patch.object(receiver, 'look', lambda cfg, store: (busy.set(), go.wait(20))):
                 self.assertEqual(self.send(body('task.created'))[0], 200)
                 busy.wait(5)
                 self.assertEqual([self.send(body('task.updated'))[0] for _ in range(2)], [200, 503])
@@ -279,6 +377,10 @@ class ServerTest(unittest.TestCase):
             conn.getresponse()
         self.log('a connection failed: ')
 
+    # Nothing listens at this address: the reads of the board fail, and that must not end it.
+    PACA = {'url': 'http://127.0.0.1:1', 'key_file': '/nowhere', 'task_prefix': 'DEV',
+            'members': {role: uid(300 + i) for i, role in enumerate(PACA_NAMES['members'])}}
+
     def run_it(self, project=PROJECT, **changes):
         """receiver.py as a process, with the settings of this test."""
         with open(os.path.join(ROOT, 'workplace.json')) as fh:
@@ -286,7 +388,7 @@ class ServerTest(unittest.TestCase):
         with open(os.path.join(self.dir, 'workplace.json'), 'w') as fh:
             json.dump({name: shared[name] for name in ('paca', 'paca_receiver', 'team', 'clones')}, fh)
         with open(os.path.join(self.dir, 'workplace.local.json'), 'w') as fh:
-            json.dump({'paca': {'project_id': project},
+            json.dump({'paca': dict(self.PACA, project_id=project),
                        'paca_receiver': dict(self.cfg['paca_receiver'], port=self.port, **changes)}, fh)
         res = subprocess.Popen([sys.executable, os.path.join(ROOT, 'paca-receiver', 'receiver.py')], text=True,
                                env=dict(os.environ, DEVLOOP_KIT=self.dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -297,7 +399,7 @@ class ServerTest(unittest.TestCase):
     def test_it_starts_only_with_complete_settings_and_a_secret(self):
         with socket.create_server(('127.0.0.1', 0)) as free:
             self.port = free.getsockname()[1]
-        for start, words in ((lambda: self.run_it(project=''), 'paca.project_id is empty'),
+        for start, words in ((lambda: self.run_it(project=''), 'paca is unfinished, empty: project_id'),
                              (lambda: self.run_it(cert_file=''), 'paca_receiver is unfinished, empty: cert_file'),
                              (lambda: self.run_it(address='0.0.0.0'), 'every interface'),
                              (lambda: self.run_it(key_file='/nowhere'), 'paca_receiver.cert_file and key_file'),
@@ -313,6 +415,8 @@ class ServerTest(unittest.TestCase):
         self.write_secret(SECRET)
         self.run_it()
         self.log('paca-receiver started')
+        self.assertEqual(self.send(body('task.created'))[0], 200)
+        self.log('the pass failed (1 in a row): ')
         self.assertEqual(self.send(body('webhook.test'))[0], 200)
 
 
