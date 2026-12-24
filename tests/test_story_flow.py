@@ -232,6 +232,7 @@ class AdmissionTest(StoryCase):
         self.assertEqual(self.status(), 'Refinement')
         self.assertIn('EXISTS', self.open(code=1))
         self.run_cli(*args)
+        self.assertEqual([claim['story'] for claim in Claims(self.cfg).all()], [S, 'APPAI-500'])
 
     def open_other(self, code=0):
         return self.run_cli('open', '--story', 'APPAI-500', '--summary', 'x', '--branch', 'b', '--base-sha', sha(1),
