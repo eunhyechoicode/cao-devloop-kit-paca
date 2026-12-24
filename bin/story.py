@@ -147,6 +147,11 @@ def find_task(data, key):
     sys.exit(f"NO_TASK {key} in {data['story']}\nhint: run `story.py add-task` first")
 
 
+def under_way(data):
+    """The task that is being worked on, or None. Only an AI task is ever between todo and done."""
+    return next((t for t in data['tasks'] if t['status'] not in ('todo', 'done')), None)
+
+
 def on_task_commit(task, stage):
     """The stage's verdict was given on the task's present base and head."""
     seen = (task.get('reviews') or {}).get(stage)
@@ -512,6 +517,9 @@ def apply(cfg, args, data, jira, pull):
             task['detached'] = args.note
         else:
             data['tasks'].remove(task)   # commits it left behind are unreviewed: the gate names them
+            left = next_step(cfg, dict(data, blocked=None, sync_due=False))[0]
+            if left in ('VERIFY_SENT', 'FINAL_REVIEW', 'GATE'):
+                set_stage(data, 'review')   # where the Story was before this task was started
         data['sync_due'] = True
         log(data, 'drop-task', task=args.task, note=args.note, status=task['status'], head=task.get('head'))
         return f'DROPPED {args.task}' + (' (done: it stays in the record)' if kept else ''), 0
@@ -629,7 +637,7 @@ def apply(cfg, args, data, jira, pull):
                 what = 'the build and test check' if args.stage == 'verify' else 'the acceptance review'
                 stopped, code = '\n' + stop_at_limit(data, f'The pull request failed {what} {data[key]} times.'), 4
         if args.verdict != 'ENV_FAIL':
-            set_stage(data, 'in_progress' if args.verdict == 'FAIL' else 'review')
+            set_stage(data, 'in_progress' if args.verdict == 'FAIL' or under_way(data) else 'review')
         log(data, 'pr-result', stage=args.stage, verdict=args.verdict, head=args.head)
         return (f"PR_RESULT {args.stage}={args.verdict} pr_rounds={data['pr_rounds']} "
                 f"final_rounds={data['final_rounds']}{stopped}"), code
@@ -741,7 +749,7 @@ def stop(data, reason, note):
     resume = prev.get('resume') or (current if current in RESUMABLE else 'in_progress')
     if data.get('merged'):
         resume = 'done'   # whatever stops it now, nothing is built again
-    busy = next((t for t in data['tasks'] if t['status'] not in ('todo', 'done')), None)
+    busy = under_way(data)
     # The same reason again is the same stop with a better note: pr-watch alerts once for each `at`.
     since = (prev.get('at') if prev.get('reason') == reason else None) or now()
     data['blocked'] = {

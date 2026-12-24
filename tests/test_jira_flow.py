@@ -2,6 +2,7 @@
 the way back. Paca, Jira and GitHub are stand-ins; nothing leaves the machine."""
 import contextlib
 import io
+import itertools
 import json
 import os
 import re
@@ -270,6 +271,13 @@ class LinkTest(JiraCase):
         self.st('drop-task', '--task', 'APPAI-459', '--note', 'n')
         self.st('sync')
         self.assertEqual([t['key'] for t in self.record()['tasks']], ['APPAI-457'])
+        self.assertEqual(self.status(), 'In Progress')                      # nothing was verified yet
+        self.st('verify', '--head', sha(20))
+        self.jira.add('APPAI-460', labels=['ai'])
+        self.st('sync')
+        self.st('task', '--task', 'APPAI-460', '--status', 'implementing', '--lane', 'hard')
+        self.st('drop-task', '--task', 'APPAI-460', '--note', 'n')
+        self.assertEqual(self.status(), 'Review')                           # its result is still to come
 
     def test_a_task_a_person_linked_joins_the_list_once(self):
         self.open()
@@ -411,14 +419,37 @@ class StatusTest(JiraCase):
         self.assertEqual(self.next(), f'VERIFY pr=7 head={sha(30)}')
 
     def test_work_a_person_adds_while_the_pull_request_is_open_joins_the_story(self):
-        self.to_pull_request()
-        self.to_gate()
-        self.jira.add('APPAI-461', 'Bug')
-        self.assertIn('NEW APPAI-461', self.st('sync'))
-        self.assertTrue(self.next().startswith('NEXT APPAI-461'))
-        self.assertEqual(self.status(), 'Review')
-        self.st('task', '--task', 'APPAI-461', '--status', 'implementing', '--lane', 'normal')
-        self.assertEqual(self.status(), 'In Progress')
+        stop = lambda: stopped and self.st('block', '--reason', 'DEPENDENCY', '--note', 'n')
+        go_on = lambda: stopped and self.st('resume', '--note', 'n')
+        start = lambda: self.st('task', '--task', 'APPAI-461', '--status', 'implementing', '--lane', 'normal')
+        for stage, started, stopped in itertools.product(('verify', 'final'), (False, True), (False, True)):
+            with self.subTest(stage=stage, started_before_the_result=started, stopped=stopped):
+                self.setUp()
+                self.to_pull_request()
+                self.st('verify', '--head', sha(20))
+                if stage == 'final':
+                    self.result('verify', 'PASS', sha(20))
+                self.jira.add('APPAI-461', 'Bug')
+                self.assertIn('NEW APPAI-461', self.st('sync'))
+                self.assertTrue(self.next().startswith('NEXT APPAI-461'))
+                if started:
+                    start()
+                stop()
+                self.result(stage, 'PASS', sha(20))
+                go_on()
+                if not started:
+                    self.assertEqual(self.status(), 'Review')
+                    start()
+                self.assertEqual(self.status(), 'In Progress')
+                self.st('sync')
+                self.assertTrue(self.next().startswith('NEXT APPAI-461 status=implementing'))
+                stop()
+                self.jira.links.remove('APPAI-461')
+                self.st('drop-task', '--task', 'APPAI-461', '--note', 'not wanted')
+                go_on()
+                self.st('sync')
+                self.assertTrue(self.next().startswith('FINAL_REVIEW' if stage == 'verify' else 'GATE'))
+                self.assertEqual(self.status(), 'Review')
 
     def test_work_added_after_arming_is_for_a_follow_up_story(self):
         self.to_pull_request()
