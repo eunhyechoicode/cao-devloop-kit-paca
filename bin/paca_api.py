@@ -72,14 +72,19 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None   # never carry the key to another address
 
 
-def read_key(path):
+def read_private(path):
+    """The bytes of a file that nobody but its owner can read, without the space around them."""
     try:
-        with open(path, encoding='ascii', errors='replace') as fh:
+        with open(path, 'rb') as fh:
             if os.fstat(fh.fileno()).st_mode & 0o077:
                 raise PacaError(0, f'{path} is open to group or others; it needs mode 0600')
-            key = fh.read().strip()
+            return fh.read().strip()
     except OSError as exc:
         raise PacaError(0, f'cannot read {path}: {exc.strerror}') from None
+
+
+def read_key(path):
+    key = read_private(path).decode('ascii', 'replace')
     # Anything else would end up in the text of http.client's own error.
     if not re.fullmatch(r'[!-~]+', key):
         raise PacaError(0, f'{path} does not hold one key')

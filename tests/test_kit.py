@@ -200,7 +200,7 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_a_malformed_receiver_setting_is_an_error_that_does_not_repeat_it(self):
         for name, values in (('address', ('secret', '0', '::', 7)), ('port', ('9890', 0, 65536, True)),
-                             ('path', ('secret', '/paca?secret', 7)), ('cert_file', ('secret', 7)),
+                             ('path', ('secret', '/paca?secret', '//secret', 7)), ('cert_file', ('secret', 7)),
                              ('key_file', ('secret', 7)), ('secret_file', ('secret', 7)),
                              ('max_body_bytes', ('secret', 0, 1.5)), ('max_age_seconds', ('secret', -1))):
             for value in values:

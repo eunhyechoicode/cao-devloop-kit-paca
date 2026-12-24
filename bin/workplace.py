@@ -338,8 +338,8 @@ def receiver_problems(cfg):
         errors.append('paca_receiver.address means every interface of this machine: name one, or set '
                       'paca_receiver.listen_on_every_interface to true')
     check('port', lambda value: type(value) is int and 0 < value < 65536, 'a whole number from 1 to 65535')
-    check('path', lambda value: isinstance(value, str) and re.fullmatch(r'/[A-Za-z0-9._~/-]*', value),
-          'a path such as /paca, without a query')
+    check('path', lambda value: isinstance(value, str) and re.fullmatch(r'/(?!/)[A-Za-z0-9._~/-]*', value),
+          'a path such as /paca, with one slash first and no query')
     for name in ('cert_file', 'key_file', 'secret_file'):
         check(name, lambda value: isinstance(value, str) and value.startswith('/'), 'an absolute path')
     for name in ('max_body_bytes', 'max_age_seconds'):

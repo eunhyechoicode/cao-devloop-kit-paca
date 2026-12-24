@@ -35,7 +35,7 @@ def sent(seconds_ago=0, decimals='.123456789'):
     return (utcnow() - timedelta(seconds=seconds_ago)).strftime('%Y-%m-%dT%H:%M:%S') + decimals + 'Z'
 
 
-def body(event, **changes):
+def body(event, /, **changes):
     """A body as the plugin sent it in the trial with Paca v0.24.0. A service account is a `user` there; actor.id is
     a member's id for a comment and an account's id for the rest. The test event is as the plugin's source has it."""
     actor = DANA if event.startswith('task.comment') else ACCOUNT
@@ -61,7 +61,7 @@ def settings(folder, **changes):
 
 class DecideTest(unittest.TestCase):
     def decide(self, raw, headers=None, path='/paca', read=None):
-        return receiver.decide(settings('/srv'), SECRET, path, signed(raw) if headers is None else headers,
+        return receiver.decide(settings('/srv'), SECRET.encode(), path, signed(raw) if headers is None else headers,
                                read or (lambda n: raw[:n]))
 
     def refused(self, status, word, *args, **more):
@@ -75,6 +75,15 @@ class DecideTest(unittest.TestCase):
             self.assertEqual(self.decide(body(event)), (200, 'accepted', dict(hint, event=event)))
         self.assertEqual(self.decide(body('task.comment.added'))[2], dict(
             hint, event='task.comment.added', actor_id=DANA, actor=DANA, comment_id=COMMENT))
+
+    def test_a_text_in_the_place_of_an_id_does_not_get_into_the_hint(self):
+        for text in (TEXT, {'text': TEXT}, 'a' * 101, '', None):
+            raw = body('task.comment.added', data={'comment_id': text}, task_id=text, task_alias=text, actor_id=text,
+                       actor={'id': text})
+            self.assertEqual(self.decide(raw), (200, 'accepted', {
+                'event': 'task.comment.added', 'task_id': None, 'task_alias': None, 'actor_id': None, 'actor': None,
+                'comment_id': None}), text)
+            self.assertEqual(self.decide(body('task.created', event=text)), (200, 'null is not used', None), text)
 
     def test_the_test_event_and_the_other_events_are_answered_and_dropped(self):
         for event in ('webhook.test', 'task.deleted', 'task.comment.updated', 'agent.session.started'):
@@ -143,7 +152,7 @@ class ServerTest(unittest.TestCase):
 
     def write_secret(self, text, mode=0o600):
         path = os.path.join(self.dir, 'secret_file')
-        with open(path, 'w') as fh:
+        with open(path, 'w', encoding='utf-8') as fh:
             fh.write(text)
         os.chmod(path, mode)
 
@@ -191,6 +200,14 @@ class ServerTest(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertEqual(os.listdir(self.cfg['state_dir']), ['paca-receiver'])
         self.assertEqual(os.listdir(os.path.join(self.cfg['state_dir'], 'paca-receiver')), ['log.md'])
+
+    def test_the_secret_is_any_text_without_the_space_around_it(self):
+        for secret in ('one two three', 'schl\xfcssel'):
+            self.write_secret(f' {secret} \n')
+            self.start()
+            raw = body('task.created')
+            self.assertEqual(self.send(raw, signed(raw, secret)), (200, b''))
+            self.assertEqual(self.send(raw)[0], 401)
 
     def test_it_answers_while_the_work_on_a_hint_hangs(self):
         self.start()
@@ -285,7 +302,7 @@ class ServerTest(unittest.TestCase):
                              (lambda: self.run_it(address='0.0.0.0'), 'every interface'),
                              (lambda: self.run_it(key_file='/nowhere'), 'paca_receiver.cert_file and key_file'),
                              (lambda: self.write_secret(SECRET, 0o644) or self.run_it(), 'needs mode 0600'),
-                             (lambda: self.write_secret('\n') or self.run_it(), 'does not hold one key'),
+                             (lambda: self.write_secret(' \n') or self.run_it(), 'is empty'),
                              (lambda: os.remove(os.path.join(self.dir, 'secret_file')) or self.run_it(), 'cannot read')):
             res = start()
             try:

@@ -6,13 +6,16 @@
 It refuses everything that is not such a webhook, answers at once, and passes each accepted event as a hint
 to one function, work(), which for now only logs it. Nothing here reads Paca, CAO or a Story.
 
-The settings are `paca_receiver` in workplace.json, and `paca.project_id`. Without all of them, or without one
-secret in the secret file (mode 0600), it does not start. The checks of a request, in this order: the method and
-the path, the size, X-Paca-Signature over the raw bytes, then the JSON, the project and sent_at. Until the
+The settings are `paca_receiver` in workplace.json, and `paca.project_id`. Without all of them, or without a
+secret in the secret file (mode 0600), it does not start. The secret is the file's bytes without the space around
+them: the plugin takes any text, and its form cuts that space too.
+
+The checks of a request, in this order: the method and the path, the size, X-Paca-Signature over the raw bytes, then the JSON, the project and sent_at. Until the
 signature is right nothing of the body is read as anything, and the sender is told only the status.
 
 A hint names the event, the task's id and alias, who acted, and for a comment its id. It holds no text of a
-person: the body is only a hint, and whoever works on it reads the rest from Paca. `actor_id` and `actor` are the
+person: a value that does not look like an id (plain()) is None there, and so is one that the plugin does not know.
+The body is only a hint, and whoever works on it reads the rest from Paca. `actor_id` and `actor` are the
 two ids that the body gives for who acted: a member's id for a comment, an account's id for the other events.
 The signed events that are not used, and the plugin's test event, are answered with 200 and make no hint.
 
@@ -45,7 +48,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from alerts import Store, utcnow  # noqa: E402
-from paca_api import PacaError, read_key  # noqa: E402
+from paca_api import PacaError, read_private  # noqa: E402
 from workplace import load, receiver_problems, require_valid  # noqa: E402
 
 EVENTS = ('task.created', 'task.updated', 'task.comment.added')
@@ -65,7 +68,7 @@ def decide(cfg, secret, path, headers, read):
     if int(length) > receiver['max_body_bytes']:
         return 413, 'the body is over max_body_bytes', None
     raw = read(int(length))
-    signature = 'sha256=' + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    signature = 'sha256=' + hmac.new(secret, raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(signature.encode(), headers.get('X-Paca-Signature', '').encode()):
         return 401, 'a missing or wrong signature', None
     try:
@@ -74,16 +77,21 @@ def decide(cfg, secret, path, headers, read):
             return 403, 'another project', None
         if not fresh(body.get('sent_at'), receiver['max_age_seconds']):
             return 400, 'sent_at is missing, no time, or older than max_age_seconds', None
-        event = body['event']
+        event = plain(body['event'])
         if event not in EVENTS:
             return 200, f'{json.dumps(event)} is not used', None
-        hint = {'event': event, 'task_id': body['task_id'], 'task_alias': body['task_alias'],
-                'actor_id': body['actor_id'], 'actor': body['actor'].get('id')}
+        hint = {'event': event, 'task_id': plain(body['task_id']), 'task_alias': plain(body['task_alias']),
+                'actor_id': plain(body['actor_id']), 'actor': plain(body['actor'].get('id'))}
         if event == 'task.comment.added':
-            hint['comment_id'] = body['data']['comment_id']
+            hint['comment_id'] = plain(body['data']['comment_id'])
     except (AttributeError, KeyError, TypeError, ValueError):
         return 400, 'signed, but not in the form that the plugin sends', None
     return 200, 'accepted', hint
+
+
+def plain(value):
+    """`value` if it has the form of an id, an alias or an event's name, else None."""
+    return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', value) else None
 
 
 def fresh(sent_at, seconds):
@@ -163,7 +171,9 @@ class Receiver(ThreadingHTTPServer):
     def __init__(self, cfg, store):
         receiver = cfg['paca_receiver']
         self.cfg, self.store, self.hints = cfg, store, queue.Queue(WAITING)
-        self.secret = read_key(receiver['secret_file'])
+        self.secret = read_private(receiver['secret_file'])
+        if not self.secret:
+            raise PacaError(0, f"{receiver['secret_file']} is empty")
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         try:
             context.load_cert_chain(receiver['cert_file'], receiver['key_file'])
