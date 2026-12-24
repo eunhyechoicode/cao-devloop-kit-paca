@@ -77,7 +77,7 @@ class DecideTest(unittest.TestCase):
             hint, event='task.comment.added', actor_id=DANA, actor=DANA, comment_id=COMMENT))
 
     def test_a_text_in_the_place_of_an_id_does_not_get_into_the_hint(self):
-        for text in (TEXT, {'text': TEXT}, 'a' * 101, '', None):
+        for text in (TEXT, {'text': TEXT}, 'a' * 101, 4711, '', None):
             raw = body('task.comment.added', data={'comment_id': text}, task_id=text, task_alias=text, actor_id=text,
                        actor={'id': text})
             self.assertEqual(self.decide(raw), (200, 'accepted', {

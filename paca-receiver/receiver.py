@@ -10,8 +10,9 @@ The settings are `paca_receiver` in workplace.json, and `paca.project_id`. Witho
 secret in the secret file (mode 0600), it does not start. The secret is the file's bytes without the space around
 them: the plugin takes any text, and its form cuts that space too.
 
-The checks of a request, in this order: the method and the path, the size, X-Paca-Signature over the raw bytes, then the JSON, the project and sent_at. Until the
-signature is right nothing of the body is read as anything, and the sender is told only the status.
+The checks of a request, in this order: the method and the path, the size, X-Paca-Signature over the raw bytes,
+then the JSON, the project and sent_at. Until the signature is right nothing of the body is read as anything, and
+the sender is told only the status.
 
 A hint names the event, the task's id and alias, who acted, and for a comment its id. It holds no text of a
 person: a value that does not look like an id (plain()) is None there, and so is one that the plugin does not know.
