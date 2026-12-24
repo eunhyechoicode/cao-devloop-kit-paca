@@ -145,6 +145,16 @@ class StoppedStoryTest(unittest.TestCase):
         self.assertIn('Pull request #7.', watch.stopped_stories(stories, {})[1][0][2])
 
 
+class OpenStoryNoteTest(unittest.TestCase):
+    def test_what_a_person_does_on_the_board_when_the_conductor_cannot(self):
+        paca = {'enabled': True, 'statuses': {'refinement': 'To refine'}}
+        with mock.patch.object(watch, 'open_stories', return_value={'K-1': {}, 'K-2': {'blocked': {'at': 'x'}}}):
+            note = watch.open_story_note({'paca': paca})
+            self.assertTrue(note.startswith(' K-1 is open. If it cannot go on, set it to To refine in Paca'), note)
+            self.assertIn('AGENT_FAILURE', note)
+            self.assertEqual(watch.open_story_note({'paca': dict(paca, enabled=False)}), ' K-1 is open.')
+
+
 class ArmedStoryTest(unittest.TestCase):
     """The gate looks at every armed Story at every look, and what it did is told. The gate is a stand-in."""
 

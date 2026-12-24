@@ -16,6 +16,7 @@
     "bot_login": ""
   },
   "paca": {
+    "enabled": true,
     "url": "",
     "project_id": "",
     "key_file": "",
@@ -53,47 +54,6 @@
     "read_interval_seconds": 600,
     "open_within_seconds": 900
   },
-  "jira": {
-    "enabled": true,
-    "site": "your-site.atlassian.net",
-    "project": "APPAI",
-    "story_type": "Story",
-    "task_type": "Task",
-    "bug_type": "Bug",
-    "link_type": "Relates",
-    "mcp_url": "https://mcp.atlassian.com/v2/mcp",
-    "headers_helper": "",
-    "rest": {
-      "cloud_id": "",
-      "headers_helper": ""
-    },
-    "require_ready": true,
-    "require_delegation": true,
-    "sync_max_age_seconds": 600,
-    "statuses": {
-      "todo": "To Do",
-      "ready": "Ready",
-      "in_progress": "In Progress",
-      "testing": "Testing",
-      "review": "Review",
-      "blocked": "Blocked",
-      "done": "Done"
-    },
-    "labels": { "ai": "ai", "human": "human", "after_merge": "after-merge" },
-    "fields": {
-      "delegation_id": "",
-      "blocked_reason": "",
-      "resume_status": "",
-      "result_summary": ""
-    }
-  },
-  "jira_dispatch": {
-    "enabled": false,
-    "interval_seconds": 30,
-    "max_active_stories": 1,
-    "accept_timeout_seconds": 900,
-    "poll_error_limit": 5
-  },
   "merge_policy": {
     "default": "auto",
     "manual_approval_label": "human-approval",
@@ -119,8 +79,7 @@
   },
   "doc_tasks": {
     "enabled": true,
-    "dir": "doc-tasks",
-    "link_jira": true
+    "dir": "doc-tasks"
   },
   "agent_tools": {
     "enabled": false,

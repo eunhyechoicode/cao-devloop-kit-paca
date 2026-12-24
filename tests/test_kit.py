@@ -43,8 +43,7 @@ class WorkplaceTest(unittest.TestCase):
         shutil.copytree(os.path.join(ROOT, 'agents'), os.path.join(self.kit, 'agents'))
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
             json.dump({'repo': 'acme/app', 'owner_login': 'acme-dev',
-                       'clones': {'developer': '/srv/dev'},
-                       'jira': {'headers_helper': '/srv/bin/auth'}}, fh)
+                       'clones': {'developer': '/srv/dev'}}, fh)
 
     def tearDown(self):
         shutil.rmtree(self.kit)
@@ -64,11 +63,9 @@ class WorkplaceTest(unittest.TestCase):
             self.assertIn(f"model: {spec['model']}", text)
             self.assertIn(f"provider: {spec['provider']}", text)
             self.assertNotIn('{{', text)
+            self.assertNotIn('atlassian', text)
             # Replying to the conductor is a message to a sibling: CAO requires the discovery grant.
             self.assertIn('"discovery"', text)
-        conductor = workplace.render(cfg, os.path.join(self.kit, 'agents', 'devloop_conductor.md.tmpl'), 'conductor')
-        self.assertIn('headersHelper: /srv/bin/auth', conductor)
-        self.assertIn('"@atlassian"', conductor)
 
     def test_each_role_gets_its_own_effort(self):
         cfg = workplace.load(self.kit)
@@ -155,12 +152,12 @@ class WorkplaceTest(unittest.TestCase):
     def test_workplace_check_covers_paca(self):
         def check(paca):
             with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-                json.dump({'jira': {'enabled': False}, 'paca': paca, 'paca_receiver': self.RECEIVER}, fh)
+                json.dump({'paca': paca, 'paca_receiver': self.RECEIVER}, fh)
             return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
                                   capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
-        res = check(dict(self.PACA, key_file='~/paca.key'))   # load() expands ~
+        res = check(dict(self.PACA, key_file='~/paca.key', enabled=False))   # load() expands ~
         self.assertEqual((res.returncode, 'paca' in res.stdout), (0, False), res.stdout)
-        res = check({'task_prefix': 'ABCDEFGHI10'})
+        res = check({'task_prefix': 'ABCDEFGHI10', 'enabled': False})   # `open` reads Paca also then
         self.assertEqual(res.returncode, 1)
         self.assertIn('ERROR paca.task_prefix', res.stdout)
         self.assertIn('WARN paca is unfinished', res.stdout)
@@ -212,36 +209,29 @@ class WorkplaceTest(unittest.TestCase):
                 self.assertNotIn('secret', errors[0].replace('secret_file', ''))
         self.assertEqual(workplace.receiver_problems({'paca_receiver': ['secret']})[0], ['paca_receiver must be an object'])
 
-    def test_jira_can_be_disabled(self):
-        with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-            json.dump({'jira': {'enabled': False}}, fh)
-        cfg = workplace.load(self.kit)
-        text = workplace.render(cfg, os.path.join(self.kit, 'agents', 'devloop_conductor.md.tmpl'), 'conductor')
-        self.assertNotIn('atlassian', text)
+    def test_a_block_of_the_old_board_is_named(self):
+        for block in ('jira', 'jira_dispatch'):
+            with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
+                json.dump({block: {'enabled': False}}, fh)
+            res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
+                                 capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
+            self.assertEqual(res.returncode, 1)
+            [error] = [line for line in res.stdout.splitlines() if line.startswith('ERROR')]
+            self.assertIn(f'ERROR {block} is from an older kit: use paca', error)
+            self.assertIn('delete this block', error)
+            self.assertTrue(workplace.board_on(workplace.load(self.kit)))    # the old switch is not read
 
 
 class SettingsTest(unittest.TestCase):
-    def cfg(self, **jira):
+    def cfg(self):
         with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            cfg = json.load(fh)
-        cfg['jira']['fields']['delegation_id'] = 'customfield_10001'
-        cfg['jira'].update(jira)
-        return cfg
+            return json.load(fh)
 
     def errors(self, cfg):
         return ' '.join(problems(cfg)[0])
 
     def test_a_complete_setup_has_no_errors(self):
         self.assertEqual(problems(self.cfg())[0], [])
-
-    def test_old_sub_task_and_dispatch_settings_are_named(self):
-        self.assertIn('sub-tasks are not used', self.errors(self.cfg(task_type='Subtask')))
-        cfg = self.cfg()
-        cfg['jira_dispatch']['enabled'] = True
-        self.assertIn('jira_dispatch.enabled needs', self.errors(cfg))
-        cfg = self.cfg()
-        cfg['jira_dispatch']['max_active_stories'] = 2
-        self.assertIn('one Story at a time', self.errors(cfg))
 
     def test_the_author_cannot_be_an_approver(self):
         cfg = self.cfg()
@@ -257,7 +247,7 @@ class StoryTest(PacaCase):
         self.kit = tempfile.mkdtemp()
         shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-            json.dump({'jira': {'enabled': False}, 'paca': self.board('K', 1)}, fh)
+            json.dump({'paca': dict(self.board('K', 1), enabled=False)}, fh)
         self.env = dict(os.environ, DEVLOOP_KIT=self.kit)
 
     def tearDown(self):

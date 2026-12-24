@@ -94,7 +94,7 @@ from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from workplace import jira_on, load, paca_problems, require_valid  # noqa: E402
+from workplace import board_on, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, closed_as, compare_links, compare_story,
                   is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant, result_text,
@@ -457,7 +457,7 @@ def write_board(cfg, data):
     The way out of every stop here is to put the task right on the board, as the note says, and then
     `resume`. After a lost answer nothing tells a write that was taken back from one that was not done
     and an edit of, say, the title: then a person sets that one field by hand."""
-    if not jira_on(cfg) or data['state'] in CLOSED:
+    if not board_on(cfg) or data['state'] in CLOSED:
         return None
     for key, board, due, role in due_writes(cfg, data):
         asked = asking(data) if key == data['story'] else None
@@ -707,10 +707,10 @@ def apply(cfg, args, data, pull):
                                       lane=args.lane))
         data['sync_due'] = True
         log(data, 'add-task', task=args.task, type=args.type, source=args.source, owner=args.owner, lane=args.lane)
-        return f'ADDED {args.task} (a subtask of {args.story})' if jira_on(cfg) else f'ADDED {args.task}', 0
+        return f'ADDED {args.task} (a subtask of {args.story})' if board_on(cfg) else f'ADDED {args.task}', 0
 
     if cmd == 'sync':
-        if not jira_on(cfg):
+        if not board_on(cfg):
             return 'SYNC_SKIPPED the board is off', 0
         with reading(args.story):
             linked, shown = read_links(cfg, data)
@@ -722,7 +722,7 @@ def apply(cfg, args, data, pull):
     if cmd == 'planned':
         if not data['tasks']:
             sys.exit(f'REFUSED {args.story} has no tasks yet')
-        if jira_on(cfg) and data.get('sync_due', True):
+        if board_on(cfg) and data.get('sync_due', True):
             sys.exit('REFUSED run story.py sync first: every task has to be a subtask')
         data['planned'] = True
         log(data, 'planned')
@@ -741,7 +741,7 @@ def apply(cfg, args, data, pull):
 
     if cmd == 'task':
         task, code = find_task(data, args.task), 0
-        if is_human(task) and jira_on(cfg):
+        if is_human(task) and board_on(cfg):
             sys.exit(f"REFUSED {args.task} is a person's task: it follows the board, run story.py sync")
         if is_human(task) and args.status not in ('todo', 'done'):
             sys.exit(f"REFUSED {args.task} is a person's task: only todo or done")
@@ -826,7 +826,7 @@ def apply(cfg, args, data, pull):
             sys.exit(f"REFUSED not done yet: {','.join(left)}")
         if data.get('blocked'):
             sys.exit(f"REFUSED {args.story} is blocked ({data['blocked']['reason']}): run story.py resume first")
-        if jira_on(cfg) and data.get('sync_due', True):
+        if board_on(cfg) and data.get('sync_due', True):
             sys.exit('REFUSED run story.py sync first: someone may have added more work')
         if (cfg.get('doc_tasks') or {}).get('enabled') and data.get('docs_for') != work_snapshot(data):
             sys.exit('REFUSED the task records are older than the tasks: send REFRESH_DOCS first')
@@ -861,7 +861,7 @@ def apply(cfg, args, data, pull):
         return 'ACK', 0
 
     if cmd == 'block':
-        if args.ask and not jira_on(cfg):
+        if args.ask and not board_on(cfg):
             sys.exit('REFUSED --ask needs the board')
         stop(data, args.reason, args.note, args.ask)
         return f'BLOCKED {args.story} reason={args.reason}', 0
@@ -934,13 +934,13 @@ def apply(cfg, args, data, pull):
             sys.exit(f'REFUSED {args.story} is merged: finish its report instead')
         if args.result == 'abandoned' and data.get('armed'):
             sys.exit(f'REFUSED auto-merge is on: run merge_gate.py --story {args.story} --disarm first')
-        if args.result == 'abandoned' and jira_on(cfg) and not data.get('blocked'):
+        if args.result == 'abandoned' and board_on(cfg) and not data.get('blocked'):
             sys.exit(f'REFUSED stop {args.story} first (block --reason HUMAN_DECISION): the note says why')
         if args.result == 'merged' and left:
             print(f"HUMAN_OPEN {','.join(t['key'] for t in left)}")
             print('hint: the Story stays stopped (AFTER_MERGE) until the person has done these', file=sys.stderr)
             sys.exit(5)
-        if args.result == 'merged' and jira_on(cfg):
+        if args.result == 'merged' and board_on(cfg):
             missing = [s for s in REPORT_STEPS if s not in ((data.get('result') or {}).get('reported') or {})]
             if not data.get('merged') or missing:
                 print(f"REPORT_PENDING {','.join(missing) or 'merged'}")
@@ -957,7 +957,7 @@ def apply(cfg, args, data, pull):
         if args.result == 'merged':
             data.update(state='merged', blocked=None)
             log(data, 'close', result='merged')
-        elif jira_on(cfg):
+        elif board_on(cfg):
             give_up(cfg, data)
         else:
             end(data, 'given_up', (data.get('blocked') or {}).get('note'))
