@@ -34,11 +34,9 @@ REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', '
 REPORT_STEPS = ('field', 'comment')
 CLOSED = ('merged', 'abandoned')
 
-# The moves the kit makes. Where there is no direct one, it goes through the statuses between, for
-# example In Progress, Review, Done.
+# How a Story moves: from its status on the board, compare_story tells whether it is only behind.
 STORY_MOVES = {'backlog': ('in_progress',), 'todo': ('in_progress',), 'in_progress': ('review',),
                'review': ('in_progress', 'done')}
-TASK_MOVES = {'todo': ('in_progress',), 'in_progress': ('review',), 'review': ('in_progress', 'done')}
 
 
 def hops(moves, start, end):
@@ -185,6 +183,11 @@ def classify(cfg, item):
     return 'human' if person else 'ai', 'is assigned to a person and to a role at once' if person and role else None
 
 
+def on_board(item):
+    """What the kit writes to a task, as the board has it."""
+    return {'status': item['status'], 'assignees': sorted(item['assignees'])}
+
+
 def compare_links(cfg, data, linked):
     """The Story's direct subtasks (`linked`) against the record. Pure; changes nothing. After the merge
     nothing is built again, so the record then follows the board only in whether a person's task is
@@ -193,12 +196,12 @@ def compare_links(cfg, data, linked):
     new       items to add to the record (a person, or a lost reply, put them on the board)
     late      items added after auto-merge was armed: follow-up work, not part of this Story
     changed   {key: {field: value}} the record should take over from the board
-    behind    {key: status name the board still shows} of reviewed tasks whose Done did not reach it
+    seen      {key: on_board()} of the team's tasks that it has not written to yet
     problems  lines that stop the loop until someone settles them
     """
     done_name = cfg['paca']['statuses']['done']
     recorded = {t['key']: t for t in data.get('tasks', [])}
-    out = {'new': [], 'late': [], 'changed': {}, 'behind': {}, 'problems': []}
+    out = {'new': [], 'late': [], 'changed': {}, 'seen': {}, 'problems': []}
     seen = set()
     for item in relevant(cfg, linked):
         key = item['key']
@@ -217,6 +220,8 @@ def compare_links(cfg, data, linked):
         if owner == 'ai' and jira_done and (not task or task['status'] != 'done'):
             out['problems'].append(f'DONE_WITHOUT_REVIEW {key} is Done on the board without its reviews')
             continue
+        if owner == 'ai' and (not task or task['status'] == 'todo' or not task.get('board')):
+            out['seen'][key] = on_board(item)
         if not task:
             out['new'].append({'key': key, 'type': item['type'], 'summary': item['title'], 'owner': owner,
                                'status': 'done' if jira_done else 'todo'})
@@ -233,7 +238,6 @@ def compare_links(cfg, data, linked):
             if task['status'] != status:
                 out['changed'].setdefault(key, {})['status'] = status
         elif task['status'] == 'done' and not jira_done:
-            out['behind'][key] = item.get('status')
             out['problems'].append(f'NOT_DONE_IN_JIRA {key} passed its reviews but Jira says '
                                    f"{item.get('status')}")
     for key, task in recorded.items():
