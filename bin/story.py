@@ -313,7 +313,7 @@ def look_again(cfg, data, paca, key, board, due, field):
             seen['assignees'] = found['assignees']
             if sent and sent['field'] == 'assignees':
                 sent = None
-        if field != 'status' and found['status']:
+        if field != 'status':
             left = dict(seen, status=found['status'])
     if key != data['story'] and task['parent'] != data['story_id']:
         why = f"it is no longer a subtask of {data['story']}"
@@ -358,13 +358,17 @@ def question_in(cfg, asked, comments):
     return asked['comment'] or next((i for i in mine if i not in before), None)
 
 
-def ask(cfg, data, paca, asked):
-    """Post the question on the Story, if it is not there yet."""
+def ask(cfg, data, paca, board, due):
+    """Post the question on the Story, if it is not there yet. Only then does the Story count as it is now:
+    someone who left after an earlier try that did get through has answered."""
+    asked = asking(data)
     if asked['person'] not in [m['id'] for m in paca.members() if m['kind'] == 'human']:
         raise PacaError(0, f"{asked['person']} is no human member of the project", 'conflict')
-    found = question_in(cfg, asked, paca.comments(data['story']))
-    write_story(cfg, data)
-    asked['comment'] = found or paca.add_comment(data['story'], asked['text'])
+    asked['comment'] = question_in(cfg, asked, paca.comments(data['story']))
+    if not asked['comment']:
+        look_again(cfg, data, paca, data['story'], board, due, 'question')
+        write_story(cfg, data)
+        asked['comment'] = paca.add_comment(data['story'], asked['text'])
     asked['at'] = now()
 
 
@@ -402,11 +406,12 @@ def write_board(cfg, data):
             field = 'question' if asked and unposted(data) else missing(board, due) or 'status'
             try:
                 paca = Paca(cfg)
-                task = look_again(cfg, data, paca, key, board, due, field)
                 if field == 'question':
-                    ask(cfg, data, paca, asked)
-                elif missing(board, due) == field:      # the look may have settled it
-                    write_field(cfg, data, paca, key, board, field, due[field], task)
+                    ask(cfg, data, paca, board, due)
+                else:
+                    task = look_again(cfg, data, paca, key, board, due, field)
+                    if missing(board, due) == field:      # the look may have settled it
+                        write_field(cfg, data, paca, key, board, field, due[field], task)
                 if asked:
                     asked.pop('failed', None)
                 write_story(cfg, data)

@@ -886,6 +886,52 @@ class AskTest(StoryCase):
             self.assertNotIn(self.question()['comment'], (None, old))
             self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))
 
+    def test_only_the_conductors_comment_with_its_text_is_the_question(self):
+        self.failing('comment', (503, b'down'))
+        self.ask()
+        self.works()
+        self.written()
+        self.comment(HELPER, self.QUESTION)
+        self.comment(CONDUCTOR, 'Something else.')
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written()[0], (S, self.QUESTION))
+
+    def test_a_command_that_ends_after_the_question_does_not_post_it_twice(self):
+        real = Paca.add_comment
+
+        def cut_off(*args):
+            real(*args)
+            raise KeyboardInterrupt
+        with mock.patch.object(Paca, 'add_comment', cut_off), self.assertRaises(KeyboardInterrupt):
+            self.ask()
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+
+    def test_who_was_there_already_and_leaves_has_answered_only_a_question_that_was_posted(self):
+        for how in ('lose', 'instead'):
+            with self.subTest(how):
+                self.setUp()
+                self.ask()
+                self.written()
+                setattr(self.server, how, (lambda paca: None) if how == 'lose' else (503, b'down'))
+                self.ask(note='which size')
+                self.works()
+                self.give(S, CONDUCTOR)
+                self.st('ack', '--note', 'n')
+                again = [(S, 'HUMAN_DECISION: which size')] + ([(S, 'Dana', 'conductor')] if how == 'instead' else [])
+                self.assertEqual(self.written(), again)
+                self.st('resume', '--note', 'n', code=0 if how == 'lose' else 1)
+
+    def test_a_lost_answer_about_the_storys_status_is_not_forgotten(self):
+        self.build()
+        self.server.lose = lambda paca: None
+        self.st('verify', '--head', sha(20))
+        self.works()
+        self.move(S, 'In Progress')
+        self.written()
+        self.assertIn("set its status to 'Review' to go on", self.st('ack', '--note', 'n', code=11))
+        self.assertEqual(self.written(), [])
+
     def test_a_person_added_without_an_answer_from_paca(self):
         for act, code in ((lambda: self.comment(DANA), 0), (lambda: self.give(S, CONDUCTOR), 1)):
             with self.subTest(code=code):
@@ -942,9 +988,9 @@ class AskTest(StoryCase):
                 self.ask(code=11)
                 self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
                 self.assertNotIn('not_asked', self.next())
-                self.comment(DANA)
+                self.give(S, CONDUCTOR) if changed == S else self.comment(DANA)
                 self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', self.st('resume', '--note', 'n', code=11))
-                self.assertEqual((self.written(), self.status(changed)), ([(S, 'conductor')], 'Refinement'))
+                self.assertEqual((self.on_story(), self.status(changed)), ([CONDUCTOR], 'Refinement'))
 
     def test_a_merge_ends_the_question(self):
         for left in (False, True):
