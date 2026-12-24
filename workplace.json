@@ -49,7 +49,9 @@
     "key_file": "",
     "secret_file": "",
     "max_body_bytes": 1048576,
-    "max_age_seconds": 300
+    "max_age_seconds": 300,
+    "read_interval_seconds": 600,
+    "open_within_seconds": 900
   },
   "jira": {
     "enabled": true,

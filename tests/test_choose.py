@@ -29,7 +29,9 @@ class GitHub:
         return rows if paginate else rows[:100]
 
 
-class ChooseTest(PacaCase):
+class BoardCase(PacaCase):
+    """A board with one Story that may start, DEV-8; the tests of the hand-over use it too."""
+
     def setUp(self):
         super().setUp()
         with open(os.path.join(ROOT, 'workplace.json')) as fh:
@@ -49,6 +51,8 @@ class ChooseTest(PacaCase):
         with open(os.path.join(self.cfg['state_dir'], 'stories', key + '.json'), 'w') as fh:
             json.dump({'story': key, 'state': state, 'story_id': story_id}, fh)
 
+
+class ChooseTest(BoardCase):
     def choose(self, chosen, **passed):
         """Checks which Story is chosen, and for each other one who acts and a part of the reason."""
         got = choose(self.cfg, self.paca, self.gh)

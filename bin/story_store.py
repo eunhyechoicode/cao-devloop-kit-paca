@@ -6,11 +6,13 @@ A Story is opened once. The list knows it by its key and its id on the board.
 
 A claim is `sending` (written before the message goes out), `delivered` (CAO has the message) or `accepted`
 (the conductor opened the Story's record). Delivered is not started: only the record says that. A claim is
-never removed once the Story has a record.
+never removed once the Story has a record. Its id is in the message, so that a lost answer can be settled by
+looking for the message, instead of by sending it twice.
 """
 import fcntl
 import json
 import os
+import secrets
 import sys
 import time
 from contextlib import contextmanager
@@ -89,12 +91,13 @@ class Claims:
             os.fsync(fh.fileno())
         os.replace(tmp, self.path)
 
+    def given(self):
+        """The claims of the Stories that were handed over and have no record yet."""
+        return [row for row in self.all() if row['state'] != 'accepted' and not has_record(self.cfg, row['story'])]
+
     def busy(self):
-        """The Stories that hold the one free place: the open ones, and those that were handed over and have no
-        record yet."""
-        given = [row['story'] for row in self.all()
-                 if row['state'] != 'accepted' and not has_record(self.cfg, row['story'])]
-        return list(dict.fromkeys([*open_stories(self.cfg), *given]))
+        """The Stories that hold the one free place: the open ones, and those of given()."""
+        return list(dict.fromkeys([*open_stories(self.cfg), *(row['story'] for row in self.given())]))
 
     def check(self, key, story_id):
         """Raise Refused unless this Story may be opened now."""
@@ -110,14 +113,24 @@ class Claims:
             raise Refused(f"ACTIVE {','.join(busy)}: one Story at a time")
 
     def put(self, key, story_id, state):
-        """Write or update this Story's claim."""
+        """Write or update this Story's claim, and return it."""
         rows = self.all()
         row = next((r for r in rows if r['story'] == key), None)
         if not row:
-            row = {'story': key, 'claimed_at': now()}
+            row = {'story': key, 'claim': secrets.token_hex(4), 'claimed_at': now()}
             rows.append(row)
         row.update(story_id=story_id, state=state, updated_at=now())
         self._write(rows)
+        return row
+
+    def delivered(self, claim):
+        """CAO has the message of this claim. The Story may have been opened or refused since it was sent: then the
+        list stays as it is."""
+        rows = self.all()
+        for row in rows:
+            if row['state'] == 'sending' and row['claim'] == claim['claim']:
+                row.update(state='delivered', updated_at=now())
+                self._write(rows)
 
     def drop(self, key):
         """Forget a Story that was not opened, so that it may be handed over again."""

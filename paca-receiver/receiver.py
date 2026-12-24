@@ -3,12 +3,15 @@
 
   receiver.py     listen until it is stopped (start.sh and systemd run this)
 
-It refuses everything that is not such a webhook, answers at once, and passes each accepted event as a hint
-to one function, work(), which for now only logs it. Nothing here reads Paca, CAO or a Story.
+It refuses everything that is not such a webhook, answers at once, and puts each accepted event as a hint in a
+queue. One worker empties it, and it alone reads the board and hands the next Story to the conductor (handover.py):
+after a hint, at the start, when a Story on this machine ended (it looks at the records every TICK seconds), and
+every read_interval_seconds, because a hint can get lost. All hints that wait lead to one read. One that comes during
+a read leads to one more: it may be about something that this read did not see.
 
-The settings are `paca_receiver` in workplace.json, and `paca.project_id`. Without all of them, or without a
-secret in the secret file (mode 0600), it does not start. The secret is the file's bytes without the space around
-them: the plugin takes any text, and its form cuts that space too.
+The settings are `paca_receiver` and `paca` in workplace.json. Without all of them, or without a secret in the
+secret file (mode 0600), it does not start. The secret is the file's bytes without the space around them: the
+plugin takes any text, and its form cuts that space too.
 
 The checks of a request, in this order: the method and the path, the size, X-Paca-Signature over the raw bytes,
 then the JSON, the project and sent_at. Until the signature is right nothing of the body is read as anything, and
@@ -16,12 +19,11 @@ the sender is told only the status.
 
 A hint names the event, the task's id and alias, who acted, and for a comment its id. It holds no text of a
 person: a value that does not look like an id (plain()) is None there, and so is one that the plugin does not know.
-The body is only a hint, and whoever works on it reads the rest from Paca. `actor_id` and `actor` are the
-two ids that the body gives for who acted: a member's id for a comment, an account's id for the other events.
-The signed events that are not used, and the plugin's test event, are answered with 200 and make no hint.
+The body is only a hint, and the board is read from Paca. `actor_id` and `actor` are the two ids that the body
+gives for who acted: a member's id for a comment, an account's id for the other events. The signed events that are
+not used, and the plugin's test event, are answered with 200 and make no hint.
 
-Hints wait in a queue that one worker empties. When WAITING of them wait, the next one is answered with 503 and
-is lost; the plugin's delivery log then shows it.
+When WAITING hints wait, the next one is answered with 503 and is lost; the plugin's delivery log then shows it.
 
 Seen in a trial with Paca v0.24.0: the signature, the keys of the body, the three events that are used, `user` as
 the actor's type also for a service account, and no retry. Not seen there but read in the plugin's source, so
@@ -44,17 +46,21 @@ import socket
 import ssl
 import sys
 import threading
+import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from alerts import Store, utcnow  # noqa: E402
 from paca_api import PacaError, read_private  # noqa: E402
-from workplace import load, receiver_problems, require_valid  # noqa: E402
+from story_store import open_stories  # noqa: E402
+from workplace import load, paca_problems, receiver_problems, require_valid  # noqa: E402
+from handover import look  # noqa: E402
 
 EVENTS = ('task.created', 'task.updated', 'task.comment.added')
 SECONDS = 10     # for one connection, from the handshake to the answer
 WAITING = 100    # hints that may wait for the worker
+TICK = 5         # seconds between two looks at the records of this machine
 
 
 def decide(cfg, secret, path, headers, read):
@@ -111,18 +117,34 @@ def log(store, line):
         print(f'{line} (not in the log: {exc.strerror})', file=sys.stderr)
 
 
-def work(store, hint):
-    """What is done with an accepted hint: for now it is only logged."""
-    log(store, f'hint {json.dumps(hint)}')
+def take(store, hints):
+    """Waits up to TICK seconds for a hint and takes all that wait then. Was there one?"""
+    found = False
+    try:
+        hint = hints.get(timeout=TICK)
+        while True:
+            found = True
+            log(store, f'hint {json.dumps(hint)}')
+            hint = hints.get_nowait()
+    except queue.Empty:
+        return found
 
 
-def worker(store, hints):
+def worker(cfg, store, hints):
+    """The one place that reads the board."""
+    running, due = set(), None
     while True:
-        hint = hints.get()
         try:
-            work(store, hint)
-        except Exception as exc:  # noqa: BLE001 - one bad hint must not end the worker
-            log(store, f'the work on a hint failed: {exc!r}')
+            hinted, still = take(store, hints), set(open_stories(cfg))
+            ended, running = running - still, still
+            why = ('the start' if due is None else f"the end of {', '.join(sorted(ended))}" if ended
+                   else 'a hint' if hinted else 'the interval' if time.monotonic() >= due else '')
+            if why:
+                log(store, f'the board is read: {why}')
+                due = time.monotonic() + cfg['paca_receiver']['read_interval_seconds']
+                look(cfg, store)
+        except Exception as exc:  # noqa: BLE001 - one bad read must not end the worker
+            log(store, f'the worker goes on after an error: {exc!r}')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -182,14 +204,14 @@ class Receiver(ThreadingHTTPServer):
             raise OSError(f'paca_receiver.cert_file and key_file: {exc}') from None
         super().__init__((receiver['address'], receiver['port']), Handler)
         self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
-        threading.Thread(target=worker, args=(store, self.hints), daemon=True).start()
+        threading.Thread(target=worker, args=(cfg, store, self.hints), daemon=True).start()
 
 
 def main():
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     cfg = load()
     require_valid(cfg)
-    unfinished = receiver_problems(cfg)[1] + ([] if cfg['paca']['project_id'] else ['paca.project_id is empty'])
+    unfinished = receiver_problems(cfg)[1] + paca_problems(cfg)[1]
     if unfinished:
         sys.exit(f"the receiver does not start: {'; '.join(unfinished)}")
     store = Store(cfg, 'paca-receiver')

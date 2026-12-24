@@ -342,7 +342,7 @@ def receiver_problems(cfg):
           'a path such as /paca, with one slash first and no query')
     for name in ('cert_file', 'key_file', 'secret_file'):
         check(name, lambda value: isinstance(value, str) and value.startswith('/'), 'an absolute path')
-    for name in ('max_body_bytes', 'max_age_seconds'):
+    for name in ('max_body_bytes', 'max_age_seconds', 'read_interval_seconds', 'open_within_seconds'):
         check(name, lambda value: type(value) is int and value > 0, 'a whole number above 0')
     return errors, [f"paca_receiver is unfinished, empty: {', '.join(empty)}"] if empty else []
 
