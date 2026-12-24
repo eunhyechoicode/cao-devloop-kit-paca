@@ -265,12 +265,14 @@ class HandOverTest(BoardCase):
         for fail in (paca, lambda down: setattr(self.gh, 'down', GitHubError(502, 'down') if down else None),
                      lambda down: setattr(self.gh, 'down', SystemExit('no app') if down else None),
                      lambda down: setattr(self.cao, 'down', CaoError(0, 'down') if down else None),
-                     lambda down: setattr(self.cao, 'before', TimeoutError('down') if down else None)):
+                     lambda down: setattr(self.cao, 'before', TimeoutError('down') if down else None),
+                     lambda down: setattr(self.cao, 'delivery', 'failed' if down else 'queued')):
             fail(True)
             for told in ((), (), ('no Story can be handed over: 3 reads in a row failed',), ()):
                 self.look()
                 self.told(*told)
-            self.assertEqual(self.handed(), [])
+            self.assertEqual(self.claims(), [('DEV-8', 'sending')] if self.cao.before else [])
+            self.cao.messages.clear()
             fail(False)
             self.look()
             self.assertEqual(self.handed(), ['DEV-8'])

@@ -149,6 +149,8 @@ class Hints(queue.Queue):
             return super().get(False)
         except queue.Empty:
             self.now += timeout or 0
+            if self.now > 5000:   # a read that the test waits for does not come
+                raise Stop from None
             raise
 
 
@@ -239,7 +241,21 @@ class ServerTest(unittest.TestCase):
         os.chmod(path, mode)
 
     def start(self):
-        server = receiver.Receiver(self.cfg, Store(self.cfg, 'paca-receiver'))
+        ended, work = threading.Event(), receiver.worker
+
+        def worker(*args):
+            try:
+                work(*args)
+            except SystemExit:
+                ended.set()
+
+        def end_worker():   # one that goes on would read the board in the middle of another test
+            with mock.patch.object(receiver, 'look', side_effect=SystemExit):
+                server.hints.put({})
+                self.assertTrue(ended.wait(20))
+        with mock.patch.object(receiver, 'worker', worker):
+            server = receiver.Receiver(self.cfg, Store(self.cfg, 'paca-receiver'))
+        self.addCleanup(end_worker)
         self.port = server.server_address[1]
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
