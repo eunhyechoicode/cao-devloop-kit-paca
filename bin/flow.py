@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""The rules of one Story's run, without any I/O: which Jira status goes with which internal
+"""The rules of one Story's run, without any I/O: which status of the board goes with which internal
 step, what comes next, how the Story's linked Jira work items compare with the record, and the
 text of the final report. story.py, merge_gate.py and the tests use it. Library only.
 
-Internal steps and Jira statuses are kept apart on purpose. A task is `implementing`, `review`,
-`filter`, `fixing` or `done` here; Jira only ever shows To Do, In Progress, Review and Done.
+Internal steps and the statuses of the board are kept apart on purpose. A task is `implementing`,
+`review`, `filter`, `fixing` or `done` here; the board only ever shows Todo, In Progress, Review and
+Done. A Story is taken from Backlog or Todo; nothing here moves one out of Refinement. A stop has no
+status of its own: it is `blocked` in the record, and the Story keeps the status it had.
 
 A task runs in one lane, normal or hard, which the conductor chooses before the work starts. Each
 lane has its own developer, reviewer and filter. On one commit the reviewer reviews, then the filter
@@ -27,38 +29,36 @@ STATUS_JOB = {'todo': 'developer', 'implementing': 'developer', 'fixing': 'devel
 # A normal-lane task that needed this many fixes has its later reviews and filters done by the hard
 # lane. The fixes stay with the developer who wrote the task.
 HARDER_AFTER_FIXES = 2
-RESUMABLE = ('in_progress', 'testing', 'review')
+RESUMABLE = ('in_progress', 'review')
 REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE',
            'RETRY_LIMIT', 'AFTER_MERGE')
 REPORT_STEPS = ('field', 'comment')
 CLOSED = ('merged', 'abandoned')
 
-# The transitions the Jira workflow has to offer (docs/jira.md). Where no direct one exists, the
-# kit goes through the statuses between, for example Review, In Progress, Testing.
-STORY_MOVES = {'ready': ('in_progress',), 'in_progress': ('testing', 'blocked'),
-               'testing': ('review', 'in_progress', 'blocked'), 'review': ('in_progress', 'done', 'blocked'),
-               'blocked': ('in_progress', 'testing', 'review', 'done')}
+# The moves the kit makes. Where there is no direct one, it goes through the statuses between, for
+# example In Progress, Review, Done.
+STORY_MOVES = {'backlog': ('in_progress',), 'todo': ('in_progress',), 'in_progress': ('review',),
+               'review': ('in_progress', 'done')}
 TASK_MOVES = {'todo': ('in_progress',), 'in_progress': ('review',), 'review': ('in_progress', 'done')}
 
 
 def hops(moves, start, end):
-    """The statuses to pass through from start to end, end included; None when there is no way.
-    Blocked is never only passed through."""
+    """The statuses to pass through from start to end, end included; None when there is no way."""
     paths, seen = [[start]], {start}
     while paths:
         path = paths.pop(0)
         if path[-1] == end:
             return path[1:]
         for step in moves.get(path[-1], ()):
-            if step not in seen and (step != 'blocked' or step == end):
+            if step not in seen:
                 seen.add(step)
                 paths.append(path + [step])
     return None
 
 
 def status_key(cfg, name):
-    """The kit's word for a Jira status name, or None for a name it does not know."""
-    return next((k for k, v in cfg['jira']['statuses'].items() if v.lower() == str(name).lower()), None)
+    """The kit's word for the name of a status, or None for a name it does not know."""
+    return next((k for k, v in cfg['paca']['statuses'].items() if v.lower() == str(name).lower()), None)
 
 
 def is_human(task):
@@ -253,12 +253,10 @@ def compare_links(cfg, data, linked):
 
 def compare_story(cfg, data, shown):
     """The Story's status in Jira against the record: (problem line or None, statuses to go through)."""
-    due, seen, names = data.get('jira_status'), status_key(cfg, shown), cfg['jira']['statuses']
+    due, seen, names = data.get('jira_status'), status_key(cfg, shown), cfg['paca']['statuses']
     if not due or seen == due:
         return None, []
     says = f"{data['story']} is {shown} in Jira, the record says {names[due]}"
-    if seen == 'blocked':
-        return f'BLOCKED_IN_JIRA {says}', []
     path = hops(STORY_MOVES, seen, due)
     return (f'STATUS_BEHIND {says}', path) if path else (f'STATUS_CONFLICT {says}', [])
 

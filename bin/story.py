@@ -5,10 +5,9 @@ auto-merge); the merge gate, pr-watch and jira-dispatch read it.
 
 Start
   story.py open         --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
-                        [--story-id ID --delegation-id ID --jira-status NAME]
-                        (takes the Story: refused unless Jira says Ready, the Delegation ID is new to
-                         this machine and no other Story is open. With jira.rest set the script reads
-                         Jira itself and needs none of the three Jira arguments)
+                        (takes the Story: refused unless Paca shows a Story in Backlog or Todo that is assigned
+                         to the conductor and to no person, every task that blocks it is Done, and no other
+                         Story is open)
   story.py describe     --story KEY [--why TEXT] [--criterion TEXT ...]
 
 Work items
@@ -57,7 +56,7 @@ Finish
   story.py close        --story KEY --result merged|abandoned
                         (merged: refused with HUMAN_OPEN, exit 5, while a person's task is open, and with
                          REPORT_PENDING, exit 9, until the result is saved and the Jira Story is Done.
-                         abandoned: only a stopped Story; it stays Blocked in Jira)
+                         abandoned: only a stopped Story; its status stays as it is)
 
 Look
   story.py human | show --story KEY,  story.py list
@@ -81,13 +80,14 @@ from contextlib import contextmanager
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
-from workplace import jira_on, load, require_valid, rest_ready  # noqa: E402
+from workplace import jira_on, load, paca_problems, require_valid, rest_ready  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, RESUMABLE, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   STORY_MOVES, TASK_MOVES, TASK_STATUSES, TASK_TO_JIRA, acting, armed_on_head, compare_links,
                   compare_story, hops, is_human, next_step, open_before_merge, open_human, result_text,
                   status_key, timing, verify_rows, work_snapshot)
 from dispatch_store import Claims, Refused  # noqa: E402
 from jira_client import Jira, JiraError  # noqa: E402
+from paca_api import Paca, PacaError, check_roles  # noqa: E402
 
 
 def now():
@@ -159,8 +159,8 @@ def log(data, event, **fields):
 
 
 def set_stage(data, status):
-    """The Jira status the work has reached. A stopped Story stays Blocked and remembers where
-    it goes on, for example when a verify result arrives after the stop. After the merge only
+    """The status the work has reached. A stopped Story keeps the one it has and remembers where it
+    goes on, for example when a verify result arrives after the stop. After the merge only
     `reported` moves it."""
     if data.get('merged'):
         return
@@ -231,17 +231,12 @@ def record_gate_wait(cfg, key):
 # ---------------------------------------------------------------- what is due in Jira
 
 def status_name(cfg, key):
-    return cfg['jira']['statuses'][key]
+    return cfg['paca']['statuses'][key]
 
 
-def status_lines(cfg, key, path, fields=''):
-    """One `JIRA` line per status on the way; the fields go with the last one."""
-    return [f'JIRA {key} -> {status_name(cfg, step)}' + (fields if i == len(path) else '')
-            for i, step in enumerate(path, 1)]
-
-
-def blocked_fields(cfg, stopped):
-    return f" | Blocked Reason={stopped['reason']} | Resume Status={status_name(cfg, stopped['resume'])}"
+def status_lines(cfg, key, path):
+    """One `JIRA` line per status on the way."""
+    return [f'JIRA {key} -> {status_name(cfg, step)}' for step in path]
 
 
 def jira_lines(cfg, before, after):
@@ -255,80 +250,73 @@ def jira_lines(cfg, before, after):
         if not is_human(task) and due != was and task['key'] in old:
             lines += status_lines(cfg, task['key'], hops(TASK_MOVES, was, due) or [due])
     was, due = (before or {}).get('jira_status'), after.get('jira_status')
-    stopped = after.get('blocked')
-    if due != was or stopped != (before or {}).get('blocked'):
-        fields = ''
-        if stopped:
-            fields = blocked_fields(cfg, stopped)
-        elif (before or {}).get('blocked') or was == 'blocked':
-            fields = ' | clear Blocked Reason and Resume Status'
-        # After an AFTER_MERGE stop the Story stays Blocked in Jira until its result is saved.
-        if not (due == 'blocked' and not stopped):
-            lines += status_lines(cfg, after['story'], hops(STORY_MOVES, was, due) or [due], fields)
+    if due != was:
+        lines += status_lines(cfg, after['story'], hops(STORY_MOVES, was, due) or [due])
     return lines
 
 
 # ---------------------------------------------------------------- taking a Story
 
-def admitted(cfg, args, jira):
-    """The Story's id and Delegation ID, after checking that it may start. Exits when it may not."""
-    if not jira_on(cfg):
-        return None, None
-    conf = cfg['jira']
-    if args.delegation_id == '-':   # how jira-dispatch writes "none"
-        args.delegation_id = None
-    if jira:
-        try:
-            seen = jira.story(args.story)
-        except JiraError as exc:
-            sys.exit(f'JIRA_UNREADABLE {args.story}: {exc}\nhint: nothing was recorded; try again')
-    else:
-        if not args.jira_status or (conf.get('require_delegation') and not args.delegation_id):
-            sys.exit('REFUSED pass --story-id, --delegation-id and --jira-status as Jira shows them now')
-        seen = {'key': args.story, 'id': args.story_id or '', 'project': args.story.rpartition('-')[0],
-                'type': conf['story_type'], 'status': args.jira_status, 'delegation_id': args.delegation_id or ''}
+def admitted(cfg, args):
+    """The Story's id in Paca, after checking that it may start. Exits when it may not."""
+    conf = cfg['paca']
+    try:
+        paca = Paca(cfg)
+        members, story = paca.members(), paca.task(args.story)
+        blockers = paca.blockers(story['id'])
+    except PacaError as exc:
+        sys.exit(f'PACA_UNREADABLE {args.story}: {exc}\nhint: nothing was recorded; try again')
+    try:
+        check_roles(conf['members'], members)
+    except PacaError as exc:
+        sys.exit(f'configuration_error: {exc}')
+    names = {m['id']: m['name'] for m in members}
+    team = [m['id'] for m in members if m['kind'] != 'human']
+    # Someone who left the project is still an assignee, and nothing says any more what they were.
+    people = [names.get(a, f'{a} (no member any more)') for a in story['assignees'] if a not in team]
+    start, done = [status_name(cfg, k) for k in ('backlog', 'todo')], status_name(cfg, 'done')
+    unfinished = [b['key'] or f"{b['id']} (the key may not read it)" for b in blockers if b['status'] != done]
     why = None
-    if seen['project'] != conf['project']:
-        why = f"project={seen['project']}, this team works on {conf['project']}"
-    elif seen['type'].lower() != conf['story_type'].lower():
-        why = f"type={seen['type']}, only a {conf['story_type']} starts a run"
-    elif conf.get('require_ready', True) and seen['status'].lower() != conf['statuses']['ready'].lower():
-        why = f"status={seen['status']}, not {conf['statuses']['ready']}"
-    elif conf.get('require_delegation') and not seen['delegation_id']:
-        why = 'it has no Delegation ID: a person delegates the original Story in Jira'
+    if story['type'] != conf['types']['story']:
+        why = f"type={story['type'] or 'none'}, only a {conf['types']['story']} starts a run"
+    elif story['status'] not in start:
+        why = f"status={story['status'] or 'none'}, not {' or '.join(start)}"
+    elif people:
+        why = f"it is assigned to a person: {', '.join(people)}"
+    elif conf['members']['conductor'] not in story['assignees']:
+        why = 'it is not assigned to the conductor'
+    elif unfinished:
+        why = f"it is blocked by {', '.join(unfinished)}, not {done} yet"
     if why:
         claims = Claims(cfg)
         with claims.locked():
-            claims.drop(args.story)   # nothing started, so it may be delegated properly later
+            claims.drop(args.story)   # nothing started, so it may be handed over again later
         sys.exit(f'NOT_ADMITTED {args.story} {why}')
-    if args.delegation_id and str(args.delegation_id) != seen['delegation_id']:
-        sys.exit(f"NOT_ADMITTED {args.story} delegation_id={seen['delegation_id']} in Jira, not {args.delegation_id}")
-    return seen['id'], seen['delegation_id']
+    return story['id']
 
 
-def do_open(cfg, args, jira):
+def do_open(cfg, args):
     require_valid(cfg)
+    unfinished = paca_problems(cfg)[1]
+    if unfinished:   # an empty name would be the status of a blocker that the key may not read
+        sys.exit(f'configuration_error: {unfinished[0]}')
     if read_story(cfg, args.story, must_exist=False):
         sys.exit(f'EXISTS {args.story}\nhint: use `story.py next` to resume it')
-    story_id, delegation_id = admitted(cfg, args, jira)
+    story_id = admitted(cfg, args)
     data = {'story': args.story, 'summary': args.summary, 'branch': args.branch,
             'base_sha': args.base_sha, 'state': 'tasks', 'tasks': [], 'pr': None,
             'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
             'why': args.why or '', 'criteria': list(args.criterion), 'jira_status': 'in_progress',
-            'sync_due': True, 'planned': False}
-    if story_id:
-        data['story_id'] = story_id
-    if delegation_id:
-        data['delegation_id'] = delegation_id
+            'sync_due': True, 'planned': False, 'story_id': story_id}
     log(data, 'open')
     claims = Claims(cfg)
     with claims.locked():
         try:
-            claims.check(args.story, story_id, delegation_id)
+            claims.check(args.story, story_id, None)
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
         write_story(cfg, data)
-        claims.put(args.story, story_id, delegation_id, 'accepted')
+        claims.put(args.story, story_id, None, 'accepted')
     return data
 
 
@@ -382,8 +370,7 @@ def do_sync(cfg, data, linked, shown):
         path_done = hops(TASK_MOVES, status_key(cfg, status), 'done') or ['done']
         print('\n'.join(status_lines(cfg, key, path_done)))
     if path:
-        stopped = data.get('blocked')
-        print('\n'.join(status_lines(cfg, data['story'], path, blocked_fields(cfg, stopped) if stopped else '')))
+        print('\n'.join(status_lines(cfg, data['story'], path)))
     data['sync_due'] = bool(found['problems'])
     data['links'] = {'at': now(), 'ok': not found['problems']}
     log(data, 'sync', new=[i['key'] for i in found['new']], problems=found['problems'])
@@ -403,8 +390,7 @@ def parser():
         return p
 
     o = cmd('open', '--summary', '--branch', '--base-sha')
-    for flag in ('--why', '--story-id', '--delegation-id', '--jira-status'):
-        o.add_argument(flag)
+    o.add_argument('--why')
     o.add_argument('--criterion', action='append', default=[])
     ds = cmd('describe')
     ds.add_argument('--why')
@@ -622,7 +608,7 @@ def apply(cfg, args, data, jira, pull):
         if (cfg.get('doc_tasks') or {}).get('enabled') and data.get('docs_for') != work_snapshot(data):
             sys.exit('REFUSED the task records are older than the tasks: send REFRESH_DOCS first')
         data.update(pr_head=args.head, verify_sent=args.head)
-        set_stage(data, 'testing')
+        set_stage(data, 'review')
         log(data, 'verify', head=args.head)
         return f"VERIFY pr={data['pr']} story={args.story} head={args.head}", 0
 
@@ -723,10 +709,10 @@ def apply(cfg, args, data, jira, pull):
         if args.result == 'abandoned' and data.get('armed'):
             sys.exit(f'REFUSED auto-merge is on: run merge_gate.py --story {args.story} --disarm first')
         if args.result == 'abandoned' and jira_on(cfg) and not data.get('blocked'):
-            sys.exit(f'REFUSED stop {args.story} first (block --reason HUMAN_DECISION): it stays Blocked in Jira')
+            sys.exit(f'REFUSED stop {args.story} first (block --reason HUMAN_DECISION): the note says why')
         if args.result == 'merged' and left:
             print(f"HUMAN_OPEN {','.join(t['key'] for t in left)}")
-            print('hint: the Story stays Blocked (AFTER_MERGE) until the person has done these', file=sys.stderr)
+            print('hint: the Story stays stopped (AFTER_MERGE) until the person has done these', file=sys.stderr)
             sys.exit(5)
         if args.result == 'merged' and jira_on(cfg):
             missing = [s for s in REPORT_STEPS if s not in ((data.get('result') or {}).get('reported') or {})]
@@ -738,7 +724,7 @@ def apply(cfg, args, data, jira, pull):
                     status = jira.story(args.story)['status']
                 except JiraError as exc:
                     sys.exit(f'JIRA_UNREADABLE {args.story}: {exc}')
-                if status.lower() != cfg['jira']['statuses']['done'].lower():
+                if status.lower() != status_name(cfg, 'done').lower():
                     print(f'REPORT_PENDING {args.story} is {status} in Jira')
                     sys.exit(9)
         data['state'] = args.result
@@ -765,7 +751,6 @@ def stop(data, reason, note):
         'task': busy['key'] if busy else None,
         'head': (busy or {}).get('head') or data.get('pr_head'), 'pr': data.get('pr'),
     }
-    data['jira_status'] = 'blocked'
     log(data, 'block', reason=reason, note=note)
 
 
@@ -811,7 +796,7 @@ def main(argv=None, cfg=None, jira=None, pull=None):
         jira = Jira(cfg)
     with locked(cfg):
         if args.cmd == 'open':
-            before, data = None, do_open(cfg, args, jira)
+            before, data = None, do_open(cfg, args)
             out, code = f'OPENED {args.story} branch={args.branch}', 0
         else:
             data = read_story(cfg, args.story)

@@ -1,5 +1,5 @@
-"""One Story from Ready to the gate with Jira on: linked Tasks and Bugs, who moves what, stops and
-the way back. Jira and GitHub are stand-ins; nothing leaves the machine."""
+"""One Story from its start to the gate with Jira on: linked Tasks and Bugs, who moves what, stops and
+the way back. Paca, Jira and GitHub are stand-ins; nothing leaves the machine."""
 import contextlib
 import io
 import json
@@ -14,7 +14,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import story as story_cli  # noqa: E402
 from flow import STORY_MOVES, TASK_MOVES, status_key  # noqa: E402
+from paca_api import Paca, PacaError  # noqa: E402
 from workplace import load, problems  # noqa: E402
+from dispatch_store import Claims  # noqa: E402
+from test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, PacaCase, task, uid  # noqa: E402
 
 S = 'APPAI-456'
 
@@ -27,11 +30,10 @@ class FakeJira:
     """The read side of jira_client.Jira over a dict of work items."""
 
     def __init__(self):
-        self.items = {S: {'key': S, 'id': '200', 'project': 'APPAI', 'type': 'Story', 'status': 'Ready',
-                          'delegation_id': '100123', 'labels': [], 'summary': 'Login'}}
+        self.items = {S: {'key': S, 'type': 'Story', 'status': 'Todo', 'labels': [], 'summary': 'Login'}}
         self.links, self.fields, self.reads = [], {}, 0
 
-    def add(self, key, kind='Task', labels=(), status='To Do', linked=True):
+    def add(self, key, kind='Task', labels=(), status='Todo', linked=True):
         self.items[key] = {'key': key, 'type': kind, 'status': status, 'labels': list(labels), 'summary': f'do {key}'}
         if linked:
             self.links.append(key)
@@ -47,16 +49,18 @@ class FakeJira:
         return self.fields.get(field_id)
 
 
-class JiraCase(unittest.TestCase):
+class JiraCase(PacaCase):
     """Runs story.py in this process against a fresh state folder."""
 
     def setUp(self):
+        super().setUp()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.cfg = load(ROOT)
+        board, self.cfg = self.board('APPAI', 456), load(ROOT)
         with open(os.path.join(ROOT, 'workplace.json')) as fh:
             base = json.load(fh)
-        self.cfg.update({k: base[k] for k in ('jira', 'jira_dispatch', 'merge_policy', 'limits', 'doc_tasks')})
+        self.cfg.update({k: base[k] for k in ('jira', 'paca', 'jira_dispatch', 'merge_policy', 'limits', 'doc_tasks')})
+        self.cfg['paca'].update(board)
         self.cfg['repo'], self.cfg['owner_login'] = 'owner/repo', 'owner'
         self.cfg['jira']['fields'] = {'delegation_id': 'customfield_10001', 'blocked_reason': 'customfield_10002',
                                       'resume_status': 'customfield_10003', 'result_summary': 'customfield_10004'}
@@ -105,8 +109,7 @@ class JiraCase(unittest.TestCase):
         return self.jira.items[key]['status']
 
     def open(self, code=0):
-        return self.st('open', '--summary', 'Login', '--branch', f'story/{S}-login', '--base-sha', sha(1),
-                       '--delegation-id', '100123', code=code)
+        return self.st('open', '--summary', 'Login', '--branch', f'story/{S}-login', '--base-sha', sha(1), code=code)
 
     def do_task(self, key, n):
         self.st('task', '--task', key, '--status', 'implementing', '--lane', 'normal')
@@ -136,30 +139,91 @@ class JiraCase(unittest.TestCase):
 
 
 class AdmissionTest(JiraCase):
-    def test_only_a_ready_delegated_story_of_this_project_starts(self):
-        for change in ({'status': 'To Do'}, {'status': 'Blocked'}, {'type': 'Task'}, {'delegation_id': ''},
-                       {'project': 'APP'}, {'delegation_id': '999'}):
-            before = dict(self.jira.items[S])
-            self.jira.items[S].update(change)
-            self.assertIn('NOT_ADMITTED', self.open(code=1), change)
-            self.jira.items[S] = before
-        self.assertIn(f'JIRA {S} -> In Progress', self.open())
-        self.assertIn('EXISTS', self.open(code=1))
+    def refused(self, *words):
+        out = self.open(code=1)
+        for word in words:
+            self.assertIn(word, out)
+        self.assertFalse(os.path.exists(os.path.join(self.cfg['state_dir'], 'stories', S + '.json')))
+        self.assertEqual(Claims(self.cfg).all(), [])
+        return out
 
-    def test_one_delegation_runs_once_and_one_story_at_a_time(self):
+    def test_the_refusal_says_what_is_not_as_it_has_to_be(self):
+        mine, why = [CONDUCTOR], f'NOT_ADMITTED {S} '
+        for story, words in (
+                (('Task', 'Todo', mine), 'type=Task, only a Story starts a run'), ((None, 'Todo', mine), 'type=none'),
+                (('Story', 'Refinement', mine), 'status=Refinement, not Backlog or Todo'),
+                (('Story', 'In Progress', mine), 'status=In Progress'), (('Story', 'Review', mine), 'status=Review'),
+                (('Story', 'Done', mine), 'status=Done'), (('Story', None, mine), 'status=none'),
+                (('Story', 'Todo', [CONDUCTOR, DANA]), 'it is assigned to a person: Dana Kim'),
+                (('Story', 'Todo', [CONDUCTOR, uid(77)]), f'it is assigned to a person: {uid(77)} (no member'),
+                (('Story', 'Todo', [DEVELOPER]), 'it is not assigned to the conductor'),
+                (('Story', 'Todo', []), 'it is not assigned to the conductor')):
+            for self.cfg['jira']['enabled'] in (True, False):   # the rule does not depend on Jira
+                with self.subTest(story):
+                    self.server.tasks = [task(456, *story)]
+                    Claims(self.cfg).put(S, uid(556), None, 'delivered')   # handed over: the place is free again
+                    self.refused(why + words)
+        self.assertEqual(self.server.writes, [])
+
+    def test_a_story_in_backlog_or_todo_starts(self):
+        for status, team in (('Backlog', [HELPER, CONDUCTOR]), ('Todo', [CONDUCTOR])):
+            with self.subTest(status):
+                self.setUp()
+                self.server.tasks = [task(456, 'Story', status, team)]
+                self.jira.items[S]['status'] = status
+                self.assertIn(f'JIRA {S} -> In Progress', self.open())
+                self.assertEqual(self.record()['story_id'], uid(556))
+                self.assertNotIn('delegation_id', self.record())
+                self.assertIn('EXISTS', self.open(code=1))
+        self.assertEqual(self.server.writes, [])
+
+    def test_every_blocker_has_to_be_done(self):
+        self.server.tasks += [task(500, 'Bug', 'Review'), task(501, 'Task', 'Done'), task(502, 'Task', 'Todo')]
+        self.server.links = [(uid(601), uid(556), 'blocks'), (uid(556), uid(602), 'blocks'),
+                             (uid(602), uid(556), 'relates_to'), (uid(600), uid(556), 'blocks'),
+                             (uid(99), uid(556), 'blocks')]   # the key may not read the last one
+        self.refused(f'NOT_ADMITTED {S} it is blocked by APPAI-500, {uid(99)} (the key may not read it), not Done')
+        self.server.tasks[1]['status_id'] = self.server.tasks[2]['status_id']
+        self.refused(f'it is blocked by {uid(99)}')
+        self.cfg['paca']['statuses']['done'] = ''   # which is also what the client says of that one's status
+        self.refused('paca is unfinished, empty: statuses.done')
+        self.cfg['paca']['statuses']['done'] = 'Done'
+        self.server.links.pop()
         self.open()
-        other = {'key': 'APPAI-500', 'id': '201', 'project': 'APPAI', 'type': 'Story', 'status': 'Ready',
-                 'summary': 'x', 'delegation_id': '100124'}
-        self.jira.items['APPAI-500'] = other
+
+    def test_every_role_is_a_service_account_of_the_project(self):
+        members = self.cfg['paca']['members']
+        for role, wrong, words in (('conductor', DANA, 'of the kind human'), ('filter_hard', HELPER, 'of the kind agent'),
+                                   ('reviewer', uid(99), 'no member of it')):
+            right, members[role] = members[role], wrong
+            self.refused(f'configuration_error: paca 0: paca.members.{role} has to be', words)
+            members[role] = right
+        self.open()
+
+    def test_nothing_is_recorded_when_paca_cannot_be_read(self):
+        for read in ('members', 'task', 'blockers'):
+            with mock.patch.object(Paca, read, side_effect=PacaError(503, 'down')):
+                self.refused(f'PACA_UNREADABLE {S}: paca 503: down', 'nothing was recorded')
+        self.server.instead = (503, b'down')
+        self.refused(f'PACA_UNREADABLE {S}: paca 503: down')
+        self.server.instead = None
+        self.open()
+
+    def test_open_takes_no_delegation(self):
+        for flag in ('--delegation-id', '--story-id', '--jira-status'):
+            self.st('open', '--summary', 's', '--branch', 'b', '--base-sha', sha(1), flag, '1', code=2)
+
+    def test_one_story_at_a_time(self):
+        self.open()
+        self.server.tasks.append(task(500, 'Story', 'Backlog', [CONDUCTOR]))
+        self.jira.add('APPAI-500', 'Story', status='Backlog')
         args = ('open', '--story', 'APPAI-500', '--summary', 'x', '--branch', 'b', '--base-sha', sha(1))
         self.assertIn('ACTIVE ' + S, self.run_cli(*args, code=1))
         self.assertIn('REFUSED stop', self.st('close', '--result', 'abandoned', code=1))
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'given up')
         self.st('close', '--result', 'abandoned')
-        self.assertEqual(self.status(), 'Blocked')
-        other['delegation_id'] = '100123'
-        self.assertIn('DUPLICATE', self.run_cli(*args, code=1))
-        other['delegation_id'] = '100124'
+        self.assertEqual(self.status(), 'In Progress')
+        self.assertIn('EXISTS', self.open(code=1))
         self.run_cli(*args)
 
     def test_wrong_settings_stop_the_start(self):
@@ -294,12 +358,12 @@ class StatusTest(JiraCase):
         self.st('task', '--task', 'APPAI-457', '--status', 'fixing')
         self.assertEqual((self.status(), self.status('APPAI-457')), ('In Progress', 'In Progress'))
 
-    def test_testing_then_review_then_the_gate(self):
+    def test_review_from_the_verify_on_then_the_gate(self):
         self.to_pull_request()
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
         self.assertEqual(self.status(), 'In Progress')
         self.st('verify', '--head', sha(20))
-        self.assertEqual(self.status(), 'Testing')
+        self.assertEqual(self.status(), 'Review')
         self.assertTrue(self.next().startswith('VERIFY_SENT'))
         self.result('verify', 'PASS', sha(20))
         self.assertEqual(self.status(), 'Review')
@@ -371,41 +435,47 @@ class StatusTest(JiraCase):
 class StopTest(JiraCase):
     def test_each_step_comes_back_to_where_it_stopped(self):
         self.to_pull_request()
-        steps = ((lambda: None, 'In Progress'), (lambda: self.st('verify', '--head', sha(20)), 'Testing'),
-                 (lambda: self.result('verify', 'PASS', sha(20)), 'Review'))
-        for act, name in steps:
+        steps = ((lambda: None, 'In Progress', 'in_progress'),
+                 (lambda: self.st('verify', '--head', sha(20)), 'Review', 'review'),
+                 (lambda: self.result('verify', 'PASS', sha(20)), 'Review', 'review'))
+        for act, name, resume in steps:
             act()
-            out = self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1')
-            self.assertIn(f'JIRA {S} -> Blocked | Blocked Reason=DEPENDENCY | Resume Status={name}', out)
+            self.assertNotIn('JIRA', self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1'))
             self.assertEqual(self.record()['state'], 'pr')       # pr-watch keeps watching
-            self.assertTrue(self.next().startswith('BLOCKED reason=DEPENDENCY'))
-            out = self.st('resume', '--note', 'it arrived')
-            self.assertIn(f'JIRA {S} -> {name} | clear Blocked Reason and Resume Status', out)
+            self.assertTrue(self.next().startswith(f'BLOCKED reason=DEPENDENCY resume={resume} '))
+            self.assertNotIn('JIRA', self.st('resume', '--note', 'it arrived'))
+            self.assertEqual(self.status(), name)
             self.st('sync')
 
     def test_a_second_reason_keeps_the_first_way_back(self):
         self.to_pull_request()
         self.st('verify', '--head', sha(20))
         self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'disk full')
-        self.assertIn('Resume Status=Testing', self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk'))
+        self.result('verify', 'FAIL', sha(20))                   # so the way back is not the present status
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
+        self.assertIn('reason=HUMAN_DECISION resume=in_progress', self.next())
 
     def test_a_result_that_arrives_during_a_stop_moves_the_way_back(self):
-        self.to_pull_request()
-        self.st('verify', '--head', sha(20))
-        self.st('block', '--reason', 'AGENT_FAILURE', '--note', 'n')
-        self.result('verify', 'PASS', sha(20))
-        self.assertEqual(self.status(), 'Blocked')
-        self.st('resume', '--note', 'n')
-        self.assertEqual(self.status(), 'Review')
+        for verdict, then in (('PASS', 'Review'), ('FAIL', 'In Progress')):
+            with self.subTest(verdict):
+                self.setUp()
+                self.to_pull_request()
+                self.st('verify', '--head', sha(20))
+                self.st('block', '--reason', 'AGENT_FAILURE', '--note', 'n')
+                self.result('verify', verdict, sha(20))
+                self.assertEqual(self.status(), 'Review')        # a stopped Story keeps its status
+                self.st('resume', '--note', 'n')
+                self.assertEqual(self.status(), then)
+                self.st('sync')
 
     def test_a_broken_build_machine_costs_no_round_and_needs_no_commit(self):
         self.to_pull_request()
         self.st('verify', '--head', sha(20))
         self.result('verify', 'ENV_FAIL', sha(20))
-        self.assertEqual((self.status(), self.record()['pr_rounds']), ('Testing', 0))
+        self.assertEqual((self.status(), self.record()['pr_rounds']), ('Review', 0))
         self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'no network')
         self.st('resume', '--note', 'back')
-        self.assertEqual(self.status(), 'Testing')
+        self.assertEqual(self.status(), 'Review')
         self.st('sync')
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
 
@@ -425,7 +495,7 @@ class StopTest(JiraCase):
         self.assertIn('FINAL_CHECK', out)
         task, stop = self.record()['tasks'][0], self.record()['blocked']
         self.assertEqual((task['status'], task['rounds']), ('filter', 3))             # the fourth fix is not recorded
-        self.assertEqual((self.status(), stop['reason'], stop['step']), ('Blocked', 'RETRY_LIMIT', 'APPAI-457:filter'))
+        self.assertEqual((self.status(), stop['reason'], stop['step']), ('In Progress', 'RETRY_LIMIT', 'APPAI-457:filter'))
         self.assertTrue(self.next().startswith('BLOCKED reason=RETRY_LIMIT'))
         self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=1)
         with mock.patch.object(story_cli, 'now', return_value='2030-01-01T00:00:00Z'):
@@ -447,7 +517,7 @@ class StopTest(JiraCase):
             out = self.result('verify', 'FAIL', sha(20), code=4 if n == 3 else 0)
         self.assertIn('LIMIT_EXCEEDED pr_fix_rounds=4 limit=3', out)
         self.assertIn('FINAL_CHECK', out)
-        self.assertEqual((self.status(), self.record()['blocked']['reason']), ('Blocked', 'RETRY_LIMIT'))
+        self.assertEqual((self.status(), self.record()['blocked']['reason']), ('Review', 'RETRY_LIMIT'))
         self.st('verify', '--head', sha(20), code=1)
         self.st('resume', '--note', 'one more', '--more-rounds', '1')
         self.assertEqual(self.status(), 'In Progress')
@@ -566,34 +636,34 @@ class LostChangeTest(JiraCase):
             self.apply_jira = keep
 
     def test_a_lost_status_is_repeated_step_by_step(self):
-        self.lose('open', '--summary', 's', '--branch', 'b', '--base-sha', sha(1), '--delegation-id', '100123')
-        self.assertEqual(self.status(), 'Ready')
-        self.assertIn(f'STATUS_BEHIND {S} is Ready in Jira, the record says In Progress', self.st('sync', code=10))
+        self.lose('open', '--summary', 's', '--branch', 'b', '--base-sha', sha(1))
+        self.assertEqual(self.status(), 'Todo')
+        self.assertIn(f'STATUS_BEHIND {S} is Todo in Jira, the record says In Progress', self.st('sync', code=10))
         self.assertEqual(self.status(), 'In Progress')
         self.jira.add('APPAI-457', labels=['ai'])
         self.st('sync')
         self.st('planned')
         self.do_task('APPAI-457', 10)
-        self.jira.items['APPAI-457']['status'] = 'To Do'
+        self.jira.items['APPAI-457']['status'] = 'Todo'
         self.assertIn('NOT_DONE_IN_JIRA', self.st('sync', code=10))
         self.assertEqual(self.status('APPAI-457'), 'Done')
         self.st('sync')
         self.st('pr', '--number', '7', '--head', sha(20))
-        self.st('verify', '--head', sha(20))
-        self.lose('pr-result', '--stage', 'verify', '--verdict', 'PASS', '--head', sha(20), '--report', 'r')
+        self.lose('verify', '--head', sha(20))
         self.assertIn(f'JIRA {S} -> Review', self.st('sync', code=10))
         self.st('sync')
 
-    def test_a_stop_a_person_made_in_jira_is_never_undone(self):
+    def test_a_story_a_person_took_back_into_refinement_is_never_moved(self):
         self.to_pull_request()
-        self.jira.items[S]['status'] = 'Blocked'
+        self.jira.items[S]['status'] = 'Refinement'
         out = self.st('sync', code=10)
-        self.assertIn('BLOCKED_IN_JIRA', out)
-        self.assertNotIn('JIRA ' + S, out.replace('BLOCKED_IN_JIRA ' + S, ''))
-        self.st('block', '--reason', 'AGENT_FAILURE', '--note', 'n')
+        self.assertIn('STATUS_CONFLICT', out)
+        self.assertNotIn('JIRA ' + S, out)
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+        self.assertNotIn('JIRA ' + S, self.st('sync', code=10))
+        self.jira.items[S]['status'] = 'In Progress'             # they put it back
         self.st('resume', '--note', 'n')
         self.st('sync')
-        self.assertEqual(self.status(), 'In Progress')
 
     def test_a_status_with_no_way_back_is_for_a_person(self):
         self.to_pull_request()
@@ -604,18 +674,18 @@ class LostChangeTest(JiraCase):
         self.open()
         jira, self.jira, path = self.jira, None, os.path.join(self.tmp.name, 'links.json')
         with open(path, 'w') as fh:
-            json.dump([{'key': S, 'type': 'Story', 'status': 'Ready', 'labels': []}], fh)
+            json.dump([{'key': S, 'type': 'Story', 'status': 'Todo', 'labels': []}], fh)
         keep, self.apply_jira = self.apply_jira, lambda text: None
         self.assertIn('STATUS_BEHIND', self.st('sync', '--links', path, code=10))
         self.jira, self.apply_jira = jira, keep
 
-    def test_new_records_after_the_review_go_through_documented_transitions(self):
+    def test_new_records_after_the_review_leave_the_story_in_review(self):
         self.to_pull_request()
         self.to_gate()
         self.assertEqual(self.status(), 'Review')
         self.st('docs', '--head', sha(21))
-        out = self.st('verify', '--head', sha(21))
-        self.assertIn(f'JIRA {S} -> In Progress\nJIRA {S} -> Testing', out)
+        self.assertNotIn('JIRA', self.st('verify', '--head', sha(21)))
+        self.assertEqual(self.status(), 'Review')
 
 
 class SettingsTest(unittest.TestCase):

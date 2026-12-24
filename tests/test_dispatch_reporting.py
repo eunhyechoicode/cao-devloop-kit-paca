@@ -70,29 +70,30 @@ class ReportingTest(JiraCase):
 
     def test_a_check_after_the_merge_keeps_the_story_blocked(self):
         out = self.merge(human=True)
-        self.assertIn(f'JIRA {S} -> Blocked | Blocked Reason=AFTER_MERGE | Resume Status=Done', out)
+        self.assertNotIn('JIRA', out)
+        self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE resume=done'))
         self.assertIn('HUMAN_OPEN APPAI-470', self.st('close', '--result', 'merged', code=5))
         self.assertIn('HUMAN_OPEN', self.st('resume', '--note', 'n', code=1))
         self.assertIn('HUMAN_OPEN', self.st('result', code=1))
         self.jira.items['APPAI-470']['status'] = 'Done'
         self.st('sync')
         self.st('resume', '--note', 'checked on a phone')
-        self.assertEqual(self.status(), 'Blocked')   # until the result is saved: never back to In Progress
+        self.assertEqual(self.status(), 'Review')   # until the result is saved: never back to In Progress
         self.assertTrue(self.next().startswith('REPORT result'))
 
     def test_another_stop_does_not_skip_the_check_after_the_merge(self):
         self.merge(human=True)
         self.st('block', '--reason', 'AGENT_FAILURE', '--note', 'the developer is gone')
-        out = self.st('resume', '--note', 'it is back')
-        self.assertIn('Blocked Reason=AFTER_MERGE | Resume Status=Done', out)
-        self.assertEqual(self.status(), 'Blocked')
-        self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE'))
+        self.assertNotIn('JIRA', self.st('resume', '--note', 'it is back'))
+        self.assertEqual(self.status(), 'Review')
+        self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE resume=done'))
 
     def test_a_stop_after_the_merge_never_leads_back_to_development(self):
         self.merge()
-        self.assertIn('Resume Status=Done', self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Jira rejects the field'))
+        self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Jira rejects the field')
+        self.assertIn('reason=INFRASTRUCTURE resume=done', self.next())
         self.st('resume', '--note', 'fixed')
-        self.assertEqual(self.status(), 'Blocked')
+        self.assertEqual(self.status(), 'Review')
         self.assertTrue(self.next().startswith('REPORT result'))
         self.assertIn('is merged', self.st('close', '--result', 'abandoned', code=1))
 

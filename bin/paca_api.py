@@ -82,6 +82,17 @@ def read_key(path):
     return key
 
 
+def check_roles(roles, members):
+    """Raises an error that names the first role in `roles` (paca.members of the settings) whose member
+    is no service account among the project's `members`."""
+    kinds = {m['id']: m['kind'] for m in members}
+    for role, member in roles.items():
+        kind = kinds.get(member)
+        if kind != 'service_account':
+            raise PacaError(0, f'paca.members.{role} has to be a service account of the project; it is '
+                               + (f'of the kind {kind}' if kind else 'no member of it'))
+
+
 class Paca:
     def __init__(self, cfg):
         self.paca = cfg['paca']

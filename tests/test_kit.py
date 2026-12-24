@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 from leak_check import scan_text  # noqa: E402
 import workplace  # noqa: E402
+from test_paca_api import PacaCase  # noqa: E402
 
 SHA1, SHA2 = '1' * 40, '2' * 40
 
@@ -177,14 +178,15 @@ class WorkplaceTest(unittest.TestCase):
         self.assertNotIn('atlassian', text)
 
 
-class StoryTest(unittest.TestCase):
+class StoryTest(PacaCase):
     """The record itself, with Jira off (tests/test_jira_flow.py covers it with Jira on)."""
 
     def setUp(self):
+        super().setUp()
         self.kit = tempfile.mkdtemp()
         shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-            json.dump({'jira': {'enabled': False}}, fh)
+            json.dump({'jira': {'enabled': False}, 'paca': self.board('K', 1)}, fh)
         self.env = dict(os.environ, DEVLOOP_KIT=self.kit)
 
     def tearDown(self):
