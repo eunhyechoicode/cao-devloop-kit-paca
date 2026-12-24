@@ -476,6 +476,15 @@ class PacaTest(unittest.TestCase):
                 t.pop('version', None)
         self.assertEqual(self.sent(), [])
 
+    def test_every_write_reads_the_task_again(self):
+        del self.server.tasks[1]['version']   # so that Paca itself would not refuse
+        self.paca.set_status('DEV-8', 'Todo', 'Todo', [DANA, CONDUCTOR])   # nothing to send
+        self.server.tasks[1]['assignee_ids'] = [DEVELOPER]
+        error = self.fails(self.paca.set_status, 'DEV-8', 'Review', 'Todo', [DANA, CONDUCTOR])
+        self.assertEqual(error.outcome, 'conflict')
+        self.assertIn(f'assigned to Developer ({DEVELOPER})', str(error))
+        self.assertEqual(self.sent(), [])
+
     def test_the_version_that_is_sent(self):
         self.server.tasks[1]['version'] = 0
         self.paca.set_status('DEV-8', 'Review', 'Todo', [DANA, CONDUCTOR])

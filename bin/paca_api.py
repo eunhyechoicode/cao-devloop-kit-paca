@@ -29,8 +29,8 @@ What the client assumes, each with a test in tests/test_paca_api.py:
  7. Comments are the activities of type "comment"; actor_id is missing when the account is gone.
  8. The project carries its prefix as task_id_prefix. A task may have no status and no type.
  9. Two statuses or types of a project may have the same name.
-10. PATCH tasks/<id> changes only the fields it is sent; assignee_ids replaces all assignees, and an
-    empty list clears them.
+10. PATCH tasks/<id> changes only the fields it is sent, but for one: assignee_ids also switches the
+    task's assignment_mode from auto to manual. It replaces all assignees; an empty list clears them.
 11. A task has a `version`, which every change of the task raises, also one of its assignees. A PATCH
     with If-Match: "<version>" is done only at that version; else the answer is 412 and nothing is
     changed.
