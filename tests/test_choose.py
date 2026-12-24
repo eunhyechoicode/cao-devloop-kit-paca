@@ -101,6 +101,8 @@ class ChooseTest(PacaCase):
             held = ('waits', 'DEV-8 is open here or was handed over')
             self.choose(None, DEV_8=held, DEV_9=held)
         self.assertEqual([row['state'] for row in Claims(self.cfg).all()], ['delivered'])
+        self.record('DEV-8', 'merged')   # it ran; the list was not brought up to it
+        self.choose('DEV-9', DEV_8=('person', 'it already ran here as DEV-8'))
 
     def test_a_story_that_has_a_record(self):
         self.stories(8, 9)
@@ -117,7 +119,8 @@ class ChooseTest(PacaCase):
     def test_a_branch_or_a_pull_request(self):
         self.stories(8, 9, 10)
         self.gh.branches = ['story/DEV-8-login', 'story/DEV-100-other']
-        self.gh.pulls = [(200 - n, f'story/OPS-{n}-x') for n in range(100)] + [(7, 'story/DEV-9-login')]
+        self.gh.pulls = [(200 - n, f'story/OPS-{n}-x') for n in range(100)] + [
+            (7, 'story/DEV-9-login'), (6, 'story/DEV-100-other')]
         self.choose('DEV-10', DEV_8=('person', 'the branch story/DEV-8-login'), DEV_9=('person', 'pull request #7'))
         self.gh.asked.clear()
         self.stories(11, 12)
@@ -126,7 +129,8 @@ class ChooseTest(PacaCase):
 
     def test_a_circle_of_two(self):
         self.stories(7, 8, 9, 10)
-        self.blocks((8, 7), (7, 8), (7, 9))
+        self.server.tasks.append(task(30, 'Bug', 'Todo'))
+        self.blocks((30, 7), (8, 7), (7, 8), (7, 9))
         self.choose('DEV-10', DEV_7=('person', 'DEV-7 waits for DEV-8 waits for DEV-7'),
                     DEV_8=('person', 'DEV-8 waits for DEV-7 waits for DEV-8'), DEV_9=('waits', 'blocked by DEV-7'))
 
