@@ -879,6 +879,16 @@ class WriteTest(JiraCase):
                 self.assertEqual(self.written(), [] if role == 'reviewer' else [('APPAI-457', 'filter')])
                 self.shows('Review', role)
 
+    def test_a_write_that_was_answered_is_settled(self):
+        self.to_pull_request()
+
+        def answer_and_go(paca):
+            self.server.instead = (503, b'down')
+            paca.answer(200, {'success': True, 'data': {}})
+        self.server.lose = answer_and_go
+        self.assertNotIn('BOARD', self.st('verify', '--head', sha(20)))
+        self.assertNotIn('BOARD', self.st('ack', '--note', 'n'))
+
     def test_only_the_second_half_of_a_hand_over_is_repeated(self):
         for error in (PacaError(0, 'away'), PacaError(502, 'away', 'unknown')):
             with self.subTest(error.outcome):
