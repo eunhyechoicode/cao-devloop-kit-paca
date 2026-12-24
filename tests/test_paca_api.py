@@ -60,6 +60,8 @@ class StandIn(BaseHTTPRequestHandler):
 
     def answer(self, status, body, headers=()):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+        if not status:   # no HTTP at all
+            return self.wfile.write(raw)
         self.send_response(status)
         for name, value in dict({'Content-Length': str(len(raw))}, **dict(headers)).items():
             self.send_header(name, value)
@@ -257,11 +259,13 @@ class PacaTest(unittest.TestCase):
     def test_the_key_is_in_no_error_and_no_output(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            # An error page that repeats the request, with the key across the place where it is cut.
-            for before in ('', 'x' * 190):
-                self.server.instead = (500, f'{before}X-API-Key: {KEY}'.encode())
-                self.assertEqual(self.fails(self.paca.task_prefix).status, 500)
-                self.assertNotIn(KEY[:6], str(self.fails(self.paca.task_prefix)))
+            # An answer that repeats the request; the second one is cut in the middle of the key.
+            for status, before in ((500, ''), (500, 'x' * 180), (0, '')):
+                self.server.instead = (status, f'{before}X-API-Key: {KEY}\r\n'.encode())
+                error = self.fails(self.paca.task_prefix)
+                self.assertEqual(error.status, status)
+                self.assertIn('X-API-Key: <key>', str(error))
+                self.assertNotIn(KEY[:6], str(error))
         self.assertEqual(out.getvalue(), '')
 
     def test_a_refused_key_is_read_again(self):
