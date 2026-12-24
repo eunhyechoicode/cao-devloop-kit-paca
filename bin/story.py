@@ -46,7 +46,7 @@ Stop and go on
                         (HUMAN_DECISION, HUMAN_APPROVAL, DEPENDENCY, INFRASTRUCTURE, AGENT_FAILURE, RETRY_LIMIT.
                          --ask: a person of the project is asked. The reason and the note become a comment on
                          the Story, and the person an assignee beside the conductor. The question waits until
-                         it is answered or another one takes its place, also when the Story stops again)
+                         `resume`, also when the Story stops again, and no other one is asked meanwhile)
   story.py resume       --story KEY --note TEXT [--more-rounds N] [--merge-allowed] [--answered-in-chat]
                         (back to the step it stopped at. While a question waits, only after an answer: a person
                          of the project commented on the Story after it, the asked person took themself off the
@@ -273,18 +273,20 @@ def due_writes(cfg, data):
     """[(key, its `board`, what has to be there, the role that has it now or None)] where the board is not
     known to be up to the record. For a done task only the status counts. A person's task is never here,
     nor one that has not started or has left the Story; one that no sync has seen has no `board`, and
-    `next` asks for the sync. The Story comes first, and there the assignees: a question goes out, and the
-    person is taken off again, also when a person changed a subtask or the Story's status."""
+    `next` asks for the sync. The Story's assignees count from its first question on. It comes first, and
+    they do: a question goes out, and the person is taken off again, also when a person changed a subtask or
+    the Story's status. Only a write of that status without an answer, when somebody changed the Story since,
+    holds them back."""
     asked, members = asking(data), cfg['paca']['members']
     items = [(t['key'], t, TASK_TO_BOARD[t['status']]) for t in data['tasks']
              if not is_human(t) and t['status'] != 'todo' and t.get('board') and not t.get('detached')]
     rows = []
     for key, item, status in [(data['story'], data, data['board_status'])] + items:
         role, due = None, {'status': status_name(cfg, status)}
-        if item is data:
+        if item is data and 'asked' in item['board']:
             who = [asked['person']] if asked else []
             role, due = ' and '.join(['conductor'] + who), {'assignees': sorted([members['conductor']] + who), **due}
-        elif status != 'done':
+        elif item is not data and status != 'done':
             role = acting(item, STATUS_JOB[item['status']])
             due['assignees'] = [members[role]]
         if 'sent' in item['board'] or missing(item['board'], due) or item is data and unposted(data):
@@ -298,18 +300,20 @@ def look_again(cfg, data, paca, key, board, due, field):
     leaves it, which is then taken over. As `seen`, but with another version than the kept one, that
     write may have been taken back: a conflict, like anything else. Changes that cancel out are none.
 
-    On the Story a person may do two things: bring its assignees to what is due, and, before a question
-    is posted, leave it to the conductor alone, which answers the question before. And its status only has
-    to be as the team left it for a write of the status."""
+    On the Story a person may do two things: bring its assignees to what is due, and leave it to the
+    conductor alone, as long as that can be no answer to the question: it is not posted, or the team did not
+    try yet to add the person who is asked. And its status only has to be as the team left it for a write of
+    the status."""
     def people(ids):
-        names = {m['id']: m['name'] for m in paca.members()}
+        names = {m['id']: f"{m['name']} ({m['id']})" for m in paca.members()}
         return ', '.join(names.get(i, i) for i in ids) or 'nobody'
 
     task, seen, sent = paca.task(key), board['seen'], board.get('sent')
     found, why, left = on_board(task), None, seen
     if key == data['story']:
-        alone = found['assignees'] == [cfg['paca']['members']['conductor']]
-        if found['assignees'] == due['assignees'] or alone and unposted(data):
+        asked, alone = asking(data), found['assignees'] == [cfg['paca']['members']['conductor']]
+        no_answer = asked and (unposted(data) or not sent and asked['person'] not in seen['assignees'])
+        if found['assignees'] == due.get('assignees') or alone and no_answer:
             seen['assignees'] = found['assignees']
             if sent and sent['field'] == 'assignees':
                 sent = None
@@ -349,24 +353,26 @@ def write_field(cfg, data, paca, key, board, field, value, task):
     del board['sent']
 
 
-def question_in(cfg, asked, comments):
+def question_in(asked, comments):
     """The id of the question's comment, or None when it is not posted. After a lost answer it is the comment
-    of the conductor with its text that was not there `before` the first try."""
-    mine = [c['id'] for c in comments
-            if c['author'] == cfg['paca']['members']['conductor'] and c['content'] == {'text': asked['text']}]
-    before = asked.setdefault('before', mine)
-    return asked['comment'] or next((i for i in mine if i not in before), None)
+    with its text that was not there `before` the first try."""
+    return asked['comment'] or next((c['id'] for c in comments if 'before' in asked and
+                                     c['id'] not in asked['before'] and c['content'] == {'text': asked['text']}), None)
 
 
 def ask(cfg, data, paca, board, due):
-    """Post the question on the Story, if it is not there yet. Only then the Story is looked at: after an
-    earlier try that did get through, a person who left has answered, and is not added again."""
+    """Post the question on the Story, if it is not there yet. The person counts as on the Story only when
+    they are added or found there after this: who left before has not answered it. An earlier try that gets
+    through only after this look for its comment leaves the text there twice: Paca knows no key for one."""
     asked = asking(data)
     if asked['person'] not in [m['id'] for m in paca.members() if m['kind'] == 'human']:
         raise PacaError(0, f"{asked['person']} is no human member of the project", 'conflict')
-    asked['comment'] = question_in(cfg, asked, paca.comments(data['story']))
+    comments = paca.comments(data['story'])
+    asked['comment'] = question_in(asked, comments)
     if not asked['comment']:
         look_again(cfg, data, paca, data['story'], board, due, 'question')
+        asked.setdefault('before', [c['id'] for c in comments])
+        board['seen']['assignees'] = [a for a in board['seen']['assignees'] if a != asked['person']]
         write_story(cfg, data)
         asked['comment'] = paca.add_comment(data['story'], asked['text'])
     asked['at'] = now()
@@ -380,7 +386,7 @@ def find_answer(cfg, data, asked):
         paca = Paca(cfg)
         people = [m['id'] for m in paca.members() if m['kind'] == 'human']
         comments, on_story = paca.comments(data['story']), paca.task(data['story'])['assignees']
-    ids, own = [c['id'] for c in comments], question_in(cfg, asked, comments)
+    ids, own = [c['id'] for c in comments], question_in(asked, comments)
     if own not in ids:
         return None
     for comment in comments[:ids.index(own)]:
@@ -827,13 +833,14 @@ def apply(cfg, args, data, pull):
         if asked:
             answer = {'answer': 'in chat' if args.answered_in_chat else find_answer(cfg, data, asked)}
             if not answer['answer']:
-                write_board(cfg, data)       # the question itself may not be there yet
-                sys.exit(f'REFUSED {args.story} waits for an answer: no human member commented on it after the '
-                         f"question, and {asked['person']} did not leave it to the conductor\n"
-                         'hint: --answered-in-chat when the answer came in chat')
+                trouble = write_board(cfg, data)       # the question itself may not be there yet
+                print(f'REFUSED {args.story} waits for an answer: no human member commented on it after the '
+                      f"question, and {asked['person']} did not leave it to the conductor\n"
+                      'hint: --answered-in-chat when the answer came in chat', file=sys.stderr)
+                sys.exit(11 if trouble == 'BOARD_REFUSED' else 1)
             if args.merge_allowed and not args.answered_in_chat:
                 sys.exit('REFUSED --merge-allowed is the word of the user in chat: it needs --answered-in-chat')
-        data['blocked'] = None
+        end_stop(cfg, data)
         data['extra_rounds'] = data.get('extra_rounds', 0) + max(0, args.more_rounds)
         log(data, 'resume', reason=blocked['reason'], note=args.note, **answer)
         if not data.get('merged'):
@@ -855,7 +862,7 @@ def apply(cfg, args, data, pull):
             data['merged'] = {'head': seen['head']['sha'], 'commit': seen.get('merge_commit_sha'),
                               'at': seen.get('merged_at')}
             data['pr_head'] = seen['head']['sha']
-            data['blocked'] = None
+            end_stop(cfg, data)
             log(data, 'merged', head=data['merged']['head'])
         left = open_human(data)
         if left:
@@ -911,11 +918,18 @@ def apply(cfg, args, data, pull):
 
 def stop(data, reason, note, person=None):
     """Stop the Story. `state` stays as it is, so pr-watch keeps watching an open pull request. With a
-    person, the note is a question to them. A question that waits stays, unless it is another one."""
+    person, the note is a question to them. One that waits stays, and once its posting was tried no other
+    one is asked."""
     prev = data.get('blocked') or {}
     asked, text = prev.get('question'), f'{reason}: {note}'
-    if person and (not asked or (asked['person'], asked['text']) != (person, text)):
+    if person and asked and 'before' in asked:
+        if (asked['person'], asked['text']) != (person, text):
+            sys.exit(f"REFUSED {data['story']} waits for an answer of {asked['person']} to {asked['text']!r}\n"
+                     'hint: run story.py resume with the answer first, or with --answered-in-chat when that question '
+                     'is no longer wanted')
+    elif person:
         asked = {'person': person, 'text': text, 'comment': None}
+        data['board']['asked'] = True      # from now on the Story's assignees are due
     busy = under_way(data)
     # The same reason again is the same stop with a better note: pr-watch alerts once for each `at`.
     since = (prev.get('at') if prev.get('reason') == reason else None) or now()
@@ -930,6 +944,15 @@ def stop(data, reason, note, person=None):
     if asked:
         data['blocked']['question'] = asked
     log(data, 'block', reason=reason, note=note)
+
+
+def end_stop(cfg, data):
+    """Nothing is asked any more. The person may be on the Story although the team did not get to add them, so
+    it is looked at once more when the conductor is all that is known to be there."""
+    asked, seen, alone = asking(data), data['board']['seen'], [cfg['paca']['members']['conductor']]
+    if asked and seen['assignees'] == alone:
+        seen['assignees'] = sorted(alone + [asked['person']])
+    data['blocked'] = None
 
 
 def write_result(cfg, data, tests):
