@@ -18,7 +18,7 @@ already, send the same answer again; otherwise do it once.
 ## TASK
 
 `TASK <TASK> story=<STORY> branch=<BRANCH>`, then the goal, the acceptance points and, under a line
-`APPROACH`, how the conductor would build it. `<TASK>` is a Jira Task, or a Bug found while the pull
+`APPROACH`, how the conductor would build it. `<TASK>` is a Task, or a Bug found while the pull
 request was open: the same steps, on the same branch; its message names the report to read.
 
 1. Get the branch:
