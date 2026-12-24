@@ -31,6 +31,12 @@ def texts(cfg, path):
     return {k: v for k, v in group.items() if v and isinstance(v, str)} if isinstance(group, dict) else {}
 
 
+def reason(exc, path):
+    """Why the file at `path` is of no use, without the path: a secret in the wrong place may look like one."""
+    text = getattr(exc, 'strerror', None) or str(exc)   # the text of an OSError has the path in another spelling
+    return text.replace(path, 'the file') if path else text
+
+
 def files(receiver):
     lines, pair = [], []
     for name in [name for name in ('cert_file', 'key_file', 'secret_file') if name in receiver]:
@@ -43,7 +49,7 @@ def files(receiver):
                         raise OSError(f'{receiver[name]} is empty')
                 pair.append(name)
         except (OSError, PacaError) as exc:
-            lines.append(f"FILE paca_receiver.{name}: {str(exc).replace(receiver[name], 'the file')}")
+            lines.append(f"FILE paca_receiver.{name}: {reason(exc, receiver[name])}")
     if len(pair) == 2:
         try:
             tls(receiver)
@@ -70,7 +76,7 @@ def ask(cfg):
                 lines.append(f'PACA the {part} cannot be read: {exc}')
     except PacaError as exc:
         what = 'refuses the key' if exc.status == 401 else 'cannot be read'
-        lines.append(f'PACA {what}, so nothing more is compared: {exc}')
+        lines.append(f"PACA {what}, so nothing more is compared: {reason(exc, where['key_file'])}")
     return found, lines
 
 

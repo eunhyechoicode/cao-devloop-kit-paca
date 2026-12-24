@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
@@ -13,6 +14,7 @@ from test_paca_api import DANA, KEY, PacaCase, uid  # noqa: E402
 from test_paca_receiver import SECRET, certificate, settings  # noqa: E402
 
 
+@unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
 class CheckTest(PacaCase):
     @classmethod
     def setUpClass(cls):
@@ -138,5 +140,9 @@ class CheckTest(PacaCase):
         for value in (SECRET, '/' + SECRET):
             self.receiver = dict(receiver, secret_file=value)
             self.found(*['SETTINGS paca_receiver.secret_file'] * (value == SECRET), 'FILE paca_receiver.secret_file: ')
+        self.conf, self.receiver = dict(good, key_file='/' + KEY), dict(receiver, cert_file=f'/{SECRET}\\')
+        lines = self.found('FILE paca_receiver.cert_file: No such file', 'PACA cannot be read')
+        self.assertEqual(self.run_it(), (1, lines + ['FOUND 2']))
         self.conf, self.receiver = KEY, [SECRET]
-        self.found('SETTINGS paca must be', 'SETTINGS paca_receiver must be', 'PACA cannot be read')
+        lines = self.found('SETTINGS paca must be', 'SETTINGS paca_receiver must be', 'PACA cannot be read')
+        self.assertIn('not set: paca.url', lines[2])
