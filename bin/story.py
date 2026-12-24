@@ -359,8 +359,8 @@ def question_in(cfg, asked, comments):
 
 
 def ask(cfg, data, paca, board, due):
-    """Post the question on the Story, if it is not there yet. Only then does the Story count as it is now:
-    someone who left after an earlier try that did get through has answered."""
+    """Post the question on the Story, if it is not there yet. Only then the Story is looked at: after an
+    earlier try that did get through, a person who left has answered, and is not added again."""
     asked = asking(data)
     if asked['person'] not in [m['id'] for m in paca.members() if m['kind'] == 'human']:
         raise PacaError(0, f"{asked['person']} is no human member of the project", 'conflict')
