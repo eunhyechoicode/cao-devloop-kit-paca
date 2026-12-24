@@ -8,6 +8,9 @@ A claim is `sending` (written before the message goes out), `delivered` (CAO has
 (the conductor opened the Story's record). Delivered is not started: only the record says that. A claim is
 never removed once the Story has a record. Its id is in the message, so that a lost answer can be settled by
 looking for the message, instead of by sending it twice.
+
+A row with `about` is a notice: the conductor is told something about a Story that it works on already, such as
+an answer. It goes the same way, up to `delivered`, and plays no part in which Story may start.
 """
 import fcntl
 import json
@@ -93,7 +96,11 @@ class Claims:
 
     def given(self):
         """The claims of the Stories that were handed over and have no record yet."""
-        return [row for row in self.all() if row['state'] != 'accepted' and not has_record(self.cfg, row['story'])]
+        return [row for row in self.all() if row['state'] != 'accepted' and not row.get('about')
+                and not has_record(self.cfg, row['story'])]
+
+    def notices(self):
+        return [row for row in self.all() if row.get('about')]
 
     def busy(self):
         """The Stories that hold the one free place: the open ones, and those of given()."""
@@ -102,7 +109,7 @@ class Claims:
     def check(self, key, story_id):
         """Raise Refused unless this Story may be opened now."""
         rows = self.all()
-        mine = next((row for row in rows if row['story'] == key), None)
+        mine = next((row for row in rows if row['story'] == key and not row.get('about')), None)
         if mine and mine['story_id'] != story_id:
             raise Refused(f"MISMATCH {key} was taken with the board id {mine['story_id']}, not {story_id}")
         record = record_of(records(self.cfg), key, story_id)
@@ -112,12 +119,14 @@ class Claims:
         if busy:
             raise Refused(f"ACTIVE {','.join(busy)}: one Story at a time")
 
-    def put(self, key, story_id, state):
-        """Write or update this Story's claim, and return it."""
+    def put(self, key, story_id, state, about=None):
+        """Write or update this Story's claim, or its notice about something, and return it."""
         rows = self.all()
-        row = next((r for r in rows if r['story'] == key), None)
+        row = next((r for r in rows if (r['story'], r.get('about')) == (key, about)), None)
         if not row:
             row = {'story': key, 'claim': secrets.token_hex(4), 'claimed_at': now()}
+            if about:
+                row['about'] = about
             rows.append(row)
         row.update(story_id=story_id, state=state, updated_at=now())
         self._write(rows)
@@ -132,9 +141,10 @@ class Claims:
                 row.update(state='delivered', updated_at=now())
                 self._write(rows)
 
-    def drop(self, key):
-        """Forget a Story that was not opened, so that it may be handed over again."""
+    def drop(self, key, about=None):
+        """Forget a Story that was not opened, so that it may be handed over again, or its notice about something."""
         rows = self.all()
-        left = [r for r in rows if r['story'] != key or has_record(self.cfg, key)]
+        left = [r for r in rows if (r['story'], r.get('about')) != (key, about)
+                or not about and has_record(self.cfg, key)]
         if left != rows:
             self._write(left)

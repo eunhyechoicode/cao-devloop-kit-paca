@@ -54,7 +54,10 @@ class Cao:
         return [m for m in self.messages if (m['receiver'], m['sender_id']) == (terminal, sender_id)][:limit]
 
 
-class HandOverTest(BoardCase):
+class Passes:
+    """Passes for a test case with a stand-in of Paca (`server`), of GitHub (`gh`) and a `cfg`; tests/test_notices.py
+    uses them too."""
+
     def setUp(self):
         super().setUp()
         self.cfg['paca_receiver'] = {'open_within_seconds': 900}
@@ -91,6 +94,8 @@ class HandOverTest(BoardCase):
             self.assertIn(part, alert)
         self.alerts.clear()
 
+
+class HandOverTest(Passes, BoardCase):
     def set_status(self, number, status):
         next(t for t in self.server.tasks if t['task_number'] == number)['status_id'] = STATUS[status]
 

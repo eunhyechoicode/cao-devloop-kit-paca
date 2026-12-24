@@ -1,0 +1,148 @@
+"""paca-receiver/check.py against the stand-in for Paca of test_paca_api.py."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
+import check  # noqa: E402
+from test_paca_api import DANA, KEY, PacaCase, uid  # noqa: E402
+from test_paca_receiver import SECRET, certificate, settings  # noqa: E402
+
+
+@unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
+class CheckTest(PacaCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.made = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.made)
+        os.mkdir(os.path.join(cls.made, 'other'))
+        for folder in (cls.made, os.path.join(cls.made, 'other')):
+            certificate(folder)
+
+    def setUp(self):
+        """A project, settings and files that fit."""
+        super().setUp()
+        for name in ('cert_file', 'key_file'):
+            shutil.copy(os.path.join(self.made, name), self.dir)
+        self.write('secret_file', SECRET)
+        with open(os.path.join(ROOT, 'workplace.json')) as fh:
+            shared = json.load(fh)
+        self.shared = {name: shared[name] for name in ('paca', 'paca_receiver')}
+        self.conf = dict(shared['paca'], **self.board('DEV', 8))
+        self.receiver = dict(settings(self.dir)['paca_receiver'], port=9890)
+
+    def write(self, name, text, mode=0o600):
+        with open(os.path.join(self.dir, name), 'w') as fh:
+            fh.write(text)
+        os.chmod(os.path.join(self.dir, name), mode)
+
+    def found(self, *starts):
+        """The check finds one line for each start, in this order, and no line holds a key or a secret."""
+        lines = check.check({'paca': self.conf, 'paca_receiver': self.receiver})
+        self.assertEqual([line[:len(start)] for line, start in zip(lines, starts)], list(starts), lines)
+        self.assertEqual(len(lines), len(starts), lines)
+        for word in (KEY, SECRET):
+            self.assertNotIn(word, ''.join(lines))
+        return lines
+
+    def run_it(self):
+        """check.py as a process: its exit status and its lines. It writes nothing."""
+        for name, blocks in (('workplace.json', self.shared),
+                             ('workplace.local.json', {'paca': self.conf, 'paca_receiver': self.receiver})):
+            self.write(name, json.dumps(blocks))
+        before = sorted(os.walk(self.dir))
+        res = subprocess.run([sys.executable, os.path.join(ROOT, 'paca-receiver', 'check.py')], capture_output=True, text=True,
+                             env=dict(os.environ, DEVLOOP_KIT=self.dir))
+        self.assertEqual((sorted(os.walk(self.dir)), self.server.writes, res.stderr), (before, [], ''))
+        return res.returncode, res.stdout.splitlines()
+
+    def test_a_project_in_order(self):
+        self.found()
+        status, lines = self.run_it()
+        self.assertEqual((status, len(lines), lines[0][:3]), (0, 1, 'OK '))
+
+    def test_everything_that_differs_is_listed_in_one_run(self):
+        lists = self.server.lists
+        lists['/task-statuses'] = [x for x in lists['/task-statuses'] if x['name'] not in ('Todo', 'Review')]
+        lists['/task-statuses'].append({'id': uid(19), 'name': 'Done'})
+        lists['/task-types'] = [x for x in lists['/task-types'] if x['name'] != 'Bug']
+        self.server.prefix, self.server.version = 'OPS', 'dev'
+        self.conf['members'].update(reviewer=DANA, filter=uid(99))
+        self.write('secret_file', SECRET, 0o640)
+        self.receiver['port'] = 0
+        starts = ('SETTINGS paca_receiver.port', 'FILE paca_receiver.secret_file', "VERSION this Paca is 'dev'", 'PREFIX ',
+                  'STATUSES paca.statuses.todo: the project has none', 'STATUSES paca.statuses.review: the project has none',
+                  'STATUSES paca.statuses.done: the project has 2', 'TYPES paca.types.bug: the project has none',
+                  'MEMBERS paca.members.reviewer ', 'MEMBERS paca.members.filter ')
+        lines = self.found(*starts)
+        for line, words in zip(lines[3:], ("'OPS'", 'has: Refinement, Backlog, In Progress, Done, Done', '', '', '', 'human',
+                                           'no member')):
+            self.assertIn(words, line)
+        self.assertEqual(self.run_it(), (1, lines + ['FOUND 10']))
+
+    def test_an_empty_setting_has_one_line(self):
+        self.conf.update(task_prefix='', statuses=dict(self.conf['statuses'], todo=''))
+        self.conf['members']['filter'] = self.receiver['key_file'] = ''
+        self.found('SETTINGS paca is unfinished, empty: task_prefix, statuses.todo, members.filter',
+                   'SETTINGS paca_receiver is unfinished, empty: key_file')
+
+    def test_the_files_of_the_receiver(self):
+        secret = 'FILE paca_receiver.secret_file: '
+        for text, mode, words in ((SECRET, 0o640, 'mode 0600'), (SECRET, 0o604, 'mode 0600'), (' \n', 0o600, 'is empty')):
+            self.write('secret_file', text, mode)
+            self.assertIn(words, self.found(secret)[0])
+        os.remove(os.path.join(self.dir, 'secret_file'))
+        self.write('key_file', '\n')
+        self.assertIn('is empty', self.found('FILE paca_receiver.key_file: ', secret + 'paca 0: cannot read')[0])
+        os.remove(os.path.join(self.dir, 'cert_file'))
+        self.assertIn('No such file', self.found('FILE paca_receiver.cert_file: ', 'FILE paca_receiver.key_file: ', secret)[0])
+        self.write('secret_file', SECRET)
+        self.receiver.update({name: os.path.join(self.made, *path, name)
+                              for name, path in (('cert_file', ()), ('key_file', ('other',)))})
+        self.found('FILE paca_receiver.cert_file and key_file: ')
+
+    def test_without_paca_the_rest_is_listed(self):
+        self.write('secret_file', '')
+        self.server.version = 'v0.25.0'
+        secret, version = 'FILE paca_receiver.secret_file: ', 'VERSION '
+        self.server.key = 'another'
+        self.found(secret, 'PACA refuses the key, ', version)
+        self.server.instead = (502, b'<html>\n<p>away</p>\n</html>')
+        self.found(secret, 'PACA cannot be read, so nothing more is compared: paca 502')
+        self.assertEqual(self.run_it()[1][1:], ['PACA cannot be read, so nothing more is compared: paca 502: '
+                                                '<html> <p>away</p> </html>', 'FOUND 2'])
+        self.conf['url'] = 'http://127.0.0.1:1'
+        self.assertIn('refused', self.found(secret, 'PACA cannot be read, ')[1])
+
+    def test_one_part_that_cannot_be_read(self):
+        del self.server.lists['/task-statuses']
+        self.conf['members']['filter'] = DANA
+        self.found('PACA the statuses cannot be read: paca 404', 'MEMBERS paca.members.filter ')
+        self.server.instead = (403, {'success': False})
+        self.found(*[f'PACA the {part} cannot' for part in ('version', 'prefix', 'statuses', 'types', 'members')])
+
+    def test_a_key_in_the_wrong_place_is_not_printed(self):
+        good, receiver = self.conf, self.receiver
+        for name, value, lines in (('url', f'http://me:{SECRET}@127.0.0.1', ('SETTINGS paca.url', 'PACA cannot be read')),
+                                   ('key_file', KEY, ('SETTINGS paca.key_file', 'PACA cannot be read')),
+                                   ('task_prefix', KEY, ('SETTINGS paca.task_prefix', 'PREFIX ')),
+                                   ('types', dict(good['types'], bug=KEY), ('TYPES paca.types.bug',)),
+                                   ('types', [KEY], ('SETTINGS paca.types',)),
+                                   ('members', dict(good['members'], filter=[KEY]), ('SETTINGS paca.members.filter',))):
+            self.conf = dict(good, **{name: value})
+            self.found(*lines)
+        self.conf = good
+        for value in (SECRET, '/' + SECRET):
+            self.receiver = dict(receiver, secret_file=value)
+            self.found(*['SETTINGS paca_receiver.secret_file'] * (value == SECRET), 'FILE paca_receiver.secret_file: ')
+        self.conf, self.receiver = dict(good, key_file='/' + KEY), dict(receiver, cert_file=f'/{SECRET}\\')
+        lines = self.found('FILE paca_receiver.cert_file: No such file', 'PACA cannot be read')
+        self.assertEqual(self.run_it(), (1, lines + ['FOUND 2']))
+        self.conf, self.receiver = KEY, [SECRET]
+        lines = self.found('SETTINGS paca must be', 'SETTINGS paca_receiver must be', 'PACA cannot be read')
+        self.assertIn('not set: paca.url', lines[2])

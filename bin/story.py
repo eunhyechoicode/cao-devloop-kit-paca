@@ -434,22 +434,20 @@ def ask(cfg, data, paca, board, due):
     asked['at'] = now()
 
 
-def find_answer(cfg, data, asked):
-    """What answers the question on the board, or None: a comment by a human member after the question's own
-    (Paca lists the newest first), or that the asked person, once added, is off the Story. One without the
-    conductor is taken over, whatever else was said."""
-    with reading(data['story']):
-        paca = Paca(cfg)
-        people = [m['id'] for m in paca.members() if m['kind'] == 'human']
-        on_story, comments = the_story(cfg, data, paca)['assignees'], paca.comments(data['story'])
+def find_answer(cfg, data, paca):
+    """The id of the question's comment, and what answers it on the board, or None: a comment by a human member
+    after that one (Paca lists the newest first), or that the asked person, once added, is off the Story. One
+    without the conductor is taken over, whatever else was said. For `resume` and the receiver."""
+    asked, people = asking(data), [m['id'] for m in paca.members() if m['kind'] == 'human']
+    on_story, comments = the_story(cfg, data, paca)['assignees'], paca.comments(data['story'])
     ids, own = [c['id'] for c in comments], question_in(asked, comments)
     if own not in ids:
-        return None
+        return own, None
     for comment in comments[:ids.index(own)]:
         if comment['author'] in people:
-            return f"comment {comment['id']}"
+            return own, f"comment {comment['id']}"
     added = asked['person'] in data['board']['seen']['assignees']
-    return 'left the Story' if added and asked['person'] not in on_story else None
+    return own, 'left the Story' if added and asked['person'] not in on_story else None
 
 
 def write_board(cfg, data):
@@ -877,7 +875,8 @@ def apply(cfg, args, data, pull):
             sys.exit(f"HUMAN_OPEN {','.join(left)}")
         asked, answer = asking(data), {}
         if asked:
-            answer = {'answer': 'in chat' if args.answered_in_chat else find_answer(cfg, data, asked)}
+            with reading(args.story):
+                answer = {'answer': 'in chat' if args.answered_in_chat else find_answer(cfg, data, Paca(cfg))[1]}
             if not answer['answer']:
                 trouble = write_board(cfg, data)       # the question itself may not be there yet
                 print(f'REFUSED {args.story} waits for an answer: no human member commented on it after the '

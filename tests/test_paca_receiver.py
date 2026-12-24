@@ -55,6 +55,12 @@ def signed(raw, secret=SECRET):
             'X-Paca-Signature': 'sha256=' + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()}
 
 
+def certificate(folder):
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
+                    '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', os.path.join(folder, 'key_file'),
+                    '-out', os.path.join(folder, 'cert_file')], check=True, capture_output=True)
+
+
 def settings(folder, **changes):
     return {'state_dir': os.path.join(folder, 'state'), 'paca': {'project_id': PROJECT}, 'paca_receiver': dict({
         'address': '127.0.0.1', 'port': 0, 'path': '/paca', 'max_body_bytes': 5000, 'max_age_seconds': 300,
@@ -218,9 +224,7 @@ class ServerTest(unittest.TestCase):
     def setUpClass(cls):
         cls.made = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, cls.made)
-        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
-                        '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', os.path.join(cls.made, 'key_file'),
-                        '-out', os.path.join(cls.made, 'cert_file')], check=True, capture_output=True)
+        certificate(cls.made)
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -229,7 +233,8 @@ class ServerTest(unittest.TestCase):
             shutil.copy(os.path.join(self.made, name), self.dir)
         self.write_secret(SECRET + '\n')
         self.cfg = settings(self.dir)
-        for name, value in (('look', mock.Mock()), ('TICK', 0.01)):   # no board is read here
+        self.first_read = threading.Event()   # the worker's line about a read comes before the read itself
+        for name, value in (('look', lambda cfg, store: self.first_read.set()), ('TICK', 0.01)):   # no board is read here
             patch = mock.patch.object(receiver, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -315,7 +320,7 @@ class ServerTest(unittest.TestCase):
         def look(cfg, store):
             go.wait(20)
             done.append(1)
-        self.log('the board is read: the start')
+        self.assertTrue(self.first_read.wait(20), 'the board was not read at the start')
         with mock.patch.object(receiver, 'look', look):
             self.assertEqual(self.send(body('task.created'))[0], 200)
             self.log('the board is read: a hint')
@@ -344,7 +349,7 @@ class ServerTest(unittest.TestCase):
             self.start()
             go, busy = threading.Event(), threading.Event()
             self.addCleanup(go.set)
-            self.log('the board is read: the start')
+            self.assertTrue(self.first_read.wait(20), 'the board was not read at the start')
             with mock.patch.object(receiver, 'look', lambda cfg, store: (busy.set(), go.wait(20))):
                 self.assertEqual(self.send(body('task.created'))[0], 200)
                 busy.wait(5)

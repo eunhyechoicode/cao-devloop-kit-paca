@@ -1,12 +1,15 @@
-"""Hands the next Story to the conductor that runs, once: one message in its CAO inbox. Library only.
+"""Tells the conductor that runs what the board has for it, each thing once: one message in its CAO inbox. That is
+an answer or a stop for a Story that it works on (notices.py), or the next Story (choose.py). Library only.
 
-look() is one pass, and receiver.py says when. A claim that has no record yet holds the one free place, so it is
-settled first; only then the board is read, and the Story that choose() names is handed over.
+look() is one pass, and receiver.py says when. What was sent without an answer of CAO is settled first. Then the
+board is read for the open Stories, and at last the Story that choose() names is handed over; a claim that has no
+record yet holds the one free place. While the kit is paused only a stop is told.
 
 Once: the claim is written as `sending` before the message goes out, and as `delivered` when CAO says that it has it.
 When the answer was lost, or the receiver stopped in between, the next pass looks for the claim's id in the inbox.
 The message is there: it was delivered. It is not: the claim is dropped, and the board decides again. A Story that
-was delivered is never sent again; when the conductor does not open it in time, the user is told.
+was delivered is never sent again; when the conductor does not open it in time, the user is told. A notice goes the
+same way. It is kept until the board or the record no longer shows what it is about: after that it would be new.
 
 The user is told of a cause once, and again only when it was gone meanwhile (state/paca-receiver/alerts.json).
 An alert that no channel took is sent again at the next pass.
@@ -32,9 +35,10 @@ from alerts import notify_user, read_team, utcnow  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp  # noqa: E402
 from paca_api import Paca  # noqa: E402
-from story_store import Claims  # noqa: E402
+from story_store import Claims, open_stories  # noqa: E402
 from workplace import load  # noqa: E402
 from choose import choose  # noqa: E402
+from notices import notice  # noqa: E402
 
 SENDER = 'devloop-receiver'
 FAILURES = 3      # passes that failed in a row, before the user is told
@@ -78,15 +82,16 @@ def look(cfg, store, notify=notify_user):
         store.log(f'the pass failed ({failures} in a row): {exc}')
         if failures >= FAILURES:
             alerts.tell('failing', 'no Story can be handed over',
-                        f'{failures} reads in a row failed: {str(exc)[:200]}. No new Story starts; a running one is '
-                        'not affected.')
+                        f'{failures} reads in a row failed: {str(exc)[:200]}. No new Story starts, and '
+                        'the conductor may not hear of an answer or a stop on the board.')
     store.write('failures.json', failures)
 
 
 def one_pass(cfg, store, paca, gh, cao, alerts):
     claims = Claims(cfg)
-    for claim in claims.given():
+    for claim in claims.given() + [row for row in claims.notices() if row['state'] == 'sending']:
         settle(cfg, store, claims, claim, cao, alerts)
+    tell(cfg, store, claims, paca, cao, alerts)
     if paused(cfg, store):
         return alerts.keep('')
     choice = choose(cfg, paca, gh)
@@ -109,15 +114,42 @@ def one_pass(cfg, store, paca, gh, cao, alerts):
         if paused(cfg, store):        # and so may the pause have begun
             return
         claim = claims.put(key, story_id, 'sending')
-    ok, answer = cao.deliver(terminal, SENDER, message(claim))
+    send(store, claims, claim, terminal, cao, f'DEVLOOP DISPATCH story={key}',
+         'Read the Story on the board and run story.py open for it')
+
+
+def tell(cfg, store, claims, paca, cao, alerts):
+    """Sends the notice that each open Story has now, if it has one that was not sent."""
+    stories = open_stories(cfg)
+    found = {key: notice(cfg, data, paca) for key, data in stories.items()}
+    with claims.locked():
+        for row in claims.notices():
+            if not found.get(row['story']) or found[row['story']].about != row['about']:
+                claims.drop(row['story'], row['about'])
+    sent = [row['story'] for row in claims.notices()]
+    for key, new in found.items():
+        if not new or key in sent:
+            continue
+        terminal = conductor(cfg, store, cao, alerts, key)
+        if not terminal or new.waits and paused(cfg, store):
+            continue
+        with claims.locked():
+            claim = claims.put(key, stories[key].get('story_id'), 'sending', new.about)
+        send(store, claims, claim, terminal, cao, new.first, new.rest)
+
+
+def send(store, claims, claim, terminal, cao, first, rest):
+    """Sends the message of a claim that was just written. Its last line says who writes."""
+    ok, answer = cao.deliver(terminal, SENDER, f"{first}\nclaim={claim['claim']}\n{rest}; this message is from the "
+                             'receiver (paca-receiver), not from an agent, so do not reply to it.')
     with claims.locked():
         if ok:
             claims.delivered(claim)
         elif isinstance(answer, dict) and answer.get('delivery') == 'failed':
-            claims.drop(key)
+            claims.drop(claim['story'], claim.get('about'))
     if not ok:
-        raise Failed(f'CAO did not deliver the message for {key}')
-    store.log(f"{key} was handed over, claim={claim['claim']}")
+        raise Failed(f"CAO did not deliver the message for {claim['story']}")
+    store.log(f"sent: {first} claim={claim['claim']}")
 
 
 def paused(cfg, store):
@@ -127,8 +159,8 @@ def paused(cfg, store):
 
 
 def settle(cfg, store, claims, claim, cao, alerts):
-    """Settles a claim without a record: it is given up when its message never arrived. Else it holds the place, and
-    choose() gives no Story."""
+    """Settles a notice, or a claim without a record: it is given up when its message never arrived. Else the notice
+    is told, and the claim holds the place, so that choose() gives no Story."""
     key = claim['story']
     if claim['state'] == 'sending':
         terminal = conductor(cfg, store, cao, alerts, key)
@@ -137,7 +169,7 @@ def settle(cfg, store, claims, claim, cao, alerts):
         arrived = any(f"claim={claim['claim']}" in m['message'].splitlines()
                       for m in cao.inbox(terminal, limit=50, sender_id=SENDER))
         with claims.locked():
-            claims.delivered(claim) if arrived else claims.drop(key)
+            claims.delivered(claim) if arrived else claims.drop(key, claim.get('about'))
         store.log(f"{key}: the message of claim={claim['claim']} {'is there' if arrived else 'never arrived'}")
         return
     waits = utcnow() - datetime.strptime(claim['updated_at'], '%Y-%m-%dT%H:%M:%S%z')
@@ -166,10 +198,3 @@ def conductor(cfg, store, cao, alerts, key):
     alerts.tell('team', 'a Story waits, but the conductor is not running',
                 f'{key} cannot be handed over. Start the team, or check its session.')
     return None
-
-
-def message(claim):
-    return (f"DEVLOOP DISPATCH story={claim['story']}\n"
-            f"claim={claim['claim']}\n"
-            'Read the Story on the board and run story.py open for it; this message is from the receiver '
-            '(paca-receiver), not from an agent, so do not reply to it.')

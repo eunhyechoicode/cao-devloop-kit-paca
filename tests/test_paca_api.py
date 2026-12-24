@@ -120,6 +120,8 @@ class StandIn(BaseHTTPRequestHandler):
         paca.seen.append((path, query))
         if paca.instead:
             return self.answer(*paca.instead)
+        if self.path == '/api/v1/version':   # the one route that needs no key
+            return self.answer(200, {'success': True, 'data': {'current': paca.version}})
         if self.headers.get('X-API-Key') != paca.key:
             return self.answer(401, {'success': False, 'error_code': 'UNAUTHENTICATED', 'error': 'no such key'})
         if int(query.get('page_size', 1)) > 100:
@@ -183,7 +185,7 @@ class PacaCase(unittest.TestCase):
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), StandIn)
         self.server.key, self.server.prefix, self.server.seen, self.server.instead = KEY, 'DEV', [], None
         self.server.writes, self.server.meanwhile, self.server.lose = [], lambda: None, None
-        self.server.ids = itertools.count(700)
+        self.server.ids, self.server.version = itertools.count(700), 'v0.24.0'
         self.server.lists = {
             '/task-statuses': [{'id': i, 'name': n, 'category': 'todo'} for n, i in STATUS.items()],
             '/task-types': [{'id': i, 'name': n} for n, i in TYPE.items()],
@@ -339,7 +341,7 @@ class PacaTest(PacaCase):
         self.assertEqual({s['name']: s['id'] for s in self.paca.statuses()}, STATUS)
         self.assertEqual({t['name']: t['id'] for t in self.paca.types()}, TYPE)
         self.assertEqual(self.paca.fields()[1], {'key': 'risk', 'name': 'Risk level', 'type': 'select'})
-        self.assertEqual(self.paca.task_prefix(), 'DEV')
+        self.assertEqual((self.paca.task_prefix(), self.paca.version()), ('DEV', 'v0.24.0'))
 
     # The key --------------------------------------------------------------------------
     def test_a_key_file_open_to_others_is_refused(self):
