@@ -114,8 +114,10 @@ def next_step(cfg, data):
 def _next(cfg, data):
     blocked = data.get('blocked')
     if blocked:
+        failed = (blocked.get('question') or {}).get('failed')
         return 'BLOCKED', (f"reason={blocked['reason']} resume={blocked['resume']} "
-                           f"step={blocked.get('step') or '-'} note={blocked.get('note') or '-'}")
+                           f"step={blocked.get('step') or '-'} note={blocked.get('note') or '-'}"
+                           + (f" not_asked={failed}" if failed else ''))
     if data.get('state') in CLOSED:
         return 'CLOSED', data['state']
     board = jira_on(cfg)

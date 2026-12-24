@@ -26,7 +26,8 @@ What the client assumes, each with a test in tests/test_paca_api.py:
  6. A `blocks` link goes from the task that blocks (source) to the blocked one (target). A task's
     links hold both directions; linked_task is the other task. One that the key may not read comes
     without number and status.
- 7. Comments are the activities of type "comment"; actor_id is missing when the account is gone.
+ 7. Comments are the activities of type "comment", the newest first; actor_id is missing when the
+    account is gone.
  8. The project carries its prefix as task_id_prefix. A task may have no status and no type.
  9. Two statuses or types of a project may have the same name.
 10. PATCH tasks/<id> changes only the fields it is sent, but for one: assignee_ids also switches the
@@ -34,7 +35,8 @@ What the client assumes, each with a test in tests/test_paca_api.py:
 11. A task has a `version`, which every change of the task raises, also one of its assignees. A PATCH
     with If-Match: "<version>" is done only at that version; else the answer is 412 and nothing is
     changed.
-12. POST tasks/<id>/activities/comments takes {"content": {"text": ...}}.
+12. POST tasks/<id>/activities/comments takes {"content": {"text": ...}}, keeps that as it is and
+    answers with the new comment, its id included.
 13. A write that is answered with 400 to 499 was not done. After any other answer that is not Paca's
     success it may have been.
 """
@@ -299,7 +301,7 @@ class Paca:
                        raw.get('version'))
 
     def add_comment(self, ref, text):
-        """Adds a comment of plain text, whatever the task's state. An @name in it stays text: it
-        notifies nobody."""
+        """Adds a comment of plain text, whatever the task's state, and returns its id. An @name in it
+        stays text: it notifies nobody."""
         task_id = self._task_id(ref, self.task_prefix())
-        self._call('POST', f'/tasks/{task_id}/activities/comments', {'content': {'text': text}})
+        return self._call('POST', f'/tasks/{task_id}/activities/comments', {'content': {'text': text}})['id']
