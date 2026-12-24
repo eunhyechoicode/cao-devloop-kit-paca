@@ -2,6 +2,7 @@ import contextlib
 import io
 import os
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -399,13 +400,27 @@ class BoardHoldTest(StoryCase):
         story_cli.record_armed(self.cfg, S, sha(20))
         before = self.record()
         with story_cli.locked(self.cfg):
-            for flags, calls in (((), []), (('--arm',), []), (('--rearm',), []), (('--disarm',), ['--disable-auto'])):
-                with self.subTest(flags):
-                    out, code, called = self.gate(*flags, on=True)
+            for flags, on, calls in (((), True, []), (('--arm',), True, []), (('--rearm',), True, []),
+                                     (('--disarm',), True, ['--disable-auto']), (('--disarm',), False, [])):
+                with self.subTest(flags, on=on), mock.patch('time.sleep') as slept:
+                    out, code, called = self.gate(*flags, on=on)
+                    self.assertEqual(slept.call_count, 2)         # 0.2 seconds
                     says = ['DISARMED pr=7, but not in the record'] * len(calls) + ['HOLD record_in_use']
                     self.assertEqual((out.splitlines(), code, called), (says, 5, calls))
                     self.assertEqual(self.record(), before)
-        self.assertNotIn('record_in_use', self.gate(on=True)[0])
+
+    def test_who_ends_in_time_is_waited_for(self):
+        held = story_cli.locked(self.cfg)
+        held.__enter__()
+        with mock.patch('time.sleep', side_effect=lambda _: held.__exit__(None, None, None)):
+            self.assertNotIn('record_in_use', self.gate()[0])
+        with story_cli.locked(self.cfg):                          # story.py has no limit
+            other = threading.Thread(target=self.st, args=('ack', '--note', 'n'))
+            other.start()
+            other.join(0.5)
+            self.assertTrue(other.is_alive())
+        other.join()
+        self.assertEqual(self.record()['history'][-1]['event'], 'ack')
 
     def test_gh_that_gives_no_answer_does_not_keep_the_record(self):
         with mock.patch('subprocess.run', side_effect=merge_gate.subprocess.TimeoutExpired('gh', 60)) as gh, \
