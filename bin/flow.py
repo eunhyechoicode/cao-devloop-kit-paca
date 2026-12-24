@@ -180,7 +180,8 @@ def _next(cfg, data):
         return 'FINAL_REVIEW', f'pr={n} head={head}'
     if armed_on_head(data):
         return 'ARMED', f'pr={n} head={head} run story.py merged; NOT_MERGED means wait for pr-watch'
-    return 'GATE', f'pr={n} head={head}'
+    off = data.get('turned_off') or {}
+    return 'GATE', f'pr={n} head={head}' + (f" turned_off={off['why']}" if off.get('head') == head else '')
 
 
 # ---------------------------------------------------------------- the Story's subtasks

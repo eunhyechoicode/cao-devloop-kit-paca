@@ -8,6 +8,8 @@
                                        off, as with --arm, when a condition no longer holds
   merge_gate.py --story KEY --disarm   turn auto-merge off and decide nothing (the Story stops, or new
                                        commits go to an armed pull request)
+  merge_gate.py --story KEY --guard    for pr-watch: turn auto-merge off as with --arm, record why, and do nothing
+                                       else. Exits 0 once it has looked, whatever it decided
 
 No story.py command works on the record while the gate does. When one has it for longer than LOCK_SECONDS, the
 gate says HOLD record_in_use and exits 5: nothing was done, also not by --disarm, and auto-merge is as it was.
@@ -419,23 +421,25 @@ def arm(cfg, story_key, pr_number, head):
     print(f"ARMED pr={pr_number} head={head[:12]} state={info.get('state')} auto_merge={armed}")
 
 
-def disarm(cfg, story_key, pr_number):
+def disarm(cfg, story_key, pr_number, why=None):
     from story import record_armed
     gh_pr(cfg, f'disarm pr={pr_number}', 'merge', str(pr_number), '--disable-auto')
-    record_armed(cfg, story_key, None)
+    record_armed(cfg, story_key, None, why)
     print(f'DISARMED pr={pr_number}')
 
 
-def turn_off(cfg, story_key, pr):
+def turn_off(cfg, story_key, pr, why=None):
     """Switch auto-merge off if it is on, in every mode. When GitHub already shows it off although
     the gate had switched it on, the record learns that. True when something was switched off."""
-    from story import record_armed, record_switched_off
+    from story import read_story, record_armed, record_switched_off
     if not pr or pr.get('merged'):
+        if why and pr and read_story(cfg, story_key)['state'] == 'abandoned':   # no `story.py merged` comes for it
+            record_armed(cfg, story_key, None, why)
         return False
     if pr.get('state') != 'open':
         record_armed(cfg, story_key, None)
     elif pr.get('auto_merge'):
-        disarm(cfg, story_key, pr['number'])
+        disarm(cfg, story_key, pr['number'], why)
         return True
     else:
         record_switched_off(cfg, story_key, pr['head']['sha'])
@@ -460,6 +464,7 @@ def main():
     how.add_argument('--arm', action='store_true')
     how.add_argument('--rearm', action='store_true')
     how.add_argument('--disarm', action='store_true')
+    how.add_argument('--guard', action='store_true')
     args = ap.parse_args()
     cfg = load()
     from story import RecordInUse, locked
@@ -481,6 +486,10 @@ def act(cfg, args):
         sys.exit(0)
     decision, detail, pr, branch = fetch_and_decide(cfg, args.story)
     print(f'{decision} {detail}')
+    if args.guard:
+        if decision in STOPS:
+            turn_off(cfg, args.story, pr, f'{decision} {detail}')
+        sys.exit(0)
     acting = args.arm or args.rearm
     if (args.arm and decision == 'ARM') or (acting and decision == 'WAIT_HUMAN_APPROVAL'):
         set_policy_check(cfg, branch, pr['head']['sha'], decision, detail)

@@ -127,6 +127,7 @@ class RecordInUse(Exception):
 @contextmanager
 def locked(cfg, limit=None):
     """Only one command at a time works with the records. Waits for the lock; with a limit, so many seconds."""
+    end = None if limit is None else time.monotonic() + limit
     lock_path = os.path.join(stories_dir(cfg), '.lock')
     with open(lock_path, 'w') as fh:
         while True:
@@ -134,10 +135,9 @@ def locked(cfg, limit=None):
                 fcntl.flock(fh, fcntl.LOCK_EX | (0 if limit is None else fcntl.LOCK_NB))
                 break
             except BlockingIOError:     # only with a limit
-                if limit < 0.05:    # 0, but for rounding
-                    raise RecordInUse from None
                 time.sleep(0.1)
-                limit -= 0.1
+                if time.monotonic() >= end:     # by the clock: on a loaded machine a sleep lasts longer
+                    raise RecordInUse from None
         try:
             yield
         finally:
@@ -228,17 +228,21 @@ def stop_at_limit(data, what):
             f"story.py block --story {data['story']} --reason RETRY_LIMIT --note \"<your final check>\"")
 
 
-def record_armed(cfg, key, head):
-    """Called by merge_gate.py once GitHub's auto-merge is on for this head (None: it is off). Like the next
-    two it takes no lock: the gate has it for its whole run."""
+def record_armed(cfg, key, head, why=None):
+    """Called by merge_gate.py once GitHub's auto-merge is on for this head (None: it is off). `why` is the
+    decision for which --guard turned it off: `next` shows it, and pr-watch tells it. Like the next two it takes
+    no lock: the gate has it for its whole run."""
     data = read_story(cfg, key)
     if (data.get('armed') or {}).get('head') == head:
         return   # known already (or off, and known to be off)
     if head:
         data['armed'] = {'head': head, 'at': now(), 'tasks': work_snapshot(data)}
         data['pr_head'] = head
+        data.pop('turned_off', None)
     else:
-        data.pop('armed', None)
+        armed = data.pop('armed', None)
+        if why:
+            data['turned_off'] = {'head': armed['head'], 'at': now(), 'why': why}
     log(data, 'armed' if head else 'disarmed', head=head)
     write_story(cfg, data)
 
