@@ -445,6 +445,7 @@ class StatusTest(JiraCase):
                 self.assertTrue(self.next().startswith('NEXT APPAI-461 status=implementing'))
                 stop()
                 self.jira.links.remove('APPAI-461')
+                self.assertIn('UNLINKED APPAI-461', self.st('sync', code=10))
                 self.st('drop-task', '--task', 'APPAI-461', '--note', 'not wanted')
                 go_on()
                 self.st('sync')
