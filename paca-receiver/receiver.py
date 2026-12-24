@@ -4,9 +4,9 @@
   receiver.py     listen until it is stopped (start.sh and systemd run this)
 
 It refuses everything that is not such a webhook, answers at once, and puts each accepted event as a hint in a
-queue. One worker empties it, and it alone reads the board and hands the next Story to the conductor (handover.py):
-after a hint, at the start, when a Story on this machine ended (it looks at the records every TICK seconds), and
-every read_interval_seconds, because a hint can get lost. All hints that wait lead to one read. One that comes during
+queue. One worker empties it, and it alone reads the board and tells the conductor of the next Story, of an answer
+and of a stop (handover.py): after a hint, at the start, when a Story on this machine ended (it looks at the records
+every TICK seconds), and every read_interval_seconds, because a hint can get lost. All hints that wait lead to one read. One that comes during
 a read leads to one more: it may be about something that this read did not see.
 
 The settings are `paca_receiver` and `paca` in workplace.json. Without all of them, or without a secret in the
