@@ -256,29 +256,22 @@ class AdmissionTest(StoryCase):
     def test_a_key_that_was_taken_with_another_board_id_is_refused(self):
         Claims(self.cfg).put(S, uid(77), 'delivered')
         self.assertIn(f'REFUSED MISMATCH {S} was taken with the board id {uid(77)}, not {uid(556)}', self.open(code=1))
-        Claims(self.cfg).put(S, '', 'delivered')                  # an old claim may have none
-        self.open()
 
-    def test_a_list_from_before_is_read_and_left_as_it_is(self):
+    def test_the_list_of_the_old_dispatcher_is_not_touched(self):
         old = os.path.join(self.cfg['state_dir'], 'dispatch', 'claims.json')
         os.makedirs(os.path.dirname(old))
-        rows = [{'site': 'x', 'story': key, 'claim': 'ab12', 'claimed_at': '2026-12-01T00:00:00Z', 'attempts': 1,
-                 'story_id': i, 'delegation_id': '9', 'state': state, 'updated_at': '2026-12-01T00:00:00Z'}
-                for key, i, state in (('APPAI-1', '', 'accepted'), ('APPAI-2', '10002', 'accepted'), (S, uid(556), 'delivered'))]
+        text = json.dumps([{'site': 'x', 'story': 'OLD-1', 'story_id': '10001', 'delegation_id': '9', 'state': 'delivered'}])
         with open(old, 'w') as fh:
-            json.dump(rows, fh)
-        self.server.tasks.append(task(500, 'Story', 'Todo', [CONDUCTOR]))
-        self.assertIn(f'ACTIVE {S}', self.open_other(code=1))
-        self.open()
-        now = Claims(self.cfg).all()
-        self.assertEqual((now[:2], now[2]['state'], len(now)), (rows[:2], 'accepted', 3))
+            fh.write(text)
+        self.open()                                               # nobody could finish or drop that hand-over
+        self.assertEqual([claim['story'] for claim in Claims(self.cfg).all()], [S])
         with open(old) as fh:
-            self.assertEqual(json.load(fh), rows)
-        with open(os.path.join(self.cfg['state_dir'], 'claims.json'), 'w') as fh:
+            self.assertEqual(fh.read(), text)
+
+    def test_a_damaged_list_starts_nothing(self):
+        with open(Claims(self.cfg).path, 'w') as fh:
             fh.write('[{')
-        os.remove(story_cli.story_path(self.cfg, S))
-        self.move(S, 'Todo')
-        self.assertIn('REFUSED state_corrupt:', self.open(code=1))    # and does not start from the old one again
+        self.assertIn('REFUSED state_corrupt:', self.open(code=1))
 
     def test_a_damaged_record_counts_as_an_open_story(self):
         with open(story_cli.story_path(self.cfg, 'APPAI-1'), 'w') as fh:

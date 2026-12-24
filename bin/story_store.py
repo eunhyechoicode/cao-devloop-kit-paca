@@ -63,15 +63,13 @@ class Claims:
             yield
 
     def all(self):
-        """Every claim. Until this list is first written, those of the list before it, which stays as it is."""
-        for path in (self.path, os.path.join(self.dir, 'dispatch', 'claims.json')):
-            if os.path.exists(path):
-                with open(path) as fh:
-                    try:
-                        return json.load(fh)
-                    except ValueError as exc:
-                        raise Refused(f'state_corrupt:{path}:{exc}') from None
-        return []
+        if not os.path.exists(self.path):
+            return []
+        with open(self.path) as fh:
+            try:
+                return json.load(fh)
+            except ValueError as exc:
+                raise Refused(f'state_corrupt:{self.path}:{exc}') from None
 
     def _write(self, rows):
         tmp = self.path + '.tmp'
@@ -85,7 +83,7 @@ class Claims:
         """Raise Refused unless this Story may be opened now."""
         rows = self.all()
         mine = next((row for row in rows if row['story'] == key), None)
-        if mine and mine['story_id'] and mine['story_id'] != story_id:
+        if mine and mine['story_id'] != story_id:
             raise Refused(f"MISMATCH {key} was taken with the board id {mine['story_id']}, not {story_id}")
         if has_record(self.cfg, key):
             raise Refused(f'EXISTS {key}')
