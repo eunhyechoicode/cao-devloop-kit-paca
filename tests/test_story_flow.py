@@ -5,8 +5,11 @@ import io
 import itertools
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -16,7 +19,7 @@ import merge_gate  # noqa: E402
 import story as story_cli  # noqa: E402
 from paca_api import Paca, PacaError  # noqa: E402
 from workplace import load  # noqa: E402
-from dispatch_store import Claims  # noqa: E402
+from story_store import Claims  # noqa: E402
 from test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, activity,  # noqa: E402
                            member, task, uid)
 
@@ -166,7 +169,7 @@ class AdmissionTest(StoryCase):
             for self.cfg['jira']['enabled'] in (True, False):   # the rule does not depend on the switch
                 with self.subTest(story):
                     self.server.tasks = [task(456, *story)]
-                    Claims(self.cfg).put(S, uid(556), None, 'delivered')   # handed over: the place is free again
+                    Claims(self.cfg).put(S, uid(556), 'delivered')   # handed over: the place is free again
                     self.refused(why + words)
         self.assertEqual(self.server.writes, [])
 
@@ -229,6 +232,72 @@ class AdmissionTest(StoryCase):
         self.assertEqual(self.status(), 'Refinement')
         self.assertIn('EXISTS', self.open(code=1))
         self.run_cli(*args)
+        self.assertEqual([claim['story'] for claim in Claims(self.cfg).all()], [S, 'APPAI-500'])
+
+    def open_other(self, code=0):
+        return self.run_cli('open', '--story', 'APPAI-500', '--summary', 'x', '--branch', 'b', '--base-sha', sha(1),
+                            code=code)
+
+    def test_a_story_that_was_handed_over_holds_the_place_until_it_is_opened_or_not_admitted(self):
+        self.server.tasks.append(task(500, 'Story', 'Todo', [CONDUCTOR]))
+        for state in ('sending', 'delivered'):
+            Claims(self.cfg).put(S, uid(556), state)
+            self.assertIn(f'REFUSED ACTIVE {S}: one Story at a time', self.open_other(code=1))
+        self.move(S, 'Refinement')
+        self.open(code=1)
+        self.assertEqual(Claims(self.cfg).all(), [])
+        self.move(S, 'Todo')
+        Claims(self.cfg).put(S, uid(556), 'delivered')            # handed over again
+        self.open()
+        [claim] = Claims(self.cfg).all()
+        self.assertEqual((claim['story'], claim['story_id'], claim['state']), (S, uid(556), 'accepted'))
+        Claims(self.cfg).drop(S)                                  # it has a record: the claim stays
+        self.assertEqual(Claims(self.cfg).all(), [claim])
+
+    def test_a_key_that_was_taken_with_another_board_id_is_refused(self):
+        Claims(self.cfg).put(S, uid(77), 'delivered')
+        self.assertIn(f'REFUSED MISMATCH {S} was taken with the board id {uid(77)}, not {uid(556)}', self.open(code=1))
+
+    def test_the_list_of_the_old_dispatcher_is_not_touched(self):
+        old = os.path.join(self.cfg['state_dir'], 'dispatch', 'claims.json')
+        os.makedirs(os.path.dirname(old))
+        text = json.dumps([{'site': 'x', 'story': 'OLD-1', 'story_id': '10001', 'delegation_id': '9', 'state': 'delivered'}])
+        with open(old, 'w') as fh:
+            fh.write(text)
+        self.open()                                               # nobody could finish or drop that hand-over
+        self.assertEqual([claim['story'] for claim in Claims(self.cfg).all()], [S])
+        with open(old) as fh:
+            self.assertEqual(fh.read(), text)
+
+    def test_a_damaged_list_starts_nothing(self):
+        with open(Claims(self.cfg).path, 'w') as fh:
+            fh.write('[{')
+        self.assertIn('REFUSED state_corrupt:', self.open(code=1))
+
+    def test_a_damaged_record_counts_as_an_open_story(self):
+        with open(story_cli.story_path(self.cfg, 'APPAI-1'), 'w') as fh:
+            fh.write('{')
+        self.assertIn('REFUSED ACTIVE APPAI-1', self.open(code=1))
+
+    def test_open_waits_for_the_list(self):
+        with Claims(self.cfg).locked():
+            other = threading.Thread(target=self.open)
+            other.start()
+            other.join(0.5)
+            self.assertTrue(other.is_alive())
+            self.assertFalse(os.path.exists(story_cli.story_path(self.cfg, S)))
+        other.join()
+        self.assertEqual(self.record()['state'], 'tasks')
+
+    def test_the_kit_runs_without_the_folder_of_the_old_dispatcher(self):
+        with tempfile.TemporaryDirectory() as kit:
+            for name in ('bin', 'pr-watch', 'tests'):
+                shutil.copytree(os.path.join(ROOT, name), os.path.join(kit, name))
+            out = subprocess.run([sys.executable, '-c', "import sys; sys.path[:0] = ['bin', 'pr-watch', 'tests']\n"
+                                  'import story, watch, test_story_flow, test_health\n'
+                                  "print([p for p in sys.path if p.endswith('jira-dispatch')])"],
+                                 cwd=kit, capture_output=True, text=True)
+        self.assertEqual((out.stdout, out.stderr), ('[]\n', ''))
 
     def test_wrong_settings_stop_the_start(self):
         self.cfg['clones']['task_reviewer'] = '/srv/reviewer'
