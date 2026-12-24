@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from test_jira_flow import DANA, DEVELOPER, S, JiraCase, Paca, PacaError, sha, uid
+from test_story_flow import DANA, DEVELOPER, S, JiraCase, Paca, PacaError, sha, uid
 
 REPORT = '''# Build and test
 | step | command | result |
