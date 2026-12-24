@@ -3,13 +3,14 @@ import io
 import os
 import sys
 import unittest
-from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import merge_gate  # noqa: E402
-from merge_gate import decide, jira_holds, unreviewed_ranges  # noqa: E402
+import story as story_cli  # noqa: E402
+from merge_gate import board_holds, decide, unreviewed_ranges  # noqa: E402
+from test_story_flow import DANA, S, StoryCase, sha  # noqa: E402
 
 HEAD = 'a' * 40
 T1, T2 = 'b' * 40, HEAD   # K-2 was reviewed on T1, K-3 on the head
@@ -204,7 +205,7 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(run(branch=branch, check_runs=RUNS[:1])[0], 'WAIT')
 
     def test_links_and_stops_hold(self):
-        self.assertEqual(run(link_holds=['jira:NEW:K-9']), ('HOLD', 'jira:NEW:K-9'))
+        self.assertEqual(run(link_holds=['board:NEW:K-9']), ('HOLD', 'board:NEW:K-9'))
         self.assertEqual(run(story=dict(story(), blocked={'reason': 'DEPENDENCY'})),
                          ('HOLD', 'story_blocked:DEPENDENCY'))
 
@@ -296,19 +297,122 @@ class HumanApprovalTest(unittest.TestCase):
         self.assertEqual(self.gate(reviews=APPROVED + [said], story=dict(story(), acked_comments=['50']))[0], 'ARM')
 
 
-class JiraHoldTest(unittest.TestCase):
-    def cfg(self, **rest):
-        return {'jira': {'enabled': True, 'rest': rest, 'sync_max_age_seconds': 600}}
+class BoardHoldTest(StoryCase):
+    """The board as the stand-in shows it at that moment, against a record that story.py wrote."""
 
-    def test_without_a_read_token_the_last_sync_must_be_clean_and_recent(self):
-        now = datetime.now(timezone.utc)
-        clean = {'sync_due': False, 'links': {'ok': True, 'at': now.isoformat()}}
-        self.assertEqual(jira_holds(self.cfg(), clean), [])
-        self.assertEqual(jira_holds(self.cfg(), dict(clean, sync_due=True)), ['jira:SYNC_FIRST'])
-        self.assertEqual(jira_holds(self.cfg(), {}), ['jira:SYNC_FIRST'])
-        old = dict(clean, links={'ok': True, 'at': (now - timedelta(minutes=11)).isoformat()})
-        self.assertEqual(jira_holds(self.cfg(), old), ['jira:SYNC_TOO_OLD'])
-        self.assertEqual(jira_holds({'jira': {'enabled': False}}, {}), [])
+    def setUp(self):
+        super().setUp()
+        self.to_pull_request()
+        self.to_gate()
+        self.server.writes.clear()
+
+    def holds(self):
+        """The gate writes nothing, on the board and in the record, whatever it finds."""
+        before = self.record()
+        found = board_holds(self.cfg, before)
+        self.assertEqual((self.server.writes, self.record()), ([], before))
+        return found
+
+    def test_a_board_that_agrees_holds_nothing(self):
+        self.server.seen.clear()
+        self.assertEqual(self.holds(), [])
+        self.assertIn('/tasks/by-number/456', [path for path, _ in self.server.seen])
+        self.assertEqual([path for path, _ in self.server.seen if 'activities' in path], [])   # no comment is read
+        self.move(S, 'Todo')
+        with mock.patch.object(merge_gate, 'board_on', return_value=False):
+            self.assertEqual(self.holds(), [])
+
+    def test_a_subtask_that_is_not_in_the_record_holds(self):
+        self.add('APPAI-458', 'Bug')                              # after the last sync
+        self.assertEqual(self.holds(), ['board:NEW:APPAI-458'])
+        story_cli.record_armed(self.cfg, S, sha(20))
+        self.assertEqual(self.holds(), ['board:LATE:APPAI-458'])
+
+    def test_a_subtask_of_the_team_has_to_be_done_and_there(self):
+        self.move('APPAI-457', 'Review')
+        self.assertEqual(self.holds(), ['board:NOT_DONE_ON_BOARD:APPAI-457'])
+        self.take_out('APPAI-457')
+        self.assertEqual(self.holds(), ['board:NOT_A_SUBTASK:APPAI-457'])
+
+    def test_a_persons_subtask_holds_unless_it_is_for_after_the_merge(self):
+        for mark in ((), ('--after-merge',)):
+            with self.subTest(mark):
+                self.setUp()
+                self.st('add-task', '--task', 'APPAI-459', '--summary', 'Buy it', '--owner', 'human', *mark)
+                self.add('APPAI-459', who=[DANA])
+                self.st('sync')
+                waits = 'human_task_open:APPAI-459' in run(story=self.record(), link_holds=self.holds())[1]
+                self.assertEqual((waits, self.holds()), (not mark, []))
+                self.move('APPAI-459', 'Done')
+                self.assertEqual(self.holds(), [] if mark else ['board:CHANGED:APPAI-459'])
+                if not mark:
+                    self.st('sync')
+                    self.assertNotIn('APPAI-459', run(story=self.record(), link_holds=self.holds())[1])
+                    self.move('APPAI-459', 'Todo')                # and it is open again
+                    self.assertEqual(self.holds(), ['board:CHANGED:APPAI-459'])
+        self.move('APPAI-459', 'Todo')
+        self.give('APPAI-459')                                    # the team's now, and never built
+        self.assertEqual(self.holds(), ['board:CHANGED:APPAI-459'])
+
+    def test_a_story_that_is_not_as_the_record_has_it_holds(self):
+        for what, act in (('STATUS_BEHIND', lambda: self.move(S, 'In Progress')),
+                          ('STATUS_CONFLICT', lambda: self.move(S, 'Refinement')),
+                          ('TAKEN_OVER', lambda: self.give(S, DANA)),
+                          ('DELETED', lambda: self.server.tasks.remove(self.item(S)))):
+            with self.subTest(what):
+                self.setUp()
+                act()
+                self.assertEqual(self.holds(), [f'board:{what}:{S}'])
+
+    def gate(self, *flags, on=False):
+        """The whole command, with GitHub's answers left empty but for the pull request. Returns
+        (what it printed, the exit code, the calls of gh)."""
+        def gh_pr(*args):       # no command changes the record between the decision and what is recorded of it
+            with self.assertRaises(story_cli.RecordInUse), story_cli.locked(self.cfg, 0):
+                pass
+            return ''
+        pull, app = pr(head={'sha': sha(20)}, auto_merge={'merge_method': 'squash'} if on else None), mock.Mock()
+        app.return_value.get.side_effect = lambda path, **_: pull if path == 'pulls/7' else \
+            {} if path.startswith(('commits/', 'branches/')) else []
+        with mock.patch.object(merge_gate, 'load', return_value=self.cfg), \
+                mock.patch.object(merge_gate, 'problems', return_value=([], [])), \
+                mock.patch.object(merge_gate, 'unreviewed_ranges', return_value=[]), \
+                mock.patch.object(merge_gate, 'LOCK_SECONDS', 0.2), mock.patch('gh_app.GitHubApp', app), \
+                mock.patch('approvals.review_facts', return_value=('APPROVED', True)), \
+                mock.patch.object(merge_gate, 'gh_pr', side_effect=gh_pr) as gh, \
+                mock.patch.object(sys, 'argv', ['merge_gate.py', '--story', S, *flags]), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), \
+                self.assertRaises(SystemExit) as end:
+            merge_gate.main()
+        return out.getvalue(), end.exception.code, [call.args[-1] for call in gh.call_args_list]
+
+    def test_a_board_that_cannot_be_read_holds_and_turns_auto_merge_off(self):
+        self.assertNotIn('board:', self.gate()[0])
+        story_cli.record_armed(self.cfg, S, sha(20))
+        self.server.instead = (503, b'down')
+        out, code, calls = self.gate('--arm', on=True)
+        self.assertIn('board:NOT_READ:503', out)
+        self.assertEqual((code, calls), (5, ['--disable-auto']))
+        self.assertNotIn('armed', self.record())                  # written under the gate's own lock
+
+    def test_a_record_in_use_holds_after_a_short_wait(self):
+        story_cli.record_armed(self.cfg, S, sha(20))
+        before = self.record()
+        with story_cli.locked(self.cfg):
+            for flags, calls in (((), []), (('--arm',), []), (('--rearm',), []), (('--disarm',), ['--disable-auto'])):
+                with self.subTest(flags):
+                    out, code, called = self.gate(*flags, on=True)
+                    says = ['DISARMED pr=7, but not in the record'] * len(calls) + ['HOLD record_in_use']
+                    self.assertEqual((out.splitlines(), code, called), (says, 5, calls))
+                    self.assertEqual(self.record(), before)
+        self.assertNotIn('record_in_use', self.gate(on=True)[0])
+
+    def test_gh_that_gives_no_answer_does_not_keep_the_record(self):
+        with mock.patch('subprocess.run', side_effect=merge_gate.subprocess.TimeoutExpired('gh', 60)) as gh, \
+                self.assertRaises(SystemExit) as end:
+            merge_gate.gh_pr({'repo': 'o/r'}, 'arm pr=7', 'merge')
+        self.assertEqual(end.exception.code, 'FAILED arm pr=7: gh gave no answer')
+        self.assertEqual(gh.call_args.kwargs['timeout'], 60)
 
 
 class UnreviewedRangeTest(unittest.TestCase):
@@ -365,6 +469,7 @@ class GateCommandTest(unittest.TestCase):
         with mock.patch.object(merge_gate, 'load', return_value=conf), \
                 mock.patch.object(merge_gate, 'fetch_and_decide', return_value=(decision, detail or f'{HEAD} x', pull, branch)), \
                 mock.patch.object(merge_gate, 'story_pull', return_value=pull), \
+                mock.patch('story.locked', lambda *a: contextlib.nullcontext()), \
                 mock.patch('story.record_armed', side_effect=lambda c, s, h: calls.append(f'record {h}')), \
                 mock.patch('story.record_switched_off', side_effect=lambda *a: calls.append('off')), \
                 mock.patch('story.record_gate_wait', side_effect=lambda *a: calls.append('wait')), \

@@ -20,6 +20,8 @@ from datetime import datetime
 
 from workplace import JOBS, LANES, jira_on, lane_role  # noqa: F401 (LANES: for story.py)
 
+board_on = jira_on      # the switch of the board, for merge_gate.py
+
 TASK_STATUSES = ('todo', 'implementing', 'review', 'filter', 'fixing', 'done')
 REVIEW_STAGES = ('review', 'filter')
 TASK_TO_BOARD = {'todo': 'todo', 'implementing': 'in_progress', 'fixing': 'in_progress',

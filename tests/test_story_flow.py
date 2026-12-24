@@ -1208,6 +1208,8 @@ class AskTest(StoryCase):
         self.cfg['jira']['enabled'] = False
         self.assertIn(f'CLOSED {S} abandoned', self.give_up())
         self.assertEqual((self.written(), self.next()), ([], 'CLOSED abandoned'))
+        self.server.instead = (503, b'down')
+        self.assertEqual(merge_gate.board_holds(self.cfg, self.record()), [])      # the gate has the same switch
 
     def test_giving_up_stops_at_a_write_that_paca_refuses(self):
         for kind, asks, what, done in (

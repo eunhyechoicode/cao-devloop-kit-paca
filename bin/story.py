@@ -120,11 +120,24 @@ def story_path(cfg, key):
     return os.path.join(stories_dir(cfg), f'{key}.json')
 
 
+class RecordInUse(Exception):
+    """Another command has the lock, for longer than the caller waits."""
+
+
 @contextmanager
-def locked(cfg):
+def locked(cfg, limit=None):
+    """Only one command at a time works with the records. Waits for the lock; with a limit, so many seconds."""
     lock_path = os.path.join(stories_dir(cfg), '.lock')
     with open(lock_path, 'w') as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | (0 if limit is None else fcntl.LOCK_NB))
+                break
+            except BlockingIOError:     # only with a limit
+                if limit <= 0:
+                    raise RecordInUse from None
+                time.sleep(0.1)
+                limit -= 0.1
         try:
             yield
         finally:
@@ -216,41 +229,39 @@ def stop_at_limit(data, what):
 
 
 def record_armed(cfg, key, head):
-    """Called by merge_gate.py once GitHub's auto-merge is on for this head (None: it is off)."""
-    with locked(cfg):
-        data = read_story(cfg, key)
-        if (data.get('armed') or {}).get('head') == head:
-            return   # known already (or off, and known to be off)
-        if head:
-            data['armed'] = {'head': head, 'at': now(), 'tasks': work_snapshot(data)}
-            data['pr_head'] = head
-        else:
-            data.pop('armed', None)
-        log(data, 'armed' if head else 'disarmed', head=head)
-        write_story(cfg, data)
+    """Called by merge_gate.py once GitHub's auto-merge is on for this head (None: it is off). Like the next
+    two it takes no lock: the gate has it for its whole run."""
+    data = read_story(cfg, key)
+    if (data.get('armed') or {}).get('head') == head:
+        return   # known already (or off, and known to be off)
+    if head:
+        data['armed'] = {'head': head, 'at': now(), 'tasks': work_snapshot(data)}
+        data['pr_head'] = head
+    else:
+        data.pop('armed', None)
+    log(data, 'armed' if head else 'disarmed', head=head)
+    write_story(cfg, data)
 
 
 def record_switched_off(cfg, key, head):
     """Called by merge_gate.py when GitHub shows auto-merge off although the gate had switched it on
     and did not switch it off: a person stopped this head. Only their word starts it again
     (`resume --merge-allowed`)."""
-    with locked(cfg):
-        data = read_story(cfg, key)
-        armed = data.pop('armed', None)
-        if not armed:
-            return
-        if armed.get('head') == head:
-            data['auto_merge_off'] = {'head': head, 'at': now()}
-        log(data, 'switched-off', head=head)
-        write_story(cfg, data)
+    data = read_story(cfg, key)
+    armed = data.pop('armed', None)
+    if not armed:
+        return
+    if armed.get('head') == head:
+        data['auto_merge_off'] = {'head': head, 'at': now()}
+    log(data, 'switched-off', head=head)
+    write_story(cfg, data)
 
 
 def record_gate_wait(cfg, key):
     """The gate said WAIT: pr-watch wakes the conductor once more when the pull request is ready."""
-    with locked(cfg):
-        data = read_story(cfg, key)
-        data['gate_wait'] = now()
-        write_story(cfg, data)
+    data = read_story(cfg, key)
+    data['gate_wait'] = now()
+    write_story(cfg, data)
 
 
 # ---------------------------------------------------------------- what is due on the board
@@ -568,11 +579,10 @@ def do_open(cfg, args):
 
 def read_links(cfg, data):
     """(the Story's direct subtasks, each with the kinds of its assignees; the Story's own status)"""
-    with reading(data['story']):
-        paca = Paca(cfg)
-        story, kinds = the_story(cfg, data, paca), {m['id']: m['kind'] for m in paca.members()}
-        return [dict(x, assignees={a: kinds.get(a) for a in x['assignees']})
-                for x in paca.subtasks(story['id'])], story['status']
+    paca = Paca(cfg)
+    story, kinds = the_story(cfg, data, paca), {m['id']: m['kind'] for m in paca.members()}
+    return [dict(x, assignees={a: kinds.get(a) for a in x['assignees']})
+            for x in paca.subtasks(story['id'])], story['status']
 
 
 def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=False, status='todo', lane=None):
@@ -722,7 +732,9 @@ def apply(cfg, args, data, pull):
     if cmd == 'sync':
         if not jira_on(cfg):
             return 'SYNC_SKIPPED the board is off', 0
-        found = do_sync(cfg, data, *read_links(cfg, data))
+        with reading(args.story):
+            linked, shown = read_links(cfg, data)
+        found = do_sync(cfg, data, linked, shown)
         if found['problems']:
             return f"SYNC_PROBLEMS {len(found['problems'])}", 10
         return f"SYNCED tasks={len(data['tasks'])} new={len(found['new'])}", 0
