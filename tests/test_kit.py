@@ -1,6 +1,7 @@
 """leak_check, workplace rendering, and the story state machine (run through its CLI)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,7 +67,11 @@ class WorkplaceTest(unittest.TestCase):
             self.assertIn(f"model: {spec['model']}", text)
             self.assertIn(f"provider: {spec['provider']}", text)
             self.assertNotIn('{{', text)
-            self.assertNotRegex(text, '(?i)jira|atlassian|delegat')      # the old board's names
+            # Work is of no board but Paca: what stands before a Story, Task or Bug, or after in, on, from or "GitHub,".
+            # The tools and servers in the head are in tests/test_paca_mcp.py.
+            names = re.findall(r'\b(?:[Ii]n|[Oo]n|[Ff]rom|GitHub,) ([A-Z]\w+)|([A-Z]\w+) (?:Story|Task|Bug)\b',
+                               ' '.join(text.split()))
+            self.assertLessEqual({a or b for a, b in names}, {'GitHub', 'Paca', 'Refinement', 'Todo', 'One'})
             # Replying to the conductor is a message to a sibling: CAO requires the discovery grant.
             self.assertIn('"discovery"', text)
 
@@ -221,17 +226,21 @@ class WorkplaceTest(unittest.TestCase):
                 self.assertNotIn('secret', errors[0].replace('secret_file', ''))
         self.assertEqual(workplace.receiver_problems({'paca_receiver': ['secret']})[0], ['paca_receiver must be an object'])
 
-    def test_a_block_of_the_old_board_is_named(self):
-        for block in ('jira', 'jira_dispatch'):
+    def test_a_block_that_the_kit_does_not_know_is_named(self):
+        def check(local):
             with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-                json.dump({block: {'enabled': False}}, fh)
+                json.dump(local, fh)
             res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
                                  capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
-            self.assertEqual(res.returncode, 1)
-            [error] = [line for line in res.stdout.splitlines() if line.startswith('ERROR')]
-            self.assertIn(f'ERROR {block} is from an older kit: use paca', error)
-            self.assertIn('delete this block', error)
-            self.assertTrue(workplace.board_on(workplace.load(self.kit)))    # the old switch is not read
+            return res.returncode, [line for line in res.stdout.splitlines() if line.startswith('ERROR')]
+        with open(os.path.join(ROOT, 'workplace.local.example.json')) as fh:
+            shipped = json.load(fh)
+        self.assertEqual(check(dict(shipped, _note='a comment')), (0, []))
+        code, errors = check(dict(shipped, other_board={'enabled': 'secret'}, Paca={}))
+        self.assertEqual((code, len(errors)), (1, 2))
+        for key, error in zip(('other_board', 'Paca'), errors):
+            self.assertIn(f'ERROR {key} is no setting of this kit', error)
+        self.assertNotIn('secret', ' '.join(errors))
 
 
 class SettingsTest(unittest.TestCase):

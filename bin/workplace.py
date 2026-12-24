@@ -203,11 +203,15 @@ RENAMED = {
     'clones.codex_reviewer': 'clones.reviewer',
     'checks.task_review_1': 'checks.task_filter (one review, then the filter)',
     'checks.task_review_2': 'checks.task_review',
-    'jira': 'paca, which has the settings of the board and its switch (paca.enabled); delete this block, it is no '
-            'longer used',
-    'jira_dispatch': 'paca and paca_receiver, which have the settings of the board and of its receiver; delete this '
-                     'block, it is no longer used',
 }
+
+
+def unknown_keys(cfg):
+    """The top-level keys of `cfg` that are not in the shipped workplace.json and that load() does not add. One that
+    starts with an underscore is a comment, such as `_about`, and is allowed."""
+    with open(os.path.join(KIT, 'workplace.json')) as fh:
+        known = {*json.load(fh), 'kit', 'state_dir', 'work_dir'}
+    return [key for key in cfg if key not in known and not key.startswith('_')]
 
 
 # A task runs in one lane. Each lane has its own developer, reviewer and filter; the hard lane's
@@ -377,6 +381,7 @@ def problems(cfg):
     for old, new in RENAMED.items():
         if dotted(cfg, old) is not None:
             errors.append(f'{old} is from an older kit: use {new}')
+    errors += [f'{key} is no setting of this kit: delete it, or correct its name' for key in unknown_keys(cfg)]
     for role in ('conductor',) + CLONE_ROLES:
         if role not in (cfg.get('team') or {}):
             errors.append(f'team.{role} is missing: each lane needs its developer, reviewer and filter')
