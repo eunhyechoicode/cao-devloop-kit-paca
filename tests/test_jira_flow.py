@@ -416,6 +416,9 @@ class StatusTest(JiraCase):
         self.jira.add('APPAI-461', 'Bug')
         self.assertIn('NEW APPAI-461', self.st('sync'))
         self.assertTrue(self.next().startswith('NEXT APPAI-461'))
+        self.assertEqual(self.status(), 'Review')
+        self.st('task', '--task', 'APPAI-461', '--status', 'implementing', '--lane', 'normal')
+        self.assertEqual(self.status(), 'In Progress')
 
     def test_work_added_after_arming_is_for_a_follow_up_story(self):
         self.to_pull_request()
