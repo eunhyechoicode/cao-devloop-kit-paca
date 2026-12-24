@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """pr-watch: the kit's only poll. Zero model tokens. Every interval (5 min by default) it
 
-  1. reads GitHub for the Story pull requests (read-only, as the App),
+  1. has the merge gate decide again for every Story whose auto-merge is on, also when the Story has ended;
+     the gate turns it off when it must not stay on (merge_gate.py --guard),
   2. reads every team agent's status, output counter and inbox from the CAO server,
-  3. wakes the conductor with one message when something real happened, and
-  4. alerts you directly when the conductor itself is in trouble, when a Story stopped and
-     waits for a person, or when pr-watch cannot reach GitHub or CAO several times in a row.
+  3. reads GitHub for the Story pull requests (read-only, as the App),
+  4. wakes the conductor with one message when something real happened, and
+  5. alerts you directly when the conductor itself is in trouble, when a Story stopped and
+     waits for a person, when auto-merge was turned off or could not be checked, or when
+     pr-watch cannot reach GitHub or CAO several times in a row.
 
   watch.py run [--dry-run]     loop forever (systemd runs this)
   watch.py once [--dry-run]    one tick, then exit; --dry-run delivers and notifies nothing
   watch.py test-notify         send one test alert through every configured user channel
 
 It never creates, restarts or deletes an agent, and never writes to GitHub except the alert
-issue. Repeated findings are sent once, then again only every renotify_seconds while they last;
-a stopped Story is sent once for each stop.
+issue and, through the gate, to turn auto-merge off: it never arms and never merges. GitHub can still
+merge between two looks. Repeated findings are sent once, then again only every renotify_seconds while
+they last; a stopped Story is sent once for each stop, and so is auto-merge that was turned off.
+An alert that no channel took is sent again at the next tick.
 Wakes are written ahead to state/watch/pending.jsonl and removed only after CAO confirms them,
 so a restart can repeat a wake but never lose one.
 """
@@ -21,6 +26,7 @@ import argparse
 import fcntl
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -33,31 +39,87 @@ from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp, GitHubError  # noqa: E402
 from alerts import Store, notify_user, read_team, utcnow  # noqa: E402
 from dispatch_store import open_stories  # noqa: E402
-from merge_gate import required_contexts  # noqa: E402
+from flow import CLOSED, closed_as  # noqa: E402
+from merge_gate import EXIT, required_contexts  # noqa: E402
 import health  # noqa: E402
 import github_poll  # noqa: E402
 
 SENDER = 'devloop-watch'
+GATE_SECONDS = 120      # for one Story: one look must not hang on it, and the next one tries again
 
 
 # ---------------------------------------------------------------------------------------
+def story_records(cfg):
+    """{key: record} of every Story, also of those that ended. An unreadable one is left out."""
+    out, sdir = {}, os.path.join(cfg['state_dir'], 'stories')
+    for name in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
+        if name.endswith('.json'):
+            try:
+                with open(os.path.join(sdir, name)) as fh:
+                    out[name[:-5]] = json.load(fh)
+            except (OSError, ValueError):
+                continue
+    return out
+
+
+def ask_gate(cfg, story, dry_run):
+    """(exit code, what the gate said). A dry run only has it decide."""
+    cmd = [sys.executable, os.path.join(cfg['kit'], 'bin', 'merge_gate.py'), '--story', story]
+    try:
+        res = subprocess.run(cmd + ([] if dry_run else ['--guard']), capture_output=True, text=True,
+                             timeout=GATE_SECONDS)
+    except subprocess.TimeoutExpired:
+        return None, f'no answer in {GATE_SECONDS} seconds'
+    return res.returncode, '; '.join(res.stdout.splitlines() + res.stderr.splitlines()[-1:])[:300]
+
+
+def armed_stories(cfg, store, alerts, counters, now, renotify, dry_run=False):
+    """The gate looks again at every Story whose record says that auto-merge is on. Returns the alert keys of
+    all that was found, and (key, wake line, title, body) of what is to be told now: a turn-off once, read
+    from the record so that no crash loses it; a gate that could not look, every `renotify` seconds."""
+    keys, new, in_use = [], [], 0
+    for story, data in story_records(cfg).items():
+        if not data.get('armed') or data.get('merged'):
+            continue
+        code, said = ask_gate(cfg, story, dry_run)
+        if dry_run:
+            print(f'DRY gate {story}: {said}')
+            continue
+        store.log(f'gate {story}: {said}')
+        if code == EXIT['HOLD']:        # with --guard only for record_in_use: the next look tries again
+            in_use = counters.get('record_in_use', 0) + 1
+        if code == 0 or (code == EXIT['HOLD'] and in_use < 2):
+            continue
+        keys.append(f'gate:{story}:{code}')     # a record in use must not hide a failure
+        if due(alerts, keys[-1], now, renotify):
+            new.append((keys[-1], f"- GATE not_checked: {story} pr#{data['pr']} auto-merge is on: {said}",
+                        f'[devloop] {story}: auto-merge is on and the gate cannot check it',
+                        f"Auto-merge is on for pull request #{data['pr']} ({story}), and the gate could not check it "
+                        f'or turn it off: {said}. GitHub can merge it. If it must not, turn auto-merge off there.'))
+    counters['record_in_use'] = in_use
+    for story, data in story_records(cfg).items():
+        off = data.get('turned_off')
+        if not off:
+            continue
+        keys.append(f"gate:{story}:{off['at']}")
+        if keys[-1] not in alerts:
+            why = off['why'] + (f' ({closed_as(data)})' if data['state'] in CLOSED else '')
+            new.append((keys[-1], f"- GATE turned_off: {story} pr#{data['pr']} {why}",
+                        f'[devloop] {story}: auto-merge is not on any more',
+                        f"Auto-merge was on for pull request #{data['pr']} ({story}). The gate looked again and "
+                        f'decided `{why}`, so it is not on any more. The conductor decides what follows.'))
+    return keys, new
+
+
 def watched_prs(cfg, gh):
     """Open PRs recorded by the conductor, plus the owner's open story/* PRs it has not recorded.
     The pull request of a Story that was given up wakes nobody."""
     numbers, given_up = set(), set()
-    sdir = os.path.join(cfg['state_dir'], 'stories')
-    if os.path.isdir(sdir):
-        for name in os.listdir(sdir):
-            if name.endswith('.json'):
-                try:
-                    with open(os.path.join(sdir, name)) as fh:
-                        story = json.load(fh)
-                except (OSError, ValueError):
-                    continue
-                if story.get('pr') and story.get('state') == 'pr':
-                    numbers.add(int(story['pr']))
-                elif story.get('pr') and story.get('state') == 'abandoned':
-                    given_up.add(int(story['pr']))
+    for story in story_records(cfg).values():
+        if story.get('pr') and story.get('state') == 'pr':
+            numbers.add(int(story['pr']))
+        elif story.get('pr') and story.get('state') == 'abandoned':
+            given_up.add(int(story['pr']))
     for pr in gh.get('pulls?state=open&per_page=50'):
         if (pr.get('user') or {}).get('login') == cfg['owner_login'] and pr['head']['ref'].startswith('story/'):
             numbers.add(int(pr['number']))
@@ -127,7 +189,7 @@ def flush_pending(cfg, store, cao, conductor_id, dry_run=False):
         else:
             try:
                 ok, _ = cao.deliver(conductor_id, SENDER, msg)
-            except CaoError as exc:
+            except (CaoError, OSError) as exc:      # OSError: CAO hangs, or hangs up
                 store.log(f'deliver failed: {exc}')
                 ok = False
         if not ok:
@@ -165,7 +227,14 @@ def tick(cfg, store, dry_run=False):
     lines, user_alerts, active = [], [], set()
     cao = Cao(cfg)
 
-    # 1. Agent health -------------------------------------------------------------------
+    # 1. Armed pull requests, before anything that can fail ------------------------------
+    keys, new = armed_stories(cfg, store, alerts, counters, now, renotify, dry_run)
+    active.update(keys)
+    for key, line, title, body in new:
+        lines.append(line)
+        user_alerts.append((key, title, body))
+
+    # 2. Agent health -------------------------------------------------------------------
     conductor_id = None
     if not team or not team.get('roles'):
         store.log('no state/team.json yet: run bin/team.py up')
@@ -187,7 +256,7 @@ def tick(cfg, store, dry_run=False):
             if not dry_run:
                 store.write('agents.json', snaps)
             counters['cao_errors'] = 0
-        except CaoError as exc:
+        except (CaoError, OSError) as exc:
             counters['cao_errors'] += 1
             findings = []
             store.log(f'CAO read failed ({counters["cao_errors"]}): {exc}')
@@ -197,7 +266,7 @@ def tick(cfg, store, dry_run=False):
                 if due(alerts, key, now, renotify):
                     user_alerts.append((key, '[devloop] pr-watch cannot reach the CAO server',
                                         f'pr-watch could not read the CAO server {counters["cao_errors"]} times in a row '
-                                        f'({exc.status}). The agents cannot be checked or woken.'))
+                                        f'({getattr(exc, "status", exc)}). The agents cannot be checked or woken.'))
         for f in findings:
             key = f"health:{f['role']}:{f['kind']}"
             active.add(key)
@@ -212,7 +281,7 @@ def tick(cfg, store, dry_run=False):
                 lines.append(f"- HEALTH {f['role']} {f['terminal']} {f['kind']}: {f['detail']}")
                 alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
 
-    # 2. GitHub -------------------------------------------------------------------------
+    # 3. GitHub -------------------------------------------------------------------------
     try:
         gh = GitHubApp(cfg)
         required = required_checks(cfg, gh)
@@ -229,7 +298,7 @@ def tick(cfg, store, dry_run=False):
         if not dry_run:
             store.write('github.json', cur_all)
         counters['github_errors'] = 0
-    except (GitHubError, SystemExit) as exc:
+    except (GitHubError, OSError, SystemExit) as exc:     # OSError: GitHub hangs, or hangs up
         counters['github_errors'] += 1
         store.log(f'GitHub poll failed ({counters["github_errors"]}): {exc}')
         if counters['github_errors'] >= wcfg.get('poll_error_limit', 5):
@@ -239,12 +308,12 @@ def tick(cfg, store, dry_run=False):
                 user_alerts.append((key, '[devloop] pr-watch cannot read GitHub',
                                     f"pr-watch failed to read GitHub {counters['github_errors']} times in a row: {exc}"))
 
-    # 3. Stories that stopped -----------------------------------------------------------
+    # 4. Stories that stopped -----------------------------------------------------------
     keys, new = stopped_stories(open_stories(cfg), alerts)
     active.update(keys)
     user_alerts.extend(new)
 
-    # 4. Deliver and alert --------------------------------------------------------------
+    # 5. Deliver and alert --------------------------------------------------------------
     if lines and conductor_id:
         message = ('DEVLOOP WATCH ' + now.strftime('%Y-%m-%dT%H:%M:%SZ') + '\n' + '\n'.join(lines) +
                    '\nHandle these per playbooks/conductor.md "Watch messages". This message is from '
@@ -256,8 +325,8 @@ def tick(cfg, store, dry_run=False):
     if conductor_id:
         flush_pending(cfg, store, cao, conductor_id, dry_run)
     for key, title, body in user_alerts:
-        notify_user(cfg, store, title, body, dry_run)
-        alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
+        if notify_user(cfg, store, title, body, dry_run):       # else it is due again at the next tick
+            alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
     for key in list(alerts):
         if key not in active:
             store.log(f'RESOLVED {key}')

@@ -20,6 +20,8 @@ from datetime import datetime
 
 from workplace import JOBS, LANES, jira_on, lane_role  # noqa: F401 (LANES: for story.py)
 
+board_on = jira_on      # the switch of the board, for merge_gate.py
+
 TASK_STATUSES = ('todo', 'implementing', 'review', 'filter', 'fixing', 'done')
 REVIEW_STAGES = ('review', 'filter')
 TASK_TO_BOARD = {'todo': 'todo', 'implementing': 'in_progress', 'fixing': 'in_progress',
@@ -178,7 +180,8 @@ def _next(cfg, data):
         return 'FINAL_REVIEW', f'pr={n} head={head}'
     if armed_on_head(data):
         return 'ARMED', f'pr={n} head={head} run story.py merged; NOT_MERGED means wait for pr-watch'
-    return 'GATE', f'pr={n} head={head}'
+    off = data.get('turned_off') or {}
+    return 'GATE', f'pr={n} head={head}' + (f" turned_off={off['why']}" if off.get('head') == head else '')
 
 
 # ---------------------------------------------------------------- the Story's subtasks

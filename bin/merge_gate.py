@@ -8,6 +8,12 @@
                                        off, as with --arm, when a condition no longer holds
   merge_gate.py --story KEY --disarm   turn auto-merge off and decide nothing (the Story stops, or new
                                        commits go to an armed pull request)
+  merge_gate.py --story KEY --guard    for pr-watch: turn auto-merge off as with --arm, record why, and do nothing
+                                       else. Exits 0 once it has looked, whatever it decided
+
+No story.py command works on the record while the gate does. When one has it for longer than LOCK_SECONDS, the
+gate says HOLD record_in_use and exits 5: nothing was done, also not by --disarm, and auto-merge is as it was.
+Run the command again.
 
 Decisions (one line, exit code):
   ARM <head> lines=<n>             0   every condition holds
@@ -33,8 +39,9 @@ ARM needs all of these on the pull request's current head:
     a reviewed task: nothing slipped in before, between or after them;
   - nobody switched auto-merge off on this head since the gate armed it (only the user's word,
     given to a Story stopped for HUMAN_DECISION, starts it again);
-  - the Task and Bug items linked to the Story in Jira, read now, are the ones in the Story's record
-    and Done (without jira.rest: the last `story.py sync` is clean and recent);
+  - the board, read now, agrees with the Story's record (else HOLD board:<what>:<key>): the Story has the
+    status of the record and the conductor among its assignees, its direct subtasks are the ones in the
+    record, and those of the team are Done. When Paca cannot be read: HOLD board:NOT_READ:<status>;
   - the App's latest review is APPROVED on this exact head, and GitHub counts it (an App needs
     Contents: write for that); no reviewer's change request stands, and no comment by the owner or
     an approver came after the last commit (people's feedback: HOLD until acknowledged);
@@ -59,13 +66,15 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from approvals import (approved_by, approvers, feedback, has_label, latest_opinions,  # noqa: E402
                        marked_for_approval)
-from workplace import jira_on, load, problems  # noqa: E402
+from flow import board_on, compare_links, compare_story  # noqa: E402
+from workplace import load, problems  # noqa: E402
 
+LOCK_SECONDS = 10
 STOPS = ('HOLD', 'WAIT_HUMAN_APPROVAL', 'ESCALATE_SIZE', 'DENY')   # auto-merge must not stay on
 EXIT = {'ARM': 0, 'DENY': 1, 'WAIT': 3, 'HOLD': 5, 'ESCALATE_SIZE': 6, 'STALLED': 7, 'WAIT_HUMAN_APPROVAL': 8}
 GREEN = {'success', 'neutral', 'skipped'}
@@ -131,7 +140,7 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
 
     app_counts    whether GitHub counts the App's approval of this head (None: not known)
     unreviewed    what unreviewed_ranges() found
-    link_holds    what keeps the linked Jira work items from matching the record
+    link_holds    what board_holds() found
     """
     owner = cfg['owner_login']
     base = cfg['base_branch']
@@ -282,30 +291,27 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     return 'ARM', f'{head} lines={lines}'
 
 
-def jira_holds(cfg, story):
-    """What stands between the Story's record and the work items linked to it in Jira now."""
-    if not jira_on(cfg):
+def board_holds(cfg, story):
+    """What keeps the Story and its direct subtasks, as Paca shows them now, from being what the record says.
+    Whether a person's subtask for after the merge is done is not looked at. Nothing is written, to neither."""
+    if not board_on(cfg):
         return []
-    from workplace import rest_ready
-    if rest_ready(cfg):
-        from flow import compare_links, compare_story
-        from jira_client import Jira, JiraError
-        jira = Jira(cfg)
-        try:
-            found = compare_links(cfg, story, jira.linked_work(story['story']))
-            behind, _ = compare_story(cfg, story, jira.story(story['story'])['status'])
-        except JiraError as exc:
-            return [f'jira_unreadable:{exc.status}']
-        return [f"jira:{line.split(' ', 2)[0]}:{line.split(' ', 2)[1]}"
-                for line in found['problems'] + ([behind] if behind else [])] \
-            + [f"jira:NEW:{item['key']}" for item in found['new']] \
-            + [f'jira:CHANGED:{key}' for key in found['changed']]
-    links = story.get('links') or {}
-    at = ts(links.get('at'))
-    if not links.get('ok') or story.get('sync_due') or not at:
-        return ['jira:SYNC_FIRST']
-    age = (datetime.now(timezone.utc) - at).total_seconds()
-    return ['jira:SYNC_TOO_OLD'] if age > cfg['jira'].get('sync_max_age_seconds', 600) else []
+    from paca_api import PacaError
+    from story import StoryLost, read_links
+    try:
+        linked, shown = read_links(cfg, story)
+    except StoryLost as lost:
+        return [f"board:{lost.how.upper()}:{story['story']}"]
+    except PacaError as exc:
+        print(f'hint: {exc}', file=sys.stderr)
+        return [f'board:NOT_READ:{exc.status}']
+    found, (behind, _) = compare_links(cfg, story, linked), compare_story(cfg, story, shown)
+    later = [t['key'] for t in story['tasks'] if t.get('after_merge')]
+    return [f"board:{line.split(' ', 2)[0]}:{line.split(' ', 2)[1]}"
+            for line in found['problems'] + ([behind] if behind else [])] \
+        + [f"board:NEW:{item['key']}" for item in found['new']] + [f'board:LATE:{key}' for key in found['late']] \
+        + [f'board:CHANGED:{key}' for key, change in found['changed'].items()
+           if key not in later or 'owner' in change]
 
 
 def story_pull(cfg, story_key):
@@ -370,7 +376,7 @@ def fetch_and_decide(cfg, story_key):
     files = gh.get(f'pulls/{n}/files?per_page=100', paginate=True)
     decision, detail = decide(cfg, story, pr, commits, reviews, comments, runs, combined, branch,
                               task_statuses, gh.bot_login, review_decision, files, app_counts,
-                              label_events, unreviewed, jira_holds(cfg, story))
+                              label_events, unreviewed, board_holds(cfg, story))
     return decision, detail, pr, branch
 
 
@@ -395,7 +401,10 @@ def set_policy_check(cfg, branch, head, decision, detail):
 
 
 def gh_pr(cfg, what, *args):
-    out = subprocess.run(['gh', 'pr', *args, '-R', cfg['repo']], capture_output=True, text=True)
+    try:     # story.py waits while the gate runs
+        out = subprocess.run(['gh', 'pr', *args, '-R', cfg['repo']], capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        sys.exit(f'FAILED {what}: gh gave no answer')
     if out.returncode != 0:
         sys.exit(f'FAILED {what}: {(out.stderr or out.stdout).strip()[:300]}')
     return out.stdout
@@ -412,23 +421,25 @@ def arm(cfg, story_key, pr_number, head):
     print(f"ARMED pr={pr_number} head={head[:12]} state={info.get('state')} auto_merge={armed}")
 
 
-def disarm(cfg, story_key, pr_number):
+def disarm(cfg, story_key, pr_number, why=None):
     from story import record_armed
     gh_pr(cfg, f'disarm pr={pr_number}', 'merge', str(pr_number), '--disable-auto')
-    record_armed(cfg, story_key, None)
+    record_armed(cfg, story_key, None, why)
     print(f'DISARMED pr={pr_number}')
 
 
-def turn_off(cfg, story_key, pr):
+def turn_off(cfg, story_key, pr, why=None):
     """Switch auto-merge off if it is on, in every mode. When GitHub already shows it off although
     the gate had switched it on, the record learns that. True when something was switched off."""
-    from story import record_armed, record_switched_off
+    from story import read_story, record_armed, record_switched_off
     if not pr or pr.get('merged'):
+        if why and pr and read_story(cfg, story_key)['state'] == 'abandoned':   # no `story.py merged` comes for it
+            record_armed(cfg, story_key, None, why)
         return False
     if pr.get('state') != 'open':
         record_armed(cfg, story_key, None)
     elif pr.get('auto_merge'):
-        disarm(cfg, story_key, pr['number'])
+        disarm(cfg, story_key, pr['number'], why)
         return True
     else:
         record_switched_off(cfg, story_key, pr['head']['sha'])
@@ -453,8 +464,21 @@ def main():
     how.add_argument('--arm', action='store_true')
     how.add_argument('--rearm', action='store_true')
     how.add_argument('--disarm', action='store_true')
+    how.add_argument('--guard', action='store_true')
     args = ap.parse_args()
     cfg = load()
+    from story import RecordInUse, locked
+    try:
+        with locked(cfg, LOCK_SECONDS):
+            act(cfg, args)
+    except RecordInUse:
+        print('HOLD record_in_use')
+        print('hint: nothing was done, auto-merge is as it was: run this command again', file=sys.stderr)
+        sys.exit(EXIT['HOLD'])
+
+
+def act(cfg, args):
+    """Decide and do what the decision asks for. The caller has the lock on the record."""
     if args.disarm:
         pr = story_pull(cfg, args.story)
         if not turn_off(cfg, args.story, pr):
@@ -462,6 +486,10 @@ def main():
         sys.exit(0)
     decision, detail, pr, branch = fetch_and_decide(cfg, args.story)
     print(f'{decision} {detail}')
+    if args.guard:
+        if decision in STOPS:
+            turn_off(cfg, args.story, pr, f'{decision} {detail}')
+        sys.exit(0)
     acting = args.arm or args.rearm
     if (args.arm and decision == 'ARM') or (acting and decision == 'WAIT_HUMAN_APPROVAL'):
         set_policy_check(cfg, branch, pr['head']['sha'], decision, detail)
