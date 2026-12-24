@@ -1,0 +1,300 @@
+"""paca-receiver: what it refuses, what becomes a hint, and that it answers while work hangs."""
+import hashlib
+import hmac
+import http.client
+import json
+import os
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from datetime import timedelta
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
+sys.path.insert(0, os.path.join(ROOT, 'bin'))
+import receiver  # noqa: E402
+from alerts import Store, utcnow  # noqa: E402
+from test_paca_api import CONDUCTOR, DANA, PROJECT, uid  # noqa: E402
+
+SECRET, TEXT = 'the-shared-secret', 'Please start with the login page.'
+TASK, COMMENT, ACCOUNT = uid(108), uid(801), uid(901)
+DATA = {'task.created': {'title': 'Log in'},
+        'task.updated': {'changes': [{'field': 'assignee_ids', 'old': [], 'new': [CONDUCTOR]}]},
+        'task.comment.added': {'comment_id': COMMENT, 'text': TEXT},
+        'webhook.test': {'message': 'This is a test event from Paca webhooks.'}}
+
+
+def sent(seconds_ago=0, decimals='.123456789'):
+    return (utcnow() - timedelta(seconds=seconds_ago)).strftime('%Y-%m-%dT%H:%M:%S') + decimals + 'Z'
+
+
+def body(event, **changes):
+    """A body as the plugin sent it in the trial with Paca v0.24.0. A service account is a `user` there; actor.id is
+    a member's id for a comment and an account's id for the rest. The test event is as the plugin's source has it."""
+    actor = DANA if event.startswith('task.comment') else ACCOUNT
+    out = {'event': event, 'webhook_id': uid(701), 'text': '[Demo] Conductor did something to task DEV-8 "Log in"',
+           'task_id': TASK, 'task_alias': 'DEV-8', 'project_id': PROJECT, 'actor_id': actor,
+           'actor': {'id': actor, 'name': 'Conductor', 'type': 'user'}, 'occurred_at': sent(1), 'sent_at': sent(),
+           'data': dict(DATA.get(event, {}), project_name='Demo', url='https://paca.example.org/tasks/8')}
+    if event == 'webhook.test':
+        out.update(task_id=None, task_alias='', actor_id=None, actor={'name': 'Someone'}, occurred_at=None)
+    return json.dumps({k: v for k, v in dict(out, **changes).items() if v != 'left out'}).encode()
+
+
+def signed(raw, secret=SECRET):
+    return {'Content-Type': 'application/json', 'Content-Length': str(len(raw)),
+            'X-Paca-Signature': 'sha256=' + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()}
+
+
+def settings(folder, **changes):
+    return {'state_dir': os.path.join(folder, 'state'), 'paca': {'project_id': PROJECT}, 'paca_receiver': dict({
+        'address': '127.0.0.1', 'port': 0, 'path': '/paca', 'max_body_bytes': 5000, 'max_age_seconds': 300,
+        **{name: os.path.join(folder, name) for name in ('cert_file', 'key_file', 'secret_file')}}, **changes)}
+
+
+class DecideTest(unittest.TestCase):
+    def decide(self, raw, headers=None, path='/paca', read=None):
+        return receiver.decide(settings('/srv'), SECRET, path, signed(raw) if headers is None else headers,
+                               read or (lambda n: raw[:n]))
+
+    def refused(self, status, word, *args, **more):
+        got = self.decide(*args, **more)
+        self.assertEqual((got[0], got[2]), (status, None), got)
+        self.assertIn(word, got[1])
+
+    def test_the_three_events_become_hints_without_a_persons_text(self):
+        hint = {'task_id': TASK, 'task_alias': 'DEV-8', 'actor_id': ACCOUNT, 'actor': ACCOUNT}
+        for event in ('task.created', 'task.updated'):
+            self.assertEqual(self.decide(body(event)), (200, 'accepted', dict(hint, event=event)))
+        self.assertEqual(self.decide(body('task.comment.added'))[2], dict(
+            hint, event='task.comment.added', actor_id=DANA, actor=DANA, comment_id=COMMENT))
+
+    def test_the_test_event_and_the_other_events_are_answered_and_dropped(self):
+        for event in ('webhook.test', 'task.deleted', 'task.comment.updated', 'agent.session.started'):
+            self.assertEqual(self.decide(body(event)), (200, f'"{event}" is not used', None))
+
+    def test_another_path(self):
+        for path in ('/', '/paca/', '/paca?x=1'):
+            self.refused(404, 'path', body('task.created'), path=path)
+
+    def test_a_size_over_the_limit_or_none_is_refused_before_anything_is_read(self):
+        read = mock.Mock(side_effect=AssertionError('the body was read'))
+        for length, status in (('5001', 413), ('', 411), ('-1', 411), ('9' * 5000, 411)):
+            self.refused(status, '', b'', dict(signed(b''), **{'Content-Length': length}), read=read)
+        self.refused(411, 'Content-Length', b'', {}, read=read)
+        raw = body('task.created')
+        raw += b' ' * (5000 - len(raw))
+        self.assertEqual(self.decide(raw)[0], 200)   # the limit itself is allowed
+
+    def test_a_missing_or_wrong_signature_is_refused_before_the_json(self):
+        raw = body('task.created')
+        right = signed(raw)['X-Paca-Signature']
+        for value in (None, '', right[7:], right[:-1], 'sha256=', 'sha256=\xe9', signed(raw, 'other')['X-Paca-Signature'],
+                      signed(raw + b' ')['X-Paca-Signature']):
+            headers = dict(signed(raw), **{'X-Paca-Signature': value})
+            self.refused(401, 'signature', raw, {k: v for k, v in headers.items() if v is not None})
+        self.refused(401, 'signature', b'{no json', signed(b'{no json', 'other'))
+        with mock.patch.object(receiver.hmac, 'compare_digest', return_value=False) as compare:   # in constant time
+            self.refused(401, 'signature', raw)
+        compare.assert_called_once()
+
+    def test_a_signed_body_that_is_not_the_plugins(self):
+        for raw in (b'{no json', b'\xff', b'[]', b'null', b'{}', body('task.created', actor='left out'),
+                    body('task.comment.added', data=None), body('left out')):
+            self.refused(400, 'form', raw)
+
+    def test_another_project(self):
+        self.refused(403, 'project', body('task.created', project_id=uid(2)))
+        self.refused(403, 'project', body('webhook.test', project_id=None))
+
+    def test_a_sent_at_that_is_missing_or_too_old(self):
+        for value in ('left out', None, '', 1766657472, 'today', sent(302), sent(302, '')):
+            self.refused(400, 'sent_at', body('task.created', sent_at=value))
+        for value in (sent(290), sent(decimals=''), sent(decimals='.5')):
+            self.assertEqual(self.decide(body('task.created', sent_at=value))[0], 200, value)
+
+
+@unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
+class ServerTest(unittest.TestCase):
+    """The receiver itself, over TLS on the loopback address, with a certificate that is made here."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.made = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.made)
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
+                        '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', os.path.join(cls.made, 'key_file'),
+                        '-out', os.path.join(cls.made, 'cert_file')], check=True, capture_output=True)
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        for name in ('cert_file', 'key_file'):
+            shutil.copy(os.path.join(self.made, name), self.dir)
+        self.write_secret(SECRET + '\n')
+        self.cfg = settings(self.dir)
+
+    def write_secret(self, text, mode=0o600):
+        path = os.path.join(self.dir, 'secret_file')
+        with open(path, 'w') as fh:
+            fh.write(text)
+        os.chmod(path, mode)
+
+    def start(self):
+        server = receiver.Receiver(self.cfg, Store(self.cfg, 'paca-receiver'))
+        self.port = server.server_address[1]
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+
+    def connection(self):
+        trust = ssl.create_default_context(cafile=os.path.join(self.dir, 'cert_file'))
+        return http.client.HTTPSConnection('127.0.0.1', self.port, timeout=5, context=trust)
+
+    def send(self, raw, headers=None, method='POST'):
+        conn = self.connection()
+        self.addCleanup(conn.close)
+        conn.request(method, '/paca', raw, signed(raw) if headers is None else headers)
+        res = conn.getresponse()
+        return res.status, res.read()
+
+    def log(self, *words):
+        """The log, as soon as it holds all of `words`."""
+        for _ in range(500):
+            try:
+                with open(os.path.join(self.cfg['state_dir'], 'paca-receiver', 'log.md')) as fh:
+                    text = fh.read()
+            except FileNotFoundError:
+                text = ''
+            if all(word in text for word in words):
+                return text
+            time.sleep(0.01)
+        self.fail(f'not in the log: {words}\n{text}')
+
+    def test_an_accepted_event_is_only_logged_and_nothing_secret_is(self):
+        self.start()
+        raw = body('task.comment.added')
+        self.assertEqual(self.send(raw), (200, b''))
+        wrong = dict(signed(raw), **{'X-Paca-Signature': 'sha256=' + 'ab' * 32})
+        self.assertEqual(self.send(raw, wrong), (401, b''))
+        self.assertEqual(self.send(b'', method='GET'), (501, b''))
+        text = self.log('200 accepted', f'"comment_id": "{COMMENT}"', '401 a missing or wrong signature',
+                        '501 not a POST request')
+        for secret in (SECRET, signed(raw)['X-Paca-Signature'][7:], 'ab' * 32, TEXT, 'Log in'):
+            self.assertNotIn(secret, text)
+        self.assertEqual(os.listdir(self.cfg['state_dir']), ['paca-receiver'])
+        self.assertEqual(os.listdir(os.path.join(self.cfg['state_dir'], 'paca-receiver')), ['log.md'])
+
+    def test_it_answers_while_the_work_on_a_hint_hangs(self):
+        self.start()
+        go, done = threading.Event(), []
+        self.addCleanup(go.set)
+
+        def work(store, hint):
+            go.wait(20)
+            done.append(hint['event'])
+        with mock.patch.object(receiver, 'work', work):
+            self.assertEqual(self.send(body('task.created'))[0], 200)
+            self.assertEqual(self.send(body('task.updated'))[0], 200)
+            self.assertEqual(done, [])
+            go.set()
+            for _ in range(500):
+                if len(done) < 2:
+                    time.sleep(0.01)
+        self.assertEqual(done, ['task.created', 'task.updated'])
+
+    def test_work_that_fails_does_not_end_the_worker(self):
+        self.start()
+        with mock.patch.object(receiver, 'work', side_effect=RuntimeError('no luck')):
+            self.send(body('task.created'))
+            self.log("the work on a hint failed: RuntimeError('no luck')")
+        with mock.patch.object(Store, 'log', side_effect=OSError(28, 'No space left on device')), \
+                mock.patch.object(sys, 'stderr') as err:
+            self.assertEqual(self.send(body('task.created'))[0], 200)
+            for _ in range(500):
+                if 'hint {' not in str(err.mock_calls):
+                    time.sleep(0.01)
+            self.assertIn('hint {', str(err.mock_calls))
+        self.send(body('task.updated'))
+        self.log('hint {"event": "task.updated"')
+
+    def test_a_hint_that_finds_the_queue_full_is_answered_with_503(self):
+        with mock.patch.object(receiver, 'WAITING', 1):
+            self.start()
+            go, busy = threading.Event(), threading.Event()
+            self.addCleanup(go.set)
+            with mock.patch.object(receiver, 'work', lambda store, hint: (busy.set(), go.wait(20))):
+                self.assertEqual(self.send(body('task.created'))[0], 200)
+                busy.wait(5)
+                self.assertEqual([self.send(body('task.updated'))[0] for _ in range(2)], [200, 503])
+                self.assertEqual(self.send(body('webhook.test'))[0], 200)
+            self.log('503 1 hints wait already, this one is lost: {"event": "task.updated"')
+
+    def test_a_slow_client_is_cut_and_holds_nobody(self):
+        with mock.patch.object(receiver, 'SECONDS', 1):
+            self.start()
+            silent = socket.create_connection(('127.0.0.1', self.port), timeout=5)   # never begins with TLS
+            self.addCleanup(silent.close)
+            slow = self.connection()
+            self.addCleanup(slow.close)
+            slow.connect()
+            self.assertEqual(self.send(body('task.created'))[0], 200)
+            with self.assertRaises(OSError):   # a byte now and then does not help
+                for _ in range(100):
+                    slow.sock.sendall(b'P')
+                    time.sleep(0.05)
+            self.assertEqual(silent.recv(1), b'')
+            self.log('a connection was cut after 1 seconds')
+
+    def test_without_tls_there_is_no_answer(self):
+        self.start()
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        self.addCleanup(conn.close)
+        with self.assertRaises((OSError, http.client.HTTPException)):
+            conn.request('POST', '/paca', body('task.created'), signed(body('task.created')))
+            conn.getresponse()
+        self.log('a connection failed: ')
+
+    def run_it(self, project=PROJECT, **changes):
+        """receiver.py as a process, with the settings of this test."""
+        shutil.copy(os.path.join(ROOT, 'workplace.json'), self.dir)
+        with open(os.path.join(self.dir, 'workplace.local.json'), 'w') as fh:
+            json.dump({'jira': {'enabled': False}, 'paca': {'project_id': project},
+                       'paca_receiver': dict(self.cfg['paca_receiver'], port=self.port, **changes)}, fh)
+        res = subprocess.Popen([sys.executable, os.path.join(ROOT, 'paca-receiver', 'receiver.py')], text=True,
+                               env=dict(os.environ, DEVLOOP_KIT=self.dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(res.communicate)
+        self.addCleanup(res.kill)
+        return res
+
+    def test_it_starts_only_with_complete_settings_and_a_secret(self):
+        with socket.create_server(('127.0.0.1', 0)) as free:
+            self.port = free.getsockname()[1]
+        for start, words in ((lambda: self.run_it(project=''), 'paca.project_id is empty'),
+                             (lambda: self.run_it(cert_file=''), 'paca_receiver is unfinished, empty: cert_file'),
+                             (lambda: self.run_it(address='0.0.0.0'), 'every interface'),
+                             (lambda: self.run_it(key_file='/nowhere'), 'paca_receiver.cert_file and key_file'),
+                             (lambda: self.write_secret(SECRET, 0o644) or self.run_it(), 'needs mode 0600'),
+                             (lambda: self.write_secret('\n') or self.run_it(), 'does not hold one key'),
+                             (lambda: os.remove(os.path.join(self.dir, 'secret_file')) or self.run_it(), 'cannot read')):
+            res = start()
+            try:
+                self.assertIn(words, res.communicate(timeout=10)[1])
+            except subprocess.TimeoutExpired:
+                self.fail(f'it started, without: {words}')
+            self.assertEqual(res.returncode, 1)
+        self.write_secret(SECRET)
+        self.run_it()
+        self.log('paca-receiver started')
+        self.assertEqual(self.send(body('webhook.test'))[0], 200)
+
+
+if __name__ == '__main__':
+    unittest.main()

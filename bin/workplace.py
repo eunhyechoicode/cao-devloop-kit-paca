@@ -14,6 +14,7 @@ or file path only.
 """
 import argparse
 import copy
+import ipaddress
 import json
 import os
 import re
@@ -72,9 +73,11 @@ def load(kit=None):
         node = dotted(cfg, parent)
         if isinstance(node, dict) and node.get(leaf):
             node[leaf] = os.path.expanduser(node[leaf])
-    key_file = dotted(cfg, 'paca.key_file')
-    if isinstance(key_file, str):   # anything else is for paca_problems() to report
-        cfg['paca']['key_file'] = os.path.expanduser(key_file)
+    for block, name in (('paca', 'key_file'), ('paca_receiver', 'cert_file'), ('paca_receiver', 'key_file'),
+                        ('paca_receiver', 'secret_file')):
+        value = dotted(cfg, f'{block}.{name}')
+        if isinstance(value, str):   # anything else is for paca_problems() and receiver_problems() to report
+            cfg[block][name] = os.path.expanduser(value)
     for role in cfg.get('clones', {}):
         cfg['clones'][role] = os.path.expanduser(cfg['clones'][role])
     for role, spec in cfg.get('team', {}).items():
@@ -310,6 +313,40 @@ def paca_problems(cfg):
     return errors, [f"paca is unfinished, empty: {', '.join(empty)}"] if empty else []
 
 
+def receiver_problems(cfg):
+    """(errors, warnings) of `paca_receiver`, the settings of paca-receiver/. No message repeats a value here either."""
+    receiver = cfg.get('paca_receiver', {})
+    if not isinstance(receiver, dict):
+        return ['paca_receiver must be an object'], []
+    errors, empty = [], []
+
+    def check(name, good, words):
+        value = receiver.get(name)
+        if value in (None, ''):
+            empty.append(name)
+        elif not good(value):
+            errors.append(f'paca_receiver.{name} must be {words}')
+
+    def ipv4(value):
+        try:
+            return isinstance(value, str) and ipaddress.IPv4Address(value)
+        except ValueError:
+            return False
+
+    check('address', ipv4, 'an IPv4 address')
+    if receiver.get('address') == '0.0.0.0' and receiver.get('listen_on_every_interface') is not True:
+        errors.append('paca_receiver.address means every interface of this machine: name one, or set '
+                      'paca_receiver.listen_on_every_interface to true')
+    check('port', lambda value: type(value) is int and 0 < value < 65536, 'a whole number from 1 to 65535')
+    check('path', lambda value: isinstance(value, str) and re.fullmatch(r'/[A-Za-z0-9._~/-]*', value),
+          'a path such as /paca, without a query')
+    for name in ('cert_file', 'key_file', 'secret_file'):
+        check(name, lambda value: isinstance(value, str) and value.startswith('/'), 'an absolute path')
+    for name in ('max_body_bytes', 'max_age_seconds'):
+        check(name, lambda value: type(value) is int and value > 0, 'a whole number above 0')
+    return errors, [f"paca_receiver is unfinished, empty: {', '.join(empty)}"] if empty else []
+
+
 def jira_on(cfg):
     return bool((cfg.get('jira') or {}).get('enabled'))
 
@@ -383,9 +420,9 @@ def problems(cfg):
             warnings.append('jira.rest.headers_helper is empty: the conductor hands the linked work '
                             'items to story.py sync from a file')
 
-    paca_errors, paca_warnings = paca_problems(cfg)
-    errors += paca_errors
-    warnings += paca_warnings
+    for found in (paca_problems(cfg), receiver_problems(cfg)):
+        errors += found[0]
+        warnings += found[1]
     errors += tool_problems(cfg)
     errors += effort_problems(cfg)
     if os.environ.get('CLAUDE_CODE_EFFORT_LEVEL'):

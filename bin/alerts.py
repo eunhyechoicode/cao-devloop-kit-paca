@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""What the kit's two background processes (pr-watch and jira-dispatch) share: a small state
-folder with a log, the saved team, and the one way to alert the user directly. Library only.
+"""What the kit's background processes share: a small state folder with a log, the saved team, and the
+one way to alert the user directly. Library only.
 """
 import json
 import os

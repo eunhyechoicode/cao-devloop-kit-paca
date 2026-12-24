@@ -40,6 +40,17 @@
       "filter_hard": ""
     }
   },
+  "paca_receiver": {
+    "address": "127.0.0.1",
+    "listen_on_every_interface": false,
+    "port": 9890,
+    "path": "/paca",
+    "cert_file": "",
+    "key_file": "",
+    "secret_file": "",
+    "max_body_bytes": 1048576,
+    "max_age_seconds": 300
+  },
   "jira": {
     "enabled": true,
     "site": "your-site.atlassian.net",

@@ -155,7 +155,7 @@ class WorkplaceTest(unittest.TestCase):
     def test_workplace_check_covers_paca(self):
         def check(paca):
             with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-                json.dump({'jira': {'enabled': False}, 'paca': paca}, fh)
+                json.dump({'jira': {'enabled': False}, 'paca': paca, 'paca_receiver': self.RECEIVER}, fh)
             return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
                                   capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
         res = check(dict(self.PACA, key_file='~/paca.key'))   # load() expands ~
@@ -164,12 +164,51 @@ class WorkplaceTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn('ERROR paca.task_prefix', res.stdout)
         self.assertIn('WARN paca is unfinished', res.stdout)
+        self.assertNotIn('paca_receiver', res.stdout)
         for paca, name in ((['secret'], 'paca'), (dict(self.PACA, statuses=['secret']), 'paca.statuses'),
                            (dict(self.PACA, key_file=99), 'paca.key_file')):
             res = check(paca)
             self.assertEqual((res.returncode, res.stderr), (1, ''))
             self.assertIn(f'ERROR {name} must be an ', res.stdout)
             self.assertNotIn('secret', res.stdout)
+
+    RECEIVER = {'cert_file': '~/cert.pem', 'key_file': '~/key.pem', 'secret_file': '~/secret'}
+
+    def receiver(self, **changes):
+        with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
+            json.dump({'paca_receiver': dict(self.RECEIVER, **changes)}, fh)
+        cfg = workplace.load(self.kit)   # it expands ~
+        found = workplace.receiver_problems(cfg)
+        for old, new in zip(found, workplace.problems(cfg)):
+            self.assertEqual([x for x in new if 'paca_receiver' in x], old)   # problems() has them too
+        return found
+
+    def test_the_receiver_listens_on_this_machine_only_unless_a_setting_says_more(self):
+        self.assertEqual(self.receiver(), ([], []))
+        self.assertEqual(workplace.load(self.kit)['paca_receiver']['address'], '127.0.0.1')
+        self.assertEqual(self.receiver(address='192.0.2.7'), ([], []))
+        for said in ({}, {'listen_on_every_interface': 'no'}):
+            errors, _ = self.receiver(address='0.0.0.0', **said)
+            self.assertEqual(len(errors), 1)
+            self.assertIn('every interface', errors[0])
+        self.assertEqual(self.receiver(address='0.0.0.0', listen_on_every_interface=True), ([], []))
+
+    def test_receiver_settings_that_are_not_filled_in_are_a_warning(self):
+        names = ['address', 'port', 'path', 'cert_file', 'key_file', 'secret_file', 'max_body_bytes', 'max_age_seconds']
+        self.assertEqual(self.receiver(**dict.fromkeys(names, '')),
+                         ([], [f"paca_receiver is unfinished, empty: {', '.join(names)}"]))
+
+    def test_a_malformed_receiver_setting_is_an_error_that_does_not_repeat_it(self):
+        for name, values in (('address', ('secret', '0', '::', 7)), ('port', ('9890', 0, 65536, True)),
+                             ('path', ('secret', '/paca?secret', 7)), ('cert_file', ('secret', 7)),
+                             ('key_file', ('secret', 7)), ('secret_file', ('secret', 7)),
+                             ('max_body_bytes', ('secret', 0, 1.5)), ('max_age_seconds', ('secret', -1))):
+            for value in values:
+                errors, warnings = self.receiver(**{name: value})
+                self.assertEqual((len(errors), warnings), (1, []), (name, value))
+                self.assertIn(f'paca_receiver.{name} must be ', errors[0])
+                self.assertNotIn('secret', errors[0].replace('secret_file', ''))
+        self.assertEqual(workplace.receiver_problems({'paca_receiver': ['secret']})[0], ['paca_receiver must be an object'])
 
     def test_jira_can_be_disabled(self):
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
