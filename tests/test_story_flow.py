@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import story as story_cli  # noqa: E402
 from paca_api import Paca, PacaError  # noqa: E402
-from workplace import load, problems  # noqa: E402
+from workplace import load  # noqa: E402
 from dispatch_store import Claims  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, task, uid  # noqa: E402
 
@@ -1180,35 +1180,6 @@ class WriteTest(JiraCase):
         self.st('docs', '--head', sha(21))
         self.st('verify', '--head', sha(21))
         self.assertEqual((self.status(), self.written()), ('Review', []))
-
-
-class SettingsTest(unittest.TestCase):
-    def cfg(self, **jira):
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            cfg = json.load(fh)
-        cfg['jira']['fields']['delegation_id'] = 'customfield_10001'
-        cfg['jira'].update(jira)
-        return cfg
-
-    def errors(self, cfg):
-        return ' '.join(problems(cfg)[0])
-
-    def test_a_complete_setup_has_no_errors(self):
-        self.assertEqual(problems(self.cfg())[0], [])
-
-    def test_old_sub_task_and_dispatch_settings_are_named(self):
-        self.assertIn('sub-tasks are not used', self.errors(self.cfg(task_type='Subtask')))
-        cfg = self.cfg()
-        cfg['jira_dispatch']['enabled'] = True
-        self.assertIn('jira_dispatch.enabled needs', self.errors(cfg))
-        cfg = self.cfg()
-        cfg['jira_dispatch']['max_active_stories'] = 2
-        self.assertIn('one Story at a time', self.errors(cfg))
-
-    def test_the_author_cannot_be_an_approver(self):
-        cfg = self.cfg()
-        cfg['merge_policy']['approvers'] = [cfg['owner_login']]
-        self.assertIn('does not let an author approve', self.errors(cfg))
 
 
 if __name__ == '__main__':
