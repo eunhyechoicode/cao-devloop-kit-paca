@@ -49,14 +49,15 @@ class WrapperTest(PacaCase):
         os.chmod(self.runner, 0o700)
         self.conf = dict(self.board('DEV', 8), mcp={'runner': self.runner})
 
-    def start(self):
+    def start(self, **env):
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
             json.dump({'paca': self.conf}, fh)
         return subprocess.Popen([os.path.join(ROOT, 'bin', 'paca_mcp.py')], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
+                                stderr=subprocess.PIPE, text=True,
+                                env=dict(os.environ, DEVLOOP_KIT=self.kit, **env))
 
-    def run_wrapper(self, *messages):
-        with self.start() as wrapper:
+    def run_wrapper(self, *messages, **env):
+        with self.start(**env) as wrapper:
             out, err = wrapper.communicate(''.join(json.dumps(m) + '\n' for m in messages), 60)
         self.assertNotIn(KEY, out + err)
         return subprocess.CompletedProcess(wrapper.args, wrapper.returncode, out, err)
@@ -86,20 +87,21 @@ class WrapperTest(PacaCase):
         self.assertEqual(self.server.seen, [])      # and nothing was looked up for it
 
     def test_what_a_write_may_set(self):
-        new, link = {'projectId': PROJECT, 'title': 't'}, dict(IDS, targetTaskId=uid(109))
+        new, link = {'projectId': PROJECT, 'title': 't', 'statusId': TODO}, dict(IDS, targetTaskId=uid(109))
         fine = [
             ('update_task', dict(IDS, description='text')),
             ('update_task', dict(IDS, statusId=TODO, assigneeId=CONDUCTOR)),
             ('create_task', dict(new, description='d', typeId=TYPE['Story'], statusId=REFINEMENT)),
             ('create_task', dict(new, typeId=TYPE['Task'], parentTaskId=uid(108))),
-            ('create_task', dict(new, statusId=TODO, assigneeId=CONDUCTOR)),
-            ('create_task', dict(new, parentTaskId=uid(108), statusId=TODO, assigneeId=DANA)),
+            ('create_task', dict(new, typeId=TYPE['Story'], assigneeId=CONDUCTOR)),
+            ('create_task', dict(new, parentTaskId=uid(108), assigneeId=DANA)),
             ('create_task_link', dict(link, linkType='blocks')), ('create_task_link', dict(link, linkType='relates_to')),
             ('add_task_comment', dict(IDS, content='c')), ('write_doc', {'projectId': PROJECT, 'path': 'a', 'content': 'c'})]
         self.assertEqual(self.calls(*fine), ([None] * len(fine), fine))
 
     def test_every_other_field_and_value_of_a_write_is_refused(self):
-        new, link = {'projectId': PROJECT, 'title': 't'}, dict(IDS, targetTaskId=uid(109))
+        new, link = {'projectId': PROJECT, 'title': 't', 'statusId': TODO}, dict(IDS, targetTaskId=uid(109))
+        story = dict(new, typeId=TYPE['Story'], assigneeId=CONDUCTOR)
         draft = dict(IDS, statusId=TODO, assigneeId=CONDUCTOR)
         wrong = [('update_task', dict(args, **{field: 'x'}), f'{field} is not taken') for args in (
             dict(IDS, description='text'), draft) for field in (
@@ -107,6 +109,8 @@ class WrapperTest(PacaCase):
             'customFields')]
         wrong += [('create_task', dict(new, **{field: 'x'}), f'{field} is not taken') for field in (
             'sprintId', 'importance', 'storyPoints', 'tags', 'startDate', 'dueDate', 'customFields')]
+        wrong += [('create_task', {k: v for k, v in args.items() if k != 'statusId'}, 'statusId is missing') for args in (
+            new, story, dict(new, parentTaskId=uid(108), assigneeId=DANA))]
         wrong += [
             ('update_task', IDS, 'description is missing'),
             ('update_task', dict(IDS, statusId=TODO), 'assigneeId is missing'),
@@ -118,7 +122,9 @@ class WrapperTest(PacaCase):
             ('update_task', dict(draft, assigneeId=DANA), 'assigneeId has to be the id of conductor'),
             ('update_task', dict(draft, assigneeId=None), 'assigneeId has to be the id of conductor'),
             ('create_task', dict(new, statusId=STATUS['Done']), 'statusId has to be the id of todo or refinement'),
-            ('create_task', dict(new, statusId=REFINEMENT, assigneeId=CONDUCTOR), 'assigneeId is not taken'),
+            ('create_task', dict(story, statusId=REFINEMENT), 'assigneeId is not taken'),
+            ('create_task', dict(new, assigneeId=CONDUCTOR), 'typeId is missing'),
+            ('create_task', dict(story, typeId=TYPE['Bug']), 'typeId has to be the id of story'),
             ('create_task', dict(new, assigneeId=DANA), 'parentTaskId is missing'),
             ('create_task', dict(new, parentTaskId=uid(108), assigneeId=DEVELOPER), 'has to be the id of person'),
             ('create_task', dict(new, parentTaskId=uid(108), assigneeId=HELPER), 'has to be the id of person'),
@@ -129,15 +135,15 @@ class WrapperTest(PacaCase):
             self.assertIn(why, text)
         self.assertEqual(reached, [])
 
-    def test_the_board_is_read_once_and_only_for_a_call_that_needs_it(self):
+    def test_the_board_is_read_once_for_each_call_that_needs_it_and_for_no_other(self):
         draft = ('update_task', dict(IDS, statusId=TODO, assigneeId=CONDUCTOR))
         self.calls(('update_task', dict(IDS, description='text')), ('get_task', IDS))
         self.assertEqual(self.server.seen, [])
         self.calls(draft)
-        once = len(self.server.seen)
-        self.server.seen.clear()
-        self.calls(draft, draft)
-        self.assertEqual(len(self.server.seen), once)
+        once = self.server.seen[:]
+        self.assertEqual([once.count(read) for read in once], [1] * len(once))
+        self.calls(draft, draft)      # who joined the project between the two counts for the second
+        self.assertEqual(self.server.seen, once * 3)
 
     def test_without_the_ids_only_the_calls_that_need_them_are_refused(self):
         self.conf['statuses'] = {'todo': 'To do'}      # a name that the board does not have
@@ -150,13 +156,18 @@ class WrapperTest(PacaCase):
 
     def test_the_key_reaches_the_server_in_its_environment_alone(self):
         text = f'my key is {KEY}'
+        passed = {name: os.environ[name] for name in ('PATH', 'HOME')}
+        passed.update((name, 'given') for name in (
+            'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS'))
+        kept = dict.fromkeys(('PACA_GATEWAY_URL', 'CAO_AUTH_LOCAL_TOKEN', 'SOME_TOKEN'), 'not for a plugin')
         res = self.run_wrapper({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {
-            'name': 'add_task_comment', 'arguments': dict(IDS, content=text)}})
+            'name': 'add_task_comment', 'arguments': dict(IDS, content=text)}}, **passed, **kept)
         with open(self.seen) as fh:
             (argv, env), call = map(json.loads, fh)
         self.assertEqual(argv, ['-y', '@paca-ai/paca-mcp@0.24.0'])
         self.assertEqual({k: env[k] for k in env if k.startswith('PACA_')}, {
             'PACA_API_KEY': KEY, 'PACA_API_URL': self.conf['url'].rstrip('/'), 'PACA_PROJECT_ID': PROJECT})
+        self.assertEqual(({name: env.get(name) for name in passed}, set(env) & set(kept)), (passed, set()))
         self.assertEqual(call['params']['arguments']['content'], 'my key is <key>')      # not even as a comment
         self.assertEqual(json.loads(res.stdout)['result']['content'][0]['text'], 'done with <key>')
         self.assertEqual(sorted(res.stderr.splitlines()), ['a plugin prints <key>', 'failed with <key>'])
@@ -175,6 +186,8 @@ class WrapperTest(PacaCase):
         self.assertIn('not set: paca.project_id', self.run_wrapper().stderr)
         self.conf['mcp']['version'] = 'latest'
         self.assertIn('paca.mcp.version must be one exact version', self.run_wrapper().stderr)
+        self.conf.update(project_id=PROJECT, enabled=False)
+        self.assertIn('the board is switched off (paca.enabled)', self.run_wrapper().stderr)
         self.assertFalse(os.path.exists(self.seen))
 
     def test_it_ends_while_its_input_is_still_open(self):
