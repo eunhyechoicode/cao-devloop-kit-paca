@@ -94,18 +94,13 @@ from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 from workplace import jira_on, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, closed_as, compare_links, compare_story,
                   is_human, next_step, on_board, open_before_merge, open_human, relevant, result_text, timing,
                   verify_rows, work_snapshot)
-from dispatch_store import Claims, Refused  # noqa: E402
 from paca_api import Paca, PacaError, check_roles  # noqa: E402
-
-
-def now():
-    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+from story_store import Claims, Refused, now  # noqa: E402
 
 
 def stories_dir(cfg):
@@ -571,11 +566,11 @@ def do_open(cfg, args):
     claims = Claims(cfg)
     with claims.locked():
         try:
-            claims.check(args.story, story_id, None)
+            claims.check(args.story, story_id)
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
         write_story(cfg, data)
-        claims.put(args.story, story_id, None, 'accepted')
+        claims.put(args.story, story_id, 'accepted')
     return data
 
 

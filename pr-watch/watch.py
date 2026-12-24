@@ -31,16 +31,15 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'jira-dispatch'))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'bin'))
 sys.path.insert(0, HERE)
 from workplace import jira_on, load  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp, GitHubError  # noqa: E402
 from alerts import Store, notify_user, read_team, utcnow  # noqa: E402
-from dispatch_store import open_stories  # noqa: E402
 from flow import CLOSED, closed_as  # noqa: E402
 from merge_gate import EXIT, required_contexts  # noqa: E402
+from story_store import open_stories  # noqa: E402
 import health  # noqa: E402
 import github_poll  # noqa: E402
 

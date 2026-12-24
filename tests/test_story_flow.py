@@ -5,8 +5,11 @@ import io
 import itertools
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -16,7 +19,7 @@ import merge_gate  # noqa: E402
 import story as story_cli  # noqa: E402
 from paca_api import Paca, PacaError  # noqa: E402
 from workplace import load  # noqa: E402
-from dispatch_store import Claims  # noqa: E402
+from story_store import Claims  # noqa: E402
 from test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, activity,  # noqa: E402
                            member, task, uid)
 
@@ -166,7 +169,7 @@ class AdmissionTest(StoryCase):
             for self.cfg['jira']['enabled'] in (True, False):   # the rule does not depend on the switch
                 with self.subTest(story):
                     self.server.tasks = [task(456, *story)]
-                    Claims(self.cfg).put(S, uid(556), None, 'delivered')   # handed over: the place is free again
+                    Claims(self.cfg).put(S, uid(556), 'delivered')   # handed over: the place is free again
                     self.refused(why + words)
         self.assertEqual(self.server.writes, [])
 
@@ -229,6 +232,79 @@ class AdmissionTest(StoryCase):
         self.assertEqual(self.status(), 'Refinement')
         self.assertIn('EXISTS', self.open(code=1))
         self.run_cli(*args)
+
+    def open_other(self, code=0):
+        return self.run_cli('open', '--story', 'APPAI-500', '--summary', 'x', '--branch', 'b', '--base-sha', sha(1),
+                            code=code)
+
+    def test_a_story_that_was_handed_over_holds_the_place_until_it_is_opened_or_not_admitted(self):
+        self.server.tasks.append(task(500, 'Story', 'Todo', [CONDUCTOR]))
+        for state in ('sending', 'delivered'):
+            Claims(self.cfg).put(S, uid(556), state)
+            self.assertIn(f'REFUSED ACTIVE {S}: one Story at a time', self.open_other(code=1))
+        self.move(S, 'Refinement')
+        self.open(code=1)
+        self.assertEqual(Claims(self.cfg).all(), [])
+        self.move(S, 'Todo')
+        Claims(self.cfg).put(S, uid(556), 'delivered')            # handed over again
+        self.open()
+        [claim] = Claims(self.cfg).all()
+        self.assertEqual((claim['story'], claim['story_id'], claim['state']), (S, uid(556), 'accepted'))
+        Claims(self.cfg).drop(S)                                  # it has a record: the claim stays
+        self.assertEqual(Claims(self.cfg).all(), [claim])
+
+    def test_a_story_is_opened_once_whatever_its_project_is_called(self):
+        self.open()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'given up')
+        self.st('close', '--result', 'abandoned')
+        self.move(S, 'Todo')
+        self.server.prefix = self.cfg['paca']['task_prefix'] = 'NEW'
+        args = ('--summary', 'x', '--branch', 'b', '--base-sha', sha(1))
+        self.assertIn(f'REFUSED MISMATCH NEW-456 has the id {uid(556)}: {S} was taken as {uid(556)}',
+                      self.run_cli('open', '--story', 'NEW-456', *args, code=1))
+        self.server.tasks = [task(500, 'Story', 'Todo', [CONDUCTOR])]
+        Claims(self.cfg).put('NEW-500', uid(77), 'delivered')     # and the prefix was another project's before
+        self.assertIn('REFUSED MISMATCH NEW-500', self.run_cli('open', '--story', 'NEW-500', *args, code=1))
+
+    def test_a_list_from_before_is_read_and_left_as_it_is(self):
+        old = os.path.join(self.cfg['state_dir'], 'dispatch', 'claims.json')
+        os.makedirs(os.path.dirname(old))
+        rows = [{'site': 'x', 'story': key, 'claim': 'ab12', 'claimed_at': '2026-12-01T00:00:00Z', 'attempts': 1,
+                 'story_id': i, 'delegation_id': '9', 'state': state, 'updated_at': '2026-12-01T00:00:00Z'}
+                for key, i, state in (('APPAI-1', '', 'accepted'), ('APPAI-2', '10002', 'accepted'), (S, uid(556), 'delivered'))]
+        with open(old, 'w') as fh:
+            json.dump(rows, fh)
+        self.server.tasks.append(task(500, 'Story', 'Todo', [CONDUCTOR]))
+        self.assertIn(f'ACTIVE {S}', self.open_other(code=1))
+        self.open()
+        now = Claims(self.cfg).all()
+        self.assertEqual((now[:2], now[2]['state'], len(now)), (rows[:2], 'accepted', 3))
+        with open(old) as fh:
+            self.assertEqual(json.load(fh), rows)
+        with open(os.path.join(self.cfg['state_dir'], 'claims.json'), 'w') as fh:
+            fh.write('[{')
+        os.remove(story_cli.story_path(self.cfg, S))
+        self.move(S, 'Todo')
+        self.assertIn('REFUSED state_corrupt:', self.open(code=1))    # and does not start from the old one again
+
+    def test_open_waits_for_the_list(self):
+        with Claims(self.cfg).locked():
+            other = threading.Thread(target=self.open)
+            other.start()
+            other.join(0.5)
+            self.assertTrue(other.is_alive())
+            self.assertFalse(os.path.exists(story_cli.story_path(self.cfg, S)))
+        other.join()
+        self.assertEqual(self.record()['state'], 'tasks')
+
+    def test_the_kit_runs_without_the_folder_of_the_old_dispatcher(self):
+        with tempfile.TemporaryDirectory() as kit:
+            for name in ('bin', 'pr-watch', 'tests'):
+                shutil.copytree(os.path.join(ROOT, name), os.path.join(kit, name))
+            out = subprocess.run([sys.executable, '-c', "import sys; sys.path[:0] = ['bin', 'pr-watch', 'tests']\n"
+                                  'import story, watch, test_story_flow, test_health\n'
+                                  "print([p for p in sys.path if 'dispatch' in p])"], cwd=kit, capture_output=True, text=True)
+        self.assertEqual((out.stdout, out.stderr), ('[]\n', ''))
 
     def test_wrong_settings_stop_the_start(self):
         self.cfg['clones']['task_reviewer'] = '/srv/reviewer'
