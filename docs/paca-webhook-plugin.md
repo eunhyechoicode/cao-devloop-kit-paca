@@ -61,7 +61,9 @@ In the examples the receiver runs on `receiver.example.com`, port 9890, path `/p
    | `PLUGIN_FETCH_ALLOW_CGNAT` | `true`, only for an address in 100.64/10 (100.64.x.x to 100.127.x.x), as some VPNs use |
    | `SSL_CERT_FILE` | only with an authority of your own: a file that you mount into the API container, with the system's authorities and yours |
 
-   Restart the API service. Loopback and link-local addresses stay refused, whatever you set (read).
+   With Compose the first two go into `.env`; `SSL_CERT_FILE` and the mount of its file need an override
+   file. Then run `docker compose up -d api`: a `restart` keeps the old values (all read). Loopback and
+   link-local addresses stay refused, whatever you set (read).
 
 5. **The webhook.** In the project's settings, tab Webhooks, add one:
    - Webhook URL: `https://receiver.example.com:9890/paca`
