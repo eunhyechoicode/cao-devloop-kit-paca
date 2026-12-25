@@ -8,7 +8,8 @@ Start
                         (takes the Story: refused unless Paca shows a Story in Backlog or Todo that is assigned
                          to the conductor and to no person, every task that blocks it is Done, and no other
                          Story is open. With paca.enabled false Paca is not asked, and such a Story is also
-                         finished without the board)
+                         finished without the board. With a receiver in use a Story starts only when that has handed
+                         it over, after the sessions were cleared)
   story.py describe     --story KEY [--why TEXT] [--criterion TEXT ...]
 
 Work items
@@ -110,7 +111,8 @@ from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from workplace import board_on, for_github, load, paca_problems, require_valid  # noqa: E402
+import clearing  # noqa: E402
+from workplace import board_on, for_github, load, paca_problems, receiver_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, classify, closed_as, compare_links,
                   compare_story, is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant,
@@ -726,8 +728,14 @@ def do_open(cfg, args):
     with claims.locked():
         try:
             claims.check(args.story, story_id)
+            if board and not any(receiver_problems(cfg)) and not claims.given():    # one of another Story is ACTIVE
+                raise Refused(f'NOT_HANDED_OVER {args.story}: leave it on the board in Todo with you as its only '
+                              'assignee and end your turn. The receiver hands it over with DEVLOOP DISPATCH after the '
+                              'sessions are cleared. Only when a person says so, run `clearing.py skip --by WHO` '
+                              'before that: then it comes without a clearing')
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
+        clearing.drop(cfg)      # one that waits half-way must not go on after this Story
         write_story(cfg, data)
         claims.put(args.story, story_id, 'accepted')
     return data

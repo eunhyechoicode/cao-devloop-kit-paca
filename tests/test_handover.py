@@ -44,19 +44,20 @@ class Cao:
             raise self.before
         failed = self.delivery in ('failed', 'uncertain')
         self.messages.insert(0, {'receiver': terminal, 'sender_id': sender, 'message': message,
-                                 'status': 'failed' if failed else 'pending'})
+                                 'status': 'failed' if failed else 'pending', 'id': len(self.messages) + 1})
         self.meanwhile()
         if self.after:
             raise self.after
         return not failed, {'success': not failed, 'delivery': self.delivery}
 
-    def inbox(self, terminal, limit, sender_id):
-        return [m for m in self.messages if (m['receiver'], m['sender_id']) == (terminal, sender_id)][:limit]
+    def inbox(self, terminal, limit, sender_id=None):
+        return [m for m in self.messages if m['receiver'] == terminal and sender_id in (None, m['sender_id'])][:limit]
 
 
 class Passes:
     """Passes for a test case with a stand-in of Paca (`server`), of GitHub (`gh`) and a `cfg`; tests/test_notices.py
-    uses them too."""
+    uses them too. The clearing before a Story is done already; tests/test_clearing.py has the real one."""
+    cleared = staticmethod(lambda *args: '')
 
     def setUp(self):
         super().setUp()
@@ -72,13 +73,14 @@ class Passes:
             json.dump({'paused': paused}, fh)
 
     def look(self):
-        """One pass."""
+        """One pass, and what it says that a clearing waits for."""
         def notify(cfg, store, title, body):
             self.alerts.append(f'{title}: {body}')
             return self.taken
         with mock.patch.object(handover, 'GitHubApp', lambda cfg: self.gh), \
-                mock.patch.object(handover, 'Cao', lambda cfg: self.cao):
-            handover.look(self.cfg, self.store, notify)
+                mock.patch.object(handover, 'Cao', lambda cfg: self.cao), \
+                mock.patch.object(handover, 'cleared', self.cleared):
+            return handover.look(self.cfg, self.store, notify)
 
     def handed(self):
         """The Stories in the conductor's inbox, the first one first."""

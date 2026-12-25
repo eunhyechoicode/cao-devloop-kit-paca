@@ -76,6 +76,14 @@ class Cao:
                         sender_id=sender_id)
         return data if isinstance(data, list) else data.get('messages', [])
 
+    def last_message(self, terminal_id):
+        """What the agent of a terminal wrote last."""
+        return self.get(f'/terminals/{terminal_id}/output', mode='last')['output']
+
+    def type_in(self, terminal_id, text):
+        """Type a text into a terminal at once, past its inbox. Refused (409) while it waits for a person."""
+        return self.post(f'/terminals/{terminal_id}/input', params={'message': text, 'refuse_if_waiting': 'true'})
+
     def deliver(self, receiver_id, sender_id, message):
         """Store a message in a terminal's inbox; True only on an explicit success answer."""
         answer = self.post(f'/terminals/{receiver_id}/inbox/messages',

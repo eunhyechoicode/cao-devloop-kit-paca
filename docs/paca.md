@@ -17,7 +17,7 @@ has seen.
 | You, a person of the project | ask for Stories, approve drafts, answer questions, do the tasks assigned to you, approve exceptional pull requests on GitHub | — |
 | `conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
 | the other six roles | code, reviews, filters. On the board they are only assignees: they show who has a task now | read or write the board |
-| paca-receiver, a program | tells the conductor of the next Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge | change anything on the board |
+| paca-receiver, a program | [clears the agents' sessions](#the-sessions-are-cleared-before-each-story) before the next Story; tells the conductor of that Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge | change anything on the board |
 | pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |
 | the Analyst, if you have one | talks a vague idea through with you in Paca's chat and writes drafts ([its page](paca-analyst.md)) | start a draft, write code |
 
@@ -37,7 +37,7 @@ A Story that waits for you keeps its status. You see it by its assignees: you st
 
 ### Ask for a Story
 
-- **In chat:** tell the conductor what you want. It writes the Story and starts it.
+- **In chat:** tell the conductor what you want. It writes the Story, which then waits for its turn like any other.
 - **On the board:** create a task of the type **Story**, in Todo or Backlog, and assign it to the conductor and to no
   person. When another Story has to be done first, [link the two](#the-queue) before you assign the conductor. Paca's
   default type is Task, which never starts. The [Story format](../paca-analyst/story-format.md) says what the text
@@ -54,6 +54,29 @@ importance comes first, then the one with the lowest number.
 When one Story needs another, link them: open the one that comes first, and under **Linked Tasks** choose **Add link**,
 the relationship **Blocks**, and the later one. The later one waits until the first is Done. An order that stands only
 in a text is not kept.
+
+### The sessions are cleared before each Story
+
+So that no Story starts with what is left of the one before, the receiver empties the sessions of all seven agents once
+before each next Story. There is no timer. It waits until the last Story is closed with nothing left to report, no
+agent works or asks a person something, and no message waits for one. While the kit is `paused` nothing is cleared.
+
+1. The receiver asks the conductor to save what only its session knows. Planning goes on the board as [drafts](#drafts).
+   Your standing instructions go into `state/notes.md` in the kit's folder: only the file's owner can read it, and it
+   goes into no commit, pull request or log. The conductor reads it again when the Story starts.
+2. The receiver clears one session after the other and asks each agent for its role.
+3. Only when all seven are cleared is the Story handed over. Otherwise it waits, and
+   [you get an alert](#a-story-waits-for-the-clearing).
+
+- **A start in chat goes the same way.** The Story waits for its turn in the queue and for the clearing.
+- **"Do not clear now":** tell the conductor in chat, or run `python3 bin/clearing.py skip --by <your name>`. It holds
+  for the next Story only. Say it before the clearing starts: a pass that is already clearing does not look at the mark,
+  so the other sessions may be cleared too. `python3 bin/clearing.py status` shows it as `SKIP by=...`, and the last
+  clearing.
+- **Leave nothing half-typed in an agent's window** when a Story is about to start: it is sent together with the command
+  that clears the session.
+- **The receiver has to run.** When all of its settings are filled in it is in use, and while it is stopped no Story
+  starts, also not from chat. Without those settings a Story from chat starts at once, and nothing is cleared.
 
 ### Drafts
 
@@ -75,7 +98,7 @@ over](#take-a-story-over).
 
 | You have | Talk to |
 |---|---|
-| a clear request | the conductor, in chat: it writes the Story and starts |
+| a clear request | the conductor, in chat: it writes the Story |
 | an idea that needs talking through | either one. The Analyst is in Paca's chat, asks back and writes a draft |
 | a question about a Story that runs, or a decision on it | the conductor |
 
@@ -342,6 +365,21 @@ The conductor is the only agent that changes the board, so you mark the Story yo
 4. If you changed the status, set it back. Tell the conductor in chat that the agent is there again. It finds
    its place with `story.py next`.
 
+### A Story waits for the clearing
+
+The person in `owner_login` gets one alert for a continuous wait, also when its reason changes (the receiver's log has
+the latest), and a separate one when the clearing fails:
+
+| Alert | What happened | What to do |
+|---|---|---|
+| `<KEY> was not started: the sessions were not all cleared` | It says how many of the seven were cleared, at which role it stopped and why. When it stopped at the conductor, that may be what could not be saved. It is not tried again for this Story | Look at that session, then run `python3 bin/clearing.py skip --by <your name>`: the Story starts without another clearing |
+| `<KEY> still waits for the clearing of the sessions` | It has waited for `open_within_seconds`, 15 minutes by default. The alert says for what: an agent that works, a message that did not arrive, an answer of the conductor | Look at that session: the clearing goes on by itself when the cause is gone. Or run the same command |
+
+The receiver's log, `state/paca-receiver/log.md`, has a line for each session that was reached,
+`clearing <id>: <role> cleared at <time>` (`sending` or `empty` where it failed), and one for the whole:
+`clearing <id>: cleared 7/7`, or `failed` with the number, the role and why. When the conductor could not save, it only
+says `<KEY> waits: clearing <id> failed`. After `skip` it says `<KEY> goes without a clearing`, and whose mark that was.
+
 ### What nobody tells the conductor
 
 Say these in chat:
@@ -383,3 +421,8 @@ stand-ins, and these never met a real Paca:
 - in `bin/paca_api.py`: the check of a task's version before a write, a list of more than one page, the server's
   release, and the roles and accounts of members;
 - the steps in Paca's pages here: the status, the accounts, the views, Revert.
+
+The clearing of the sessions depends on CAO and not on Paca. Seen in a trial through CAO, once for each of the two
+programs and with one agent: `/clear` emptied a session whose turn had ended, and the agent kept its terminal, its role
+and its inbox. Only read in CAO's source: how to tell that a session is ready, and what a person's typing in a window
+changes. A clearing of the whole team was not tried. The head of `bin/clearing.py` has the rest.
