@@ -233,7 +233,7 @@ free. The AI Story then shows where the work is:
 - At the end the Result Summary (pull request, verified commit, tests) is saved before the Story is
   Done, and Jira copies both to your Story.
 
-Setup, fields, the read-only token, turning it on step by step, and repairs: [docs/jira.md](docs/jira.md).
+Setup, fields, the read-only token, turning it on step by step, and repairs: [docs/jira.md](docs/paca.md).
 A single Jira project without delegation works too.
 
 ## Task records
@@ -262,7 +262,7 @@ runs it once per Story and makes the repair a Task. Off by default:
 Requirements: a CAO server (2.6+ from `main`) with Claude Code and Codex CLI, `gh` signed in as the
 repository owner, Python 3.10+ (standard library only), `openssl`, `tmux`, and a GitHub App
 ([docs/github-app.md](docs/github-app.md)). Jira is optional (the Atlassian Rovo MCP server; project
-setup in [docs/jira.md](docs/jira.md)).
+setup in [docs/jira.md](docs/paca.md)).
 
 ```sh
 git clone https://github.com/jedikim/cao-devloop-kit && cd cao-devloop-kit

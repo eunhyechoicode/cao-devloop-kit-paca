@@ -1,0 +1,347 @@
+# Paca and the devloop
+
+People and the AI team work on one board: a project in [Paca](https://github.com/Paca-AI/paca). A person asks for a
+Story, the conductor takes it, seven agents build it, and the board shows how far it is. A person decides what is built,
+answers questions, and can take a Story over at any time.
+
+[For the people on the board](#who-does-what) comes first, [the set-up](#set-up) after it.
+
+This page is for Paca **v0.24.0**. What it says about Paca's own pages and buttons was read in Paca's source and
+documentation at that release and not tried. [One list](#never-tried-on-a-real-paca) names everything that no real Paca
+has seen.
+
+## Who does what
+
+| | Does | Never does |
+|---|---|---|
+| You, a person of the project | ask for Stories, approve drafts, answer questions, do the tasks assigned to you, approve exceptional pull requests on GitHub | — |
+| `conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
+| the other six roles | code, reviews, filters. On the board they are only assignees: they show who has a task now | read or write the board |
+| paca-receiver, a program | tells the conductor of the next Story, of your answer, and of a Story that was taken away | change anything on the board |
+| pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |
+| the Analyst, if you have one | talks a vague idea through with you in Paca's chat and writes drafts ([its page](paca-analyst.md)) | start a draft, write code |
+
+### What a status means
+
+| Status | A Story | A subtask of the team |
+|---|---|---|
+| Refinement | a draft, or given up by the team | — |
+| Backlog, Todo | not started; it starts when it is assigned to the conductor | not started |
+| In Progress | its subtasks are built and reviewed | being built or fixed |
+| Review | build and test, the conductor's acceptance review, the merge | in the review or the filter |
+| Done | merged and checked, the result is a comment on it | reviewed and passed |
+
+A Story that waits for you keeps its status. You see it by its assignees: you stand beside the conductor.
+
+## Working with the team
+
+### Ask for a Story
+
+- **In chat:** tell the conductor what you want. It writes the Story and starts it.
+- **On the board:** create a task of the type **Story**, in Todo or Backlog, and assign it to the conductor and to no
+  person. Paca's default type is Task, which never starts. The [Story format](../paca-analyst/story-format.md) says what
+  the text needs.
+
+You need no second step. When a Story that is assigned to the conductor cannot start, for example because a person
+stands on it too, the person in `owner_login` gets an alert that says why. A task of another type is not noticed.
+
+### The queue
+
+The team works on one Story at a time, and a stopped Story keeps its place. Of those that wait, the one with the highest
+importance comes first, then the one with the lowest number.
+
+When one Story needs another, link them: open the one that comes first, and under **Linked Tasks** choose **Add link**,
+the relationship **Blocks**, and the later one. The later one waits until the first is Done. An order that stands only
+in a text is not kept.
+
+### Drafts
+
+A draft is a Story in **Refinement** that is assigned to nobody. The conductor writes one when a request is too vague or
+when it finds work outside the running Story; the Analyst puts nothing else on the board. A draft waits until a person
+approves it, in one of two ways:
+
+- tell the conductor in chat to go on with it, by its key;
+- or move it to **Todo** and assign the conductor, on the board. For a draft that a person wrote this is the only way.
+
+**This is a rule the conductor follows, and not a lock.** Paca would also let the conductor's account move a draft of
+its own or of the Analyst without your word. You can check it: the **Activity** of the draft shows who moved it and
+when, once you switch it from Comments to **All activity**. To take the move back, open the menu of that entry and
+choose **Revert** (on both entries, when the status and the assignee have one each): the draft is in Refinement again
+and assigned to nobody. If the team had begun by then, it stops for good, as when you [take a Story
+over](#take-a-story-over).
+
+### The conductor or the Analyst?
+
+| You have | Talk to |
+|---|---|
+| a clear request | the conductor, in chat: it writes the Story and starts |
+| an idea that needs talking through | either one. The Analyst is in Paca's chat, asks back and writes a draft |
+| a question about a Story that runs, or a decision on it | the conductor |
+
+Without an Analyst it is always the conductor.
+
+### Answer a question
+
+When the team cannot go on without you, the conductor writes the question as a comment on the Story and adds you as an
+assignee **beside itself**. pr-watch alerts the person in `owner_login`, once. If that is somebody else, you see the
+question in the view [Waiting for me](#two-views-worth-saving).
+
+1. Answer **in a comment on the Story**. Any person of the project may. Put all of it into one comment: the team goes on
+   with the first one that it sees after the question.
+2. Or **take yourself off** the Story: go on without an answer from me.
+3. Or tell the conductor in chat.
+
+You are taken off the Story when it goes on. Two mistakes to avoid:
+
+- Do not take the **conductor** off: that is no answer, but takes the Story over.
+- To set your own task to Done is no answer. When a question was asked, also write the comment.
+
+### Take a Story over
+
+Take the conductor off the Story, or delete the Story. The team stops for good and leaves the branch and an open pull
+request as they are. If auto-merge is on already, turn it off on GitHub first: the kit does so only at its next check.
+The same Story never starts again: for more work of the team make a new one.
+
+### Your own work in a Story
+
+- **Add work:** make a Task or a Bug as a subtask of the running Story, in Todo. Assigned to nobody it is the team's.
+  Assigned to you it is yours: no agent touches it, and the Story waits until you set it to Done. When it can be done
+  only after the merge, do not add it yourself: ask the conductor to. What comes once the merge is released belongs in a
+  new Story.
+- **Take work out:** take the subtask off the Story and tell the conductor.
+- **Leave the status and the assignees** of a running Story and of the team's subtasks alone. The team does not
+  overwrite such a change: it stops and asks you to set the old value again.
+
+An ordinary pull request merges without a person. Two kinds wait for one, on GitHub and not on the board: [Pull requests
+that need a person](github-app.md#6-pull-requests-that-need-a-person).
+
+### Take a change back
+
+Every task has an **Activity** list, which under **All activity** says who changed what and when. An entry that changed
+a field has **Revert** in its menu, for everyone who may edit the task. Revert is a new change, by you, that sets the
+fields of that entry to their old values, also when somebody changed them again since: look at the later entries first.
+A text or an importance can be taken back at any time. For a status or an assignee of a running Story the rule above
+holds.
+
+### Two views worth saving
+
+Both on the project's **Product Backlog** page. To add a view takes a role that may write views.
+
+**Waiting for me**
+
+1. **Add view**, name `Waiting for me`, layout **Table**, **Create view**.
+2. Open **View settings**. On the tab **Filters** choose yourself under **Assignees**, and all but Done under
+   **Statuses**.
+3. On the tab **Display** set **Subtasks** to **Hidden (flat list)**, so that a subtask of yours stands on its own.
+4. **Save only for me**. The view is there for everyone, but the filter is yours: each person sets their own.
+
+**Progress by role**
+
+1. **Add view**, name `Progress by role`, layout **Board**, **Create view**.
+2. **View settings**, tab **Display**: **Column by** Status, **Swimlanes** Assignee.
+3. In the menu beside the button choose **Save for everyone**.
+
+Each role has a lane then, and a task moves from lane to lane as it goes from the developer to the reviewer and the
+filter. A task with two assignees stands in one lane only: a Story that waits for you may stand in the conductor's.
+
+## Set-up
+
+You need a super administrator of the Paca workspace for the steps 2 to 4, and an administrator for the plugin. The
+settings go into `workplace.local.json`. Before step 1, copy `workplace.local.example.json` to it, or add its `paca` and
+`paca_receiver` blocks to the one you have. Replace at once each value that says in words what belongs there; the
+accounts' ids come in step 2.
+
+1. **The status Review.** A new project has every status of the kit but this one. In the project's Settings, Task
+   Statuses, choose **New status**: the name `Review`, the category **In Progress**. Put it between In Progress and Done
+   and do not make it the default. The types Story, Task and Bug are there already.
+2. **Seven service accounts.** Administration, Service Accounts, **New service account**: one for each role. An
+   account's id is in the address of its page and goes into `paca.accounts`.
+3. **One key**, for the conductor's account ([below](#the-keys)).
+4. **The two roles.** Do what [the page on the roles](../paca-policies/README.md#put-them-into-paca) says: it fills two
+   policies with your ids, and you paste them into Paca. What they cannot limit is on that page too. The accounts join
+   the project on its Team page, **Service account**, each with its role.
+5. **The members' ids.** An account has another id as a member of the project, and that one goes into `paca.members`.
+   Paca's pages do not show it. Ask with the conductor's key:
+
+   ```sh
+   curl -H "X-API-Key: $API_KEY" "https://paca.example.com/api/v1/projects/<project id>/members?page_size=100"
+   ```
+
+   In the answer `id` is the member and `service_account_id` the account.
+6. **The settings** ([below](#the-settings)), then `python3 bin/workplace.py check`: an `ERROR` line is a wrong setting,
+   a `WARN` line one that is still empty.
+7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
+   `paca-receiver/check.py` also compares the settings with the project: the statuses, the types, the members and the
+   release.
+8. **The team and pr-watch:** `python3 bin/team.py install`, then `python3 bin/team.py up`, then `pr-watch/start.sh` (or
+   `systemd/devloop-watch.service`). Without pr-watch no alert comes when a Story stops.
+9. If you want one, **the Analyst**: [its page](paca-analyst.md).
+
+### Why service accounts and not agents
+
+In Paca an `agent` member is an agent that Paca runs itself: to assign a task to it starts a run. The kit's agents run
+in CAO, and the assignee only shows who has the task. A service account can be assigned and starts nothing. The kit
+refuses to start a Story while one of `paca.members` is anything else.
+
+### The keys
+
+| Key | Where it is | Who uses it |
+|---|---|---|
+| the API key of the conductor's account | a file with mode 0600, named in `paca.key_file` | the kit's scripts, the receiver, and the conductor's board tools |
+| the webhook's signing secret | a file with mode 0600, named in `paca_receiver.secret_file`, and in Paca | the plugin signs with it, the receiver checks it |
+
+Make the API key on the account's page, **New key**. Paca shows it once. When it has an expiry date, the team stops on
+that day. The other six accounts need no key. No key belongs in `workplace.local.json`.
+
+### The settings
+
+`workplace.local.example.json` has those that you have to give. While a value still says in words what
+belongs there, `workplace.py check` prints an `ERROR` for it. The empty ones come in a later step of the set-up: the
+members' ids, the receiver's address, the Analyst's account. The paths are examples, and only
+`paca-receiver/check.py` looks whether the files are there.
+
+| Setting | What it is |
+|---|---|
+| `paca.enabled` | `true`. With `false` the scripts write nothing to the board and give no links, and the conductor has no board tools; `story.py open` still reads the Story from Paca |
+| `paca.url` | Paca's address for the kit's own calls. The conductor's key travels to it: without https only the network itself protects the key |
+| `paca.web_url` | Paca's address for people, when it is another one |
+| `paca.project_id`, `paca.task_prefix` | the id in the address of the project's pages; the task ID prefix in its general settings |
+| `paca.key_file` | the file with the conductor's key |
+| `paca.statuses`, `paca.types` | the names on your board, when you use others |
+| `paca.members` | the seven members' ids |
+| `paca.accounts` | the seven accounts' ids, and the Analyst's |
+| `paca.version`, `paca.mcp` | the supported release and its MCP server: [leave them](#the-supported-version) |
+| `paca_receiver` | where the receiver listens, its files and its limits: [the table](paca-webhook-plugin.md#the-receivers-settings) |
+| `paca_receiver.read_interval_seconds` | 600: the receiver reads the board at least this often, also when a webhook got lost |
+| `paca_receiver.open_within_seconds` | 900: an alert comes when the conductor has not opened a Story this long after it got it |
+| `doc_tasks.board_links` | `false` keeps Paca's address out of GitHub, that is out of the task records and the alerts there. `true` puts links in |
+| `paused` | `true`: the receiver hands over no Story and no answer, and the merge gate refuses. It needs no restart |
+
+### Two addresses
+
+| | Paca's web address | The receiver's address |
+|---|---|---|
+| Example | `https://paca.example.com` | `https://receiver.example.com:9890/paca` |
+| Who opens it | people, and the conductor's links lead there | only Paca, from its API container. Nothing is to be seen there |
+| Setting | `paca.web_url`, or `paca.url` when that is empty | the webhook's URL in Paca; `address`, `port` and `path` in `paca_receiver` |
+| https | your choice | **required**, with a certificate for that name that Paca's API container trusts |
+
+`python3 bin/workplace.py link <KEY>` prints the link to a task as the conductor gives it, or `NO_LINK` with the reason.
+
+### https on a private network
+
+A certificate is for a name, so each address needs one. These are the ways; the kit prefers none.
+
+| Way | What it needs |
+|---|---|
+| **A domain of your own** that points to the private address, with a certificate of Let's Encrypt through the DNS-01 challenge | a domain, and best a DNS provider with an API, because the challenge is a TXT record that is written anew for each renewal. Nothing has to be open to the internet. Let's Encrypt warns of the provider's API key on the web server: give it few rights, or renew on another machine. Nobody has to install anything to trust the certificate |
+| **An internal certificate authority** | every machine from which people open Paca, the kit's machine and Paca's API container have to trust it. For the container see `SSL_CERT_FILE` on [the plugin's page](paca-webhook-plugin.md#steps); for the conductor's MCP server set `NODE_EXTRA_CA_CERTS` in the conductor's environment |
+| **The reverse proxy of your VPN's provider** | the provider's service, and that Paca's server reaches it. It brings a name and a certificate. A page that asks for a login must not stand before the receiver: the plugin cannot log in |
+
+- **A VPN's DNS name alone may come without a certificate.** NetBird gives every machine a name; its documentation on
+  DNS mentions no certificate for it.
+- **NetBird's Reverse Proxy is in beta, and a service is public on the internet unless you restrict it**, by a login, by
+  address, or to machines of your own network ("NetBird-Only Access", which its shared cloud clusters do not offer).
+- The receiver reads its certificate when it starts: start it again after a renewal.
+
+The facts about [Let's Encrypt](https://letsencrypt.org/docs/challenge-types/) and
+[NetBird](https://docs.netbird.io/manage/reverse-proxy) were read in their documentation on 25 December 2026. None of
+the three ways was tried here.
+
+### Plugins run on the conductor's machine
+
+When the conductor starts, Paca's MCP server loads the MCP module of **every enabled plugin** of your Paca and runs it
+on that machine, with the conductor's key in reach. In Paca only an administrator may enable a plugin: enable only those
+that you trust. `bin/paca_mcp.py` hides a plugin's tools, but cannot stop its code. This was read in the source and not
+tried.
+
+`paca.mcp.version` pins the npm package and not what it depends on, and `npx` may download both at the first start.
+
+## What is not used
+
+| Of Paca | Why not |
+|---|---|
+| Its own agents for code (a task assigned to an `agent`) | they would work past the kit's reviews. Only the Analyst runs in Paca, and it writes no code |
+| Its automatic reviews (an agent's Git tab, **Review every pull request**) | the merge gate counts only the kit's own reviews, each tied to one commit. Leave the switch off |
+| The automation action **Git: Merge Pull Request** | one place decides on a merge, `bin/merge_gate.py`. The action knows none of the gate's conditions |
+| Automatic assignment (the assignee **Auto**, by Jev AI) | an assignment to the conductor is your order to start. No program should give it |
+
+The same goes for an automation that sets the status or the assignees of the team's tasks: the team takes it for a
+person's change, and stops.
+
+## When the conductor cannot go on
+
+### It stopped and says why
+
+It tells you in chat, and pr-watch sends one alert for each stop, with the reason and what is needed: an issue on GitHub
+that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `watch.notify_command` when you set them.
+
+| Reason | What it waits for |
+|---|---|
+| `HUMAN_DECISION` | your answer. When it waits for a task of yours, set that to Done and answer too |
+| `HUMAN_APPROVAL` | an approver's review of the newest commit, on GitHub |
+| `DEPENDENCY` | work in another project |
+| `INFRASTRUCTURE` | the repair of the build machine, the network, a permission or a setting |
+| `AGENT_FAILURE` | an agent that is gone or does not answer: bring it back, as below |
+| `RETRY_LIMIT` | your decision after too many rounds of fixes; the conductor adds what it recommends |
+| `AFTER_MERGE` | your check after the merge: set that task to Done |
+
+Of these, only an answer on the Story and an approval on GitHub reach the conductor by themselves. For the others tell
+it in chat when the cause is gone.
+
+After `BOARD_REFUSED` the line says why. *The team left it with …*: set the task back to exactly that. *Set its … to go
+on*: set that one value. Paca refused the change itself: repair the cause, such as a permission, and leave the task as
+it is. Then tell the conductor to go on.
+
+### It does not answer at all
+
+The conductor is the only agent that changes the board, so you mark the Story yourself.
+
+1. `python3 bin/team.py status` shows each agent. The kit never restarts one.
+2. If it takes longer and the Story has not stopped already, set it to **Refinement** and write a comment that says
+   `AGENT_FAILURE` and which status it had. Leave the conductor as its assignee, or you take the Story over. Leave a
+   Story that has stopped as it is: a comment there can count as the answer to its question.
+3. Bring the agent back: `python3 bin/team.py up` when the whole team is gone, `python3 bin/team.py up --add-missing`
+   when one role is.
+4. If you changed the status, set it back; tell the conductor in chat to go on. It finds its place with `story.py next`.
+
+### What nobody tells the conductor
+
+Say these in chat:
+
+- you stopped a Story through Refinement, or set its status back;
+- your own task is Done, when the team asked no question about it;
+- you wrote a comment on a Story when the team had asked nothing.
+
+To give a Story up, tell the conductor: it writes why on the Story and leaves it in Refinement with itself as the only
+assignee. It is no draft then, and it never starts again.
+
+## The supported version
+
+One release: **v0.24.0**, with the plugin paca-plugin-webhook v0.2.1. `workplace.py check` accepts no other
+`paca.version`, and `paca-receiver/check.py` says when the server runs another. So a newer Paca needs a change of the
+kit first. What to compare with the new release before that:
+
+- the numbered assumptions at the head of `bin/paca_api.py`, and those in `bin/paca_mcp.py` (the names and the fields of
+  the MCP server's tools) and in `paca-receiver/receiver.py` (the form of a webhook);
+- the assumptions on [the page on the roles](../paca-policies/README.md#assumptions);
+- the steps on [the plugin's page](paca-webhook-plugin.md), [the Analyst's page](paca-analyst.md) and this one.
+
+## Never tried on a real Paca
+
+A trial by hand on a real server of v0.24.0 showed how Paca reads and writes tasks and how the plugin sends. What [the
+plugin's page](paca-webhook-plugin.md) marks as tried comes from it too. The kit's own parts were tested only with
+stand-ins, and these never met a real Paca:
+
+- a whole Story, from the assignment to the merge;
+- the receiver, what it tells the conductor, and its systemd unit;
+- the installation of the repackaged plugin;
+- the policy files, and what Paca refuses because of them;
+- the form of the links, `<web address>/<KEY>`;
+- the real MCP server behind `bin/paca_mcp.py`, the plugins' modules included;
+- a start of the team through a real CAO, with its statuses and its inbox;
+- the import of the Analyst, and everything else on its page;
+- the way back after pr-watch's note with `AGENT_FAILURE`;
+- in `bin/paca_api.py`: the check of a task's version before a write, a list of more than one page, the server's
+  release, and the roles and accounts of members;
+- the steps in Paca's pages here: the status, the accounts, the views, Revert.

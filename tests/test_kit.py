@@ -254,10 +254,8 @@ class WorkplaceTest(unittest.TestCase):
             res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
                                  capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
             return res.returncode, [line for line in res.stdout.splitlines() if line.startswith('ERROR')]
-        with open(os.path.join(ROOT, 'workplace.local.example.json')) as fh:
-            shipped = json.load(fh)
-        self.assertEqual(check(dict(shipped, _note='a comment')), (0, []))
-        code, errors = check(dict(shipped, other_board={'enabled': 'secret'}, Paca={}))
+        self.assertEqual(check({'_note': 'a comment'}), (0, []))
+        code, errors = check({'other_board': {'enabled': 'secret'}, 'Paca': {}})
         self.assertEqual((code, len(errors)), (1, 2))
         for key, error in zip(('other_board', 'Paca'), errors):
             self.assertIn(f'ERROR {key} is no setting of this kit', error)

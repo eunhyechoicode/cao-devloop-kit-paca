@@ -9,7 +9,39 @@
     "app_id": "1234567",
     "private_key_path": "~/.config/devloop/github-app.private-key.pem"
   },
-  "paca": { "accounts": { "analyst": "" } },
+  "paca": {
+    "url": "the address of your Paca, such as https://paca.example.com",
+    "web_url": "the address that people open, such as https://board.example.com; empty when it is the same",
+    "project_id": "the id in the address of the project's pages",
+    "key_file": "~/.config/devloop/paca-conductor.key",
+    "task_prefix": "the project's task ID prefix, such as DEV",
+    "members": {
+      "conductor": "",
+      "developer": "",
+      "developer_hard": "",
+      "reviewer": "",
+      "reviewer_hard": "",
+      "filter": "",
+      "filter_hard": ""
+    },
+    "accounts": {
+      "conductor": "the id of the account for conductor",
+      "developer": "the id of the account for developer",
+      "developer_hard": "the id of the account for developer_hard",
+      "reviewer": "the id of the account for reviewer",
+      "reviewer_hard": "the id of the account for reviewer_hard",
+      "filter": "the id of the account for filter",
+      "filter_hard": "the id of the account for filter_hard",
+      "analyst": ""
+    }
+  },
+  "paca_receiver": {
+    "address": "",
+    "cert_file": "~/.config/devloop/receiver.cert.pem",
+    "key_file": "~/.config/devloop/receiver.key.pem",
+    "secret_file": "~/.config/devloop/receiver.secret"
+  },
+  "doc_tasks": { "board_links": false },
   "merge_policy": { "approvers": ["a-colleague"] },
   "agent_tools": { "enabled": false, "chunkhound": { "enabled": false } },
   "clones": {
