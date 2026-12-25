@@ -2494,23 +2494,44 @@ class KeepTest(StoryCase):
         self.assertIn(f'KEPT {self.K} owner=human', self.keep(self.K, word))
 
     def test_a_subtask_that_is_given_back_has_the_round_limit_it_had(self):
-        implementing = 'task', '--task', self.K, '--status', 'implementing'
-        self.started()
-        for code in (0, 0, 0, 4):
-            self.to_review()
-            self.verdict('review', 'FAIL')
-            self.st('task', '--task', self.K, '--status', 'fixing', code=code)
-        self.give(self.K, DANA)
-        self.st('sync', code=10)
-        self.keep(self.K)
-        self.give(self.K, DEVELOPER)
-        self.st('sync')
-        self.written()
-        self.assertTrue(self.next().startswith(f'NEXT {self.K} status=todo rounds=3'))
-        self.assertIn(f'BLOCKED {S} reason=RETRY_LIMIT', self.st(*implementing, code=4))
-        self.assertEqual((self.record()['tasks'][0]['status'], self.written()), ('todo', []))
-        self.st('resume', '--note', 'one more', '--more-rounds', '1')
-        self.assertIn('status=implementing rounds=4', self.st(*implementing))
+        step = 'task', '--task', self.K, '--status'
+        for last in ('the limit', 'a new commit'):
+            with self.subTest(last):
+                self.setUp()
+                self.started()
+                for code in (0, 0, 0, 4) if last == 'the limit' else (0, 0, 0):
+                    self.to_review()
+                    self.verdict('review', 'FAIL')
+                    self.st(*step, 'fixing', code=code)
+                if last == 'a new commit':                                         # and no verdict on it yet
+                    self.st(*step, 'review', '--head', sha(3))
+                    self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+                self.give(self.K, DANA)
+                self.st('sync', code=10)
+                self.keep(self.K)
+                self.give(self.K, DEVELOPER)
+                self.st('sync')
+                self.written()
+                self.assertTrue(self.next().startswith(f'NEXT {self.K} status=todo rounds=3'))
+                self.assertIn(f'BLOCKED {S} reason=RETRY_LIMIT', self.st(*step, 'implementing', code=4))
+                self.assertEqual((self.record()['tasks'][0]['status'], self.written()), ('todo', []))
+                self.st('resume', '--note', 'one more', '--more-rounds', '1')
+                self.assertIn('status=implementing rounds=4', self.st(*step, 'implementing'))
+
+    def test_a_fail_that_comes_while_a_person_has_the_subtask_counts_when_they_give_it_back(self):
+        for taken_at, late, rounds in (('filter', ['filter FAIL'], 1), ('filter', ['filter PASS'], 0),
+                                       ('filter', [], 0), ('review', ['review FAIL'], 1),
+                                       ('review', ['review FAIL', 'filter PASS'], 0)):
+            with self.subTest(taken_at, late=late):
+                self.setUp()
+                self.taken_at(taken_at)
+                self.keep(self.K)
+                for verdict in late:
+                    self.verdict(*verdict.split())
+                self.give(self.K, DEVELOPER)
+                self.st('sync')
+                self.assertIn(f'status=implementing rounds={rounds}',
+                              self.st('task', '--task', self.K, '--status', 'implementing'))
 
     def test_only_the_person_that_the_stop_found_takes_it(self):
         self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))

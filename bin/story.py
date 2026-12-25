@@ -29,7 +29,7 @@ Work items
   story.py task         --story KEY --task KEY --status implementing|review|filter|fixing|done
                         [--head SHA] [--base SHA] [--lane normal|hard]
                         (implementing: the task has a lane, or --lane gives it one. One that a person gave
-                         back after fix rounds uses one more. filter: the review is recorded on the task head.
+                         back after a FAIL uses a fix round. filter: the review is recorded on the task head.
                          done: the filter passed on that same base and head)
   story.py review       --story KEY --task KEY --stage review|filter --verdict PASS|FAIL --head SHA --report FILE
 
@@ -602,7 +602,7 @@ def take_repairs(cfg, data):
 
 def keep(cfg, data, key, word):
     """For `resume --keep`: the status that a person gave the Story or a subtask stays, on their `word`. Only the
-    change that the Story stopped over, as the stop has it, or the last sync when that found the subtask `taken`.
+    change that the Story stopped over, as the stop has it, or a sync, when one found the subtask `taken` first.
     It is then what the team left, and `kept` until the task's own status, or the Story's, changes in the record. A
     subtask that is assigned to one person alone, and not done, becomes theirs, as a sync takes over one that was
     not started; its commits then count for no review, so the gate names them. Exits when it cannot stay. Returns
@@ -952,7 +952,8 @@ def apply(cfg, args, data, pull):
             sys.exit('REFUSED review needs --base and --head: what the reviewer and the filter look at')
         if (args.base or args.head) and args.status != 'review':
             sys.exit('REFUSED --base and --head go with --status review: the review starts again on them')
-        if args.status == 'fixing' or args.status == 'implementing' and task['rounds']:
+        said = [task['reviews'][s]['verdict'] for s in ('filter', 'review') if on_task_commit(task, s)]
+        if args.status == 'fixing' or args.status == 'implementing' and (task['rounds'] or said[:1] == ['FAIL']):
             if limit_check(cfg, data, 'task_review_rounds', task['rounds'] + 1):
                 return stop_at_limit(data, f"{args.task} was sent back {task['rounds']} times and is still "
                                            'not through the review.'), 4
