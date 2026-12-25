@@ -75,8 +75,8 @@ the Story and of each subtask that the team has started, and as its assignee the
 Story: the conductor, and a person who is asked). When Paca cannot be reached, it prints
 BOARD_BEHIND and the next command repeats what is missing. When Paca refuses a write, or a person has
 changed the task meanwhile, it prints BOARD_REFUSED, stops the Story and exits 11: the command itself is
-recorded, and after the board is put right `resume` goes on. When Paca itself refused the write to a subtask, a
-person may change the status and the assignees of that one to put it right.
+recorded, and after the board is put right `resume` goes on. For a subtask that Paca itself refused with a 403,
+putting it right is also to move it out of Refinement, or to take an account off it that is none of the team's.
 
 A command that finds the Story without the conductor among its assignees prints TAKEN_OVER, and one that
 finds that Paca no longer has it prints DELETED. Both exit 12 and close the Story for good: nothing more is
@@ -104,9 +104,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from workplace import board_on, for_github, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
-                  TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, classify, closed_as, compare_links,
-                  compare_story, is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant,
-                  result_text, stopped_on_board, timing, verify_rows, work_snapshot)
+                  TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, closed_as, compare_links, compare_story,
+                  is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant, result_text,
+                  stopped_on_board, timing, verify_rows, work_snapshot)
 from paca_api import Paca, PacaError, check_roles  # noqa: E402
 from story_store import Claims, Refused, now  # noqa: E402
 
@@ -311,11 +311,6 @@ def missing(board, due):
     return next((field for field in due if due[field] != board['seen'][field]), None)
 
 
-def unsettled(board):
-    """The last write to the task has no answer, or Paca refused it: the task is looked at, whatever is due."""
-    return 'sent' in board or 'refused' in board
-
-
 def due_writes(cfg, data):
     """[(key, its `board`, what has to be there, the role that has it now or None)] where the board is not
     known to be up to the record. For a done task only the status counts. A person's task is never here,
@@ -336,8 +331,7 @@ def due_writes(cfg, data):
         elif item is not data and status != 'done':
             role = acting(item, STATUS_JOB[item['status']])
             due['assignees'] = [members[role]]
-        if (giving_up(data) or unsettled(item['board']) or missing(item['board'], due)
-                or item is data and unposted(data)):
+        if giving_up(data) or 'sent' in item['board'] or missing(item['board'], due) or item is data and unposted(data):
             rows.append((key, item['board'], due, role))
     return rows
 
@@ -388,24 +382,12 @@ def is_set_back(cfg, data, story):
                                                           status_name(cfg, data['board_status']))
 
 
-def put_right(cfg, paca, found, due):
-    """May the team go on from a subtask that is like this, after Paca refused its write? As when a sync finds a new
-    one: not when it is a person's, has no status, or is Done without the reviews."""
-    kinds, done = {m['id']: m['kind'] for m in paca.members()}, cfg['paca']['statuses']['done']
-    owner, _ = classify(cfg, {'assignees': {a: kinds.get(a) for a in found['assignees']}})
-    return owner == 'ai' and found['status'] and (found['status'] != done or due['status'] == done)
-
-
 def look_again(cfg, data, paca, key, board, due, field):
     """Read a task before a write to it, and return it: that write is then bound to its version. The
     task has to be as the team left it: as `seen`, or as the one write whose answer is missing (`sent`)
     leaves it, which is then taken over. As `seen`, but with another version than the kept one, that
     write may have been taken back: a conflict, like anything else. Changes that cancel out are none.
     Before a write to a subtask the Story is read too, because it has to be the team's still.
-
-    After Paca `refused` a write to a subtask, that one is taken as it is now, when it is put_right(): a person had
-    to change it, and nothing of the team's was written that this could undo. The first look that takes it ends
-    this, so a later change is a conflict again.
 
     On the Story a person may do two things: bring its assignees to what is due, and leave it to the
     conductor alone, as long as that can be no answer to the question: it is not posted, or the team did not
@@ -433,13 +415,6 @@ def look_again(cfg, data, paca, key, board, due, field):
         why = f"its type is {task['type'] or 'none'} now, so it is no work item"
     elif sent and found == dict(left, **{sent['field']: sent['value']}):
         seen[sent['field']] = sent['value']
-    elif 'refused' in board and found != seen:
-        if put_right(cfg, paca, found, due):
-            seen.update(found)
-        else:
-            why = (f"Paca refused the last write to it, and now it has status {found['status']!r}, assigned to "
-                   f"{named(paca, found['assignees'])}; take every person off it and give it a status other than "
-                   f"{cfg['paca']['statuses']['done']!r} to go on")
     elif found != left:
         why = (f"it has status {found['status']!r}, assigned to {named(paca, found['assignees'])}; the team left it "
                f"with status {seen['status']!r}, assigned to {named(paca, seen['assignees'])}")
@@ -450,14 +425,15 @@ def look_again(cfg, data, paca, key, board, due, field):
     if why:
         raise PacaError(0, why, 'conflict')
     board.pop('sent', None)
-    board.pop('refused', None)
     return task
 
 
 def write_field(cfg, data, paca, key, board, field, value, task):
-    """One write. The record holds it as `sent` from just before until its outcome is known."""
+    """One write. The record holds it as `sent` from just before until its outcome is known, and a 403 as `refused`
+    until the next try."""
     write = {'status': paca.set_status, 'assignees': paca.set_assignees}[field]
     board['sent'] = {'field': field, 'value': value, 'version': task['version']}
+    board.pop('refused', None)
     write_story(cfg, data)
     try:
         write(key, value, task['status'], task['assignees'], task['version'])
@@ -465,7 +441,7 @@ def write_field(cfg, data, paca, key, board, field, value, task):
     except PacaError as exc:
         if exc.outcome != 'unknown':
             del board['sent']
-        if key != data['story'] and not exc.outcome and 400 <= exc.status < 500:
+        if exc.status == 403:
             board['refused'] = True
         raise
     del board['sent']
@@ -526,7 +502,7 @@ def write_board(cfg, data):
     for key, board, due, role in due_writes(cfg, data):
         asked = asking(data) if key == data['story'] else None
         last = giving_up(data)      # it is given up only when one more look finds nothing left to write
-        while last or unsettled(board) or missing(board, due) or asked and unposted(data):
+        while last or 'sent' in board or missing(board, due) or asked and unposted(data):
             field = 'question' if asked and unposted(data) else missing(board, due) or 'status'
             try:
                 paca = Paca(cfg)
@@ -570,6 +546,21 @@ def reading(key):
         yield
     except PacaError as exc:
         sys.exit(f'PACA_UNREADABLE {key}: {exc}\nhint: nothing was recorded; try again')
+
+
+def take_repairs(cfg, data):
+    """For `resume`: take over what a person changed on a subtask because Paca `refused` the write to it. Only two
+    changes are that: its status, when that was Refinement, and its assignees, when an account was on it that is none
+    of the team's. With any other change the record stays, and the look before the write names the difference."""
+    team, done = set(cfg['paca']['members'].values()), status_name(cfg, 'done')
+    for key, board in [(t['key'], t['board']) for t in data['tasks']
+                       if 'refused' in (t.get('board') or {}) and not t.get('detached')]:
+        with reading(key):
+            found, seen = on_board(Paca(cfg).task(key)), board['seen']
+        moved = seen['status'] == status_name(cfg, 'refinement') and found['status'] not in ('', done)
+        freed = not team.issuperset(seen['assignees']) and team.issuperset(found['assignees'])
+        if (moved or found['status'] == seen['status']) and (freed or found['assignees'] == seen['assignees']):
+            board['seen'] = found
 
 
 def end_refinement(cfg, data):
@@ -982,6 +973,8 @@ def apply(cfg, args, data, pull):
                 sys.exit(11 if trouble == 'BOARD_REFUSED' else 1)
             if args.merge_allowed and not args.answered_in_chat:
                 sys.exit('REFUSED --merge-allowed is the word of the user in chat: it needs --answered-in-chat')
+        if board_on(cfg):
+            take_repairs(cfg, data)
         end_stop(cfg, data)
         data['extra_rounds'] = data.get('extra_rounds', 0) + max(0, args.more_rounds)
         log(data, 'resume', reason=blocked['reason'], note=args.note, **answer)

@@ -216,9 +216,11 @@ class WriteTest(PolicyCase):
 
     def test_a_subtask_that_paca_refuses_goes_on_when_a_person_puts_it_right(self):
         key = 'APPAI-457'
-        for fields, useless, right in (
-                (dict(who=[ANALYST]), lambda: self.move(key, 'Backlog'), lambda: self.give(key)),
-                (dict(status='Refinement'), lambda: self.give(key, DEVELOPER), lambda: self.move(key, 'Todo'))):
+        nobody, todo = lambda: self.give(key), lambda: self.move(key, 'Todo')
+        for fields, useless, right in ((dict(who=[ANALYST]), lambda: None, nobody),
+                                       (dict(status='Refinement'), lambda: None, todo),
+                                       (dict(who=[ANALYST], status='Refinement'), nobody, todo),
+                                       (dict(who=[ANALYST], status='Refinement'), todo, nobody)):
             with self.subTest(fields):
                 self.setUp()
                 self.open()
