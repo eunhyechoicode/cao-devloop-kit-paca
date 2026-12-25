@@ -8,7 +8,7 @@ and done by GitHub, and the result goes back to the Story.
 
 This is a fork of [jedikim/cao-devloop-kit](https://github.com/jedikim/cao-devloop-kit), and it works on a
 [Paca](https://github.com/Paca-AI/paca) board only: [docs/paca.md](docs/paca.md).
-The kit is a variant of CAO's [`examples/super-agent`](https://github.com/awslabs/cli-agent-orchestrator/tree/main/examples/super-agent).
+The kit is a variant of CAO's [`examples/showcases/super-agent`](https://github.com/awslabs/cli-agent-orchestrator/tree/main/examples/showcases/super-agent).
 What is kept and what changed: [docs/compared-with-super-agent.md](docs/compared-with-super-agent.md).
 "You" on this page is the person in `owner_login`: the agents commit with your GitHub account, and
 alerts go to you.
@@ -211,7 +211,7 @@ turns it off and on again only on `STALLED`.
 
 | Decision | When |
 |---|---|
-| `ARM <head>` | open, not draft, base branch, authored by you; every task done with `devloop/review` set and `devloop/review-filter` = success on its last commit; nothing but the task records changed outside those reviewed commits; on the board the Story and its subtasks are as recorded, and the team's are Done; the App approved this exact head; every required check green; no conflict; ≤ `max_changed_lines`, or approved by a person |
+| `ARM <head>` | open, not draft, base branch, authored by you; every task of the team done with `devloop/review` set and `devloop/review-filter` = success on its last commit; a person's task Done, unless it comes after the merge; nothing but the task records changed outside those reviewed commits; on the board the Story and its subtasks are as recorded; the App approved this exact head; every required check green; no conflict; ≤ `max_changed_lines`, or approved by a person |
 | `WAIT_HUMAN_APPROVAL` | all of that, but more than `max_changed_lines` lines or marked `human-approval` by an approver, and no approver has approved this exact head |
 | `WAIT` | checks running or missing, approval not on this head, mergeability unknown, already armed |
 | `HOLD` | a task review missing, a check failed, code that no task review covers, auto-merge switched off by a person, the board not as recorded or not readable, the Story stopped, changes requested, a comment by you or an approver not yet acknowledged, a conflict, the App's approval not counted by GitHub, the Story's task records missing |
@@ -258,23 +258,25 @@ runs it once per Story and makes the repair a Task. Off by default:
 
 Requirements: a CAO server (2.6+ from `main`) with Claude Code and Codex CLI, `gh` signed in as the
 repository owner, Python 3.10+ (standard library only), `openssl`, `tmux`, a GitHub App
-([docs/github-app.md](docs/github-app.md)), a Paca v0.24.0 server, and `npx` for Paca's MCP server. The
-steps in Paca, with the settings that belong to them, are in [docs/paca.md](docs/paca.md#set-up).
+([docs/github-app.md](docs/github-app.md)), a Paca v0.24.0 server, and `npx` for Paca's MCP server.
 
 ```sh
 git clone https://github.com/eunhyechoicode/cao-devloop-kit-paca && cd cao-devloop-kit-paca
-cp workplace.local.example.json workplace.local.json      # your repo, App, CAO, Paca, clone paths
-python3 bin/workplace.py check                            # the settings agree with each other
+cp workplace.local.example.json workplace.local.json      # only once: a second copy overwrites your settings
+```
+
+Fill in your repository, App, CAO and clone paths, and do the steps 1 to 6 of
+[docs/paca.md](docs/paca.md#set-up): they fill in the Paca settings and end with
+`bin/workplace.py check`. Then:
+
+```sh
 python3 -m unittest discover -s tests                     # unit tests, no network
 python3 bin/gh_app.py whoami                              # the App can act on the repository
 bin/clones.sh                                             # one clone per working agent
-paca-receiver/check.py                                    # Paca, the settings and the receiver's files fit
-paca-receiver/start.sh                                    # or systemd/devloop-paca-receiver.service
-python3 bin/team.py install                               # render agents/*.md.tmpl, cao install
-python3 bin/team.py up                                    # launch the seven agents once
-python3 bin/team.py status                                # status and model of each
-pr-watch/start.sh                                         # or systemd/devloop-watch.service
 ```
+
+Then the steps 7 and 8 there: the receiver with Paca's plugin, the team, and pr-watch.
+`python3 bin/team.py status` shows the status and the model of each agent.
 
 Start with one small Story: open the conductor's window (`tmux attach -t cao-devloop`, window 0, or the
 CAO web UI) and ask for it, for example:
@@ -284,7 +286,8 @@ Write a Story for <what you want> and take it through the whole devloop. Only th
 Tell me here when it is merged, or as soon as you need me.
 ```
 
-A Story that a person assigns to the conductor on the board starts without a word in chat.
+A Story in Todo or Backlog that a person assigns to the conductor, and to no person, starts without a
+word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story).
 
 ## Files
 
