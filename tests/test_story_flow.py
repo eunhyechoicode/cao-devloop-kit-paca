@@ -1429,7 +1429,10 @@ class AskTest(StoryCase):
         out = self.st(*cmd or ('sync',), code=11)
         self.assertIn(f"BLOCKED {S} reason=REFINEMENT a person set it to 'Refinement' on the board; it goes on when a "
                       "person sets it to 'In Progress' again", out)
-        return out
+        self.hands_nothing_over(out)
+
+    def hands_nothing_over(self, out):
+        self.assertNotRegex(out, r' to=|(?m:^VERIFY )')
 
     def go_on(self, status='In Progress'):
         self.move(S, status)
@@ -1474,7 +1477,24 @@ class AskTest(StoryCase):
                 self.assertTrue(self.next().startswith('BLOCKED reason=REFINEMENT'))
                 self.go_on(back)
                 self.assertEqual((self.status(), self.record()['blocked']), ('Review', None))
-                self.assertTrue(self.next().startswith('VERIFY pr=7'))      # asked for again, as after `resume`
+                went_out = 'VERIFY_SENT' if lost else 'VERIFY'
+                self.assertTrue(self.next().startswith(f'{went_out} pr=7'))
+
+    def test_a_stopped_story_records_a_step_and_hands_nothing_over(self):
+        task = ('task', '--task', 'APPAI-458', '--status')
+        self.build()
+        self.add('APPAI-458', 'Bug')
+        self.st('sync')
+        self.st(*task, 'implementing', '--lane', 'normal')
+        for step, to in ((('review', '--base', sha(20), '--head', sha(21)), 'reviewer'), (('filter',), 'filter')):
+            self.stopped()
+            out = self.st(*task, *step)
+            self.hands_nothing_over(out)
+            self.assertIn(f'RECORDED {S} hand nothing over now', out)
+            self.go_on()
+            self.assertIn(f'NEXT APPAI-458 status={step[0]} rounds=0 lane=normal to={to} ', self.next())
+            self.st('review', '--task', 'APPAI-458', '--stage', 'review', '--verdict', 'PASS', '--head', sha(21),
+                    '--report', 'r')
 
     def test_each_of_two_stops_ends_by_its_own(self):
         for answer_first in (True, False):

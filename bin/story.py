@@ -82,8 +82,8 @@ written to it or to its subtasks.
 
 A command that finds the Story in Refinement, and still the conductor's, stops it: a person did that. It prints
 BLOCKED with the reason REFINEMENT and exits 11. Until the person sets the status back nothing is written to the
-board, and only `sync` ends this stop, when it finds the status back. Another stop that is open, such as a
-question, waits under it, and `resume` ends that one alone.
+board, no command names a teammate to send work to, and only `sync` ends this stop, when it finds the status
+back. Another stop that is open, such as a question, waits under it, and `resume` ends that one alone.
 
 Every write to the record is atomic and locked, and appends to the Story's history. A round counter that
 passes its limit (workplace.json limits) prints LIMIT_EXCEEDED, stops the Story with RETRY_LIMIT in
@@ -553,7 +553,6 @@ def end_refinement(cfg, data):
     if board.get('sent', {}).get('field') == 'status':
         del board['sent']
     data.update(blocked=other_stop(data), sync_due=True)
-    data.pop('verify_sent', None)                  # as for `resume`
     log(data, 'resume', reason='REFINEMENT', note=f"set to {story['status']!r} again")
     write_story(cfg, data)
     print(f"RESUMED {data['story']} reason=REFINEMENT")
@@ -1151,6 +1150,8 @@ def main(argv=None, cfg=None, pull=None):
             trouble = write_board(cfg, data)
         except StoryStopped as stopped:
             stop(data, 'REFINEMENT', stopped.found)
+            if args.cmd == 'verify':
+                data.pop('verify_sent', None)     # this request does not go out
             set_stage(data)
             write_story(cfg, data)
             code, trouble = 11, None
@@ -1162,6 +1163,8 @@ def main(argv=None, cfg=None, pull=None):
             print(f'DISARM run merge_gate.py --story {args.story} --disarm now: auto-merge is still on')
         if stopped_on_board(data):
             print(f"BLOCKED {args.story} reason=REFINEMENT {data['blocked']['note']}")
+            if ' to=' in out or out.startswith('VERIFY '):
+                out = f'RECORDED {args.story} hand nothing over now: `next` says what to send when the Story goes on'
         # The conductor's last action, for pr-watch's "conductor idle without acting" check.
         with open(os.path.join(cfg['state_dir'], 'conductor-last-action'), 'w') as fh:
             fh.write(now() + '\n')
