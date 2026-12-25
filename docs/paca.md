@@ -147,7 +147,9 @@ filter. A task with two assignees stands in one lane only: a Story that waits fo
 ## Set-up
 
 You need a super administrator of the Paca workspace for the steps 2 to 4, and an administrator for the plugin. The
-settings go into `workplace.local.json`.
+settings go into `workplace.local.json`. Before step 1, copy `workplace.local.example.json` to it, or add its `paca` and
+`paca_receiver` blocks to the one you have. Replace at once each value that says in words what belongs there; the
+accounts' ids come in step 2.
 
 1. **The status Review.** A new project has every status of the kit but this one. In the project's Settings, Task
    Statuses, choose **New status**: the name `Review`, the category **In Progress**. Put it between In Progress and Done
@@ -193,9 +195,9 @@ that day. The other six accounts need no key. No key belongs in `workplace.local
 
 ### The settings
 
-`workplace.local.example.json` has those that you have to give; copy it to `workplace.local.json`. While a value still
-says in words what belongs there, `workplace.py check` prints an `ERROR` for it. The empty ones come in a later step of
-the set-up: the members' ids, the receiver's address, the Analyst's account. The paths are examples, and only
+`workplace.local.example.json` has those that you have to give. While a value still says in words what
+belongs there, `workplace.py check` prints an `ERROR` for it. The empty ones come in a later step of the set-up: the
+members' ids, the receiver's address, the Analyst's account. The paths are examples, and only
 `paca-receiver/check.py` looks whether the files are there.
 
 | Setting | What it is |
