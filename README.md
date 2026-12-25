@@ -233,6 +233,15 @@ verified commit, tests) is a comment on the Story, and the Story is Done.
 - What the team's accounts may do in Paca: [paca-policies/README.md](paca-policies/README.md)
 - An agent in Paca that writes drafts with people (optional): [docs/paca-analyst.md](docs/paca-analyst.md)
 
+## The sessions are cleared before each Story
+
+Before each next Story `paca-receiver` empties the sessions of all seven agents, so that no Story starts with what is
+left of the one before. It waits until the last Story is closed and no agent is busy. It first asks the conductor to
+save what only its session knows: plans as draft Stories on the board, standing instructions in a notes file on this
+machine. The Story is handed over only when all seven sessions are cleared; otherwise you get an alert. A person can say
+"do not clear now" for the next Story. Without a receiver nothing is cleared.
+Details: [docs/paca.md](docs/paca.md#the-sessions-are-cleared-before-each-story).
+
 ## Task records
 
 Every Story's pull request also adds `doc-tasks/<STORY>-<slug>/` to the repository: a Story page
@@ -298,6 +307,7 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 | `playbooks/*.md` | what each agent does, with exact message formats |
 | `bin/team.py` | render, install, launch once, status |
 | `bin/story.py` | the conductor's record of each Story: takes it once, keeps each task's lane and says who gets it next, refuses "done" unless the head was reviewed and passed the filter, says what is next, writes the status and the assignees on the board, stops and resumes, writes the result |
+| `bin/clearing.py` | the clearing of the seven sessions before the next Story: whether it is safe, the conductor's answer and notes, "do not clear now", the last clearing |
 | `bin/flow.py` | the rules behind it: the order of steps, the Story's subtasks on the board, the Result Summary |
 | `bin/story_check.py` | whether a Story's text has the form that the conductor can take unchanged |
 | `bin/paca_api.py` | the scripts' client for Paca: reads the project, writes a status, assignees or a comment |
@@ -309,7 +319,7 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 | `bin/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
 | `bin/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
 | `bin/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
-| `paca-receiver/` | `receiver.py` takes Paca's webhooks and tells the conductor of the next Story, an answer or a stop; `check.py` compares Paca with the settings; `repackage.py` prepares the webhook plugin |
+| `paca-receiver/` | `receiver.py` takes Paca's webhooks and has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `check.py` compares Paca with the settings; `repackage.py` prepares the webhook plugin |
 | `paca-policies/` | the two roles of the team's accounts in Paca |
 | `paca-analyst/` | the Analyst for Paca, and the Story format |
 | `pr-watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
