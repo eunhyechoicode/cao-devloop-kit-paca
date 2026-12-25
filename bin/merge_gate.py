@@ -347,7 +347,7 @@ def fetch_and_decide(cfg, story_key):
     from gh_app import GitHubApp  # imported here so decide() stays importable without config
     from story import read_story
     story = read_story(cfg, story_key)
-    errors, _ = problems(cfg)
+    errors, _ = problems(cfg, board_on(cfg))
     if errors:
         return 'DENY', f'configuration_error: {errors[0]}', story_pull(cfg, story_key), None
     gh = GitHubApp(cfg)

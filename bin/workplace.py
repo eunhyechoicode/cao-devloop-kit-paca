@@ -411,9 +411,10 @@ def board_on(cfg):
     return bool(dotted(cfg, 'paca.enabled'))
 
 
-def problems(cfg):
+def problems(cfg, board=True):
     """(errors, warnings): settings that would make the loop do the wrong thing, and settings
-    that are merely unfinished. Pure; nothing is read from Paca or GitHub."""
+    that are merely unfinished; without `board`, not those that only the board needs. Pure; nothing is read
+    from Paca or GitHub."""
     errors, warnings = [], []
     policy = cfg.get('merge_policy') or {}
     approvers = policy.get('approvers') or []
@@ -444,10 +445,11 @@ def problems(cfg):
         warnings.append('clones.conductor is empty: the conductor reads the code there before it writes '
                         "a task's approach")
 
-    for found in (paca_problems(cfg), receiver_problems(cfg)):
-        errors += found[0]
-        warnings += found[1]
-    errors += account_problems(cfg)
+    if board or not isinstance(cfg.get('paca'), dict):   # the switch itself is in `paca`
+        for found in (paca_problems(cfg), receiver_problems(cfg)):
+            errors += found[0]
+            warnings += found[1]
+        errors += account_problems(cfg)
     if board_on(cfg):
         errors += mcp_problems(cfg)
     errors += tool_problems(cfg)
@@ -459,9 +461,9 @@ def problems(cfg):
     return errors, warnings
 
 
-def require_valid(cfg):
+def require_valid(cfg, board=True):
     """Stop before any work starts on settings that contradict each other."""
-    errors, _ = problems(cfg)
+    errors, _ = problems(cfg, board)
     if errors:
         sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
 
@@ -511,7 +513,7 @@ def main():
     if args.cmd == 'show':
         print(json.dumps(public_view(cfg), indent=2, ensure_ascii=False))
     elif args.cmd == 'check':
-        errors, warnings = problems(cfg)
+        errors, warnings = problems(cfg, board_on(cfg))
         for line in errors:
             print(f'ERROR {line}')
         for line in warnings:

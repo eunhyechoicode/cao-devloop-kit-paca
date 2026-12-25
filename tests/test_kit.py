@@ -225,7 +225,10 @@ class WorkplaceTest(unittest.TestCase):
                                   capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
         res = check(dict(self.PACA, key_file='~/paca.key', enabled=False))   # load() expands ~
         self.assertEqual((res.returncode, 'paca' in res.stdout), (0, False), res.stdout)
-        res = check({'task_prefix': 'ABCDEFGHI10', 'enabled': False})   # `open` reads Paca also then
+        wrong = {'task_prefix': 'ABCDEFGHI10', 'accounts': {'conductor': 'secret'}}
+        res = check(dict(wrong, enabled=False))   # neither `open` nor the gate needs them then
+        self.assertEqual((res.returncode, 'paca' in res.stdout), (0, False), res.stdout)
+        res = check(wrong)
         self.assertEqual(res.returncode, 1)
         self.assertIn('ERROR paca.task_prefix', res.stdout)
         self.assertIn('WARN paca is unfinished', res.stdout)
