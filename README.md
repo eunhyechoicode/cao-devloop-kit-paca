@@ -112,15 +112,15 @@ sequenceDiagram
     participant R as the lane's filter<br/>Sonnet 5.5 · Opus 5.5
     participant G as GitHub
     Note over C: reads the code, writes the approach,<br/>story.py task … --status implementing → to=<role>
-    C->>D: TASK KAN-13 story=KAN-12 branch=story/KAN-12-... + goal, acceptance, APPROACH
-    D->>G: push commits "KAN-13: ..."
-    D->>C: DONE KAN-13 base=… head=…
-    C->>X: REVIEW KAN-13 … base=… head=… + goal, acceptance
+    C->>D: TASK DEV-13 story=DEV-12 branch=story/DEV-12-... + goal, acceptance, APPROACH
+    D->>G: push commits "DEV-13: ..."
+    D->>C: DONE DEV-13 base=… head=…
+    C->>X: REVIEW DEV-13 … base=… head=… + goal, acceptance
     X->>G: status devloop/review (App)
-    X->>C: REVIEW KAN-13 PASS|FAIL head=… report=…
-    C->>R: FILTER KAN-13 … base=… head=… review=… (+ the report)
+    X->>C: REVIEW DEV-13 PASS|FAIL head=… report=…
+    C->>R: FILTER DEV-13 … base=… head=… review=… (+ the report)
     R->>G: status devloop/review-filter (App)
-    R->>C: FILTER KAN-13 PASS|FAIL head=… report=…
+    R->>C: FILTER DEV-13 PASS|FAIL head=… report=…
     Note over C: story.py refuses "done" unless the review is<br/>recorded and the filter passed on that exact head
 ```
 
@@ -142,9 +142,9 @@ sequenceDiagram
     participant X as reviewer_hard<br/>GPT-6.3-Astra high
     participant G as GitHub
     participant W as pr-watch
-    C->>D: OPEN_PR story=KAN-12 branch=…
+    C->>D: OPEN_PR story=DEV-12 branch=…
     D->>G: gh pr create (your account)
-    D->>G: story_doc.py write · "What changed" · commit "KAN-12: task records"
+    D->>G: story_doc.py write · "What changed" · commit "DEV-12: task records"
     D->>C: PR_OPENED pr=N head=…
     C->>G: review record comment (App)
     C->>X: VERIFY pr=N … head=… (board: Review)
@@ -314,7 +314,7 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 | `paca-analyst/` | the Analyst for Paca, and the Story format |
 | `pr-watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
 | `tests/` | unit tests for every rule, with stand-ins for Paca, CAO and GitHub |
-| `docs/` | the architecture drawing, GitHub App setup, the work with Paca, task records, the search tools, who looks at what, the comparison with the super-agent example, the test runs, a full guide in Korean ([guide-ko.md](docs/guide-ko.md)) |
+| `docs/` | the architecture drawing, GitHub App setup, the work with Paca, task records, the search tools, who looks at what, the comparison with the super-agent example, the test runs, a guide in Korean for the people on the board ([guide-ko.md](docs/guide-ko.md)) |
 
 ## Rules every agent follows
 

@@ -39,8 +39,9 @@ A Story that waits for you keeps its status. You see it by its assignees: you st
 
 - **In chat:** tell the conductor what you want. It writes the Story and starts it.
 - **On the board:** create a task of the type **Story**, in Todo or Backlog, and assign it to the conductor and to no
-  person. Paca's default type is Task, which never starts. The [Story format](../paca-analyst/story-format.md) says what
-  the text needs.
+  person. When another Story has to be done first, [link the two](#the-queue) before you assign the conductor. Paca's
+  default type is Task, which never starts. The [Story format](../paca-analyst/story-format.md) says what the text
+  needs.
 
 You need no second step. When a Story that is assigned to the conductor cannot start, for example because a person
 stands on it too, the person in `owner_login` gets an alert that says why. A task of another type is not noticed.
