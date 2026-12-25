@@ -15,13 +15,14 @@ what the conductor answered, and the clearing itself.
   clearing.py status                 that mark, and the last clearing
 
 For whoever hands a Story over: read() shows the last clearing and the mark; ask() starts one and clear() goes on
-with it, and both raise Waits when it is not safe now; use_skip() uses the mark up when the Story is handed over.
+with it, and both raise Waits when it is not safe now; use_skip() uses the mark up when the Story is handed over;
+drop() forgets the last clearing when no Story waits for it.
 
 state/clearing.json has the last clearing: `asked`, `saved`, `clearing`, and at the end `cleared` or `failed` with the
-role of the agent and why; `cleared` counts the sessions ("7/7"). For each role `sessions` has a step and its time:
-`sending` the clear command, `empty` when the sign was seen, `cleared` when the agent has named its role too. No text of
-a session is kept. A program that stopped goes on from there: while CAO's `last_active` is still the one from before
-the command, that was never typed; after that it is not sent again.
+role of the agent and why, or `skipped` by the mark; `cleared` counts the sessions ("7/7"). For each role `sessions`
+has a step and its time: `sending` the clear command, `empty` when the sign was seen, `cleared` when the agent has
+named its role too. No text of a session is kept. A program that stopped goes on from there: while CAO's `last_active`
+is still the one from before the command, that was never typed; after that it is not sent again.
 
 The sign that a session was emptied is its status `idle`, which CAO reads from the screen of either program: a turn
 that ended is `completed`. A command that was not carried out leaves the turn from before on the screen, and one that
@@ -247,12 +248,20 @@ def ready(cao, terminal, done):
     return False
 
 
-def use_skip(cfg):
-    """At the hand-over of a Story: the mark of `skip`, or None. It is gone then, and with it a clearing that runs."""
+def use_skip(cfg, story):
+    """At the hand-over of a Story: the mark of `skip`, or None. It is gone then, and with it a clearing that runs.
+    `skipped` stays for this Story, which may have to be handed over again."""
     with state(cfg) as data:
         if 'skip' in data:
-            data.pop('clearing', None)
+            data['clearing'] = {'id': '-', 'story': story, 'state': 'skipped', 'cleared': f'0/{len(ROLE_ORDER)}'}
         return data.pop('skip', None)
+
+
+def drop(cfg):
+    """No Story waits for the last clearing any more: the next Story gets one of its own."""
+    if 'clearing' in read(cfg):
+        with state(cfg) as data:
+            data.pop('clearing', None)
 
 
 # The commands ---------------------------------------------------------------------------

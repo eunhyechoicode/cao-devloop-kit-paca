@@ -179,9 +179,10 @@ class WorkerTest(unittest.TestCase):
 
         def look(cfg, store):
             self.reads.append(self.hints.now)
-            left.pop(0)()
+            waits = left.pop(0)()
             if not left:
                 raise Stop
+            return waits
         with mock.patch.object(receiver, 'look', look), \
                 mock.patch.object(receiver.time, 'monotonic', lambda: self.hints.now), self.assertRaises(Stop):
             receiver.worker(self.cfg, self.store, self.hints)
@@ -206,6 +207,12 @@ class WorkerTest(unittest.TestCase):
                                      lambda: self.record('DEV-4', 'abandoned'), lambda: None)
         self.assertEqual((reads, why), ([5, 10, 610, 615], ['the start', 'the end of DEV-3', 'the interval',
                                                             'the end of DEV-4']))
+
+    def test_a_clearing_that_waits_leads_to_a_read_when_it_can_go_on(self):
+        with mock.patch.object(receiver, 'goes_on', side_effect=[False, False, True]) as goes_on:
+            reads, why = self.run_worker(lambda: 'answer', lambda: None, lambda: None)
+        self.assertEqual((reads, why), ([5, 20, 620], ['the start', 'the clearing goes on', 'the interval']))
+        self.assertEqual(goes_on.call_args[0], (self.cfg, 'answer'))
 
     def test_a_read_that_fails_does_not_end_the_worker(self):
         def fail():

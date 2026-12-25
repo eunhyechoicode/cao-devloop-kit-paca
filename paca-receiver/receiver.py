@@ -6,7 +6,8 @@
 It refuses everything that is not such a webhook, answers at once, and puts each accepted event as a hint in a
 queue. One worker empties it, and it alone reads the board and tells the conductor of the next Story, an answer
 or a stop (handover.py): after a hint, at the start, when a Story on this machine ended (it looks at the records
-every TICK seconds), and every read_interval_seconds, because a hint can get lost. All hints that wait lead to one
+every TICK seconds), when the clearing before a Story can take its next step (it looks at that as often), and every
+read_interval_seconds, because a hint can get lost. All hints that wait lead to one
 read. One that comes during a read leads to one more: it may be about something that this read did not see.
 
 The settings are `paca_receiver` and `paca` in workplace.json. Without all of them, or without a secret in the
@@ -55,7 +56,7 @@ from alerts import Store, utcnow  # noqa: E402
 from paca_api import PacaError, read_private  # noqa: E402
 from story_store import open_stories  # noqa: E402
 from workplace import load, paca_problems, receiver_problems, require_valid  # noqa: E402
-from handover import look  # noqa: E402
+from handover import goes_on, look  # noqa: E402
 
 EVENTS = ('task.created', 'task.updated', 'task.comment.added')
 SECONDS = 10     # for one connection, from the handshake to the answer
@@ -132,17 +133,18 @@ def take(store, hints):
 
 def worker(cfg, store, hints):
     """The one place that reads the board."""
-    running, due = set(), None
+    running, due, waits = set(), None, None
     while True:
         try:
             hinted, still = take(store, hints), set(open_stories(cfg))
             ended, running = running - still, still
             why = ('the start' if due is None else f"the end of {', '.join(sorted(ended))}" if ended
-                   else 'a hint' if hinted else 'the interval' if time.monotonic() >= due else '')
+                   else 'a hint' if hinted else 'the interval' if time.monotonic() >= due
+                   else 'the clearing goes on' if waits and goes_on(cfg, waits) else '')
             if why:
                 log(store, f'the board is read: {why}')
                 due = time.monotonic() + cfg['paca_receiver']['read_interval_seconds']
-                look(cfg, store)
+                waits = look(cfg, store)
         except Exception as exc:  # noqa: BLE001 - one bad read must not end the worker
             log(store, f'the worker goes on after an error: {exc!r}')
 

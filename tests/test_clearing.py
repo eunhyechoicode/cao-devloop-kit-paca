@@ -1,19 +1,26 @@
-"""bin/clearing.py: the seven sessions are cleared once, when it is safe and the conductor has answered. CAO is the
-stand-in of tests/test_handover.py with seven sessions; no real CAO and no real session."""
+"""bin/clearing.py: the seven sessions are cleared once, when it is safe and the conductor has answered; and how
+paca-receiver/handover.py does that before it hands a Story over. CAO is the stand-in of tests/test_handover.py with
+seven sessions; no real CAO and no real session."""
 import contextlib
 import fcntl
 import io
+import itertools
 import json
 import os
 import re
 import unittest
+from datetime import timedelta
 from unittest import mock
 
 from test_handover import Cao, Killed, Passes
 from test_choose import BoardCase
+from test_paca_api import uid
 import clearing
+import handover
+from alerts import utcnow
 from cao_api import Cao as RealCao, CaoError
 from clearing import ROLE_ORDER, Waits, ask, clear, read, safe, use_skip
+from story_store import Claims
 
 LAST = ROLE_ORDER[-1]
 
@@ -24,6 +31,7 @@ class Sessions(Cao):
 
     def __init__(self):
         super().__init__()
+        self.terminals = ['t0']
         self.all = {role: {'id': f't{n}', 'status': 'completed', 'output_generation': 9, 'last_active': 'before',
                            'knows': 'the Story before', 'last': 'done', 'role': role, 'turn': 0, 'typed': ''}
                     for n, role in enumerate(ROLE_ORDER)}
@@ -77,7 +85,7 @@ class Sessions(Cao):
         return [role for role, text in self.typed if text == '/clear']
 
 
-class ClearingTest(Passes, BoardCase):
+class Seven(Passes):
     def setUp(self):
         super().setUp()
         self.fresh()
@@ -124,6 +132,8 @@ class ClearingTest(Passes, BoardCase):
         self.cao.deliver(self.cao.all[role]['id'], sender, 'm')
         self.cao.messages[0]['status'] = status
 
+
+class ClearingTest(Seven, BoardCase):
     # The way through ------------------------------------------------------------------
     def test_seven_sessions_are_cleared_once(self):
         row = ask(self.cfg, self.cao, 'DEV-8')
@@ -338,15 +348,16 @@ class ClearingTest(Passes, BoardCase):
 
     def test_do_not_clear_now_holds_for_one_story(self):
         self.assertEqual(self.run_command('status'), 'NO_CLEARING')
-        self.assertIsNone(use_skip(self.cfg))
+        self.assertIsNone(use_skip(self.cfg, 'DEV-8'))
         clearing_id = self.answered()
-        self.assertIsNone(use_skip(self.cfg))
+        self.assertIsNone(use_skip(self.cfg, 'DEV-8'))
         self.assertEqual(read(self.cfg)['clearing']['id'], clearing_id)
         skip, row = self.run_command('skip', '--by', 'dana').splitlines()
         self.assertRegex(skip, r'^SKIP by=dana at=\d{4}-\S+Z: the sessions are not cleared before the next Story$')
         self.assertEqual(row, f'CLEARING {clearing_id} story=DEV-8 state=saved cleared=0/7')
-        self.assertEqual(use_skip(self.cfg)['by'], 'dana')
-        self.assertEqual((use_skip(self.cfg), read(self.cfg)), (None, {}))
+        self.assertEqual(use_skip(self.cfg, 'DEV-8')['by'], 'dana')
+        self.assertIsNone(use_skip(self.cfg, 'DEV-8'))
+        self.assertEqual(self.run_command('status'), 'CLEARING - story=DEV-8 state=skipped cleared=0/7')
 
     def test_the_file_is_changed_under_a_lock(self):
         with clearing.state(self.cfg), open(os.path.join(self.cfg['state_dir'], '.clearing.lock')) as other:
@@ -361,6 +372,163 @@ class ClearingTest(Passes, BoardCase):
         self.assertEqual([c.args[:3] for c in call.call_args_list], [
             ('POST', '/terminals/t1/input', {'message': '/clear', 'refuse_if_waiting': 'true'}),
             ('GET', '/terminals/t1/output', {'mode': 'last'})])
+
+
+class BeforeAStoryTest(Seven, BoardCase):
+    """The passes of the receiver, with the real clearing."""
+    cleared = staticmethod(handover.cleared)
+    words = 'The words of the conductor'
+
+    def answer(self, *command):
+        """The conductor reads its messages and answers the question."""
+        for message in self.cao.messages:
+            message['status'] = 'delivered'
+        row = read(self.cfg)['clearing']
+        self.run_command(*(('saved', row['id']) if not command else (*command, row['id'], '--why', self.words)))
+        self.cao.all['conductor']['last'] = f"SAVED {row['id']}"
+
+    def sent(self):
+        """The first lines of all messages, without the ids."""
+        return [m['message'].splitlines()[0].partition('=')[0::2][m['message'].startswith('DEVLOOP DISPATCH')]
+                for m in reversed(self.cao.messages)]
+
+    def goes_on(self, waits):
+        with mock.patch.object(handover, 'Cao', lambda cfg: self.cao):
+            return handover.goes_on(self.cfg, waits)
+
+    def log(self):
+        with open(self.store.path('log.md')) as fh:
+            return re.sub('^.* UTC ', '', fh.read(), flags=re.MULTILINE)
+
+    def test_the_sessions_are_cleared_and_then_the_story_goes(self):
+        self.assertEqual((self.look(), self.look()), ('answer', 'answer'))
+        [message], number = self.cao.messages, read(self.cfg)['clearing']['id']
+        self.assertRegex(message['message'], rf'^DEVLOOP SAVE clearing={number}\nclaim=[0-9a-f]{{8}}\n')
+        for part in ('draft Story in Refinement without an assignee', 'clearing.py note TEXT', f'\nSAVED {number}\n',
+                     f'clearing.py saved {number}, with --stories', f'clearing.py not-saved {number} --why TEXT'):
+            self.assertIn(part, message['message'])
+        self.assertFalse(self.goes_on('answer'))
+        self.answer()
+        self.assertTrue(self.goes_on('answer'))
+        self.assertEqual((self.look(), self.sent()), ('safe', ['DEVLOOP SAVE clearing']))
+        self.assertEqual((self.goes_on('safe'), self.look(), self.sent()[1:]), (True, None, ['DEV-8']))
+        steps = [rf'clearing {number}: {role} cleared at \S+Z\n' for role in ROLE_ORDER]
+        self.assertRegex(self.log(), f"{''.join(steps)}clearing {number}: cleared 7/7\n")
+        self.told()
+        self.answer()                                   # no clearing waits for one, but the message is read
+        self.record('DEV-8', 'merged', uid(108))
+        self.stories(9)
+        self.assertEqual((self.look(), self.sent()[2:]), ('answer', ['DEVLOOP SAVE clearing']))
+
+    def test_a_stop_at_any_write_loses_and_repeats_nothing(self):
+        real = os.replace
+        for after in (False, True):
+            left = [0]
+            for number in itertools.count(1):
+                def replace(*names):
+                    left[0] -= 1
+                    if left[0] or after:
+                        real(*names)
+                    if not left[0]:
+                        raise Killed
+                self.fresh()
+                Claims(self.cfg).drop('DEV-8')
+                left, waits = [number], 'nothing yet'
+                while waits:
+                    with contextlib.suppress(Killed), mock.patch.object(os, 'replace', replace):
+                        waits = self.look()
+                    if read(self.cfg).get('clearing', {}).get('state') == 'asked' and waits == 'answer':
+                        self.answer()
+                self.look()
+                self.assertEqual((self.cao.cleared(), self.sent()),
+                                 (list(ROLE_ORDER), ['DEVLOOP SAVE clearing', 'DEV-8']), (after, number))
+                if left[0] > 0:
+                    break
+            self.assertGreater(number, 30)
+
+    def test_a_message_that_cao_did_not_take(self):
+        self.cao.before = TimeoutError()
+        self.look()
+        self.cao.before = None
+        self.pause(True)
+        self.assertEqual((self.look(), self.sent()), (None, []))
+        self.pause(False)
+        self.cao.after = TimeoutError()                 # it has the message, but its answer is lost
+        self.assertEqual((self.look(), self.look(), self.sent()), (None, 'answer', ['DEVLOOP SAVE clearing']))
+        self.cao.after = None
+        self.answer()
+        self.look()
+        self.cao.delivery = 'failed'
+        self.look()
+        self.cao.delivery = 'queued'
+        self.look()
+        self.assertEqual((self.sent()[1:], len(self.cao.cleared())), (['DEV-8', 'DEV-8'], 7))
+
+    def test_a_moment_that_is_not_safe(self):
+        self.cao.all[LAST]['status'] = 'processing'
+        self.assertEqual((self.look(), self.goes_on('safe'), self.sent()), ('safe', False, []))
+        self.assertIn(f'DEV-8 waits: {LAST} is processing\n', self.log())
+        self.cao.all[LAST]['status'] = 'idle'
+        self.assertTrue(self.goes_on('safe'))
+        self.look()
+        self.answer()
+        self.pause(True)
+        self.assertEqual((self.look(), self.cao.typed), (None, []))
+        self.cao.down = CaoError(0, 'down')
+        self.pause(False)
+        self.assertTrue(self.goes_on('safe'))           # the pass finds that too, and counts it
+        self.told()
+
+    def test_what_failed_is_told_once_and_the_mark_lets_the_story_go(self):
+        why = {'conductor': self.words, 'reviewer': 'did not name its role within 120 seconds'}
+        for role, count in (('conductor', 0), ('reviewer', ROLE_ORDER.index('reviewer'))):
+            self.fresh()
+            Claims(self.cfg).drop('DEV-8')
+            self.look()
+            self.cao.all['reviewer']['role'] = self.words
+            self.answer(*['not-saved'] * (role == 'conductor'))
+            self.assertTrue(self.goes_on('answer'))
+            self.assertEqual((self.look(), self.look(), self.goes_on('mark')), ('mark', 'mark', False))
+            self.told(f'{count}/7 sessions were cleared before DEV-8. It stopped at {role}: {why[role]}. ')
+            self.cao.terminals = []
+            self.look()
+            self.cao.terminals = ['t0']
+            self.look()
+            self.told('the conductor is not running')
+            self.assertEqual((len(self.sent()), len(self.cao.cleared())), (1, count and count + 1))
+            self.run_command('skip', '--by', 'dana')
+            self.assertEqual((self.goes_on('mark'), self.look(), self.sent()[1:]), (True, None, ['DEV-8']))
+        self.assertIn(f': failed {count}/7, reviewer: {why[role]}\n', self.log())
+        self.assertNotIn(self.words, self.log())
+
+    def test_a_conductor_that_does_not_answer(self):
+        self.look()
+        for minutes, told in ((14, ()), (16, ('DEV-8 waits for the conductor: The conductor was asked',)), (30, ())):
+            with mock.patch.object(handover, 'utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
+                self.look()
+            self.told(*told)
+
+    def test_the_mark_holds_for_one_story(self):
+        self.run_command('skip', '--by', 'dana')
+        self.cao.delivery = 'failed'
+        self.look()
+        self.assertNotIn('skip', read(self.cfg))
+        self.cao.delivery = 'queued'
+        self.look()
+        self.assertEqual((self.sent(), self.cao.typed), (['DEV-8', 'DEV-8'], []))
+        self.assertRegex(self.log(), r'DEV-8 goes without a clearing: the mark of dana, set at \S+Z\n')
+
+    def test_the_story_that_comes_next_can_change(self):
+        self.look()
+        self.answer()
+        first = read(self.cfg)['clearing']['id']
+        self.stories(9)
+        self.look()                                     # the same clearing goes on for DEV-9
+        self.assertEqual((read(self.cfg)['clearing']['id'], len(self.cao.cleared())), (first, 7))
+        self.stories(10)                                # it was for DEV-9
+        self.assertEqual((self.look(), len(self.sent())), ('answer', 2))
+        self.stories()
+        self.assertEqual((self.look(), read(self.cfg)), (None, {}))
 
 
 if __name__ == '__main__':
