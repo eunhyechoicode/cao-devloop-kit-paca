@@ -2,7 +2,7 @@
 
 **Jira에서 Story를 위임하면 AI 팀이 이어받아 Task로 나눠 구현합니다. Task마다 어려운 정도에 맞는 줄(`normal` · `hard`)에서 개발 · 리뷰 · 거르기를 거치고, PR을 빌드 · 테스트하고, 지휘자가 Story의 수용 기준을 하나씩 확인(Acceptance Review)한 뒤 GitHub 자동 머지까지 진행합니다. 결과는 사람의 Story로 돌아옵니다.** 사람은 Story를 위임하고, 사람만 할 수 있는 일을 맡고, 멈췄을 때 답하고, 결과를 회수합니다.
 
-이 문서는 설치부터 운영, 알려진 문제, 시험 결과까지 한곳에 모은 한국어 안내서입니다. 영어 문서는 같은 내용을 주제별로 나눠 둔 것입니다([README](../README.md), [github-app.md](github-app.md), [jira.md](jira.md), [doc-tasks.md](doc-tasks.md), [test-run.md](test-run.md), [compared-with-super-agent.md](compared-with-super-agent.md)).
+이 문서는 설치부터 운영, 알려진 문제, 시험 결과까지 한곳에 모은 한국어 안내서입니다. 영어 문서는 같은 내용을 주제별로 나눠 둔 것입니다([README](../README.md), [github-app.md](github-app.md), [jira.md](paca.md), [doc-tasks.md](doc-tasks.md), [test-run.md](test-run.md), [compared-with-super-agent.md](compared-with-super-agent.md)).
 
 ## 1. 레포
 
@@ -489,7 +489,7 @@ Blocked가 풀리면 Resume Status에 적힌 상태로 돌아갑니다. Ready로
 3. 접수 기록을 먼저 남기고 지휘자 받은함에 메시지 하나를 넣습니다. 응답이 끊기면 다시 보내기 전에 받은함을 먼저 확인합니다.
 4. 지휘자가 Story 기록을 열어야 시작된 것으로 봅니다.
 
-같은 위임 ID는 한 번만 실행됩니다. 접수할 수 없는 Story는 Ready에 그대로 두고 사용자에게 한 번 알립니다. 손으로 복구하는 방법은 [jira.md](jira.md)의 "Repairing by hand"에 있습니다.
+같은 위임 ID는 한 번만 실행됩니다. 접수할 수 없는 Story는 Ready에 그대로 두고 사용자에게 한 번 알립니다. 손으로 복구하는 방법은 [jira.md](paca.md)의 "Repairing by hand"에 있습니다.
 
 ### 8.2 감시 (pr-watch)
 

@@ -6,7 +6,7 @@ points wallet with CI (`test`), and Jira project `KAN`. The Story was given to t
 hand, one at a time, as plain text; the conductor wrote it into Jira itself.
 
 The runs below used Jira sub-tasks and the statuses AI Ready, AI In Progress, AI Review and Needs
-Human. [jira.md](jira.md) describes what replaced them.
+Human. [jira.md](paca.md) describes what replaced them.
 
 | | Run 1 | Run 2 | Run 3 | Run 4 |
 |---|---|---|---|---|
@@ -121,7 +121,7 @@ testbed is public (`doc_tasks.link_jira: false`).
 
 ## Run 4: CDL-1, a new Jira project with a person's sub-tasks
 
-Run 4 used a new Jira project, CDL, set up for the loop ([jira.md](jira.md)): statuses AI Ready,
+Run 4 used a new Jira project, CDL, set up for the loop ([jira.md](paca.md)): statuses AI Ready,
 AI In Progress, AI Review and Needs Human next to To Do, In Progress and Done. The Story was
 written in Jira the way a person would, with two steps only a person can take: decide the
 default limit before it is coded, and tell the support team after the release. In this test the
