@@ -18,7 +18,7 @@ has seen.
 | `conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
 | the other six roles | code, reviews, filters. On the board they are only assignees: they show who has a task now | read or write the board |
 | paca-receiver, a program | tells the conductor of the next Story, of your answer, and of a Story that was taken away | change anything on the board |
-| pr-watch, a program | watches GitHub and the agents, and alerts you | change anything on the board |
+| pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |
 | the Analyst, if you have one | talks a vague idea through with you in Paca's chat and writes drafts ([its page](paca-analyst.md)) | start a draft, write code |
 
 ### What a status means
@@ -43,7 +43,7 @@ A Story that waits for you keeps its status. You see it by its assignees: you st
   the text needs.
 
 You need no second step. When a Story that is assigned to the conductor cannot start, for example because a person
-stands on it too, you get an alert that says why. A task of another type is not noticed.
+stands on it too, the person in `owner_login` gets an alert that says why. A task of another type is not noticed.
 
 ### The queue
 
@@ -83,7 +83,8 @@ Without an Analyst it is always the conductor.
 ### Answer a question
 
 When the team cannot go on without you, the conductor writes the question as a comment on the Story and adds you as an
-assignee **beside itself**. pr-watch alerts you once.
+assignee **beside itself**. pr-watch alerts the person in `owner_login`, once. If that is somebody else, you see the
+question in the view [Waiting for me](#two-views-worth-saving).
 
 1. Answer **in a comment on the Story**. Any person of the project may. Put all of it into one comment: the team goes on
    with the first one that it sees after the question.
@@ -98,8 +99,8 @@ You are taken off the Story when it goes on. Two mistakes to avoid:
 ### Take a Story over
 
 Take the conductor off the Story, or delete the Story. The team stops for good and leaves the branch and an open pull
-request as they are. If auto-merge is on already, turn it off on GitHub first: the kit does so only when it notices, up
-to five minutes later. The same Story never starts again: for more work of the team make a new one.
+request as they are. If auto-merge is on already, turn it off on GitHub first: the kit does so only at its next check.
+The same Story never starts again: for more work of the team make a new one.
 
 ### Your own work in a Story
 
@@ -171,7 +172,7 @@ settings go into `workplace.local.json`.
    `paca-receiver/check.py` also compares the settings with the project: the statuses, the types, the members and the
    release.
 8. **The team and pr-watch:** `python3 bin/team.py install`, then `python3 bin/team.py up`, then `pr-watch/start.sh` (or
-   `systemd/devloop-watch.service`). Without pr-watch nobody alerts you when a Story stops.
+   `systemd/devloop-watch.service`). Without pr-watch no alert comes when a Story stops.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
 
 ### Why service accounts and not agents
@@ -205,7 +206,7 @@ that day. The other six accounts need no key. No key belongs in `workplace.local
 | `paca.version`, `paca.mcp` | the supported release and its MCP server: [leave them](#the-supported-version) |
 | `paca_receiver` | where the receiver listens, its files and its limits: [the table](paca-webhook-plugin.md#the-receivers-settings) |
 | `paca_receiver.read_interval_seconds` | 600: the receiver reads the board at least this often, also when a webhook got lost |
-| `paca_receiver.open_within_seconds` | 900: you are alerted when the conductor has not opened a Story this long after it got it |
+| `paca_receiver.open_within_seconds` | 900: an alert comes when the conductor has not opened a Story this long after it got it |
 | `doc_tasks.board_links` | `false` keeps Paca's address out of GitHub, that is out of the task records and the alerts there. `true` puts links in |
 | `paused` | `true`: the receiver hands over no Story and no answer, and the merge gate refuses. It needs no restart |
 
@@ -265,7 +266,7 @@ person's change, and stops.
 
 ### It stopped and says why
 
-It tells you in chat, and pr-watch alerts you once for each stop, with the reason and what is needed: an issue on GitHub
+It tells you in chat, and pr-watch sends one alert for each stop, with the reason and what is needed: an issue on GitHub
 that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `watch.notify_command` when you set them.
 
 | Reason | What it waits for |
