@@ -129,20 +129,28 @@ class StoppedStoryTest(unittest.TestCase):
 
     def test_one_alert_for_each_stop(self):
         alerts = {}
-        keys, new = watch.stopped_stories(self.stories(), alerts)
+        keys, new = watch.stopped_stories({}, self.stories(), alerts)
         self.assertEqual(keys, ['story:K-1:2026-12-18T00:06:00+00:00'])
         self.assertEqual([(k, title) for k, title, _ in new], [(keys[0], '[devloop] K-1 stopped: HUMAN_DECISION')])
         self.assertIn('One task is left: here or a new Story?', new[0][2])
         alerts[keys[0]] = {'last_sent': '2026-12-18T00:10:00+00:00'}
-        self.assertEqual(watch.stopped_stories(self.stories(), alerts), (keys, []))       # hours later: nothing new
-        again, new = watch.stopped_stories(self.stories(at='2026-12-18T05:00:00+00:00'), alerts)
+        self.assertEqual(watch.stopped_stories({}, self.stories(), alerts), (keys, []))       # hours later: nothing new
+        again, new = watch.stopped_stories({}, self.stories(at='2026-12-18T05:00:00+00:00'), alerts)
         self.assertEqual([k for k, _, _ in new], again)                                   # it stopped a second time
         self.assertNotEqual(again, keys)
 
     def test_the_pull_request_is_named(self):
         stories = self.stories()
         stories['K-1']['blocked'].update(reason='HUMAN_APPROVAL', step='pr', pr=7)
-        self.assertIn('Pull request #7.', watch.stopped_stories(stories, {})[1][0][2])
+        self.assertIn('Pull request #7.', watch.stopped_stories({}, stories, {})[1][0][2])
+
+    def test_the_alert_names_paca_and_has_the_link_beside_the_text(self):
+        def alert(**paca):
+            [(_, _, body, *link)] = watch.stopped_stories({'paca': dict({'enabled': True}, **paca)}, self.stories(), {})[1]
+            return body.partition(' until ')[2], link
+        self.assertEqual(alert(web_url='https://board.example.org'),
+                         ('a person answers the conductor. In Paca: K-1', ['https://board.example.org/K-1']))
+        self.assertEqual(alert(web_url='', url=''), ('a person answers the conductor.', []))
 
 
 class OpenStoryNoteTest(unittest.TestCase):
@@ -296,6 +304,64 @@ class NotifyTest(unittest.TestCase):
                                                               for ok in (issue, command)]):
                 cfg['state_dir'] = tmp
                 self.assertEqual(watch.notify_user(cfg, watch.Store(cfg), 't', 'b'), issue or hook or command)
+
+    def bodies(self, web, switch, note='Here or new?'):
+        """What GitHub, the webhook and the command get of a stopped Story, through a tick of pr-watch."""
+        got = []
+
+        def run(cmd, **kwargs):
+            if cmd == 'say':
+                got.append(kwargs['input'])
+            else:
+                with open(cmd[-1]) as fh:
+                    got.append(fh.read())
+            return mock.Mock(returncode=0)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), \
+                mock.patch.object(alerts_module, 'GitHubApp'), mock.patch('subprocess.run', side_effect=run), \
+                mock.patch('urllib.request.urlopen', side_effect=lambda req, **_: (
+                    got.append(json.loads(req.data)['text']), mock.Mock())[1]), \
+                mock.patch.object(watch, 'GitHubApp', side_effect=watch.GitHubError(0, 'no route')), \
+                mock.patch.object(watch, 'open_stories', return_value={'K-1': {'blocked': {
+                    'reason': 'HUMAN_DECISION', 'note': note, 'at': 'x', 'step': 'tasks', 'pr': None}}}):
+            cfg = {'kit': 'kit', 'state_dir': tmp, 'owner_login': 'owner', 'base_branch': 'main',
+                   'watch': {'notify_webhook_env': 'HOOK', 'notify_command': 'say'},
+                   'paca': {'enabled': True, 'web_url': web}, 'doc_tasks': {'board_links': switch}}
+            watch.tick(cfg, watch.Store(cfg))
+        self.assertEqual(len(got), 3)
+        for text in got:
+            self.assertIn('In Paca: K-1', text)
+        return got
+
+    def test_only_with_the_switch_on_does_github_get_the_boards_address(self):
+        web = 'https://board.example.org'
+        for switch in (False, True):
+            github, *direct = self.bodies(web, switch, f'Here or new? See {web}/K-9, not {web}.uk/K-9')
+            self.assertEqual(f'{web}/' in github, switch)
+            self.assertIn(f', not {web}.uk/K-9', github)
+            self.assertTrue(all('Here or new?' in text for text in (github, *direct)))
+            self.assertEqual(github.endswith(f'In Paca: K-1 {web}/K-1\n'), switch)
+            for text in direct:
+                self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
+
+    def test_a_private_address_keeps_the_question_and_stays_off_github(self):
+        web = 'http://100.64.' + '0.1:3000'
+        for switch in (False, True):
+            github, *direct = self.bodies(web, switch)
+            self.assertNotIn('100.64', github)
+            self.assertTrue(all('Here or new?' in text for text in (github, *direct)))
+            for text in direct:
+                self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
+
+    def test_a_note_that_is_withheld_still_names_paca(self):
+        web, email = 'https://board.example.org', 'dana@' + 'board-team.test'
+        for switch in (False, True):
+            github, *direct = self.bodies(web, switch, f'May {email} have it?')
+            for text in (github, *direct):
+                self.assertIn('details withheld', text)
+                self.assertNotIn(email, text)
+            for text in direct:
+                self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
+            self.assertEqual(f'{web}/K-1' in github, switch)
 
 
 if __name__ == '__main__':

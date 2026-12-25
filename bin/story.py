@@ -94,7 +94,7 @@ from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from workplace import board_on, load, paca_problems, require_valid  # noqa: E402
+from workplace import board_on, for_github, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, closed_as, compare_links, compare_story,
                   is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant, result_text,
@@ -1042,7 +1042,7 @@ def write_result(cfg, data, tests):
                 tests = '; '.join(verify_rows(fh.read()))
     if not tests:
         sys.exit('REFUSED no test results found in the verify report: pass --tests "<what ran and how it ended>"')
-    text = result_text(cfg, data, tests)
+    text = for_github(cfg, result_text(cfg, data, tests))   # it is posted on the pull request too
     hits = scan_text(text)
     if hits:
         sys.exit(f"REFUSED leak_check: {', '.join(sorted({k for k, _ in hits}))} in the result\n"

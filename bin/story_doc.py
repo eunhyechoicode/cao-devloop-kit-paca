@@ -6,7 +6,8 @@ the Story's pull request opens, from the conductor's Story record and the review
   story_doc.py check --story KEY --into DIR          exit 0 when every "What changed" is written,
                                                      every page exists and nothing leaks
 
-Settings (workplace.json `doc_tasks`): `enabled`, `dir` (default `doc-tasks`).
+Settings (workplace.json `doc_tasks`): `enabled`, `dir` (default `doc-tasks`), `board_links` (default
+false; true links the Story and its tasks to Paca, which puts Paca's address into the repository).
 
 Layout, inside the repository at DIR:
 
@@ -34,7 +35,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from workplace import load  # noqa: E402
+from workplace import board_links, for_github, load, task_link  # noqa: E402
 from flow import acting  # noqa: E402
 
 START = '<!-- what-changed:start -->'
@@ -147,6 +148,18 @@ def pr_link(cfg, number):
     return f"[#{number}]({gh_url(cfg, f'pull/{number}')})" if number else '—'
 
 
+def board_link(cfg, key):
+    """The key as a link to Paca, or '' unless doc_tasks.board_links is true."""
+    link = board_links(cfg) and task_link(cfg, key).replace('(', '%28').replace(')', '%29')
+    return f'[{key}]({link})' if link else ''
+
+
+def story_line(cfg, story, key):
+    """The line under a task page's title: its Story, and the task on the board."""
+    link = board_link(cfg, key)
+    return f"Story: [{story['story']}](README.md)" + (f' · In Paca: {link}' if link else '')
+
+
 def who(cfg, role):
     """`GPT-6.3-Astra high`: the model and effort behind a role; '' for a role the team lacks."""
     spec = (cfg.get('team') or {}).get(role)
@@ -173,14 +186,14 @@ def is_human(task):
     return task.get('owner') == 'human'
 
 
-def human_task_page(story, task):
+def human_task_page(cfg, story, task):
     key = task['key']
     when = 'after the merge' if task.get('after_merge') else 'before the merge'
     lines = [
         f"<!-- devloop-doc story={story['story']} task={key} -->",
         f"# {key} · {task.get('summary', '')}",
         '',
-        f"Story: [{story['story']}](README.md)",
+        story_line(cfg, story, key),
         '',
         '| Item | Value |',
         '|---|---|',
@@ -206,7 +219,7 @@ def owner_cell(task):
 def task_page(cfg, story, task, kept):
     key = task['key']
     if is_human(task):
-        return human_task_page(story, task)
+        return human_task_page(cfg, story, task)
     rounds = task_rounds(story, key)
     head, base = task.get('head') or '', task.get('base') or ''
     commits = (f"[`{base[:7]}...{head[:7]}`]({gh_url(cfg, f'compare/{base}...{head}')})"
@@ -220,7 +233,7 @@ def task_page(cfg, story, task, kept):
         f"<!-- devloop-doc story={story['story']} task={key} -->",
         f"# {key} · {task.get('summary', '')}",
         '',
-        f"Story: [{story['story']}](README.md)",
+        story_line(cfg, story, key),
         '',
         '| Item | Value |',
         '|---|---|',
@@ -301,13 +314,14 @@ def story_findings(cfg, story):
 
 
 def story_page(cfg, story, pr_number):
-    tasks = story.get('tasks', [])
+    tasks, link = story.get('tasks', []), board_link(cfg, story['story'])
     lines = [
         f"<!-- devloop-doc story={story['story']} pr={pr_number or ''} tasks={len(tasks)} -->",
         f"# {story['story']} · {story.get('summary', '')}",
         '',
         '| Item | Value |',
         '|---|---|',
+        *([f'| In Paca | {link} |'] if link else []),
         f'| Pull request | {pr_link(cfg, pr_number)} |',
         f"| Branch | `{story.get('branch', '')}` |",
         f"| Base commit | {commit_link(cfg, story.get('base_sha'))} |",
@@ -435,9 +449,9 @@ def do_write(cfg, story, pr_number, into):
         kept = kept_text(path)
         if not kept and not is_human(task):
             pending.append(task['key'])
-        ok &= write_page(path, task_page(cfg, story, task, kept))
-    ok &= write_page(os.path.join(folder, 'README.md'), story_page(cfg, story, pr_number))
-    ok &= write_page(os.path.join(root, 'README.md'), index_page(cfg, root))
+        ok &= write_page(path, for_github(cfg, task_page(cfg, story, task, kept)))
+    ok &= write_page(os.path.join(folder, 'README.md'), for_github(cfg, story_page(cfg, story, pr_number)))
+    ok &= write_page(os.path.join(root, 'README.md'), for_github(cfg, index_page(cfg, root)))
     rel = os.path.relpath(folder, repo_root(into))
     print(f"WROTE {rel} pages={len(story.get('tasks', [])) + 1} index={doc_dir(cfg)}/README.md")
     if pending:

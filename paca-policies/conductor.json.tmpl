@@ -1,0 +1,76 @@
+{
+  "version": "2026-10-01",
+  "statements": [
+    {
+      "sid": "ReadTheProject",
+      "effect": "Allow",
+      "actions": ["projects:read", "project.members:read", "tasks:read", "docs:read", "views:read"],
+      "resources": ["project/{{PACA_PROJECT}}/*"]
+    },
+    {
+      "sid": "WriteDocs",
+      "effect": "Allow",
+      "actions": ["docs:write"],
+      "resources": ["project/{{PACA_PROJECT}}/*"]
+    },
+    {
+      "sid": "AskToCreateTasks",
+      "effect": "Allow",
+      "actions": ["tasks:write"],
+      "resources": ["project/{{PACA_PROJECT}}"]
+    },
+    {
+      "sid": "CreateInTodo",
+      "effect": "Allow",
+      "actions": ["tasks:write"],
+      "resources": ["project/{{PACA_PROJECT}}/task/*"],
+      "conditions": {
+        "StringEquals": { "task.status_category": ["todo"], "task.reporter_id": [{{CONDUCTOR_ACCOUNT}}] },
+        "StringNotEquals": { "task.assignee_id": [{{OTHER_ACCOUNTS}}] },
+        "StringNotLike": { "resource.id": ["*"] }
+      }
+    },
+    {
+      "sid": "Drafts",
+      "effect": "Allow",
+      "actions": ["tasks:write", "tasks:comment"],
+      "resources": ["project/{{PACA_PROJECT}}/task/*"],
+      "conditions": {
+        "StringEquals": { "task.status_category": ["refinement"], "task.reporter_id": [{{DRAFT_ACCOUNTS}}] },
+        "StringNotLike": { "task.assignee_id": ["*"] }
+      }
+    },
+    {
+      "sid": "WorkOfTheConductor",
+      "effect": "Allow",
+      "actions": ["tasks:write", "tasks:comment"],
+      "resources": ["project/{{PACA_PROJECT}}/task/*"],
+      "conditions": {
+        "StringEquals": { "task.assignee_id": [{{CONDUCTOR_ACCOUNT}}] },
+        "StringLike": { "resource.id": ["*"] }
+      }
+    },
+    {
+      "sid": "WorkOfTheTeam",
+      "effect": "Allow",
+      "actions": ["tasks:write", "tasks:comment"],
+      "resources": ["project/{{PACA_PROJECT}}/task/*"],
+      "conditions": {
+        "StringEquals": { "task.assignee_id": [{{TEAM_ACCOUNTS}}] },
+        "StringNotEquals": { "task.status_category": ["refinement"] },
+        "StringLike": { "resource.id": ["*"] }
+      }
+    },
+    {
+      "sid": "WorkOfNobodyYet",
+      "effect": "Allow",
+      "actions": ["tasks:write", "tasks:comment"],
+      "resources": ["project/{{PACA_PROJECT}}/task/*"],
+      "conditions": {
+        "StringNotLike": { "task.assignee_id": ["*"] },
+        "StringNotEquals": { "task.status_category": ["refinement"] },
+        "StringLike": { "resource.id": ["*"] }
+      }
+    }
+  ]
+}

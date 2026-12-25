@@ -3,10 +3,13 @@
 
   workplace.py show                      print the merged, non-secret values
   workplace.py get <dotted.key>          print one value (JSON for objects)
+  workplace.py link <KEY>                print the address that opens a Story, draft or task in Paca
   workplace.py check                     report settings that are wrong, unfinished or from an
                                          older kit; exit 1 on any ERROR
   workplace.py render <tmpl> <out> --role <role>
                                          fill a {{TOKEN}} profile template for one team role
+  workplace.py policies                  fill the policies of the kit's Paca roles with the ids of paca.accounts,
+                                         into state/paca-policies (see paca-policies/README.md)
 
 Every other script imports load() from here, so the kit has exactly one config reader.
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name
@@ -152,6 +155,17 @@ def paca_tokens(cfg):
             'PACA_MCP_BLOCK': f"  paca:\n    type: stdio\n    command: {cfg['kit']}/bin/paca_mcp.py\n    args: []"}
 
 
+def policy_tokens(cfg):
+    """What the templates in paca-policies/ name: the project, and accounts as the members of a JSON list."""
+    ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in ACCOUNTS}
+
+    def accounts(*roles):
+        return ', '.join(f'"{ids[role]}"' for role in roles if ids[role])
+    return {'PACA_PROJECT': dotted(cfg, 'paca.project_id', ''), 'CONDUCTOR_ACCOUNT': accounts('conductor'),
+            'TEAM_ACCOUNTS': accounts(*PACA_NAMES['members']), 'DRAFT_ACCOUNTS': accounts('conductor', 'analyst'),
+            'OTHER_ACCOUNTS': accounts(*ACCOUNTS[1:])}
+
+
 def tokens_for(cfg, role):
     spec = cfg['team'][role]
     return {
@@ -168,6 +182,7 @@ def tokens_for(cfg, role):
         'WORKDIR': spec['workdir'],
         'CAO_TOKEN_ENV': dotted(cfg, 'cao.token_env') or 'CAO_AUTH_LOCAL_TOKEN',
         **paca_tokens(cfg),
+        **policy_tokens(cfg),
         'LANE': lane_of(role),
         'EFFORT': spec.get('effort') or 'model default',
         'TEAM_TABLE': team_table(cfg),
@@ -203,11 +218,15 @@ RENAMED = {
     'clones.codex_reviewer': 'clones.reviewer',
     'checks.task_review_1': 'checks.task_filter (one review, then the filter)',
     'checks.task_review_2': 'checks.task_review',
-    'jira': 'paca, which has the settings of the board and its switch (paca.enabled); delete this block, it is no '
-            'longer used',
-    'jira_dispatch': 'paca and paca_receiver, which have the settings of the board and of its receiver; delete this '
-                     'block, it is no longer used',
 }
+
+
+def unknown_keys(cfg):
+    """The top-level keys of `cfg` that are not in the shipped workplace.json and that load() does not add. One that
+    starts with an underscore is a comment, such as `_about`, and is allowed."""
+    with open(os.path.join(KIT, 'workplace.json')) as fh:
+        known = {*json.load(fh), 'kit', 'state_dir', 'work_dir'}
+    return [key for key in cfg if key not in known and not key.startswith('_')]
 
 
 # A task runs in one lane. Each lane has its own developer, reviewer and filter; the hard lane's
@@ -269,6 +288,7 @@ PACA_NAMES = {
     'types': ('story', 'task', 'bug'),
     'members': ('conductor',) + CLONE_ROLES,
 }
+ACCOUNTS = PACA_NAMES['members'] + ('analyst',)   # who has one in paca.accounts; the Analyst's may stay empty
 
 
 def paca_problems(cfg):
@@ -287,6 +307,8 @@ def paca_problems(cfg):
 
     for name, (form, words) in PACA_FORMS.items():
         check(name, paca.get(name), form, words)
+    if paca.get('web_url') not in (None, ''):   # it may stay empty: then people open paca.url too
+        check('web_url', paca['web_url'], *PACA_FORMS['url'])
     for group, keys in PACA_NAMES.items():
         values = paca.get(group, {})
         if not isinstance(values, dict):
@@ -302,6 +324,43 @@ def paca_problems(cfg):
         errors += [f"paca.{group}: {', '.join(same)} must differ from each other"
                    for same in users.values() if len(same) > 1]
     return errors, [f"paca is unfinished, empty: {', '.join(empty)}"] if empty else []
+
+
+def task_link(cfg, key):
+    """The address that opens a Story, a draft or a task in Paca's web interface, by its key alone. '' with the board
+    off, and without a usable address: a mistyped one is for paca_problems() to report, and must not be sent out.
+    Read in the source of Paca v0.24.0, not tried: /<KEY> leads to the task's page."""
+    address = dotted(cfg, 'paca.web_url') or dotted(cfg, 'paca.url')
+    if not board_on(cfg) or not re.fullmatch(PACA_FORMS['url'][0], str(address)):
+        return ''
+    return f"{address.rstrip('/')}/{key}"
+
+
+def board_links(cfg):
+    """May Paca's address be on GitHub, in the task records and in alerts?"""
+    return dotted(cfg, 'doc_tasks.board_links') is True
+
+
+def for_github(cfg, text):
+    """The text with Paca's own addresses replaced by "(board)", unless board_links(): a text from the board, such as
+    a task's title, may hold one. This helps against a slip: another spelling of the address stays."""
+    found = [str(dotted(cfg, f'paca.{name}') or '').rstrip('/') for name in ('web_url', 'url')]
+    found = sorted(filter(None, found), key=len, reverse=True)   # one may begin with the other
+    if board_links(cfg) or not found:
+        return text
+    # Another address may only begin like ours: it stays when a letter or a digit follows, directly or after one dot or
+    # some hyphens, and then any underscores. An underscore alone may close an emphasis.
+    return re.sub(f"(?:{'|'.join(map(re.escape, found))})" + r'(?!(?:\.|-+)?_*[^\W_])', '(board)', text, flags=re.I | re.A)
+
+
+def account_problems(cfg):
+    """Errors of `paca.accounts`, the accounts behind paca.members. Only the policies name them, so an empty one
+    matters to write_policies() alone."""
+    ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in ACCOUNTS}
+    used = [*ids.values(), *(dotted(cfg, f'paca.members.{role}') for role in PACA_NAMES['members'])]
+    return [f"paca.accounts.{role} must be an account's id (a UUID in small letters) that is there once: it is not the "
+            "account's id as a member" for role, value in ids.items()
+            if value and (not re.fullmatch(UUID, str(value)) or used.count(value) > 1)]
 
 
 def mcp_problems(cfg):
@@ -377,6 +436,7 @@ def problems(cfg):
     for old, new in RENAMED.items():
         if dotted(cfg, old) is not None:
             errors.append(f'{old} is from an older kit: use {new}')
+    errors += [f'{key} is no setting of this kit: delete it, or correct its name' for key in unknown_keys(cfg)]
     for role in ('conductor',) + CLONE_ROLES:
         if role not in (cfg.get('team') or {}):
             errors.append(f'team.{role} is missing: each lane needs its developer, reviewer and filter')
@@ -387,6 +447,7 @@ def problems(cfg):
     for found in (paca_problems(cfg), receiver_problems(cfg)):
         errors += found[0]
         warnings += found[1]
+    errors += account_problems(cfg)
     if board_on(cfg):
         errors += mcp_problems(cfg)
     errors += tool_problems(cfg)
@@ -403,6 +464,22 @@ def require_valid(cfg):
     errors, _ = problems(cfg)
     if errors:
         sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
+
+
+def write_policies(cfg):
+    """Fill the templates in paca-policies/. Nothing is sent to Paca: a person puts the files there."""
+    require_valid(cfg)
+    needed = ['project_id'] + [f'accounts.{role}' for role in PACA_NAMES['members']]
+    empty = [f'paca.{name}' for name in needed if not dotted(cfg, f'paca.{name}')]
+    if empty:
+        sys.exit(f"configuration_error: empty: {', '.join(empty)}")
+    out = os.path.join(cfg['state_dir'], 'paca-policies')
+    os.makedirs(out, exist_ok=True)
+    for name in ('conductor.json', 'team.json'):
+        text = render(cfg, os.path.join(cfg['kit'], 'paca-policies', f'{name}.tmpl'), 'conductor')
+        with open(os.path.join(out, name), 'w') as fh:
+            fh.write(text)
+        print(f'WROTE {os.path.join(out, name)}')
 
 
 SECRET_KEYS = ('token', 'key', 'secret', 'password')
@@ -423,10 +500,12 @@ def main():
     sub.add_parser('check')
     g = sub.add_parser('get')
     g.add_argument('key')
+    sub.add_parser('link').add_argument('key')
     r = sub.add_parser('render')
     r.add_argument('template')
     r.add_argument('out')
     r.add_argument('--role', required=True)
+    sub.add_parser('policies')
     args = ap.parse_args()
     cfg = load()
     if args.cmd == 'show':
@@ -444,6 +523,8 @@ def main():
         if value is None:
             sys.exit(f'no such key: {args.key}')
         print(json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value)
+    elif args.cmd == 'link':
+        print(task_link(cfg, args.key) or 'NO_LINK the board is off, or paca.web_url (or else paca.url) has no usable address')
     elif args.cmd == 'render':
         if args.role not in cfg['team']:
             sys.exit(f'unknown role {args.role!r}; roles: {sorted(cfg["team"])}')
@@ -452,6 +533,8 @@ def main():
         with open(args.out, 'w') as fh:
             fh.write(text)
         print(f'RENDERED {args.out}')
+    elif args.cmd == 'policies':
+        write_policies(cfg)
 
 
 if __name__ == '__main__':

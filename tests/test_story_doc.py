@@ -118,6 +118,52 @@ class StoryDocTest(unittest.TestCase):
         index = self.read(self.repo, 'doc-tasks', 'README.md')
         self.assertIn('| [K-1](K-1-points-summary/README.md) | Points summary | 2 | [#4]', index)
 
+    def test_links_to_the_board_only_with_the_switch_on(self):
+        st = story()
+        st['tasks'].append({'key': 'K-4', 'summary': 'confirm on a phone', 'status': 'todo', 'owner': 'human'})
+        self.cfg['paca'] = {'enabled': True, 'url': 'https://api.example.org', 'web_url': 'https://board.example.org'}
+
+        def pages(**switch):
+            self.cfg['doc_tasks'] = dict({'enabled': True, 'dir': 'doc-tasks'}, **switch)
+            self.assertEqual(quiet(story_doc.do_write, self.cfg, st, 4, self.repo)[0], 0)
+            return [self.read(self.folder(), name) for name in ('README.md', 'K-2.md', 'K-4.md')] + [
+                self.read(self.repo, 'doc-tasks', 'README.md')]
+        on = pages(board_links=True)
+        self.assertIn('| In Paca | [K-1](https://board.example.org/K-1) |', on[0])
+        for page, key in zip(on[1:3], ('K-2', 'K-4')):
+            self.assertIn(f'\nStory: [K-1](README.md) · In Paca: [{key}](https://board.example.org/{key})\n', page)
+        for switch in ({}, {'board_links': False}, {'board_links': 'false'}):
+            for page in pages(**switch):
+                self.assertNotIn('example.org', page)
+                self.assertNotIn('In Paca', page)
+        # An address in a text from the board goes too, and does not stop the page.
+        st['tasks'][2]['summary'] = 'Check https://board.example.org/K-5 and HTTPS://api.example.org/web/K-6'
+        self.cfg['paca']['web_url'] = 'https://Board.example.org/'
+        self.assertIn('https://board.example.org/K-5', pages(board_links=True)[2])
+        off = pages()
+        self.assertIn('| Check (board)/K-5 and (board)/web/K-6 |', off[0])
+        self.assertIn('# K-4 · Check (board)/K-5 and (board)/web/K-6\n', off[2])
+        self.cfg['paca']['web_url'] = 'https://api.example.org/web'       # begins with the other one
+        self.assertIn('https://board.example.org/K-5 and (board)/K-6', pages()[2])
+        for path, written in (('a)b', 'a%29b'), ('a(b)c', 'a%28b%29c')):
+            self.cfg['paca']['web_url'] = f'https://board.example.org/{path}'
+            self.assertIn(f'[K-1](https://board.example.org/{written}/K-1) |', pages(board_links=True)[0])
+        # Another address that only begins like the board's stays.
+        self.cfg['paca'].update(url='https://git', web_url='https://board.example.org/app')
+        st['tasks'][2]['summary'] = ('See https://board.example.org/application, https://board.example.org/app.old, '
+                                     'https://git.example.org, https://git-b and https://board.example.org/app. (https://git)\uc5d0\uc11c https://git\uc5d0\uc11c')
+        off = pages()
+        self.assertIn('See https://board.example.org/application, https://board.example.org/app.old, '
+                      'https://git.example.org, https://git-b and (board). ((board))\uc5d0\uc11c (board)\uc5d0\uc11c', off[2])
+        self.assertIn('[#4](https://github.com/owner/repo/pull/4)', off[0])
+        for end, written in (('_', '(board)_'), *((x, f'https://board.example.org/app{x}') for x in ('_v2', '__old', '-old'))):
+            self.assertEqual(story_doc.for_github(self.cfg, f'https://board.example.org/app{end}'), written)
+        self.cfg['paca']['web_url'] = 'https://board.example.org'
+        for text in ('_{}_', '__{}__', '_See {}._'):
+            self.assertEqual(story_doc.for_github(self.cfg, text.format('https://board.example.org')), text.format('(board)'))
+        self.cfg['paca'].update(url='', web_url='')
+        self.assertNotIn('In Paca', ''.join(pages(board_links=True)))
+
     def test_a_blocker_the_filter_did_not_keep(self):
         st = story()
         task = st['tasks'][1]

@@ -66,7 +66,8 @@ class WorkplaceTest(unittest.TestCase):
             self.assertIn(f"model: {spec['model']}", text)
             self.assertIn(f"provider: {spec['provider']}", text)
             self.assertNotIn('{{', text)
-            self.assertNotRegex(text, '(?i)jira|atlassian|delegat')      # the old board's names
+            if role == 'conductor':      # its head names the board twice: in what it does and in what it can
+                self.assertEqual(text.split('---')[1].count('of the Paca board'), 2)
             # Replying to the conductor is a message to a sibling: CAO requires the discovery grant.
             self.assertIn('"discovery"', text)
 
@@ -154,6 +155,31 @@ class WorkplaceTest(unittest.TestCase):
         for url in ('http://127.0.0.1:3000', 'http://[::1]:3000/paca/', 'https://paca.example.org/sub'):
             self.assertEqual(self.paca(url=url), ([], []), url)
 
+    def test_the_web_address_is_checked_and_may_stay_empty(self):
+        for web in ('', None, 'https://board.example.org', 'http://127.0.0.1:3000/'):
+            self.assertEqual(self.paca(web_url=web), ([], []), web)
+        for web in ('board.example.org', 'https://me:secret@' + 'board.example.org',
+                    'https://board.example.org/?key=secret', 'ftp://secret', 7):
+            errors, warnings = self.paca(web_url=web)
+            self.assertEqual((len(errors), warnings), (1, []), web)
+            self.assertIn('paca.web_url must be an http(s) address', errors[0])
+            self.assertNotIn('secret', errors[0])
+
+    def test_the_link_that_opens_a_task_in_paca(self):
+        def link(**paca):
+            with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
+                json.dump({'paca': paca}, fh)
+            res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'link', 'DEV-7'],
+                                 capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
+            self.assertEqual((res.returncode, res.stderr), (0, ''))
+            return res.stdout.strip()
+        api = 'https://api.example.org/'
+        self.assertEqual(link(url=api), 'https://api.example.org/DEV-7')
+        self.assertEqual(link(url=api, web_url='https://board.example.org'), 'https://board.example.org/DEV-7')
+        for paca in ({}, {'url': api, 'enabled': False}, {'url': api, 'web_url': 'https://me:secret@' + 'board.example.org'}):
+            self.assertRegex(link(**paca), '^NO_LINK ')
+            self.assertNotIn('secret', link(**paca))
+
     def test_two_paca_settings_with_one_value(self):
         self.assertEqual(self.paca(statuses={'backlog': 'Todo'}, types={'bug': 'Task'},
                                    members={'reviewer': self.PACA['members']['developer']})[0],
@@ -221,17 +247,21 @@ class WorkplaceTest(unittest.TestCase):
                 self.assertNotIn('secret', errors[0].replace('secret_file', ''))
         self.assertEqual(workplace.receiver_problems({'paca_receiver': ['secret']})[0], ['paca_receiver must be an object'])
 
-    def test_a_block_of_the_old_board_is_named(self):
-        for block in ('jira', 'jira_dispatch'):
+    def test_a_block_that_the_kit_does_not_know_is_named(self):
+        def check(local):
             with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-                json.dump({block: {'enabled': False}}, fh)
+                json.dump(local, fh)
             res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
                                  capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
-            self.assertEqual(res.returncode, 1)
-            [error] = [line for line in res.stdout.splitlines() if line.startswith('ERROR')]
-            self.assertIn(f'ERROR {block} is from an older kit: use paca', error)
-            self.assertIn('delete this block', error)
-            self.assertTrue(workplace.board_on(workplace.load(self.kit)))    # the old switch is not read
+            return res.returncode, [line for line in res.stdout.splitlines() if line.startswith('ERROR')]
+        with open(os.path.join(ROOT, 'workplace.local.example.json')) as fh:
+            shipped = json.load(fh)
+        self.assertEqual(check(dict(shipped, _note='a comment')), (0, []))
+        code, errors = check(dict(shipped, other_board={'enabled': 'secret'}, Paca={}))
+        self.assertEqual((code, len(errors)), (1, 2))
+        for key, error in zip(('other_board', 'Paca'), errors):
+            self.assertIn(f'ERROR {key} is no setting of this kit', error)
+        self.assertNotIn('secret', ' '.join(errors))
 
 
 class SettingsTest(unittest.TestCase):
