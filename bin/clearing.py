@@ -47,7 +47,8 @@ Only read in CAO's source (with tmux as its backend), so assumed:
   end of the conductor's own answer moves it too, so its value at the answer proves nothing. What shows such typing is
   output within the QUIET seconds and, when the agent has replied, last words that are not the answer.
 - Not to be seen beforehand: a text that was typed more than QUIET seconds ago and not sent (it goes out with the
-  command), a message interrupted before the agent wrote anything, and what is typed just before the command.
+  command), a message interrupted before the agent wrote anything, and what is typed or delivered just before the
+  command: after the last look, or when CAO has marked a message `delivered` and its text does not show yet.
 - When CAO dies between its Enter and its note of `last_active`, a second command reaches a session that is empty.
 - An inbox message is `pending` until it is typed into a ready session. CAO never sends a `failed` one again.
 - `GET /terminals/<id>/output?mode=last` is what the agent wrote last, with the output of a last command.
@@ -117,10 +118,10 @@ def change(cfg, **values):
 
 
 # For whoever hands a Story over ---------------------------------------------------------
-def safe(cfg, cao):
+def safe(cfg, cao, printed=None):
     """'' when the seven sessions may be cleared now, else the first reason why not. Takes QUIET seconds: it looks at
-    everything before and after them."""
-    printed = {}
+    everything before and after them. `printed` is for clear(): it is filled for look()."""
+    printed = {} if printed is None else printed
     for wait in (0, QUIET):
         time.sleep(wait)
         if load(cfg['kit']).get('paused'):      # read from the file each time, as the receiver does
@@ -130,23 +131,30 @@ def safe(cfg, cao):
             return f"{','.join(stories)} is not closed"
         team = (read_team(cfg) or {}).get('roles') or {}
         for role in ROLE_ORDER:
-            if role not in team:
-                return f'{role} is not in state/team.json'
-            try:                # the inbox first: a message that is delivered after that makes the session work
-                messages, seen = cao.inbox(team[role]['id'], limit=100), cao.terminal(team[role]['id'])
-            except CaoError as exc:
-                if exc.status != 404:
-                    raise
-                return f'{role} is gone'
-            later = set()       # whose newer message was delivered: an older one of theirs that failed is made up for
-            for got in messages:
-                if got['status'] == 'pending' or got['status'] == 'failed' and got['sender_id'] not in later:
-                    return f"{role} did not get message {got['id']} ({got['status']})"
-                later.add(got['sender_id'])
-            if seen['status'] not in READY:
-                return f"{role} is {seen['status']}"
-            if printed.setdefault(role, seen['output_generation']) != seen['output_generation']:
-                return f'{role} is working'
+            reason = look(cao, role, team[role]['id'], printed) if role in team else f'{role} is not in state/team.json'
+            if reason:
+                return reason
+    return ''
+
+
+def look(cao, role, terminal, printed):
+    """'' when nothing goes on in this session and nothing waits for it, else what. `printed` keeps for each role how
+    much its session had printed at the first look."""
+    try:                    # the inbox first: a message that is delivered after that makes the session work
+        messages, seen = cao.inbox(terminal, limit=100), cao.terminal(terminal)
+    except CaoError as exc:
+        if exc.status != 404:
+            raise
+        return f'{role} is gone'
+    later = set()           # whose newer message was delivered: an older one of theirs that failed is made up for
+    for got in messages:
+        if got['status'] == 'pending' or got['status'] == 'failed' and got['sender_id'] not in later:
+            return f"{role} did not get message {got['id']} ({got['status']})"
+        later.add(got['sender_id'])
+    if seen['status'] not in READY:
+        return f"{role} is {seen['status']}"
+    if printed.setdefault(role, seen['output_generation']) != seen['output_generation']:
+        return f'{role} is working'
     return ''
 
 
@@ -177,10 +185,11 @@ def clear(cfg, cao):
     for role in ROLE_ORDER:             # the conductor first: a message is most likely to come to it
         if row['sessions'].get(role, {}).get('step') == 'cleared':
             continue
-        reason = safe(cfg, cao)         # each time: the sessions before this one took a while
+        printed = {}
+        reason = safe(cfg, cao, printed)        # each time: the sessions before this one took a while
         if reason:
             raise Waits(reason)
-        why = clear_one(cfg, cao, row, role, read_team(cfg)['roles'][role])
+        why = clear_one(cfg, cao, row, role, read_team(cfg)['roles'][role], printed)
         if why:
             return change(cfg, state='failed', role=role, why=why)
         step(cfg, row, role, 'cleared')
@@ -194,7 +203,7 @@ def step(cfg, row, role, name, **values):
     row.update(change(cfg, state='clearing', sessions=sessions, cleared=f'{done}/{len(ROLE_ORDER)}'))
 
 
-def clear_one(cfg, cao, row, role, agent):
+def clear_one(cfg, cao, row, role, agent, printed):
     """'' when this session was emptied and its agent named its role, else why not."""
     try:
         had = row['sessions'].get(role, {})
@@ -207,9 +216,9 @@ def clear_one(cfg, cao, row, role, agent):
                     with state(cfg) as data:
                         del data['clearing']
                     raise Waits('the conductor did something after its answer: it has to be asked again')
-                status = cao.terminal(agent['id'])['status']
-                if status not in READY:
-                    raise Waits(f'{role} is {status}')
+                reason = look(cao, role, agent['id'], printed)      # once more: safe() looked at the others after it
+                if reason:
+                    raise Waits(reason)
                 step(cfg, row, role, 'sending', active=active)
                 cao.type_in(agent['id'], CLEAR[agent['provider']])
             if not ready(cao, agent['id'], lambda seen: seen['status'] == 'idle'):
@@ -294,8 +303,8 @@ def main(argv=None, cfg=None):
         answer_with(cfg, args.id, state='failed', role='conductor', why=args.why)
         print(f'NOT_SAVED {args.id}: nothing is cleared')
     elif args.cmd == 'note':
-        with open(notes, 'a') as fh:
-            os.fchmod(fh.fileno(), 0o600)       # each time: the file may have been put back with another mode
+        with open(os.open(notes, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 'a') as fh:
+            os.fchmod(fh.fileno(), 0o600)       # the file may have been put back with another mode
             fh.write(f"- {now()} {' '.join(args.text.split())}\n")
         print('NOTED')
     elif args.cmd == 'notes':

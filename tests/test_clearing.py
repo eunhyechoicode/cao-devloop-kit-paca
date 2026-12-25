@@ -20,7 +20,7 @@ LAST = ROLE_ORDER[-1]
 
 class Sessions(Cao):
     """A turn is over after three looks at its session, and the first one still shows the status before it. `fail`:
-    (number of a call of type_in, when, error)."""
+    (number of a call of type_in, when, error). `hook` hears of a question before it is answered."""
 
     def __init__(self):
         super().__init__()
@@ -28,26 +28,35 @@ class Sessions(Cao):
                            'knows': 'the Story before', 'last': 'done', 'role': role, 'turn': 0, 'typed': ''}
                     for n, role in enumerate(ROLE_ORDER)}
         self.typed, self.too_early, self.calls, self.fail, self.sleeps = [], [], 0, None, lambda: None
+        self.hook = lambda name, role: None
+
+    def role(self, terminal):
+        return next((role for role, session in self.all.items() if session['id'] == terminal), None)
+
+    def inbox(self, terminal, limit, sender_id=None):
+        self.hook('inbox', self.role(terminal))
+        return super().inbox(terminal, limit, sender_id)
 
     def terminal(self, terminal):
         if self.down:
             raise self.down
-        found = [s for s in self.all.values() if s['id'] == terminal]
-        if not found:
+        if not self.role(terminal):
             raise CaoError(404, 'not found')
-        if found[0]['turn']:
-            found[0]['turn'] -= 1
-            found[0]['output_generation'] += 1
-            found[0]['status'] = ('processing' if found[0]['turn'] == 1 else found[0]['status'] if found[0]['turn']
-                                  else 'completed' if found[0]['last'] else 'idle')
-        return {key: found[0][key] for key in ('id', 'status', 'output_generation', 'last_active')}
+        self.hook('terminal', self.role(terminal))
+        found = self.all[self.role(terminal)]
+        if found['turn']:
+            found['turn'] -= 1
+            found['output_generation'] += 1
+            found['status'] = ('processing' if found['turn'] == 1 else found['status'] if found['turn']
+                               else 'completed' if found['last'] else 'idle')
+        return {key: found[key] for key in ('id', 'status', 'output_generation', 'last_active')}
 
     def type_in(self, terminal, text):
         self.calls += 1
         number, when, error = self.fail or (0, '', None)
         if (number, when) == (self.calls, 'before'):
             raise error
-        role, session = next((r, s) for r, s in self.all.items() if s['id'] == terminal)
+        role, session = self.role(terminal), self.all[self.role(terminal)]
         self.typed.append((role, text))
         self.too_early += [role] * bool(session['turn'])
         session.update(last_active=f'input {self.calls}', turn=3)
@@ -61,7 +70,8 @@ class Sessions(Cao):
             raise error
 
     def last_message(self, terminal):
-        return next(s['last'] for s in self.all.values() if s['id'] == terminal)
+        self.hook('last_message', self.role(terminal))
+        return self.all[self.role(terminal)]['last']
 
     def cleared(self):
         return [role for role, text in self.typed if text == '/clear']
@@ -101,7 +111,8 @@ class ClearingTest(Passes, BoardCase):
     def answered(self):
         """A clearing with the conductor's answer, which is the last thing that it did."""
         row = ask(self.cfg, self.cao, 'DEV-8')
-        self.cao.all['conductor']['last'] = self.run_command('saved', row['id']).rpartition(': ')[2]
+        line = self.run_command('saved', row['id']).rpartition(': ')[2]
+        self.cao.all['conductor']['last'] = f'All is on the board.\n\n`{line}`\n'
         return row['id']
 
     def waits(self, reason, function, *args):
@@ -215,19 +226,26 @@ class ClearingTest(Passes, BoardCase):
                     self.assertEqual((self.cao.typed, read(self.cfg)), ([], {}))
                     self.assertNotIn(ask(self.cfg, self.cao, 'DEV-8')['id'], answer)
 
-    def test_a_conductor_that_starts_to_work_during_the_last_look(self):
-        inbox, looks = self.cao.inbox, []
-        def delivers_the_next(terminal, limit):
-            looks.append(terminal)
-            self.cao.all['conductor']['turn'] = 3 * (looks == [s['id'] for s in self.cao.all.values()] + ['t0'])
-            return inbox(terminal, limit)
-        with mock.patch.object(self.cao, 'inbox', delivers_the_next):
-            self.assertEqual(safe(self.cfg, self.cao), 'conductor is working')
-        self.cao = Sessions()
-        answer = f'All is on the board.\n\n`SAVED {self.answered()}`\n'
-        self.cao.last_message = lambda terminal: self.cao.all['conductor'].update(status='processing') or answer
-        self.waits('conductor is processing', clear)
-        self.assertEqual((self.cao.typed, read(self.cfg)['clearing']['state']), ([], 'saved'))
+    def test_what_comes_for_a_session_after_the_look_at_it(self):
+        def works(role):
+            self.cao.all[role]['turn'] = 3
+        cases = [('conductor', ('inbox', LAST, 2)),             # while safe() looks at the others
+                 ('conductor', ('last_message', 'conductor', 1)),
+                 ('conductor', ('inbox', 'conductor', 3)),      # while it is looked at once more
+                 ('reviewer', ('inbox', LAST, 2 * ROLE_ORDER.index('reviewer') + 2))]
+        for role, moment in cases:
+            for comes in (works, lambda role: self.message('pending', role=role)):
+                with self.subTest(role=role, moment=moment, comes=comes):
+                    self.fresh()
+                    self.answered()
+                    calls = []
+                    def hook(name, seen):
+                        calls.append((name, seen))
+                        if (name, seen, calls.count((name, seen))) == moment:
+                            comes(role)
+                    self.cao.hook = hook
+                    self.waits(f'{role} ', clear)
+                    self.assertEqual(self.cao.cleared(), list(ROLE_ORDER[:ROLE_ORDER.index(role)]))
 
     # The clearing ---------------------------------------------------------------------
     def test_a_message_to_a_later_session_while_the_first_ones_are_cleared(self):
@@ -304,12 +322,15 @@ class ClearingTest(Passes, BoardCase):
     # Notes, the mark, the file --------------------------------------------------------
     def test_notes(self):
         self.assertEqual(self.run_command('notes'), 'NO_NOTES')
-        self.assertEqual(self.run_command('note', 'Write to me in Korean.\nAlways.'), 'NOTED')
-        os.chmod(os.path.join(self.cfg['state_dir'], 'notes.md'), 0o644)
+        path = os.path.join(self.cfg['state_dir'], 'notes.md')
+        with mock.patch.object(clearing.os, 'fchmod'):      # it is never open to others, also not for a moment
+            self.assertEqual(self.run_command('note', 'Write to me in Korean.\nAlways.'), 'NOTED')
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        os.chmod(path, 0o644)
         self.run_command('note', 'No Story on a Friday.')
         self.assertEqual([line.split(' ', 2)[2] for line in self.run_command('notes').splitlines()],
                          ['Write to me in Korean. Always.', 'No Story on a Friday.'])
-        self.assertEqual(os.stat(os.path.join(self.cfg['state_dir'], 'notes.md')).st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         clearing_id = ask(self.cfg, self.cao, 'DEV-8')['id']
         for command in (('note', 'A third one.'), ('saved', clearing_id, '--notes'), ('skip', '--by', 'dana'),
                         ('status',)):
