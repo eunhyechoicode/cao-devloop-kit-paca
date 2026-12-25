@@ -19,15 +19,24 @@ with it, and both raise Waits when it is not safe now; use_skip() uses the mark 
 
 state/clearing.json has the last clearing: `asked`, `saved`, `clearing`, and at the end `cleared` or `failed` with the
 role of the agent and why. For a session it holds what CAO gave as `last_active` just before the clear command went
-out, and `cleared` once the agent has named its role. A program that stopped goes on from there: when `last_active` is
-still the same, the command was never typed; when it is not, the command is not sent again.
+out, `empty` once the session was seen to be, and `cleared` once the agent has named its role. A program that stopped
+goes on from there: when `last_active` is still the same, the command was never typed; when it is not, the command is
+not sent again.
 
-Nothing here was tried against CAO. Read in its source (with tmux as its backend), so assumed here:
-- `POST /terminals/<id>/input` pastes the text and presses Enter at once, past the inbox, also into a session that
-  works. With `refuse_if_waiting` it answers 409 to one that waits for a person. It sets `last_active`, which nothing
-  else sets but a delivered message and a key sent through CAO.
-- A turn that ended is `completed`; `idle` is a session without one, as after `/clear`. Claude Code can be
-  `processing` for 15 seconds and more after `/clear`, because no line on its screen says that a turn ended.
+Seen in a trial through CAO, once for each program, with one agent that was `completed`:
+- `/clear` through `POST /terminals/<id>/input` emptied the session, and the terminal kept its id. The agent had
+  forgotten a word that it was told before, and still gave the role of its profile. A message to its inbox was
+  delivered and answered afterwards.
+- The status was `idle` then, not `completed`: with Codex at every look, with Claude Code after `processing` for about
+  18 seconds. A session that ends `completed` instead has answered the command as a text, so it was not emptied.
+- The inbox still lists the messages from before as `delivered`: that says nothing about the session.
+Not tried: a session that works, asks a person or has a message waiting (safe() keeps these out), and the conductor's
+own model.
+
+Only read in CAO's source (with tmux as its backend), so assumed:
+- The input route pastes the text and presses Enter at once, past the inbox, also into a session that works. With
+  `refuse_if_waiting` it answers 409 to one that waits for a person. It sets `last_active`, which nothing else sets but
+  a delivered message and a key sent through CAO.
 - A ready status can be old: it stays until the next turn is seen. `output_generation` counts whatever the session
   prints, and both programs draw something at least once a second while they work. So a session is ready when its
   status says so and it has printed nothing for QUIET seconds, which is longer than the 2 seconds between CAO's paste
@@ -36,15 +45,14 @@ Nothing here was tried against CAO. Read in its source (with tmux as its backend
   `completed` status and its `status_generation`, even while the agent works on it. Only `output_generation` moves,
   but the end of the conductor's own answer moves it too, so its value at the answer proves nothing. What shows such
   typing is output within the QUIET seconds and, when the agent has replied, last words that are not the answer.
-- Not to be seen: a text that was typed more than QUIET seconds ago and not sent (the clear command is then added to
-  it and sent with it, as plain text), a message that was interrupted before the agent wrote anything, and what is
-  typed in the moment between the last look and the command.
-- `/clear` leaves `status_generation` as it is when the status goes from `completed` to `idle`: it proves nothing here.
+- Not to be seen before the command goes out: a text that was typed more than QUIET seconds ago and not sent (it goes
+  out with the command, as a text), a message that was interrupted before the agent wrote anything, and what is typed
+  in the moment between the last look and the command.
 - An inbox message is `pending` until it is typed into a ready session; one that waits during a clearing comes into
   the cleared session. `failed` is never sent again by CAO.
 - `GET /terminals/<id>/output?mode=last` is what the agent wrote last, with the output of a last command.
 - The first input into a session after a start of CAO's server gets CAO's own memory in front, when that is on and has
-  something for it. A clear command would then be plain text, and nobody would notice.
+  something for it. The command is then a text too.
 
 Why each agent is asked for its role: CAO only knows the profile that a session was started with, and that says
 nothing about what the agent still has. The id in the answer proves that it was given in this clearing.
@@ -71,7 +79,7 @@ CLEAR = {'claude_code': '/clear', 'codex': '/clear'}
 READY = ('idle', 'completed')
 RUNS = ('asked', 'saved', 'clearing')
 QUIET = 3       # seconds without output, before a session counts as ready
-WAIT = 120      # seconds for a session to be ready again, and for its answer
+WAIT = 120      # seconds for a session to be empty, and for its answer
 QUESTION = ('This is the kit, which has just cleared your session; it is no task. Which role do you have in the team? '
             'Answer here, without a tool and without a message, in one line: {} and then the name of your role, '
             'exactly as your profile gives it.')
@@ -193,15 +201,17 @@ def clear(cfg, cao):
 def clear_one(cfg, cao, row, role, agent):
     """'' when this session was emptied and its agent named its role, else why not."""
     try:
-        active = cao.terminal(agent['id'])['last_active']
-        if row['sessions'].get(role) in (None, active):
-            row.update(change(cfg, state='clearing', sessions={**row['sessions'], role: active}))
-            cao.type_in(agent['id'], CLEAR[agent['provider']])
-        if not ready(cao, agent['id']):
-            return f'not ready again within {WAIT} seconds'
+        if row['sessions'].get(role) != 'empty':
+            active = cao.terminal(agent['id'])['last_active']
+            if row['sessions'].get(role) in (None, active):
+                row.update(change(cfg, state='clearing', sessions={**row['sessions'], role: active}))
+                cao.type_in(agent['id'], CLEAR[agent['provider']])
+            if not ready(cao, agent['id'], lambda seen: seen['status'] == 'idle'):
+                return f'not empty and ready within {WAIT} seconds'
+            row.update(change(cfg, sessions={**row['sessions'], role: 'empty'}))
         cao.type_in(agent['id'], QUESTION.format(row['id']))
         answer = re.compile(rf"^\W*{row['id']}\s+{role}\W*$", re.MULTILINE | re.IGNORECASE)
-        if not ready(cao, agent['id'], lambda: answer.search(cao.last_message(agent['id']))):
+        if not ready(cao, agent['id'], lambda seen: answer.search(cao.last_message(agent['id']))):
             return f'did not name its role within {WAIT} seconds'
     except CaoError as exc:
         if exc.status == 0:
@@ -210,12 +220,12 @@ def clear_one(cfg, cao, row, role, agent):
     return ''
 
 
-def ready(cao, terminal, done=lambda: True):
-    """Waits, WAIT seconds at most, until the session is ready and done() holds."""
+def ready(cao, terminal, done):
+    """Waits, WAIT seconds at most, until the session is ready and done() says yes to what CAO shows of it."""
     before = None
     for _ in range(WAIT // QUIET):
         seen = cao.terminal(terminal)
-        if seen['status'] in READY and seen['output_generation'] == before and done():
+        if seen['status'] in READY and seen['output_generation'] == before and done(seen):
             return True
         before = seen['output_generation']
         time.sleep(QUIET)

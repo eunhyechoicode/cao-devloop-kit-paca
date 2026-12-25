@@ -25,7 +25,7 @@ class Sessions(Cao):
     def __init__(self):
         super().__init__()
         self.all = {role: {'id': f't{n}', 'status': 'completed', 'output_generation': 9, 'last_active': 'before',
-                           'knows': 'the Story before', 'last': 'done', 'role': role, 'turn': 0}
+                           'knows': 'the Story before', 'last': 'done', 'role': role, 'turn': 0, 'typed': ''}
                     for n, role in enumerate(ROLE_ORDER)}
         self.typed, self.too_early, self.calls, self.fail, self.sleeps = [], [], 0, None, lambda: None
 
@@ -38,7 +38,8 @@ class Sessions(Cao):
         if found[0]['turn']:
             found[0]['turn'] -= 1
             found[0]['output_generation'] += 1
-            found[0]['status'] = 'processing' if found[0]['turn'] == 1 else 'completed'
+            found[0]['status'] = ('processing' if found[0]['turn'] == 1 else found[0]['status'] if found[0]['turn']
+                                  else 'completed' if found[0]['last'] else 'idle')
         return {key: found[0][key] for key in ('id', 'status', 'output_generation', 'last_active')}
 
     def type_in(self, terminal, text):
@@ -50,8 +51,10 @@ class Sessions(Cao):
         self.typed.append((role, text))
         self.too_early += [role] * bool(session['turn'])
         session.update(last_active=f'input {self.calls}', turn=3)
-        if text == '/clear':
+        if session['typed'] + text == '/clear':
             session.update(knows='', last='')
+        elif text == '/clear':
+            session['last'] = 'I cannot run that.'
         else:
             session['last'] = f"{re.search('[0-9a-f]{8}', text)[0]} {session['role']}"
         if (number, when) == (self.calls, 'after'):
@@ -236,8 +239,8 @@ class ClearingTest(Passes, BoardCase):
                         self.assertEqual(self.cao.cleared(), list(ROLE_ORDER))
 
     def test_the_first_agent_that_fails_ends_it(self):
-        def stuck():
-            if self.cao.cleared()[-1:] == ['reviewer']:
+        def stuck(after):
+            if self.cao.typed and self.cao.typed[-1][0] == 'reviewer' and self.cao.typed[-1][1].startswith(after):
                 self.cao.all['reviewer'].update(status='processing', turn=0)
         number = 2 * ROLE_ORDER.index('reviewer') + 1
         def refuses(call, *error):
@@ -245,7 +248,10 @@ class ClearingTest(Passes, BoardCase):
         for why, cause in (
                 ('did not name its role within 120', lambda: self.cao.all['reviewer'].update(role='reviewer_hard')),
                 ('did not name its role within 120', lambda: self.cao.all['reviewer'].update(role='agent')),
-                ('not ready again within 120', lambda: setattr(self.cao, 'sleeps', stuck)),
+                ('not empty and ready within 120', lambda: setattr(self.cao, 'sleeps', lambda: stuck('/clear'))),
+                ('did not name its role within 120', lambda: setattr(self.cao, 'sleeps', lambda: stuck('This is'))),
+                # A text stood in its input line, or CAO put its memory in front: the command was sent as a text.
+                ('not empty and ready within 120', lambda: self.cao.all['reviewer'].update(typed='And ')),
                 ('cao 409: waits', lambda: refuses(number, 409, 'waits')),
                 ('cao 500: no pane', lambda: refuses(number + 1, 500, 'no pane'))):
             with self.subTest(why):
