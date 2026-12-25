@@ -49,10 +49,14 @@ Stop and go on
                          the Story, and the person an assignee beside the conductor. The question waits until
                          `resume`, also when the Story stops again, and no other one is asked meanwhile)
   story.py resume       --story KEY --note TEXT [--more-rounds N] [--merge-allowed] [--answered-in-chat]
+                        [--keep KEY WORD]
                         (back to the step it stopped at. While a question waits, only after an answer: a person
                          of the project commented on the Story after it, the asked person took themself off the
                          Story, or --answered-in-chat. --merge-allowed: the user said that a commit on which
-                         a person switched auto-merge off may merge after all; no answer on the board says that)
+                         a person switched auto-merge off may merge after all; no answer on the board says that.
+                         --keep: the status that a person gave this task or the Story, and that the Story stopped
+                         over, stays until the work takes its next step. WORD is where a person said so: `chat`, or
+                         the id of their comment on the Story, after the question that `block --ask` posted)
 
 Finish
   story.py merged       --story KEY     (GitHub merged it; stops with AFTER_MERGE while a person's task is open:
@@ -77,6 +81,7 @@ BOARD_BEHIND and the next command repeats what is missing. When Paca refuses a w
 changed the task meanwhile, it prints BOARD_REFUSED, stops the Story and exits 11: the command itself is
 recorded, and after the board is put right `resume` goes on. For a subtask that Paca itself refused with a 403,
 putting it right is also to move it out of Refinement, or to take an account off it that is none of the team's.
+When a person means their change to stay, `resume --keep` takes it over instead.
 
 A command that finds the Story without the conductor among its assignees prints TAKEN_OVER, and one that
 finds that Paca no longer has it prints DELETED. Both exit 12 and close the Story for good: nothing more is
@@ -104,9 +109,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from workplace import board_on, for_github, load, paca_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
-                  TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, closed_as, compare_links, compare_story,
-                  is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant, result_text,
-                  stopped_on_board, timing, verify_rows, work_snapshot)
+                  TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, classify, closed_as, compare_links,
+                  compare_story, is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant,
+                  result_text, stopped_on_board, timing, verify_rows, work_snapshot)
 from paca_api import Paca, PacaError, check_roles  # noqa: E402
 from story_store import Claims, Refused, now  # noqa: E402
 
@@ -318,7 +323,8 @@ def due_writes(cfg, data):
     `next` asks for the sync. The Story's assignees count from its first question on. It comes first, and
     they do: a question goes out, and the person is taken off again, also when a person changed a subtask or
     the Story's status. Only a write of that status without an answer, when somebody changed the Story since,
-    holds them back. When the team gives the Story up, its subtasks stay as they are."""
+    holds them back. When the team gives the Story up, its subtasks stay as they are. A status that a person
+    `kept` is due as it is."""
     asked, members = asking(data), cfg['paca']['members']
     items = [(t['key'], t, TASK_TO_BOARD[t['status']]) for t in data['tasks'] if not giving_up(data)
              and not is_human(t) and t['status'] != 'todo' and t.get('board') and not t.get('detached')]
@@ -331,6 +337,8 @@ def due_writes(cfg, data):
         elif item is not data and status != 'done':
             role = acting(item, STATUS_JOB[item['status']])
             due['assignees'] = [members[role]]
+        if 'kept' in item['board']:
+            due['status'] = item['board']['seen']['status']
         if giving_up(data) or 'sent' in item['board'] or missing(item['board'], due) or item is data and unposted(data):
             rows.append((key, item['board'], due, role))
     return rows
@@ -354,6 +362,15 @@ class StoryLost(Exception):
 
 class StoryStopped(StoryLost):
     """It is the team's still, but a person stopped it on the board, and the record does not know yet."""
+
+
+class Changed(PacaError):
+    """A person changed a task that the team was to write. `found` is how it is now, None when it is no work item of
+    the Story any more."""
+
+    def __init__(self, why, found):
+        super().__init__(0, why, 'conflict')
+        self.found = found
 
 
 def the_story(cfg, data, paca):
@@ -410,9 +427,9 @@ def look_again(cfg, data, paca, key, board, due, field):
         if field != 'status':
             left = dict(seen, status=found['status'])
     if key != data['story'] and task['parent'] != data['story_id']:
-        why = f"it is no longer a subtask of {data['story']}"
+        why, found = f"it is no longer a subtask of {data['story']}", None
     elif key != data['story'] and not relevant(cfg, [task]):
-        why = f"its type is {task['type'] or 'none'} now, so it is no work item"
+        why, found = f"its type is {task['type'] or 'none'} now, so it is no work item", None
     elif sent and found == dict(left, **{sent['field']: sent['value']}):
         seen[sent['field']] = sent['value']
     elif found != left:
@@ -423,7 +440,7 @@ def look_again(cfg, data, paca, key, board, due, field):
                  f"assignee to {named(paca, sent['value'])} alone")
         why = f'the last write to it has no answer, and the task was changed since; set its {right} to go on'
     if why:
-        raise PacaError(0, why, 'conflict')
+        raise Changed(why, found)
     board.pop('sent', None)
     return task
 
@@ -473,18 +490,22 @@ def ask(cfg, data, paca, board, due):
     asked['at'] = now()
 
 
-def find_answer(cfg, data, paca):
+def find_answer(cfg, data, paca, named=None):
     """The id of the question's comment, and what answers it on the board, or None: a comment by a human member
     after that one (Paca lists the newest first), or that the asked person, once added, is off the Story. One
-    without the conductor is taken over, whatever else was said. For `resume` and the receiver."""
+    without the conductor is taken over, whatever else was said. For `resume` and the receiver. With the id of a
+    comment, `named`, only that one is an answer, and it says whose it is."""
     asked, people = asking(data), [m['id'] for m in paca.members() if m['kind'] == 'human']
     on_story, comments = the_story(cfg, data, paca)['assignees'], paca.comments(data['story'])
     ids, own = [c['id'] for c in comments], question_in(asked, comments)
     if own not in ids:
         return own, None
     for comment in comments[:ids.index(own)]:
-        if comment['author'] in people:
-            return own, f"comment {comment['id']}"
+        if comment['author'] in people and named in (None, comment['id']):
+            whose = f" of {comment['author_name']} ({comment['author']})" if named else ''
+            return own, f"comment {comment['id']}{whose}"
+    if named:
+        return own, None
     added = asked['person'] in data['board']['seen']['assignees']
     return own, 'left the Story' if added and asked['person'] not in on_story else None
 
@@ -499,6 +520,10 @@ def write_board(cfg, data):
     stopped on the board nothing is written; what is due then is made up after `sync` ended that stop."""
     if not board_on(cfg) or data['state'] in CLOSED or stopped_on_board(data):
         return None
+    for item, step in [(data, data['board_status'])] + [(t, t['status']) for t in data['tasks']]:
+        if (item.get('board') or {}).get('kept', {'step': step})['step'] != step:
+            del item['board']['kept']       # the work took its next step
+            write_story(cfg, data)
     for key, board, due, role in due_writes(cfg, data):
         asked = asking(data) if key == data['story'] else None
         last = giving_up(data)      # it is given up only when one more look finds nothing left to write
@@ -529,6 +554,8 @@ def write_board(cfg, data):
                 # A stop that is there keeps its own question. Giving up asks none, so it says what is in the way.
                 if refused and (not data.get('blocked') or giving_up(data)):
                     stop(data, 'HUMAN_DECISION' if exc.outcome else 'INFRASTRUCTURE', note)
+                    if isinstance(exc, Changed):
+                        data['blocked']['changed'] = {'key': key, 'found': exc.found}
                     set_stage(data)
                     print(f"BLOCKED {data['story']} reason={data['blocked']['reason']}")
                 write_story(cfg, data)
@@ -561,6 +588,59 @@ def take_repairs(cfg, data):
         freed = not team.issuperset(seen['assignees']) and team.issuperset(found['assignees'])
         if (moved or found['status'] == seen['status']) and (freed or found['assignees'] == seen['assignees']):
             board['seen'] = found
+
+
+def keep(cfg, data, key, word):
+    """For `resume --keep`: the status that a person gave the Story or a subtask stays, on their `word`. Only the
+    change that the Story stopped over, as the stop has it. It is then what the team left, and `kept` until the
+    task's own status, or the Story's, changes in the record. Exits when it cannot stay. Returns None, or the line
+    for a task that was changed again: the Story is then stopped over that."""
+    stopped, whole = other_stop(data).get('changed') or {}, key == data['story']
+    if stopped.get('key') != key:
+        sys.exit(f"REFUSED {data['story']} is not stopped over a change of {key}\n"
+                 'hint: run story.py resume without --keep, which names what is in the way')
+    item, paca, names = data if whole else find_task(data, key), Paca(cfg), cfg['paca']['statuses']
+    board, step = item['board'], data['blocked']['resume'] if whole else item['status']
+    with reading(key):
+        try:
+            look_again(cfg, data, paca, key, board, {'assignees': [cfg['paca']['members']['conductor']]}, 'status')
+            sys.exit(f'REFUSED {key} is as the team left it: run story.py resume without --keep')
+        except Changed as exc:
+            found, why, no = exc.found, str(exc), None
+        kinds, sent = {m['id']: m['kind'] for m in paca.members()}, board.get('sent') or {}
+        left = sent['value'] if sent.get('field') == 'assignees' else board['seen']['assignees']
+        if not found:
+            no = f'{why}; undo that, or run story.py drop-task when a person says that it goes'
+        elif found['assignees'] != left:
+            _, both = classify(cfg, {'assignees': {a: kinds.get(a) for a in found['assignees']}})
+            no = (f"it {both or 'has other assignees, and only a status can stay'}; set its assignees to "
+                  f'{named(paca, left)}')
+        elif not found['status']:
+            no = 'it has no status; give it one'
+        elif whole and found['status'] == names['refinement']:
+            no = 'a Story in Refinement is stopped; story.py sync ends that when a person has set the status back'
+        elif found['status'] == names['done'] and step != 'done':
+            no = (f"Done comes from {'the merge' if whole else 'the review and the filter of its commit'}; give it "
+                  'another status' + ('' if whole else ', or take it off the Story when nobody wants it'))
+        elif step == 'done' and found['status'] != names['done']:
+            no = (f"its work is done, and the board has to say so; set it to {board['seen']['status']!r} again and run "
+                  'story.py resume without --keep')
+    if no:
+        sys.exit(f'REFUSED {key} cannot stay like this: {no}')
+    if found['status'] != (stopped['found'] or {}).get('status'):
+        end_stop(cfg, data)
+        stop(data, 'HUMAN_DECISION', f'{key} was changed again: {why}')
+        other_stop(data)['changed'] = {'key': key, 'found': found}
+        return f'NOT_KEPT {key} was changed again since the Story stopped: {why}'
+    board['seen'].update(found)
+    for mark in ('sent', 'refused'):
+        board.pop(mark, None)
+    board['kept'] = {'status': found['status'], 'word': word, 'at': now(), 'step': step}
+    if whole:
+        data['board_status'] = step
+    log(data, 'keep', task=key, field='status', value=found['status'], word=word)
+    print(f"KEPT {key} status={found['status']!r} word={word}")
+    return None
 
 
 def end_refinement(cfg, data):
@@ -651,7 +731,11 @@ def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=
 def do_sync(cfg, data, linked, shown):
     found = compare_links(cfg, data, linked)
     problem, _ = compare_story(cfg, data, shown)
-    if problem:
+    kept = data['board'].get('kept')
+    if kept and shown == status_name(cfg, data['board_status']):
+        data['board']['seen']['status'] = shown      # a person gave it the status of the record after all
+        del data['board']['kept']
+    elif problem and not (kept and shown == kept['status']):
         found['problems'].append(problem)
     for item in found['new']:
         data['tasks'].append(new_task(item['key'], item['summary'], item['type'], 'manual', item['owner'],
@@ -729,6 +813,7 @@ def parser():
     rs.add_argument('--more-rounds', type=int, default=0)
     rs.add_argument('--merge-allowed', action='store_true')
     rs.add_argument('--answered-in-chat', action='store_true')
+    rs.add_argument('--keep', nargs=2, metavar=('KEY', 'WORD'))
     cmd('merged')
     cmd('result').add_argument('--tests')
     cmd('reported').add_argument('--step', required=True, choices=REPORT_STEPS)
@@ -962,9 +1047,18 @@ def apply(cfg, args, data, pull):
         if blocked['reason'] == 'AFTER_MERGE' and left:
             sys.exit(f"HUMAN_OPEN {','.join(left)}")
         asked, answer = asking(data), {}
+        comment = args.keep[1] if args.keep and args.keep[1] != 'chat' else None
+        if args.keep and not board_on(cfg):
+            sys.exit('REFUSED --keep needs the board')
+        if comment and not asked:
+            sys.exit(f'REFUSED comment {comment} answers no question: ask the person with story.py block --ask first, '
+                     'or in chat')
         if asked:
             with reading(args.story):
-                answer = {'answer': 'in chat' if args.answered_in_chat else find_answer(cfg, data, Paca(cfg))[1]}
+                answer = {'answer': 'in chat' if args.answered_in_chat and not comment else
+                          find_answer(cfg, data, Paca(cfg), comment)[1]}
+            if comment and not answer['answer']:
+                sys.exit(f'REFUSED comment {comment} is none by a human member on {args.story} after the question')
             if not answer['answer']:
                 trouble = write_board(cfg, data)       # the question itself may not be there yet
                 print(f'REFUSED {args.story} waits for an answer: no human member commented on it after the '
@@ -973,6 +1067,10 @@ def apply(cfg, args, data, pull):
                 sys.exit(11 if trouble == 'BOARD_REFUSED' else 1)
             if args.merge_allowed and not args.answered_in_chat:
                 sys.exit('REFUSED --merge-allowed is the word of the user in chat: it needs --answered-in-chat')
+        if args.keep:
+            again = keep(cfg, data, args.keep[0], answer['answer'] if comment else 'the user in chat')
+            if again:
+                return again, 11
         if board_on(cfg):
             take_repairs(cfg, data)
         end_stop(cfg, data)
@@ -1083,6 +1181,8 @@ def stop(data, reason, note, person=None):
     }
     if asked:
         blocked['question'] = asked
+    if prev.get('changed'):
+        blocked['changed'] = prev['changed']
     if reason == 'REFINEMENT':
         data['blocked'] = dict(blocked, under=data.get('blocked'))
     else:
