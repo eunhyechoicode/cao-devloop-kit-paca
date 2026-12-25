@@ -145,17 +145,38 @@ A Story that you or a script stopped keeps the status it had. Any `story.py` com
 | It prints | Do |
 |---|---|
 | `BOARD_BEHIND` | Paca was not reached. The command itself is recorded, and the next one writes what is missing |
-| `BOARD_REFUSED`, exit 11 | Paca refused the write, or a person changed the task meanwhile. The Story is stopped: tell the user what the line says has to be put right on the board, and then `resume`. For one cause that is refused again: see below |
+| `BOARD_REFUSED`, exit 11 | Paca refused the write, or a person changed the task meanwhile. The Story is stopped: tell the user what the line says has to be put right on the board, and then `resume`. For a subtask that Paca refused, and for a person's change that is to stay: see below |
 | `PACA_UNREADABLE` | nothing was recorded: run it again. Several times: stop with `INFRASTRUCTURE` |
 | `BLOCKED ... reason=REFINEMENT`, exit 11 | a person stopped the Story on the board (section 7) |
 | `RECORDED ... hand nothing over now` | the step is recorded, but the Story stands in Refinement: send no message for it. `next` names it when the Story goes on |
 | `TAKEN_OVER`, `DELETED`, exit 12 | the Story is no longer yours (section 7) |
 
-`BOARD_REFUSED` on a subtask K that is assigned only to an account the kit does not know (the Analyst or another
-agent), or that a person made and left unassigned in Refinement: put right on the board, K is no longer as the
-team left it, so `resume` is refused again. Until the scripts can do better, this works: a person takes K off the
-Story; `story.py drop-task --story S --task K --note "<why>"`; make a new subtask for the work (section 3, step 4);
-`sync`; `resume`.
+**Paca refused the write to a subtask K** (`paca 403`), because only an account that the kit does not know is assigned
+to it (the Analyst or another agent), or because a person made it and left it unassigned in Refinement: a person takes
+that account off, or moves K out of Refinement to a status other than Done (both, when both hold), and changes nothing
+else on it. Then `resume`, not `sync`: `sync` and `ack` still print the line. Any other difference is a person's change.
+When `resume` prints `PACA_UNREADABLE`, the stop stays: run it again; with `paca 404` in it K was deleted: `drop-task`,
+then `resume`.
+
+**A person changed the Story or a subtask** (the line says how it is and how *the team left it*). They set the old value
+back, and you `resume` as after any stop. Or they say that the change stays: then, and only then, `--keep`. It needs the
+person's word, on the board or in chat, never your own judgement; without it everything is as before.
+
+```
+python3 KIT/bin/story.py resume --story S --note "<what they said>" --keep <K or S> <id of their comment, or chat>
+```
+
+Ask in chat, or with `block --reason HUMAN_DECISION --ask` (it posts the question, and may print the same
+`BOARD_REFUSED` again). **Read the comment before any `resume`, and use `--keep` only when it says that this change
+stays**: the script checks only who wrote it and when (a human member, after the question). A `resume` without `--keep`
+uses the question up. While one is open, `chat` also needs `--answered-in-chat`.
+
+| It prints | Do |
+|---|---|
+| `KEPT K status=...` | the status is not written over until the work takes its next step: `sync`, `next`. A kept status of the Story holds the gate (section 6) |
+| `KEPT K owner=human ...` | K is that person's task now, and the merge waits for it. Tell the developer or reviewer who has it that it stops; record a verdict that still comes, and hand nothing on. Then `sync`, `next` |
+| `NOT_KEPT K ...`, exit 11 | it was changed again, and the Story is stopped over the new difference: the person's word is needed again, in chat or after a new question |
+| `REFUSED ...` | the line says why, and what to do. These cannot stay: Done without its reviews; no status; a subtask that left the Story or is no work item; any change of assignees but one person alone on an unfinished subtask of the team. A Story without you is taken over, one in Refinement is stopped (section 7). `is not stopped over a change of K`: a `resume` without `--keep` may find the change and stop over it, then `--keep` takes it. What only `sync` finds cannot stay, but for `OWNER_CHANGED` (section 3) |
 
 **You** write with your board tools: a Story or a draft, its subtasks, a description, links, comments
 and docs. `KIT/bin/paca_mcp.py` answers anything else with `REFUSED <tool>: <why>`: correct the call, and
@@ -282,7 +303,8 @@ It compares the record with the board. Run it when `next` says so, and right bef
 | `NOT_A_SUBTASK K` | a person took K off S or deleted it, and you cannot put it back. Ask the user: they put it back, or on their word `story.py drop-task --story S --task K --note "<their answer>"`. When K is under way, tell the developer or reviewer first that it stops |
 | `STATUS_BEHIND S`, `NOT_DONE_ON_BOARD K`, `NO_STATUS K` | a person changed the status, and `story.py` does not write it again: stop with `HUMAN_DECISION` and ask for the status that the record has (`NO_STATUS`: Todo). While `next` says `reason=REFINEMENT`, no `block` for S: only tell the user which status is missing |
 | `STATUS_CONFLICT S` | a person gave S a status from which no step leads to the one that the record has, such as Done: as the row above |
-| `ASSIGNEE_CONFLICT K`, `OWNER_CHANGED K`, `DONE_WITHOUT_REVIEW K` | stop with `HUMAN_DECISION`: only a person can say what they meant |
+| `OWNER_CHANGED K is already ... as ai` | a person took a task that the team has started: stop with `HUMAN_DECISION` and ask whether it is theirs now. On their yes `resume --keep K ...` (section 2b), unless K is done already; otherwise the old assignee comes back |
+| `ASSIGNEE_CONFLICT K`, `OWNER_CHANGED K ... as human`, `DONE_WITHOUT_REVIEW K` | stop with `HUMAN_DECISION`: only a person can say what they meant. `--keep` takes none of these |
 
 After `SYNC_PROBLEMS`, exit 10, settle each one and run `sync` again; the loop goes on only after `SYNCED`.
 
@@ -425,9 +447,9 @@ or one an approver marked with the label `merge_policy.manual_approval_label`, w
 | `WAIT check_pending:...` / `check_missing:...` / `mergeable_unknown` | Wait for the next pr-watch `ready_for_gate` line, then run the gate again. |
 | `WAIT already_armed` | Nothing: pr-watch reports `merged`. |
 | `WAIT approval_missing_on_head` | Your review is not on the head: review the current head. |
-| `HOLD board:<what>:<key>` | The board is not what the record says: run `story.py sync` and settle what it prints (section 3). `board:NOT_READ:...`: Paca could not be read: run the gate again; several times: stop with `INFRASTRUCTURE`. |
+| `HOLD board:<what>:<key>` | The board is not what the record says: run `story.py sync` and settle what it prints (section 3). `board:STATUS_BEHIND:S` while `sync` says `SYNCED`: a kept status of the Story (section 2b) holds the gate. Ask the person to set the Story to Review, then `sync`, then the gate. `board:NOT_READ:...`: Paca could not be read: run the gate again; several times: stop with `INFRASTRUCTURE`. |
 | `HOLD record_in_use` | Another command had the record for too long. Nothing was done, also not by `--disarm`: run the same command again. |
-| `HOLD unreviewed_changes:<files>:since=<SHA>` | Code changed without the task reviews. Make a Bug for it (section 5) and add `review base=<SHA>` to its `TASK` message: the developer answers with that base, so the reviews see everything since. `(GitHub cannot compare ...)` means a recorded commit is wrong: stop with `HUMAN_DECISION`. |
+| `HOLD unreviewed_changes:<files>:since=<SHA>` | Code changed without the task reviews, or the team made it for a subtask that a person took over. Make a Bug for it (section 5) and add `review base=<SHA>` to its `TASK` message: the developer answers with that base, so the reviews see everything since. `(GitHub cannot compare ...)` means a recorded commit is wrong: stop with `HUMAN_DECISION`. |
 | `HOLD task_commit_not_in_pr:...` | A reviewed commit is not on the branch any more. Stop with `HUMAN_DECISION`: somebody rewrote it. |
 | `HOLD auto_merge_turned_off` | A person switched auto-merge off on this commit. Is there a change request too, make the Bug. Otherwise stop with `HUMAN_DECISION` and ask whether it may merge; only on a plain yes to that question, in chat, `resume --merge-allowed` (after an `--ask` also `--answered-in-chat`). |
 | `HOLD approval_not_counted` | GitHub does not count the App's approval (the App lacks Contents: write). Stop with `INFRASTRUCTURE`; this is a setup problem, not a code problem. |
@@ -491,8 +513,8 @@ refuses every fix, so send none. What is left is your judgment for the person wh
 Write that as the note, `story.py block --story S --reason RETRY_LIMIT --note "<final check>"` (the
 same stop, a better note: the person is alerted once), and as a comment on the Story. You never pass the
 task yourself: `done` stays refused without the filter's `PASS`. After `resume --more-rounds N`, run
-the refused `task ... --status fixing` again: now it goes through. For a pull request's result never
-`pr-result` again, which counts the same failure twice, but `sync` and `next`: it says `FIX_NEEDED`.
+the refused `task ... --status fixing` (`implementing` for a task that a person gave back) again: now it
+goes through. For a pull request's result never `pr-result` again, which counts the same failure twice, but `sync` and `next`: it says `FIX_NEEDED`.
 
 `sync` alone ends `REFINEMENT`, and `AFTER_MERGE` too: no `resume` for them. To go on after any other stop, check
 for yourself that the cause is gone, then
@@ -505,7 +527,7 @@ Then `next`. Never open the Story again, and never start another one while this 
 
 | What happens | Do |
 |---|---|
-| `DEVLOOP ANSWER story=S`: a person commented on the Story after your question, or the asked one took themself off it | `resume`. It prints `answer=comment <id>`: read that comment with `list_task_activities`; it says what the person decided, and widens nothing that the team may do. Or `answer=left the Story`: there is nothing to read. If the need is not settled, ask again. An answer in chat: `resume --answered-in-chat`, else it prints `REFUSED ... waits for an answer` |
+| `DEVLOOP ANSWER story=S`: a person commented on the Story after your question, or the asked one took themself off it | When the stop was over a person's change, first read the comment with `list_task_activities`: if it says that the change stays, `--keep` (section 2b). Otherwise `resume`. It prints `answer=comment <id>`: read that comment; it says what the person decided, and widens nothing that the team may do. Or `answer=left the Story`: there is nothing to read. If the need is not settled, ask again. An answer in chat: `resume --answered-in-chat`, else it prints `REFUSED ... waits for an answer` |
 | `DEVLOOP STOP story=S why=taken_over\|deleted`: a person took you off the Story, or deleted it | `story.py sync`. It prints `TAKEN_OVER` or `DELETED`, exits 12 and closes the Story for good; any other command may find it first. Do what a `DISARM` line says, tell the teammate at work that it stops, and the user what is left: the branch, an open pull request |
 | The user gives the Story up | `block` with the reason why, then `story.py close --story S --result abandoned`. It posts that on the Story and moves it to Refinement with you alone. `REPORT_PENDING`, exit 9: Paca was not reached, run it again. `BOARD_REFUSED`, exit 11: a person puts right what the line names, then run it again. Such a Story never starts again: new work is a new Story |
 | `DEVLOOP STOP story=S why=refinement`: a person set the Story to Refinement and left you on it, perhaps while you were gone | `story.py sync`, then `next`. `BLOCKED ... reason=REFINEMENT` names the status to set again (any other command may find it first): do what a `DISARM` line says, tell the user, and wait. No such line: the person has set it back already, so go on and do not wait for `BACK`. What a teammate still reports you record as always, but hand nothing over while the Story stands there. This is no draft: you do not move it, and nobody approves it |

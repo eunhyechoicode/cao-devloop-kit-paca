@@ -1930,6 +1930,144 @@ class WriteTest(StoryCase):
                     self.st('resume', '--note', 'settled')
                     self.shows('Review', 'reviewer')
 
+    def refuse(self, step, write='set_status', status=403):
+        """Paca refuses this kind of write in that step, and would take it afterwards."""
+        real = getattr(Paca, write)
+
+        def refused(*args):
+            self.answer_writes_with(status, b'refused')
+            real(*args)
+        with mock.patch.object(Paca, write, refused):
+            step(code=11)
+        self.server.instead, self.server.meanwhile = None, lambda: None
+        self.written()
+
+    def not_the_teams(self, status=403):
+        """Paca refused the first write to a subtask in Refinement with an account that the kit does not know."""
+        self.open()
+        self.add('APPAI-457', who=[HELPER], status='Refinement')
+        self.st('sync')
+        self.st('planned')
+        self.refuse(lambda code: self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal',
+                                         code=code), status=status)
+
+    def put_right(self, **other):
+        self.change('APPAI-457', **{'status_id': STATUS['Todo'], 'assignee_ids': [], **other})
+
+    def conflict(self, words, cmd='resume'):
+        """That command stops the Story with these words and writes nothing."""
+        before = dict(self.item('APPAI-457'))
+        self.assertIn(words, self.st(cmd, *([] if cmd == 'sync' else ['--note', 'n']), code=11))
+        self.assertEqual((self.item('APPAI-457'), self.written()), (before, []))
+
+    def test_only_the_repair_is_taken_after_a_refusal(self):
+        for other, words in ((dict(assignee_ids=[DANA]), "'Todo', assigned to Dana Kim"),
+                             (dict(assignee_ids=[DANA, DEVELOPER]), "'Todo', assigned to Dana Kim"),
+                             (dict(status_id=STATUS['Done']), "'Done', assigned to nobody"),
+                             (dict(status_id=None), "'', assigned to nobody"),
+                             (dict(parent_task_id=None), f'it is no longer a subtask of {S}'),
+                             (dict(task_type_id=TYPE['Epic']), 'its type is Epic now')):
+            with self.subTest(words):
+                self.setUp()
+                self.not_the_teams()
+                was = dict(self.item('APPAI-457'))
+                self.put_right(**other)
+                self.conflict(words)
+                self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
+                self.put_right(parent_task_id=was['parent_task_id'], task_type_id=was['task_type_id'])
+                self.st('resume', '--note', 'put right')
+                self.shows('In Progress', 'developer')
+
+    def test_a_subtask_of_the_team_that_is_changed_after_a_refusal_is_a_conflict(self):
+        for write, status in (('set_status', 'In Progress'), ('set_assignees', 'Review')):
+            for change in (lambda: self.move('APPAI-457', 'Backlog'), lambda: self.give('APPAI-457')):
+                with self.subTest(write):
+                    self.setUp()
+                    self.started()
+                    self.refuse(self.to_review, write)
+                    self.server.instead = (503, b'down')
+                    stop = self.record()['blocked']
+                    self.assertIn('PACA_UNREADABLE', self.st('resume', '--note', 'n', code=1))
+                    self.assertEqual(self.record()['blocked'], stop)
+                    self.server.instead = None
+                    change()
+                    for cmd in ('ack', 'sync', 'resume'):
+                        self.conflict(f"the team left it with status '{status}', assigned to Developer", cmd)
+
+    def test_without_a_403_nothing_is_a_repair(self):
+        self.not_the_teams(status=429)
+        self.put_right()
+        self.conflict("the team left it with status 'Refinement', assigned to helper")
+
+    def test_a_lost_answer_after_a_refusal_is_one(self):
+        for first, words in ((self.put_right, 'the last write to it has no answer'),
+                             (lambda: None, "the team left it with status 'Refinement', assigned to helper")):
+            with self.subTest(words):
+                self.setUp()
+                self.not_the_teams()
+                first()
+                self.server.lose = lambda paca: None
+                self.assertIn('the outcome of this write is unknown', self.st('resume', '--note', 'n'))
+                self.server.lose = None
+                self.written()
+                self.put_right()
+                self.conflict(words, 'ack')
+                self.conflict(words)
+
+    def test_a_repair_while_a_person_has_the_story_stopped(self):
+        for resume_first, moved in ((False, False), (True, False), (True, True)):
+            with self.subTest(resume_first=resume_first, moved=moved):
+                self.setUp()
+                self.not_the_teams()
+                self.move(S, 'Refinement')
+                self.st('sync', code=11)
+                self.put_right()
+                if resume_first:
+                    self.st('resume', '--note', 'n')
+                if moved:
+                    self.move('APPAI-457', 'Backlog')
+                self.move(S, 'In Progress')
+                self.assertEqual(self.written(), [])
+                if resume_first and not moved:
+                    self.st('sync')
+                else:
+                    self.conflict('the team left it with', 'sync')
+                    self.conflict('the team left it with') if moved else self.st('resume', '--note', 'n')
+                if not moved:
+                    self.shows('In Progress', 'developer')
+
+    def test_a_repair_does_not_hide_what_happened_to_the_story(self):
+        for change, code, words in ((lambda: self.give(S, DANA), 12, 'TAKEN_OVER'),
+                                    (lambda: self.move(S, 'Refinement'), 11, 'reason=REFINEMENT')):
+            with self.subTest(words):
+                self.setUp()
+                self.not_the_teams()
+                self.put_right()
+                change()
+                self.assertIn(words, self.st('resume', '--note', 'n', code=code))
+                self.assertEqual(self.written(), [])
+
+    def test_a_refused_subtask_that_is_deleted_and_dropped_holds_nothing_up(self):
+        self.started()
+        self.to_review()
+        for stage in ('review', 'filter'):
+            if stage == 'filter':
+                self.st('task', '--task', 'APPAI-457', '--status', stage)
+            self.st('review', '--task', 'APPAI-457', '--stage', stage, '--verdict', 'PASS', '--head', sha(2),
+                    '--report', 'r')
+        self.refuse(lambda code: self.st('task', '--task', 'APPAI-457', '--status', 'done', code=code))
+        self.server.tasks.remove(self.item('APPAI-457'))
+        self.assertIn('PACA_UNREADABLE', self.st('resume', '--note', 'n', code=1))
+        self.st('drop-task', '--task', 'APPAI-457', '--note', 'deleted')
+        self.st('resume', '--note', 'n')
+
+    def test_with_the_board_off_resume_does_not_look_for_a_repair(self):
+        self.not_the_teams()
+        self.cfg['paca']['enabled'] = False
+        self.server.seen.clear()
+        self.st('resume', '--note', 'n')
+        self.assertEqual(self.server.seen, [])
+
     def test_a_refused_write_does_not_replace_a_stop_that_is_there(self):
         self.started()
         self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1')
@@ -1997,6 +2135,459 @@ class WriteTest(StoryCase):
         self.st('docs', '--head', sha(21))
         self.st('verify', '--head', sha(21))
         self.assertEqual((self.status(), self.written()), ('Review', []))
+
+
+class KeepTest(StoryCase):
+    """A person's change that stopped the Story stays, on their word."""
+    started, to_review, shows = WriteTest.started, WriteTest.to_review, WriteTest.shows
+    refuse, comment, K = WriteTest.refuse, AskTest.comment, 'APPAI-457'
+
+    def keep(self, key, word='chat', *more, code=0):
+        return self.st('resume', '--note', 'n', '--keep', key, word, *more, code=code)
+
+    def changed(self, **fields):
+        """The subtask goes to the reviewer, and a person has changed it: the Story stops."""
+        self.started()
+        self.change(self.K, **fields or {'status_id': STATUS['Backlog']})
+        self.to_review(code=11)
+        self.written()
+
+    def story_changed(self, status='Todo', **fields):
+        self.to_pull_request()
+        self.change(S, **{'status_id': STATUS[status], **fields})
+        self.st('verify', '--head', sha(20), code=11)
+        self.written()
+
+    def stays(self, key, *words):
+        """This cannot stay: one line says why, and nothing changes in the record or on the board."""
+        before, item = self.record(), dict(self.item(key))
+        out = self.keep(key, code=1)
+        for text in words:
+            self.assertIn(text, out)
+        self.assertEqual(len(out.strip().splitlines()), 1, out)
+        self.assertEqual((self.record(), self.item(key), self.written()), (before, item, []))
+
+    def test_a_subtasks_status_stays_until_the_next_step(self):
+        self.changed()
+        self.assertIn(f"KEPT {self.K} status='Backlog' word=the user in chat", self.keep(self.K))
+        self.assertEqual(self.written(), [(self.K, 'reviewer')])                   # the other field goes on
+        kept = self.record()['tasks'][0]['board']['kept']
+        self.assertEqual((kept['status'], kept['word']), ('Backlog', 'the user in chat'))
+        [event] = [e for e in self.record()['history'] if e['event'] == 'keep']
+        self.assertEqual([event[k] for k in ('task', 'field', 'value', 'word')],
+                         [self.K, 'status', 'Backlog', kept['word']])
+        self.assertIn('SYNCED', self.st('sync'))
+        self.assertTrue(self.next().startswith(f'NEXT {self.K} status=review'))
+        self.st('review', '--task', self.K, '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
+        self.assertEqual(self.written(), [])
+        self.st('task', '--task', self.K, '--status', 'filter')
+        self.assertEqual(self.written(), [(self.K, 'Review'), (self.K, 'filter')])
+        self.assertNotIn('kept', self.record()['tasks'][0]['board'])
+
+    def test_the_storys_status_stays_until_its_own_changes_and_the_gate_waits(self):
+        holds = lambda: merge_gate.board_holds(self.cfg, self.record())
+        for verdict in ('FAIL', 'PASS'):
+            with self.subTest(verdict):
+                self.setUp()
+                self.story_changed()
+                self.keep(S)
+                self.assertIn('SYNCED', self.st('sync'))
+                self.assertEqual((self.written(), self.status(), holds()), ([], 'Todo', [f'board:STATUS_BEHIND:{S}']))
+                self.move(S, 'Backlog')
+                self.assertIn(f'STATUS_BEHIND {S} is Backlog', self.st('sync', code=10))
+                self.move(S, 'Todo')
+                self.st('sync')
+                self.st('verify', '--head', sha(20))
+                self.result('verify', verdict, sha(20))
+                if verdict == 'FAIL':
+                    self.assertEqual(self.written(), [(S, 'In Progress')])
+                    continue
+                self.result('final', 'PASS', sha(20))
+                self.assertEqual((self.written(), holds()), ([], [f'board:STATUS_BEHIND:{S}']))
+                self.move(S, 'Review')                                             # what the gate waits for
+                self.st('sync')
+                self.assertEqual(holds(), [])
+                self.merged = True
+                self.st('merged')
+                self.st('result', '--tests', 'ok')
+                for step in ('field', 'comment'):
+                    self.st('reported', '--step', step)
+                self.assertEqual(self.written(), [(S, 'Done')])
+                self.merged = False
+
+    def test_a_kept_status_that_is_due_next_does_not_hold_the_step_after(self):
+        self.to_pull_request()
+        self.server.lose = lambda paca: None
+        self.st('verify', '--head', sha(20))
+        self.server.lose = None
+        self.move(S, 'In Progress')                                                # Review taken back
+        self.assertIn('has no answer', self.st('ack', '--note', 'n', code=11))
+        self.assertIn('has no answer', self.st('resume', '--note', 'n', code=11))  # without a word as before
+        self.written()
+        self.keep(S)
+        self.st('sync')
+        self.st('verify', '--head', sha(20))
+        self.result('verify', 'FAIL', sha(20))
+        self.assertEqual(self.written(), [])                                       # it is In Progress already
+        self.st('verify', '--head', sha(20))
+        self.assertEqual(self.written(), [(S, 'Review')])
+
+    def test_a_step_that_was_recorded_during_the_stop_does_not_end_it_at_once(self):
+        for refinement in (True, False):
+            self.setUp()
+            self.story_changed()
+            self.result('verify', 'FAIL', sha(20), code=11)
+            if refinement:
+                self.move(S, 'Refinement')
+                self.st('sync', code=11)
+                self.move(S, 'Todo')
+            self.keep(S)
+            self.st('sync')
+            self.assertEqual((self.written(), self.status(), self.record()['blocked']), ([], 'Todo', None))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'not wanted')
+        self.st('close', '--result', 'abandoned')
+        self.assertEqual(self.status(), 'Refinement')
+
+    def test_the_word_is_a_comment_of_a_person_after_the_question(self):
+        for key in (self.K, S):
+            with self.subTest(key):
+                self.setUp()
+                self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+                self.changed() if key == self.K else self.story_changed()
+                early = self.comment(DANA)
+                self.assertIn('answers no question', self.keep(key, early, code=1))
+                self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'does it stay', '--ask', DANA, code=11)
+                # What answers the question is not yet a word in chat.
+                for answer in (lambda: None, lambda: self.give(S, CONDUCTOR), lambda: self.comment(LEE)):
+                    answer()
+                    for no in ('chat', ''):
+                        self.assertIn("--keep needs the person's word", self.keep(key, no, code=1))
+                word, other = self.comment(DANA), self.comment(DEVELOPER)
+                self.comment(LEE)
+                for no in (early, other, uid(999)):
+                    self.assertIn('none by a human member', self.keep(key, no, '--answered-in-chat', code=1))
+                self.assertIn(f'word=comment {word} of Name ({DANA})', self.keep(key, word))
+                self.assertIsNone(self.record()['blocked'])
+                self.assertEqual(self.item(S)['assignee_ids'], [CONDUCTOR])
+                self.assertEqual(self.status(key), 'Backlog' if key == self.K else 'Todo')
+        self.setUp()
+        self.changed()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'does it stay', '--ask', DANA, code=11)
+        word = self.comment(DANA)
+        self.move(self.K, 'Todo')
+        self.assertIn('NOT_KEPT', self.keep(self.K, word, code=11))
+        self.assertIn('answers no question', self.keep(self.K, word, code=1))      # it was about Backlog
+        self.assertIn("--keep needs the person's word", self.keep(self.K, '', code=1))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'and Todo', '--ask', DANA, code=11)
+        self.assertIn('word=the user in chat', self.keep(self.K, 'chat', '--answered-in-chat'))
+
+    def test_the_question_itself_is_no_change_of_the_story(self):
+        write = Paca.set_assignees
+
+        def lost(paca, *args):
+            write(paca, *args)
+            raise PacaError(502, 'away', 'unknown')
+
+        for how in (write, lost, PacaError(502, 'away', 'unknown'), PacaError(403, 'no')):
+            for start in ([CONDUCTOR], [CONDUCTOR, DEVELOPER]):
+                for answer in ('comment', 'chat'):
+                    with self.subTest(how=how, start=start, answer=answer):
+                        self.setUp()
+                        self.give(S, *start)
+                        self.story_changed()
+                        with mock.patch.object(Paca, 'set_assignees', autospec=True, side_effect=how):
+                            self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'does it stay', '--ask', DANA,
+                                    code=0 if 'unknown' in str(how) or how is lost else 11)
+                        word = [self.comment(DANA)] if answer == 'comment' else ['chat', '--answered-in-chat']
+                        self.assertIn(f"KEPT {S} status='Todo' word=", self.keep(S, *word))
+                        self.assertEqual((self.item(S)['assignee_ids'], self.status()), ([CONDUCTOR], 'Todo'))
+
+    def test_a_change_after_the_question_is_one(self):
+        self.story_changed(assignee_ids=[CONDUCTOR, DEVELOPER])
+        self.give(S, CONDUCTOR)                                                    # an account that the stop found
+        self.assertIn('NOT_KEPT', self.keep(S, code=11))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'does it stay', '--ask', DANA, code=11)
+        word = self.comment(DANA)
+        self.give(S, CONDUCTOR, DANA, DEVELOPER)
+        self.assertIn('cannot stay like this', self.keep(S, word, code=1))
+        self.give(S, CONDUCTOR, DANA)
+        self.move(S, 'Backlog')
+        self.assertIn("it has status 'Backlog'", self.keep(S, word, code=11))
+        self.assertIn("KEPT APPAI-456 status='Backlog'", self.keep(S))             # Dana is off it again since
+
+    def test_what_cannot_stay(self):
+        for fields, *words in (
+                (dict(status_id=STATUS['Done']), 'Done comes from the review and the filter of its commit; give'),
+                (dict(status_id=None), 'it has no status; give it one'),
+                (dict(parent_task_id=None), f'it is no longer a subtask of {S}; undo that', 'drop-task'),
+                (dict(task_type_id=TYPE['Epic']), 'its type is Epic now', 'drop-task'),
+                (dict(assignee_ids=[DANA, DEVELOPER]), 'person and to a role at once; set its assignees to Developer'),
+                (dict(assignee_ids=[DANA], status_id=STATUS['Done']), 'and Done again when it is their task'),
+                (dict(assignee_ids=[DANA], status_id=None), 'it has no status; give it one'),
+                (dict(assignee_ids=[DANA, LEE]), 'only one person alone on an unfinished subtask can stay; set its'),
+                (dict(assignee_ids=[uid(49)]), 'other assignees'),                 # no member
+                (dict(assignee_ids=[HELPER]), 'other assignees'),
+                (dict(assignee_ids=[CONDUCTOR]), 'other assignees'),
+                (dict(assignee_ids=[], status_id=STATUS['Todo']), 'other assignees')):
+            with self.subTest(fields):
+                self.setUp()
+                self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+                self.changed(**fields)
+                self.stays(self.K, *words)
+        for fields, words in ((dict(status='Done'), 'Done comes from the merge; give it another status'),
+                              (dict(assignee_ids=[CONDUCTOR, DANA]), 'set its assignees to Conductor')):
+            with self.subTest(words):
+                self.setUp()
+                self.story_changed(**fields)
+                self.stays(S, words)
+
+    def test_an_account_that_is_taken_off_the_story_is_no_status(self):
+        self.give(S, CONDUCTOR, DEVELOPER)                                         # it starts like that
+        self.story_changed(assignee_ids=[CONDUCTOR])
+        for status in ('Todo', 'In Progress'):                                     # the second one: only the account
+            self.move(S, status)
+            self.stays(S, f'other assignees, and only one person alone on an unfinished subtask can stay; set its '
+                          f'assignees to Conductor ({CONDUCTOR}), Developer')
+
+    def test_the_end_of_a_subtasks_work_has_to_show(self):
+        self.started()
+        self.to_review()
+        self.st('review', '--task', self.K, '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
+        self.st('task', '--task', self.K, '--status', 'filter')
+        self.st('review', '--task', self.K, '--stage', 'filter', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
+        self.give(self.K, DANA)
+        self.st('task', '--task', self.K, '--status', 'done', code=11)
+        self.written()
+        self.stays(self.K, 'only one person alone on an unfinished subtask can stay')
+        self.give(self.K, self.cfg['paca']['members']['filter'])
+        self.move(self.K, 'Backlog')
+        self.stays(self.K, "its work is done, and the board has to say so; set it to 'Review' again")
+        self.move(self.K, 'Done')                                                  # with both verdicts it may
+        self.assertIn('NOT_KEPT', self.keep(self.K, code=11))
+        self.keep(self.K)
+        self.assertEqual((self.written(), self.status(self.K)), ([], 'Done'))
+        self.assertIn('SYNCED', self.st('sync'))
+
+    def test_a_story_that_is_taken_over_or_stopped_is_that(self):
+        for change, code, words in ((lambda: self.give(S, DANA), 12, 'TAKEN_OVER'),
+                                    (lambda: self.move(S, 'Refinement'), 11, f'BLOCKED {S} reason=REFINEMENT')):
+            with self.subTest(words):
+                self.setUp()
+                self.changed()
+                change()
+                out = self.keep(self.K, code=code)
+                self.assertIn(words, out)
+                self.assertEqual(('KEPT' in out, self.written()), (False, []))
+        self.assertIn('KEPT', self.keep(self.K))                                   # the stop under it is there still
+        self.move(S, 'In Progress')
+        self.st('sync')
+        self.assertEqual((self.written(), self.status(self.K)), ([(self.K, 'reviewer')], 'Backlog'))
+
+    def test_the_storys_own_status_under_a_refinement(self):
+        self.story_changed()
+        self.move(S, 'Refinement')
+        self.st('sync', code=11)
+        self.stays(S, 'a Story in Refinement is stopped; story.py sync ends that')
+        self.move(S, 'Todo')
+        self.keep(S)
+        self.assertIn(f'RESUMED {S} reason=REFINEMENT', self.st('sync'))
+        self.assertEqual((self.written(), self.status(), self.record()['blocked']), ([], 'Todo', None))
+
+    def test_only_what_the_stop_found_stays(self):
+        self.changed()
+        self.move(self.K, 'Todo')
+        out = self.keep(self.K, code=11)
+        self.assertIn(f"NOT_KEPT {self.K} was changed again since the Story stopped", out)
+        self.assertIn("it has status 'Todo'", self.record()['blocked']['note'])
+        self.assertEqual((self.written(), 'KEPT ' in out.replace('NOT_KEPT ', '')), ([], False))
+        self.keep(self.K)
+        self.assertEqual((self.written(), self.status(self.K)), ([(self.K, 'reviewer')], 'Todo'))
+        self.st('review', '--task', self.K, '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
+        self.move(self.K, 'Backlog')                                               # after it was kept: as ever
+        self.assertIn("the team left it with status 'Todo'",
+                      self.st('task', '--task', self.K, '--status', 'filter', code=11))
+        self.move(self.K, 'Todo')
+        self.stays(self.K, 'as the team left it: run story.py resume without --keep')
+
+    def test_without_such_a_stop_nothing_is_kept(self):
+        self.started()
+        self.assertIn('is not blocked', self.keep(self.K, code=1))
+        self.refuse(self.to_review)                                                # no change of a person
+        self.move(self.K, 'Backlog')
+        self.assertIn(f'is not stopped over a change of {self.K}', self.keep(self.K, code=1))
+        self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'n', code=11))
+        self.assertIn(f'is not stopped over a change of {S}', self.keep(S, code=1))
+        self.keep(self.K)
+        self.assertEqual(self.written(), [(self.K, 'reviewer')])
+        self.assertNotIn('refused', self.record()['tasks'][0]['board'])
+
+    def test_an_assignee_without_an_answer_is_settled_first(self):
+        self.started()
+        with mock.patch.object(Paca, 'set_assignees', side_effect=PacaError(502, 'away', 'unknown')):
+            self.to_review()
+        self.move(self.K, 'Backlog')
+        self.st('ack', '--note', 'n', code=11)
+        self.written()
+        reviewer = self.cfg['paca']['members']['reviewer']
+        self.stays(self.K, f'set its assignees to reviewer ({reviewer})')
+        self.give(self.K, reviewer)
+        self.assertIn('NOT_KEPT', self.keep(self.K, code=11))
+        self.keep(self.K)
+        self.assertEqual(self.written(), [])
+
+    def verdict(self, stage, verdict):
+        return self.st('review', '--task', self.K, '--stage', stage, '--verdict', verdict, '--head', sha(2),
+                       '--report', 'r')
+
+    def taken_at(self, status):
+        """Dana takes the subtask while it is in the step before `status`, and the write of that one finds it."""
+        self.started()
+        if status != 'review':
+            self.to_review()
+            self.verdict('review', 'PASS' if status == 'filter' else 'FAIL')
+        self.give(self.K, DANA)
+        self.st(*('task', '--task', self.K, '--status', status),
+                *(('--base', sha(1), '--head', sha(2)) if status == 'review' else ()), code=11)
+        self.written()
+
+    def test_a_subtask_that_a_person_took_is_theirs(self):
+        for status, stage in (('review', 'review'), ('filter', 'filter'), ('fixing', None)):
+            with self.subTest(status):
+                self.setUp()
+                self.taken_at(status)
+                [before], board = self.record()['tasks'], dict(self.item(self.K))
+                self.assertIn(f'KEPT {self.K} owner=human assigned to Dana Kim ({DANA}) word=the user in chat',
+                              self.keep(self.K))
+                [task] = self.record()['tasks']
+                self.assertEqual(task['board'].pop('taken')['word'], 'the user in chat')
+                self.assertEqual(task, dict(before, owner='human', after_merge=False, status='todo', board={
+                    'seen': {'status': self.status(self.K), 'assignees': [DANA]}}))
+                [event] = [e for e in self.record()['history'] if e['event'] == 'keep']
+                self.assertEqual([event[k] for k in ('task', 'field', 'value', 'word')],
+                                 [self.K, 'assignees', [DANA], 'the user in chat'])
+                self.assertIn('SYNCED', self.st('sync'))
+                self.assertTrue(self.next().startswith(f'WAIT_HUMAN {self.K}'))
+                # What was handed out comes back: a verdict is recorded, and nothing goes on.
+                if stage:
+                    self.assertIn(f'REVIEW {self.K} {stage}=PASS', self.verdict(stage, 'PASS'))
+                for step in (['filter'], ['fixing'], ['done'], ['review', '--base', sha(1), '--head', sha(3)]):
+                    self.assertIn('hand nothing of it on',
+                                  self.st('task', '--task', self.K, '--status', *step, code=1))
+                self.assertEqual((self.written(), self.item(self.K)), ([], board))
+                # Given back, it has the fix rounds that it had.
+                self.give(self.K, DEVELOPER)
+                self.assertIn(f'CHANGED {self.K} owner=ai', self.st('sync'))
+                [task] = self.record()['tasks']
+                self.assertEqual((task['rounds'], 'taken' in task['board']), (before['rounds'], False))
+
+    def test_a_subtask_that_a_sync_found_taken(self):
+        self.started()
+        self.to_review()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which way')
+        self.give(self.K, DANA)                                                    # the answer: I do it
+        self.st('resume', '--note', 'n')
+        self.written()
+        self.assertIn(f'OWNER_CHANGED {self.K}', self.st('sync', code=10))
+        self.assertIn('is not blocked', self.keep(self.K, code=1))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'is it yours', '--ask', DANA, code=0)
+        word = self.comment(DANA)
+        self.assertIn(f'word=comment {word} of Name ({DANA})', self.keep(self.K, word))
+        self.assertIn('SYNCED', self.st('sync'))
+        self.assertTrue(self.next().startswith(f'WAIT_HUMAN {self.K}'))
+        self.assertEqual([write for write in self.written() if write[0] == self.K], [])
+        self.move(self.K, 'Done')
+        self.st('sync')
+        self.give(self.K, DEVELOPER)                                               # the other way round: no
+        self.assertIn(f'OWNER_CHANGED {self.K} is already done as human', self.st('sync', code=10))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'whose is it')
+        self.assertIn(f'is not stopped over a change of {self.K}', self.keep(self.K, code=1))
+
+    def test_what_was_seen_first_stays_until_the_stop_ends(self):
+        for again in (lambda: self.st('sync', code=10), lambda: self.to_review(code=11)):
+            for change in (lambda: self.move(self.K, 'Review'), lambda: self.give(self.K, LEE)):
+                self.setUp()
+                self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+                self.started()
+                self.give(self.K, DANA)
+                self.st('sync', code=10)
+                self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'is it yours', '--ask', DANA)
+                word = self.comment(DANA)
+                change()                                                           # after their word
+                again()
+                self.assertIn(f'NOT_KEPT {self.K}', self.keep(self.K, word, code=11))
+                self.assertEqual(self.record()['tasks'][0]['owner'], 'ai')
+                self.assertIn(f'KEPT {self.K} owner=human', self.keep(self.K))     # a new word, for what is there now
+
+    def test_a_hand_off_that_comes_back_while_the_question_waits(self):
+        self.started()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which way', '--ask', DANA)
+        self.give(self.K, DANA)
+        word = self.comment(DANA)
+        self.to_review(code=11)
+        self.st('sync', code=11)
+        self.assertIn(f'KEPT {self.K} owner=human', self.keep(self.K, word))
+
+    def test_a_subtask_that_is_given_back_has_the_round_limit_it_had(self):
+        step = 'task', '--task', self.K, '--status'
+        for last in ('the limit', 'a new commit'):
+            with self.subTest(last):
+                self.setUp()
+                self.started()
+                for code in (0, 0, 0, 4) if last == 'the limit' else (0, 0, 0):
+                    self.to_review()
+                    self.verdict('review', 'FAIL')
+                    self.st(*step, 'fixing', code=code)
+                if last == 'a new commit':                                         # and no verdict on it yet
+                    self.st(*step, 'review', '--head', sha(3))
+                    self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+                self.give(self.K, DANA)
+                self.st('sync', code=10)
+                self.keep(self.K)
+                self.give(self.K, DEVELOPER)
+                self.st('sync')
+                self.written()
+                self.assertTrue(self.next().startswith(f'NEXT {self.K} status=todo rounds=3'))
+                self.assertIn(f'BLOCKED {S} reason=RETRY_LIMIT', self.st(*step, 'implementing', code=4))
+                self.assertEqual((self.record()['tasks'][0]['status'], self.written()), ('todo', []))
+                self.st('resume', '--note', 'one more', '--more-rounds', '1')
+                self.assertIn('status=implementing rounds=4', self.st(*step, 'implementing'))
+
+    def test_a_fail_that_comes_while_a_person_has_the_subtask_counts_when_they_give_it_back(self):
+        for taken_at, late, rounds in (('filter', ['filter FAIL'], 1), ('filter', ['filter PASS'], 0),
+                                       ('filter', [], 0), ('review', ['review FAIL'], 1),
+                                       ('review', ['review FAIL', 'filter PASS'], 0)):
+            with self.subTest(taken_at, late=late):
+                self.setUp()
+                self.taken_at(taken_at)
+                self.keep(self.K)
+                for verdict in late:
+                    self.verdict(*verdict.split())
+                self.give(self.K, DEVELOPER)
+                self.st('sync')
+                self.assertIn(f'status=implementing rounds={rounds}',
+                              self.st('task', '--task', self.K, '--status', 'implementing'))
+
+    def test_only_the_person_that_the_stop_found_takes_it(self):
+        self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+        self.taken_at('review')
+        self.give(self.K, LEE)
+        out = self.keep(self.K, code=11)
+        self.assertIn(f'NOT_KEPT {self.K} was changed again', out)
+        self.assertIn(f'assigned to Lee ({LEE})', self.record()['blocked']['note'])
+        self.give(self.K, DEVELOPER)                                               # given back, and moved
+        self.move(self.K, 'Todo')
+        self.assertIn('NOT_KEPT', self.keep(self.K, code=11))
+        [task] = self.record()['tasks']
+        self.assertEqual((task['owner'], task['status'], self.written()), ('ai', 'review', []))
+        self.assertNotIn('kept', task['board'])
+        self.give(self.K, LEE)
+        self.st('resume', '--note', 'n', code=11)                                  # nothing is taken without a word
+        self.assertEqual(self.record()['tasks'][0]['owner'], 'ai')
+
+    def test_with_the_board_off_nothing_is_kept(self):
+        self.changed()
+        self.cfg['paca']['enabled'] = False
+        self.assertIn('--keep needs the board', self.keep(self.K, code=1))
 
 
 if __name__ == '__main__':

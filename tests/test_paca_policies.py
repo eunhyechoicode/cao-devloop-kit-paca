@@ -214,6 +214,38 @@ class WriteTest(PolicyCase):
             (S, 'In Progress'), *done[0], (S, 'HUMAN_DECISION: which disk'), (S, 'Dana', 'conductor'), (S, 'conductor'),
             *done[1], (S, 'Review'), (S, 'Done')])
 
+    def test_a_subtask_that_paca_refuses_goes_on_when_a_person_puts_it_right(self):
+        key = 'APPAI-457'
+        nobody, todo = lambda: self.give(key), lambda: self.move(key, 'Todo')
+        for fields, useless, right in ((dict(who=[ANALYST]), lambda: None, nobody),
+                                       (dict(status='Refinement'), lambda: None, todo),
+                                       (dict(who=[ANALYST], status='Refinement'), nobody, todo),
+                                       (dict(who=[ANALYST], status='Refinement'), todo, nobody)):
+            with self.subTest(fields):
+                self.setUp()
+                self.open()
+                self.subtask(key, DANA, **fields)
+                self.st('sync')
+                self.st('planned')
+                line = f"BOARD_REFUSED {key} was to have the status 'In Progress': paca 403: "
+                self.assertIn(line, self.st('task', '--task', key, '--status', 'implementing', '--lane', 'normal',
+                                            code=11))
+                for change in (lambda: None, useless):
+                    change()
+                    before = dict(self.item(key))
+                    out = self.st('resume', '--note', 'n', code=11)
+                    self.assertIn(line, out)
+                    self.assertIn(f'BLOCKED {S} reason=INFRASTRUCTURE', out)
+                    self.assertIn('paca 403', self.record()['blocked']['note'])
+                    self.assertEqual(self.item(key), before)
+                right()
+                self.written()
+                self.assertNotIn('BOARD', self.st('resume', '--note', 'put right'))
+                self.assertEqual(self.written()[0], (key, 'In Progress'))
+                self.assertEqual((self.record()['blocked'], self.item(key)['assignee_ids']), (None, [DEVELOPER]))
+                self.st('sync')
+                self.assertTrue(self.next().startswith(f'NEXT {key} status=implementing'))
+
     def test_a_story_that_is_given_up(self):
         for moved in (False, True):      # a person may have put it into Refinement already
             with self.subTest(moved=moved):

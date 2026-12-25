@@ -116,10 +116,31 @@ The same Story never starts again: for more work of the team make a new one.
   If auto-merge is on, the kit turns it off, but only at its next check: until then GitHub can merge. When you turn it
   off yourself, the team later asks you whether that commit may merge, and only a yes in chat counts.
 - **Otherwise leave the status and the assignees** of a running Story and of the team's subtasks alone. The team does
-  not overwrite such a change: it stops and asks you to set the old value again.
+  not overwrite such a change: it stops, and you [set the old value back or say that your change
+  stays](#when-your-change-stopped-the-team).
 
 An ordinary pull request merges without a person. Two kinds wait for one, on GitHub and not on the board: [Pull requests
 that need a person](github-app.md#6-pull-requests-that-need-a-person).
+
+### When your change stopped the team
+
+The conductor tells you what is different and how the team left it. You can do one of two things:
+
+- **Set the old value back**, and tell the conductor to go on.
+- **Say that your change stays**, and which one: in chat, or in a comment on the Story when the conductor has asked
+  there. A comment from before the question does not count.
+
+| You changed | Can it stay? |
+|---|---|
+| the status of the Story or of a subtask | Yes, until the work takes its next step: then the team sets the status again. A subtask whose work the team has just finished cannot stay like this: set the old status back, and the team sets Done. Before the merge the Story has to stand in Review, and the conductor asks you to set that. A status of the Story that the conductor finds only when it compares the board cannot stay: set the old one back |
+| the assignee of an unfinished subtask of the team, to one person alone | Yes. It is that person's task then: the team does no more on it, and the merge waits until they set it to Done. What the team had already committed for it is still reviewed |
+| the assignees in any other way, such as a person beside a role | No: set the old ones back |
+| the status to Done before the reviews passed, or to none | No: give it another status. When you took the subtask over, set it to Done once the conductor has made it yours |
+| a subtask, so that it left the Story or is no Task or Bug any more | No: undo that, or say that the subtask goes |
+
+When you change it again, the team stops again and needs your word again. To take the conductor off the Story, or to set
+the Story to Refinement, is something else: you [take it over](#take-a-story-over) or [stop
+it](#your-own-work-in-a-story).
 
 ### Take a change back
 
@@ -297,9 +318,16 @@ that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `wa
 Four things reach the conductor by themselves: an answer on the Story, an approval on GitHub, your task for after the
 merge set to Done, and the status set back after Refinement. For the others tell it in chat when the cause is gone.
 
-After `BOARD_REFUSED` the line says why. *The team left it with …*: set the task back to exactly that. *Set its … to go
-on*: set that one value. Paca refused the change itself: repair the cause, such as a permission, and leave the task as
-it is. Then tell the conductor to go on.
+After `BOARD_REFUSED` the line says why:
+
+- *The team left it with …*: set the task back to exactly that, or [say that your change
+  stays](#when-your-change-stopped-the-team).
+- *Set its … to go on*: set that one value.
+- *paca 403* on a subtask that is assigned only to an account outside the team, such as the Analyst's: take that account
+  off. On one that stands in Refinement: move it to Todo. Do both when both are so, and change nothing else on it.
+- Paca refused the write for another cause, such as a permission: repair that, and leave the task as it is.
+
+Then tell the conductor to go on.
 
 ### It does not answer at all
 
@@ -350,6 +378,7 @@ stand-ins, and these never met a real Paca:
 - the real MCP server behind `bin/paca_mcp.py`, the plugins' modules included;
 - a start of the team through a real CAO, with its statuses and its inbox;
 - the import of the Analyst, and everything else on its page;
+- a person's change that stays, and a subtask put right after Paca refused it;
 - a stop through Refinement and the way back, also after pr-watch's note with `AGENT_FAILURE`;
 - in `bin/paca_api.py`: the check of a task's version before a write, a list of more than one page, the server's
   release, and the roles and accounts of members;
