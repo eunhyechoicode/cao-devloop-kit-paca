@@ -111,6 +111,7 @@ from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import clearing  # noqa: E402
 from workplace import board_on, for_github, load, paca_problems, receiver_problems, require_valid  # noqa: E402
 from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
                   TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, classify, closed_as, compare_links,
@@ -734,6 +735,7 @@ def do_open(cfg, args):
                               'before that: then it comes without a clearing')
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
+        clearing.drop(cfg)      # one that waits half-way must not go on after this Story
         write_story(cfg, data)
         claims.put(args.story, story_id, 'accepted')
     return data

@@ -16,7 +16,7 @@ from test_handover import Cao, Killed, Passes
 from test_choose import BoardCase, GitHub
 from test_paca_api import uid
 from test_paca_receiver import settings
-from test_story_flow import S, StoryCase
+from test_story_flow import S, StoryCase, sha
 import clearing
 import handover
 from alerts import utcnow
@@ -583,6 +583,29 @@ class FromChatTest(Seven, StoryCase):
             self.assertEqual((len(self.cao.cleared()), read(self.cfg)), (0 if mark else 7, {}))
             os.remove(os.path.join(self.cfg['state_dir'], 'stories', f'{S}.json'))
             os.remove(Claims(self.cfg).path)
+
+    def test_a_clearing_that_is_half_way_ends_with_the_next_record(self):
+        self.gh, self.cfg['paca_receiver'] = GitHub(), settings(self.dir, port=9890)['paca_receiver']
+        self.look()
+        number = read(self.cfg)['clearing']['id']
+        self.cao.messages[0]['status'] = 'delivered'
+        self.cao.all['conductor']['last'] = self.run_command('saved', number)[-14:]
+        self.cao.fail = (5, 'before', CaoError(0, 'down'))
+        self.look()
+        self.open(code=1)
+        row = read(self.cfg)['clearing']
+        self.assertEqual((row['id'], row['state'], row['cleared']), (number, 'clearing', '2/7'))
+        self.run_command('skip', '--by', 'dana')
+        self.cfg['paca']['enabled'] = False                 # a whole Story without the board, and without a pass
+        for command in (('open', '--summary', 'x', '--branch', 'b', '--base-sha', sha(1)),
+                        ('block', '--reason', 'HUMAN_DECISION', '--note', 'n'), ('close', '--result', 'abandoned')):
+            self.run_cli(command[0], '--story', 'APPAI-500', *command[1:])
+        self.assertEqual(list(read(self.cfg)), ['skip'])    # the mark is for the next Story still
+        with clearing.state(self.cfg) as data:
+            del data['skip']
+        self.cfg['paca']['enabled'] = True
+        self.assertEqual((self.look(), read(self.cfg)['clearing']['cleared']), ('answer', '0/7'))
+        self.assertNotEqual(read(self.cfg)['clearing']['id'], number)
 
 
 if __name__ == '__main__':
