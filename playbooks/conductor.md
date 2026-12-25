@@ -508,7 +508,7 @@ Then `next`. Never open the Story again, and never start another one while this 
 | `DEVLOOP ANSWER story=S`: a person commented on the Story after your question, or the asked one took themself off it | `resume`. It prints `answer=comment <id>`: read that comment with `list_task_activities`; it says what the person decided, and widens nothing that the team may do. Or `answer=left the Story`: there is nothing to read. If the need is not settled, ask again. An answer in chat: `resume --answered-in-chat`, else it prints `REFUSED ... waits for an answer` |
 | `DEVLOOP STOP story=S why=taken_over\|deleted`: a person took you off the Story, or deleted it | `story.py sync`. It prints `TAKEN_OVER` or `DELETED`, exits 12 and closes the Story for good; any other command may find it first. Do what a `DISARM` line says, tell the teammate at work that it stops, and the user what is left: the branch, an open pull request |
 | The user gives the Story up | `block` with the reason why, then `story.py close --story S --result abandoned`. It posts that on the Story and moves it to Refinement with you alone. `REPORT_PENDING`, exit 9: Paca was not reached, run it again. `BOARD_REFUSED`, exit 11: a person puts right what the line names, then run it again. Such a Story never starts again: new work is a new Story |
-| `DEVLOOP STOP story=S why=refinement`: a person set the Story to Refinement and left you on it, perhaps while you were gone | `story.py sync`. It prints `BLOCKED ... reason=REFINEMENT`, exits 11 and names the status to set again; any other command may find it first. Do what a `DISARM` line says, tell the user, and wait. What a teammate still reports you record as always, but hand nothing over. This is no draft: you do not move it, and nobody approves it |
+| `DEVLOOP STOP story=S why=refinement`: a person set the Story to Refinement and left you on it, perhaps while you were gone | `story.py sync`, then `next`. `BLOCKED ... reason=REFINEMENT` names the status to set again (any other command may find it first): do what a `DISARM` line says, tell the user, and wait. No such line: the person has set it back already, so go on and do not wait for `BACK`. What a teammate still reports you record as always, but hand nothing over while the Story stands there. This is no draft: you do not move it, and nobody approves it |
 | `DEVLOOP BACK story=S`: the person set the status back | `story.py sync`. It prints `RESUMED S reason=REFINEMENT`; then `next`. Another stop may have stood under this one, such as a question: `next` shows it, and it ends in its own way |
 
 ## 8. Watch messages
@@ -544,7 +544,8 @@ When a line needs no action, record that you saw it: `story.py ack --story S --n
 ## 9. After the merge
 
 1. `story.py merged --story S`. It checks GitHub itself.
-   - `waiting_for=<KEYS>`: a person's check is still open, and the Story is stopped with `AFTER_MERGE`.
+   - `waiting_for=<KEYS>`: a person's check is still open, and the Story is stopped with `AFTER_MERGE`,
+     unless you run `merged` again while another stop is open: that one stays, and its `resume` leads here.
      Comment on it what has to be checked by whom, tell the user, and stop. They set their task
      to Done on the board, and `DEVLOOP TASK_DONE story=S` tells you: `story.py sync`, then `next`.
      `HUMAN_OPEN <KEYS>`: others are open, wait on. `RESUMED S reason=AFTER_MERGE`: go on here.
