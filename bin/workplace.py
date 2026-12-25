@@ -343,13 +343,14 @@ def board_links(cfg):
 
 def for_github(cfg, text):
     """The text with Paca's own addresses replaced by "(board)", unless board_links(): a text from the board, such as
-    a task's title, may hold one."""
+    a task's title, may hold one. This helps against a slip: another spelling of the address stays."""
     found = [str(dotted(cfg, f'paca.{name}') or '').rstrip('/') for name in ('web_url', 'url')]
     found = sorted(filter(None, found), key=len, reverse=True)   # one may begin with the other
     if board_links(cfg) or not found:
         return text
-    # What follows must not go on with a name in the host or the path: another address may only begin like ours.
-    return re.sub(f"(?:{'|'.join(map(re.escape, found))})" + r'(?![\w-]|\.\w)', '(board)', text, flags=re.I | re.A)
+    # Another address may only begin like ours: it stays when a letter or a digit follows, directly or after one dot or
+    # some hyphens, and then any underscores. An underscore alone may close an emphasis.
+    return re.sub(f"(?:{'|'.join(map(re.escape, found))})" + r'(?!(?:\.|-+)?_*[^\W_])', '(board)', text, flags=re.I | re.A)
 
 
 def account_problems(cfg):

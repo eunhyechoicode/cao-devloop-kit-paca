@@ -329,7 +329,6 @@ class NotifyTest(unittest.TestCase):
             watch.tick(cfg, watch.Store(cfg))
         self.assertEqual(len(got), 3)
         for text in got:
-            self.assertIn('Here or new?', text)
             self.assertIn('In Paca: K-1', text)
         return got
 
@@ -339,6 +338,7 @@ class NotifyTest(unittest.TestCase):
             github, *direct = self.bodies(web, switch, f'Here or new? See {web}/K-9, not {web}.uk/K-9')
             self.assertEqual(f'{web}/' in github, switch)
             self.assertIn(f', not {web}.uk/K-9', github)
+            self.assertTrue(all('Here or new?' in text for text in (github, *direct)))
             self.assertEqual(github.endswith(f'In Paca: K-1 {web}/K-1\n'), switch)
             for text in direct:
                 self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
@@ -348,8 +348,20 @@ class NotifyTest(unittest.TestCase):
         for switch in (False, True):
             github, *direct = self.bodies(web, switch)
             self.assertNotIn('100.64', github)
+            self.assertTrue(all('Here or new?' in text for text in (github, *direct)))
             for text in direct:
                 self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
+
+    def test_a_note_that_is_withheld_still_names_paca(self):
+        web, email = 'https://board.example.org', 'dana@' + 'board-team.test'
+        for switch in (False, True):
+            github, *direct = self.bodies(web, switch, f'May {email} have it?')
+            for text in (github, *direct):
+                self.assertIn('details withheld', text)
+                self.assertNotIn(email, text)
+            for text in direct:
+                self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
+            self.assertEqual(f'{web}/K-1' in github, switch)
 
 
 if __name__ == '__main__':

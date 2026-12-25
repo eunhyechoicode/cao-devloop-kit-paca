@@ -156,6 +156,11 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('See https://board.example.org/application, https://board.example.org/app.old, '
                       'https://git.example.org, https://git-b and (board). ((board))\uc5d0\uc11c (board)\uc5d0\uc11c', off[2])
         self.assertIn('[#4](https://github.com/owner/repo/pull/4)', off[0])
+        for end, written in (('_', '(board)_'), *((x, f'https://board.example.org/app{x}') for x in ('_v2', '__old', '-old'))):
+            self.assertEqual(story_doc.for_github(self.cfg, f'https://board.example.org/app{end}'), written)
+        self.cfg['paca']['web_url'] = 'https://board.example.org'
+        for text in ('_{}_', '__{}__', '_See {}._'):
+            self.assertEqual(story_doc.for_github(self.cfg, text.format('https://board.example.org')), text.format('(board)'))
         self.cfg['paca'].update(url='', web_url='')
         self.assertNotIn('In Paca', ''.join(pages(board_links=True)))
 

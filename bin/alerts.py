@@ -64,6 +64,7 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
     text = f"@{cfg['owner_login']} {body}"
     if scan_text(text):
         text = f"@{cfg['owner_login']} {title} (details withheld by the leak check; see state/{store.name}/log.md)"
+        text += f" In Paca: {link.rsplit('/', 1)[-1]}" if link else ''
     direct = f'{text} {link}' if link else text
     public = direct if board_links(cfg) and not scan_text(link) else for_github(cfg, text)
     if dry_run:

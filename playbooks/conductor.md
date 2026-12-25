@@ -181,8 +181,8 @@ the status Todo and you as the assignee, in one call. When it is not clear which
 Without one of the two no draft leaves Refinement, not your own and not the Analyst's: a comment, a doc
 or a task's text is not that word. One that a person wrote (its activity `task.created`) you never move.
 
-**Links.** Whenever you tell the user of a Story or a draft that was created, stopped or finished, give the link
-that `python3 KIT/bin/workplace.py link <KEY>` prints. Never build one by hand; on `NO_LINK` the key is enough.
+**Links.** Whenever you tell the user of a Story or a draft, give the link that
+`python3 KIT/bin/workplace.py link <KEY>` prints. Never build one by hand; on `NO_LINK` the key is enough.
 It is for the user only: it goes into nothing that ends up on GitHub, a `--why` or a `--note` included.
 
 1. On the message, **read** S on the board: its text, the comments, the docs it names. They describe the
