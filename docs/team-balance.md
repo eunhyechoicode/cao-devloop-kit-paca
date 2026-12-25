@@ -85,7 +85,7 @@ rules, by the earlier team of four: one developer, and two reviews of every task
 |---|---|---|
 | semble, 10 searches | 1-2 s each | right places nearly every time. The task reviewer saw with it that a refund lookup existed twice, and the two became one |
 | ChunkHound `index` / `research` | 4 s / 79 s | a good account of how a job fails for good, but from old review records: the deciding file was not among its sources. Side by side, `--path-filter src/` answered the same question from the three right source files, in 51 s instead of 65 s. It prevented no blocker: 900 lines are read faster |
-| AgentsView, by the conductor | under 1 s each | showed how the developer had worked. A search for failed calls by Jira key finds nothing; the text now says how to ask |
+| AgentsView, by the conductor | under 1 s each | showed how the developer had worked. A search for failed calls by task key finds nothing; the text now says how to ask |
 
 So a tool is used when a step asks for it, not because it is listed. That is why the playbooks name the
 moment, and `AGENTS.md` the command.
