@@ -276,6 +276,11 @@ class ClearingTest(Passes, BoardCase):
         self.run_command('note', 'No Story on a Friday.')
         self.assertEqual([line.split(' ', 2)[2] for line in self.run_command('notes').splitlines()],
                          ['Write to me in Korean. Always.', 'No Story on a Friday.'])
+        self.assertEqual(os.stat(os.path.join(self.cfg['state_dir'], 'notes.md')).st_mode & 0o777, 0o600)
+        clearing_id = ask(self.cfg, self.cao, 'DEV-8')['id']
+        for command in (('note', 'A third one.'), ('saved', clearing_id, '--notes'), ('skip', '--by', 'dana'),
+                        ('status',)):
+            self.assertNotRegex(self.run_command(*command), 'Korean|Friday|third')
 
     def test_do_not_clear_now_holds_for_one_story(self):
         self.assertEqual(self.run_command('status'), 'NO_CLEARING')

@@ -9,7 +9,8 @@ what the conductor answered, and the clearing itself.
                                      the conductor: it could not be saved. This clearing ends, nothing is cleared
   clearing.py note TEXT              keep a standing instruction of the user (state/notes.md); a plan for later
                                      work is a draft Story on the board instead
-  clearing.py notes                  print them, to be read again after a clearing
+  clearing.py notes                  print them, to be read again after a clearing. They are the user's words: the file
+                                     is for its owner alone (0600), and nothing else prints, logs or sends them
   clearing.py skip --by WHO          do not clear before the next Story; it holds for that one only
   clearing.py status                 that mark, and the last clearing
 
@@ -27,10 +28,17 @@ Nothing here was tried against CAO. Read in its source (with tmux as its backend
   else sets but a delivered message and a key sent through CAO.
 - A turn that ended is `completed`; `idle` is a session without one, as after `/clear`. Claude Code can be
   `processing` for 15 seconds and more after `/clear`, because no line on its screen says that a turn ended.
-- A ready status can be old: it stays until the next turn is seen, and for a turn that a person typed in the tmux
-  window it stays all the time. `output_generation` counts whatever the session prints, and both programs draw
-  something at least once a second while they work. So a session is ready when its status says so and it has printed
-  nothing for QUIET seconds, which is longer than the 2 seconds between CAO's paste and its Enter.
+- A ready status can be old: it stays until the next turn is seen. `output_generation` counts whatever the session
+  prints, and both programs draw something at least once a second while they work. So a session is ready when its
+  status says so and it has printed nothing for QUIET seconds, which is longer than the 2 seconds between CAO's paste
+  and its Enter.
+- What a person types in the tmux window or in CAO's web terminal goes past CAO: `last_active` stays, and so do a
+  `completed` status and its `status_generation`, even while the agent works on it. Only `output_generation` moves,
+  but the end of the conductor's own answer moves it too, so its value at the answer proves nothing. What shows such
+  typing is output within the QUIET seconds and, when the agent has replied, last words that are not the answer.
+- Not to be seen: a text that was typed more than QUIET seconds ago and not sent (the clear command is then added to
+  it and sent with it, as plain text), a message that was interrupted before the agent wrote anything, and what is
+  typed in the moment between the last look and the command.
 - `/clear` leaves `status_generation` as it is when the status goes from `completed` to `idle`: it proves nothing here.
 - An inbox message is `pending` until it is typed into a ready session; one that waits during a clearing comes into
   the cleared session. `failed` is never sent again by CAO.
@@ -271,7 +279,7 @@ def main(argv=None, cfg=None):
         answer_with(cfg, args.id, state='failed', role='conductor', why=args.why)
         print(f'NOT_SAVED {args.id}: nothing is cleared')
     elif args.cmd == 'note':
-        with open(notes, 'a') as fh:
+        with open(os.open(notes, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 'a') as fh:
             fh.write(f"- {now()} {' '.join(args.text.split())}\n")
         print('NOTED')
     elif args.cmd == 'notes':
