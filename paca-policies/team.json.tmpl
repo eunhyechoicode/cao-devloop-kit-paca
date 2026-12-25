@@ -1,0 +1,15 @@
+{
+  "version": "2026-10-01",
+  "statements": [
+    {
+      "sid": "ReadWorkOfTheTeam",
+      "effect": "Allow",
+      "actions": ["tasks:read"],
+      "resources": ["project/{{PACA_PROJECT}}/task/*"],
+      "conditions": {
+        "StringEquals": { "task.assignee_id": [{{TEAM_ACCOUNTS}}] },
+        "StringNotEquals": { "task.status_category": ["refinement"] }
+      }
+    }
+  ]
+}

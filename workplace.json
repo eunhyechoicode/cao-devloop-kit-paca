@@ -40,6 +40,16 @@
       "reviewer_hard": "",
       "filter": "",
       "filter_hard": ""
+    },
+    "accounts": {
+      "conductor": "",
+      "developer": "",
+      "developer_hard": "",
+      "reviewer": "",
+      "reviewer_hard": "",
+      "filter": "",
+      "filter_hard": "",
+      "analyst": ""
     }
   },
   "paca_receiver": {

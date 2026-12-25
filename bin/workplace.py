@@ -7,6 +7,8 @@
                                          older kit; exit 1 on any ERROR
   workplace.py render <tmpl> <out> --role <role>
                                          fill a {{TOKEN}} profile template for one team role
+  workplace.py policies                  fill the policies of the kit's Paca roles with the ids of paca.accounts,
+                                         into state/paca-policies (see paca-policies/README.md)
 
 Every other script imports load() from here, so the kit has exactly one config reader.
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name
@@ -152,6 +154,16 @@ def paca_tokens(cfg):
             'PACA_MCP_BLOCK': f"  paca:\n    type: stdio\n    command: {cfg['kit']}/bin/paca_mcp.py\n    args: []"}
 
 
+def policy_tokens(cfg):
+    """What the templates in paca-policies/ name: the project, and accounts as the members of a JSON list."""
+    ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in ACCOUNTS}
+
+    def accounts(*roles):
+        return ', '.join(f'"{ids[role]}"' for role in roles if ids[role])
+    return {'PACA_PROJECT': dotted(cfg, 'paca.project_id', ''), 'CONDUCTOR_ACCOUNT': accounts('conductor'),
+            'TEAM_ACCOUNTS': accounts(*PACA_NAMES['members']), 'DRAFT_ACCOUNTS': accounts('conductor', 'analyst')}
+
+
 def tokens_for(cfg, role):
     spec = cfg['team'][role]
     return {
@@ -168,6 +180,7 @@ def tokens_for(cfg, role):
         'WORKDIR': spec['workdir'],
         'CAO_TOKEN_ENV': dotted(cfg, 'cao.token_env') or 'CAO_AUTH_LOCAL_TOKEN',
         **paca_tokens(cfg),
+        **policy_tokens(cfg),
         'LANE': lane_of(role),
         'EFFORT': spec.get('effort') or 'model default',
         'TEAM_TABLE': team_table(cfg),
@@ -273,6 +286,7 @@ PACA_NAMES = {
     'types': ('story', 'task', 'bug'),
     'members': ('conductor',) + CLONE_ROLES,
 }
+ACCOUNTS = PACA_NAMES['members'] + ('analyst',)   # who has one in paca.accounts; the Analyst's may stay empty
 
 
 def paca_problems(cfg):
@@ -306,6 +320,16 @@ def paca_problems(cfg):
         errors += [f"paca.{group}: {', '.join(same)} must differ from each other"
                    for same in users.values() if len(same) > 1]
     return errors, [f"paca is unfinished, empty: {', '.join(empty)}"] if empty else []
+
+
+def account_problems(cfg):
+    """Errors of `paca.accounts`, the accounts behind paca.members. Only the policies name them, so an empty one
+    matters to write_policies() alone."""
+    ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in ACCOUNTS}
+    used = [*ids.values(), *(dotted(cfg, f'paca.members.{role}') for role in PACA_NAMES['members'])]
+    return [f"paca.accounts.{role} must be an account's id (a UUID in small letters) that is there once: it is not the "
+            "account's id as a member" for role, value in ids.items()
+            if value and (not re.fullmatch(UUID, str(value)) or used.count(value) > 1)]
 
 
 def mcp_problems(cfg):
@@ -392,6 +416,7 @@ def problems(cfg):
     for found in (paca_problems(cfg), receiver_problems(cfg)):
         errors += found[0]
         warnings += found[1]
+    errors += account_problems(cfg)
     if board_on(cfg):
         errors += mcp_problems(cfg)
     errors += tool_problems(cfg)
@@ -408,6 +433,22 @@ def require_valid(cfg):
     errors, _ = problems(cfg)
     if errors:
         sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
+
+
+def write_policies(cfg):
+    """Fill the templates in paca-policies/. Nothing is sent to Paca: a person puts the files there."""
+    require_valid(cfg)
+    needed = ['project_id'] + [f'accounts.{role}' for role in PACA_NAMES['members']]
+    empty = [f'paca.{name}' for name in needed if not dotted(cfg, f'paca.{name}')]
+    if empty:
+        sys.exit(f"configuration_error: empty: {', '.join(empty)}")
+    out = os.path.join(cfg['state_dir'], 'paca-policies')
+    os.makedirs(out, exist_ok=True)
+    for name in ('conductor.json', 'team.json'):
+        text = render(cfg, os.path.join(cfg['kit'], 'paca-policies', f'{name}.tmpl'), 'conductor')
+        with open(os.path.join(out, name), 'w') as fh:
+            fh.write(text)
+        print(f'WROTE {os.path.join(out, name)}')
 
 
 SECRET_KEYS = ('token', 'key', 'secret', 'password')
@@ -432,6 +473,7 @@ def main():
     r.add_argument('template')
     r.add_argument('out')
     r.add_argument('--role', required=True)
+    sub.add_parser('policies')
     args = ap.parse_args()
     cfg = load()
     if args.cmd == 'show':
@@ -457,6 +499,8 @@ def main():
         with open(args.out, 'w') as fh:
             fh.write(text)
         print(f'RENDERED {args.out}')
+    elif args.cmd == 'policies':
+        write_policies(cfg)
 
 
 if __name__ == '__main__':
