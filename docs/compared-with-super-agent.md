@@ -44,7 +44,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 | `reviewDecision == APPROVED` | the **App's** latest review is `APPROVED` **on the current head**; no `CHANGES_REQUESTED` on it |
 | all checks green, every required check present | the same, required checks read from branch protection |
 | no findings in reviews or comments by others since the last commit | comments by the **owner or an approver** after the last commit hold the merge until the conductor records it read them; bot comments do not |
-| — | **every task of the Story is done and its last commit carries the review status and the filter's** (`devloop/review` set, `devloop/review-filter` success); **nothing but the task records changed after the last reviewed commit**; the Story on the Paca board, read at that moment, has the recorded status and subtasks |
+| — | **every task of the team is done and its last commit carries the review status and the filter's** (`devloop/review` set, `devloop/review-filter` success); a person's task is Done, unless it comes after the merge; **nothing but the task records changed after the last reviewed commit**; the Story on the Paca board, read at that moment, has the recorded status and subtasks |
 | `gh pr merge --auto --squash --match-head-commit` | the same |
 
 ## Left out, on purpose
