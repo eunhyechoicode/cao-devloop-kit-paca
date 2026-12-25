@@ -173,8 +173,9 @@ accounts' ids come in step 2.
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `paca-receiver/check.py` also compares the settings with the project: the statuses, the types, the members and the
    release.
-8. **The team and pr-watch:** `python3 bin/team.py install`, then `python3 bin/team.py up`, then `pr-watch/start.sh` (or
-   `systemd/devloop-watch.service`). Without pr-watch no alert comes when a Story stops.
+8. **The team and pr-watch:** `bin/clones.sh`, which makes the roles' clones, then `python3 bin/team.py install`, then
+   `python3 bin/team.py up`, then `pr-watch/start.sh` (or `systemd/devloop-watch.service`). Without pr-watch no alert
+   comes when a Story stops.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
 
 ### Why service accounts and not agents

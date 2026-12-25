@@ -20,7 +20,7 @@ doc-tasks/
 | Page | Holds |
 |---|---|
 | `doc-tasks/README.md` | every Story: key, summary, number of work items, pull request |
-| Story page | Jira key, pull request, branch, base commit, start time, the team and its models; why; acceptance criteria; the work item table (type, who added and who does it, last commit, fix rounds, the verdicts of the review and the filter); **Found in review** (the findings of each commit: the filter's list where it failed, the review's own where it passed, its severity and what became of it, also when the filter did not keep it); the pull request results recorded so far |
+| Story page | the link to the Story in Paca, with `board_links` only; pull request, branch, base commit, start time, the team and its models; why; acceptance criteria; the work item table (type, who added and who does it, last commit, fix rounds, the verdicts of the review and the filter); **Found in review** (the findings of each commit: the filter's list where it failed, the review's own where it passed, its severity and what became of it, also when the filter did not keep it); the pull request results recorded so far |
 | Task or Bug page | type, result, fix rounds, commit range, the lane and who developed, reviewed and filtered it; **What changed** (written by the developer); the review history (round, commit, review, filter); every review and filter report in full |
 
 ## Who writes what
@@ -28,7 +28,7 @@ doc-tasks/
 | Part | Written by | From |
 |---|---|---|
 | Keys, commits, verdicts, rounds, findings, reports, team | `bin/story_doc.py` | the conductor's Story record (`state/stories/`) and the review reports (`state/reports/`) |
-| Why, acceptance criteria | the conductor, once, in `story.py open --why --criterion` | the Jira Story it wrote |
+| Why, acceptance criteria | the conductor, with `--why` and `--criterion` of `story.py open`, or of `describe` when they were agreed later | the Story on the board |
 | What changed (per task) | the developer, 2-5 lines | its own commits |
 
 Everything but "What changed" is generated, so the record matches what actually happened and
@@ -51,7 +51,7 @@ A defect found after that becomes a Bug in the same pull request. Once it has pa
 the conductor sends `REFRESH_DOCS`: the developer runs `write` again, fills in the Bug's page and
 commits only `doc-tasks/`. The pages then also show the results recorded since (for example a failed
 Codex verification). Codex verifies that newest commit. The acceptance review and the merge happen after
-the last write, so they are on the pull request and in Jira, not in the pages.
+the last write, so they are on the pull request and not in the pages. The Story on the board gets the result.
 
 ## Enforcement
 
@@ -69,18 +69,19 @@ the last write, so they are on the pull request and in Jira, not in the pages.
 `workplace.json`:
 
 ```json
-"doc_tasks": { "enabled": true, "dir": "doc-tasks", "link_jira": true }
+"doc_tasks": { "enabled": true, "dir": "doc-tasks", "board_links": false }
 ```
 
 - `enabled: false` turns the whole feature off (no step for the developer, no gate condition).
 - `dir` changes the folder name.
-- `link_jira: false` writes Jira keys as plain text instead of links to your Jira site. Use it
-  for a public repository whose Jira site should not be published.
+- `board_links: false`, the default, keeps Paca's address out of the repository: the pages have no link to
+  the board, and where a text from the board holds the address as the settings have it, `(board)` stands
+  instead. With `true` the Story page and each task page link to their task in Paca. The switch also counts
+  for the kit's alerts on GitHub.
 
 ## Moving pages to Confluence
 
 Each page uses only headings, tables, lists, links and code blocks, which Confluence pages have
 too, so a page moves over one to one: the Story page becomes a parent page and the task pages
 its children. The two hidden markers (`<!-- ... -->`) are not shown on GitHub and can be dropped.
-The Atlassian MCP server the conductor already uses for Jira also offers Confluence tools, so
-publishing could later become one more conductor step; today a person moves the pages.
+A person moves the pages.

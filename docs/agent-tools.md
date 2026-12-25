@@ -11,7 +11,7 @@ Which step asks for which tool, and what that brought: [team-balance.md](team-ba
 | Tool | For | Roles by default | Why not the others |
 |---|---|---|---|
 | [semble](https://github.com/MinishLab/semble) | is there something like this already? Runs locally, needs no key | the developers, the reviewers and the filters | the conductor reads its clone file by file, for one task at a time |
-| [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | developer, **off** until switched on | it costs money and time; a review reads one commit range |
+| [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | the developers, **off** until switched on | it costs money and time; a review reads one commit range |
 | [AgentsView](https://github.com/kenn-io/agentsview) | looking up what a teammate did in its session | conductor only | a reviewer must not know how the code came about, and a repository must not say where sessions are kept |
 
 `workplace.py check` refuses other combinations (a search tool for the conductor, AgentsView for a
@@ -84,12 +84,12 @@ There are two parts, kept in two ways.
 A line that names `CLAUDE.local.md` is settled by `setup`.
 
 In the loop the conductor runs this check once per Story, before the split. What `write` settles becomes
-an ordinary Task ("Refresh the tool section of AGENTS.md") with a Jira key, two reviews and the
-Story's pull request. It tells the user about the rest and goes on: a missing tool never stops a Story.
+an ordinary Task ("Refresh the tool section of AGENTS.md") with a key, a review, the filter and
+the Story's pull request. It tells the user about the rest and goes on: a missing tool never stops a Story.
 
 **Long sessions.** Claude Code and Codex load these files when a session starts, and the kit's agents
-keep one session for many Stories. So the developer and the reviewers look at the last commit of
-`AGENTS.md` on every request and read the file again when it changed. The conductor reads its part
+keep one session for many Stories. So the developers, the reviewers and the filters look at the last
+commit of `AGENTS.md` on every request and read the file again when it changed. The conductor reads its part
 with `agent_tools.py show --role conductor` when it needs it.
 
 **Switching off.** Set `enabled` to `false` and run `write` and `setup` once more: the section goes, the

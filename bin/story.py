@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The conductor's record of each Story: its tasks, every review result, the pull request, why it
 is stopped and the round counters. Only the conductor writes it (the merge gate adds that it armed
-auto-merge); the merge gate, pr-watch and the dispatcher read it.
+auto-merge); the merge gate, pr-watch, paca-receiver, verdict.py and story_doc.py read it.
 
 Start
   story.py open         --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
@@ -1006,7 +1006,7 @@ def end_stop(cfg, data):
 
 def end(data, how, found):
     """The Story ends without a merge: the team gave it up, a person took it over, or Paca no longer has it.
-    `state` is `abandoned` for all three, the word that the merge gate, pr-watch and the dispatcher know."""
+    `state` is `abandoned` for all three, the word that the merge gate, pr-watch and paca-receiver know."""
     data.update(state='abandoned', blocked=None, ended={'how': how, 'found': found, 'at': now()})
     log(data, 'close', result='abandoned', how=how)
 
