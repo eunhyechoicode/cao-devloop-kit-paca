@@ -132,7 +132,7 @@ The conductor tells you what is different and how the team left it. You can do o
 
 | You changed | Can it stay? |
 |---|---|
-| the status of the Story or of a subtask | Yes, until the work takes its next step: then the team sets the status again. Before the merge the Story has to stand in Review, and the conductor asks you to set that. A status of the Story that the conductor finds only when it compares the board cannot stay: set the old one back |
+| the status of the Story or of a subtask | Yes, until the work takes its next step: then the team sets the status again. A subtask whose work the team has just finished cannot stay like this: set the old status back, and the team sets Done. Before the merge the Story has to stand in Review, and the conductor asks you to set that. A status of the Story that the conductor finds only when it compares the board cannot stay: set the old one back |
 | the assignee of an unfinished subtask of the team, to one person alone | Yes. It is that person's task then: the team does no more on it, and the merge waits until they set it to Done. What the team had already committed for it is still reviewed |
 | the assignees in any other way, such as a person beside a role | No: set the old ones back |
 | the status to Done before the reviews passed, or to none | No: give it another status. When you took the subtask over, set it to Done once the conductor has made it yours |

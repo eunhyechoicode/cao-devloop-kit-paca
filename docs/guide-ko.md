@@ -252,6 +252,7 @@ Story에 단 답, GitHub의 승인, 머지한 뒤에 할 일을 Done으로 바�
 - `BOARD_REFUSED`라는 말이 나오면 보드에서 고칠 것이 있습니다.
   사람이 바꾼 것 때문이면 [위의 방법](#내가-바꾼-것-때문에-팀이-멈췄을-때) 가운데 하나를 고릅니다.
   Paca가 하위 작업을 바꾸지 못하게 막은 것이면, 팀의 계정이 아닌 담당자를 빼거나 Refinement에 있는 작업을 Todo로 옮깁니다.
+  두 가지에 모두 해당하면 둘 다 해 주세요.
   다른 것은 바꾸지 말고 지휘자에게 말합니다. 자세한 방법은 [paca.md](paca.md#it-stopped-and-says-why)에 있습니다.
 - 지휘자가 아예 대답하지 않으면 `python3 bin/team.py status`로 에이전트의 상태를 봅니다.
   키트는 에이전트를 다시 띄우지 않습니다. 사람이 할 일은 [paca.md](paca.md#it-does-not-answer-at-all)에 순서대로 있습니다.
