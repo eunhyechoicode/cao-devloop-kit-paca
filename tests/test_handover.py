@@ -44,14 +44,14 @@ class Cao:
             raise self.before
         failed = self.delivery in ('failed', 'uncertain')
         self.messages.insert(0, {'receiver': terminal, 'sender_id': sender, 'message': message,
-                                 'status': 'failed' if failed else 'pending'})
+                                 'status': 'failed' if failed else 'pending', 'id': len(self.messages) + 1})
         self.meanwhile()
         if self.after:
             raise self.after
         return not failed, {'success': not failed, 'delivery': self.delivery}
 
-    def inbox(self, terminal, limit, sender_id):
-        return [m for m in self.messages if (m['receiver'], m['sender_id']) == (terminal, sender_id)][:limit]
+    def inbox(self, terminal, limit, sender_id=None):
+        return [m for m in self.messages if m['receiver'] == terminal and sender_id in (None, m['sender_id'])][:limit]
 
 
 class Passes:

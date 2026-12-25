@@ -1,0 +1,308 @@
+"""bin/clearing.py: the seven sessions are cleared once, when it is safe and the conductor has answered. CAO is the
+stand-in of tests/test_handover.py with seven sessions; no real CAO and no real session."""
+import contextlib
+import fcntl
+import io
+import json
+import os
+import re
+import unittest
+from unittest import mock
+
+from test_handover import Cao, Killed, Passes
+from test_choose import BoardCase
+import clearing
+from cao_api import Cao as RealCao, CaoError
+from clearing import ROLE_ORDER, Waits, ask, clear, read, safe, use_skip
+
+LAST = ROLE_ORDER[-1]
+
+
+class Sessions(Cao):
+    """A turn is over after three looks at its session, and the first one still shows the status before it. `fail`:
+    (number of a call of type_in, when, error)."""
+
+    def __init__(self):
+        super().__init__()
+        self.all = {role: {'id': f't{n}', 'status': 'completed', 'output_generation': 9, 'last_active': 'before',
+                           'knows': 'the Story before', 'last': 'done', 'role': role, 'turn': 0}
+                    for n, role in enumerate(ROLE_ORDER)}
+        self.typed, self.too_early, self.calls, self.fail, self.sleeps = [], [], 0, None, lambda: None
+
+    def terminal(self, terminal):
+        if self.down:
+            raise self.down
+        found = [s for s in self.all.values() if s['id'] == terminal]
+        if not found:
+            raise CaoError(404, 'not found')
+        if found[0]['turn']:
+            found[0]['turn'] -= 1
+            found[0]['output_generation'] += 1
+            found[0]['status'] = 'processing' if found[0]['turn'] == 1 else 'completed'
+        return {key: found[0][key] for key in ('id', 'status', 'output_generation', 'last_active')}
+
+    def type_in(self, terminal, text):
+        self.calls += 1
+        number, when, error = self.fail or (0, '', None)
+        if (number, when) == (self.calls, 'before'):
+            raise error
+        role, session = next((r, s) for r, s in self.all.items() if s['id'] == terminal)
+        self.typed.append((role, text))
+        self.too_early += [role] * bool(session['turn'])
+        session.update(last_active=f'input {self.calls}', turn=3)
+        if text == '/clear':
+            session.update(knows='', last='')
+        else:
+            session['last'] = f"{re.search('[0-9a-f]{8}', text)[0]} {session['role']}"
+        if (number, when) == (self.calls, 'after'):
+            raise error
+
+    def last_message(self, terminal):
+        return next(s['last'] for s in self.all.values() if s['id'] == terminal)
+
+    def cleared(self):
+        return [role for role, text in self.typed if text == '/clear']
+
+
+class ClearingTest(Passes, BoardCase):
+    def setUp(self):
+        super().setUp()
+        self.fresh()
+        patch = mock.patch.object(clearing.time, 'sleep', lambda seconds: self.cao.sleeps())
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def fresh(self):
+        """Seven sessions after a Story, and no clearing yet."""
+        self.cao = Sessions()
+        self.team({role: {'id': s['id'], 'provider': 'codex' if 'reviewer' in role else 'claude_code'}
+                   for role, s in self.cao.all.items()})
+        path = os.path.join(self.cfg['state_dir'], 'clearing.json')
+        if os.path.exists(path):
+            os.remove(path)
+
+    def team(self, roles):
+        with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
+            json.dump({'session': 'devloop', 'roles': roles}, fh)
+
+    def run_command(self, *argv):
+        """What a command prints, or the one line with which it refuses."""
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                clearing.main(argv, self.cfg)
+        except SystemExit as exc:
+            self.assertEqual(out.getvalue(), '')
+            return str(exc.code)
+        return out.getvalue().strip()
+
+    def answered(self):
+        """A clearing with the conductor's answer, which is the last thing that it did."""
+        row = ask(self.cfg, self.cao, 'DEV-8')
+        self.cao.all['conductor']['last'] = self.run_command('saved', row['id'])
+        return row['id']
+
+    def waits(self, reason, function, *args):
+        with self.assertRaises(Waits) as caught:
+            function(self.cfg, self.cao, *args)
+        self.assertIn(reason, str(caught.exception))
+
+    def message(self, status, sender='x', role=LAST):
+        self.cao.deliver(self.cao.all[role]['id'], sender, 'm')
+        self.cao.messages[0]['status'] = status
+
+    # The way through ------------------------------------------------------------------
+    def test_seven_sessions_are_cleared_once(self):
+        row = ask(self.cfg, self.cao, 'DEV-8')
+        self.assertEqual((row['story'], row['state']), ('DEV-8', 'asked'))
+        self.waits('the conductor has not answered', clear)
+        self.assertEqual(self.cao.typed, [])
+        self.assertEqual(self.run_command('saved', row['id'], '--stories', 'DEV-12', 'DEV-13', '--notes'),
+                         f"SAVED {row['id']} stories=DEV-12,DEV-13 notes=yes\n"
+                         f"Do nothing more and end your turn with this line: SAVED {row['id']}")
+        self.cao.all['conductor']['last'] = f"SAVED {row['id']}"
+        self.assertEqual(read(self.cfg)['clearing']['state'], 'saved')
+        self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
+        question = clearing.QUESTION.format(row['id'])
+        self.assertEqual(self.cao.typed, [(role, text) for role in ROLE_ORDER for text in ('/clear', question)])
+        self.assertEqual(({s['knows'] for s in self.cao.all.values()}, self.cao.too_early), ({''}, []))
+        self.assertEqual(self.run_command('status'), f"CLEARING {row['id']} story=DEV-8 state=cleared cleared=7/7")
+        self.waits('the conductor has not answered', clear)
+        self.assertNotEqual(ask(self.cfg, self.cao, 'DEV-9')['id'], row['id'])
+
+    def test_one_that_runs_serves_the_story_that_is_next_now(self):
+        clearing_id = self.answered()
+        row = ask(self.cfg, self.cao, 'DEV-9')
+        self.assertEqual((row['id'], row['state'], row['story']), (clearing_id, 'saved', 'DEV-9'))
+
+    # When it is safe ------------------------------------------------------------------
+    def test_what_keeps_the_sessions_as_they_are(self):
+        message = self.message
+        def prints():
+            self.cao.all[LAST]['output_generation'] += 1
+        cases = [('the kit is paused', lambda: self.pause(True)),
+                 ('DEV-3 is not closed', lambda: self.record('DEV-3', 'pr')),
+                 (f'{LAST} is not in state/team.json', lambda: self.team(
+                     {r: {'id': s['id']} for r, s in self.cao.all.items() if r != LAST})),
+                 (f'{LAST} is gone', lambda: self.cao.all.pop(LAST)),
+                 ('conductor did not get message 1 (pending)', lambda: message('pending', role='conductor')),
+                 (f'{LAST} did not get message 1 (failed)', lambda: (message('failed'), message('delivered', 'y'))),
+                 (f'{LAST} did not get message 2 (failed)', lambda: (message('delivered'), message('failed'))),
+                 # A person typed in its window: CAO still says `completed`, but it prints.
+                 (f'{LAST} is working', lambda: setattr(self.cao, 'sleeps', prints)),
+                 (f'{LAST} is working', lambda: setattr(
+                     self.cao, 'sleeps', lambda: self.cao.all[LAST].update(status='waiting_user_answer')))]
+        cases += [(f'{LAST} is {status}', lambda status=status: self.cao.all[LAST].update(status=status))
+                  for status in ('processing', 'waiting_user_answer', 'unknown', 'error')]
+        for reason, cause in cases:
+            for before in (True, False):        # before the conductor is asked, and after its answer
+                with self.subTest(reason, before=before):
+                    self.fresh()
+                    if not before:
+                        self.answered()
+                    cause()
+                    self.waits(reason, *((ask, 'DEV-8') if before else (clear,)))
+                    self.assertEqual(self.cao.typed, [])
+                    self.assertEqual(read(self.cfg).get('clearing', {}).get('state'), None if before else 'saved')
+                    self.pause(False)
+                    self.record('DEV-3', 'merged')
+
+    def test_what_does_not(self):
+        self.record('DEV-3', 'merged')
+        self.record('DEV-4', 'abandoned')
+        self.cao.all[LAST]['status'] = 'idle'
+        for status in ('failed', 'delivered'):      # sent again by the same sender
+            self.message(status)
+        self.assertEqual(safe(self.cfg, self.cao), '')
+
+    # The conductor's answer -----------------------------------------------------------
+    def test_an_answer_that_nobody_waits_for(self):
+        refused = 'REFUSED no clearing {} waits for an answer'
+        self.assertEqual(self.run_command('saved', 'abcd1234'), refused.format('abcd1234'))
+        row = ask(self.cfg, self.cao, 'DEV-8')
+        for command in (('saved', 'abcd1234'), ('not-saved', 'abcd1234', '--why', 'no')):
+            self.assertEqual(self.run_command(*command), refused.format('abcd1234'))
+        self.assertEqual(read(self.cfg)['clearing'], row)
+        self.run_command('saved', row['id'])
+        self.assertEqual(self.run_command('not-saved', row['id'], '--why', 'no'), refused.format(row['id']))
+        self.assertEqual(read(self.cfg)['clearing']['state'], 'saved')
+
+    def test_an_answer_that_it_could_not_be_saved(self):
+        row = ask(self.cfg, self.cao, 'DEV-8')
+        self.assertEqual(self.run_command('not-saved', row['id'], '--why', 'the board is down'),
+                         f"NOT_SAVED {row['id']}: nothing is cleared")
+        self.waits('the conductor has not answered', clear)
+        self.assertEqual(self.run_command('status'), f"CLEARING {row['id']} story=DEV-8 state=failed cleared=0/7 "
+                         'role=conductor why=the board is down')
+        self.assertEqual(self.cao.typed, [])
+
+    def test_what_the_conductor_did_after_its_answer_is_not_lost(self):
+        clearing_id = self.answered()
+        self.cao.all['conductor']['last'] = 'Yes, I will do that in the next Story.'     # to a person, and it is done
+        self.waits('it has to be asked again', clear)
+        self.assertEqual((self.cao.typed, read(self.cfg)), ([], {}))
+        self.assertNotEqual(ask(self.cfg, self.cao, 'DEV-8')['id'], clearing_id)
+
+    # The clearing ---------------------------------------------------------------------
+    def test_a_message_to_a_later_session_while_the_first_ones_are_cleared(self):
+        self.answered()
+        def arrives():
+            if self.cao.cleared() == ['conductor'] and not self.cao.messages:
+                self.message('pending')
+        self.cao.sleeps = arrives
+        self.waits(f'{LAST} did not get message 1 (pending)', clear)
+        self.assertEqual(self.cao.cleared(), ['conductor'])
+        self.cao.messages[0]['status'] = 'delivered'
+        self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
+        self.assertEqual(self.cao.cleared(), list(ROLE_ORDER))
+        self.assertEqual(len(self.cao.typed), 2 * len(ROLE_ORDER))      # and each was asked once
+
+    def test_a_program_that_stopped_goes_on_and_clears_no_session_twice(self):
+        for number in range(1, 15):
+            for when in ('before', 'after'):
+                for error in (Killed(), TimeoutError(), CaoError(0, 'reset')):
+                    with self.subTest(number=number, when=when, error=error):
+                        self.fresh()
+                        self.answered()
+                        self.cao.fail = (number, when, error)
+                        with self.assertRaises(type(error)):
+                            clear(self.cfg, self.cao)
+                        self.assertEqual(read(self.cfg)['clearing']['state'], 'clearing')
+                        for _ in range(3):      # the session that was in the middle of it may still work
+                            with contextlib.suppress(Waits):
+                                self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
+                                break
+                        self.assertEqual(read(self.cfg)['clearing']['state'], 'cleared')
+                        self.assertEqual(self.cao.cleared(), list(ROLE_ORDER))
+
+    def test_the_first_agent_that_fails_ends_it(self):
+        def stuck():
+            if self.cao.cleared()[-1:] == ['reviewer']:
+                self.cao.all['reviewer'].update(status='processing', turn=0)
+        number = 2 * ROLE_ORDER.index('reviewer') + 1
+        def refuses(call, *error):
+            self.cao.fail = (call, 'before', CaoError(*error))
+        for why, cause in (
+                ('did not name its role within 120', lambda: self.cao.all['reviewer'].update(role='reviewer_hard')),
+                ('did not name its role within 120', lambda: self.cao.all['reviewer'].update(role='agent')),
+                ('not ready again within 120', lambda: setattr(self.cao, 'sleeps', stuck)),
+                ('cao 409: waits', lambda: refuses(number, 409, 'waits')),
+                ('cao 500: no pane', lambda: refuses(number + 1, 500, 'no pane'))):
+            with self.subTest(why):
+                self.fresh()
+                self.answered()
+                cause()
+                row = clear(self.cfg, self.cao)
+                self.assertEqual((row['state'], row['role']), ('failed', 'reviewer'))
+                self.assertIn(why, row['why'])
+                self.assertEqual(read(self.cfg)['clearing'], row)
+                typed = {role for role, _ in self.cao.typed}
+                self.assertEqual(typed & set(ROLE_ORDER[ROLE_ORDER.index('reviewer') + 1:]), set())
+                self.waits('the conductor has not answered', clear)
+
+    def test_the_answer_as_the_programs_may_show_it(self):
+        for form, known in (('{}', True), ('`{}`', True), ('● {}.\n\n  a hint', True), ('not {}', False),
+                            ('{}_hard', False)):
+            self.fresh()
+            self.answered()
+            shown = self.cao.last_message
+            self.cao.last_message = lambda terminal: form.format(shown(terminal)) if self.cao.typed else shown(terminal)
+            self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared' if known else 'failed', form)
+
+    # Notes, the mark, the file --------------------------------------------------------
+    def test_notes(self):
+        self.assertEqual(self.run_command('notes'), 'NO_NOTES')
+        self.assertEqual(self.run_command('note', 'Write to me in Korean.\nAlways.'), 'NOTED')
+        self.run_command('note', 'No Story on a Friday.')
+        self.assertEqual([line.split(' ', 2)[2] for line in self.run_command('notes').splitlines()],
+                         ['Write to me in Korean. Always.', 'No Story on a Friday.'])
+
+    def test_do_not_clear_now_holds_for_one_story(self):
+        self.assertEqual(self.run_command('status'), 'NO_CLEARING')
+        self.assertIsNone(use_skip(self.cfg))
+        clearing_id = self.answered()
+        self.assertIsNone(use_skip(self.cfg))
+        self.assertEqual(read(self.cfg)['clearing']['id'], clearing_id)
+        skip, row = self.run_command('skip', '--by', 'dana').splitlines()
+        self.assertRegex(skip, r'^SKIP by=dana at=\d{4}-\S+Z: the sessions are not cleared before the next Story$')
+        self.assertEqual(row, f'CLEARING {clearing_id} story=DEV-8 state=saved cleared=0/7')
+        self.assertEqual(use_skip(self.cfg)['by'], 'dana')
+        self.assertEqual((use_skip(self.cfg), read(self.cfg)), (None, {}))
+
+    def test_the_file_is_changed_under_a_lock(self):
+        with clearing.state(self.cfg), open(os.path.join(self.cfg['state_dir'], '.clearing.lock')) as other:
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_what_cao_is_asked(self):
+        cao = RealCao({'cao': {'api': 'http://cao.example'}, 'kit': self.cfg['kit']})
+        with mock.patch.object(cao, '_call', return_value={'output': 'x'}) as call:
+            cao.type_in('t1', '/clear')
+            self.assertEqual(cao.last_message('t1'), 'x')
+        self.assertEqual([c.args[:3] for c in call.call_args_list], [
+            ('POST', '/terminals/t1/input', {'message': '/clear', 'refuse_if_waiting': 'true'}),
+            ('GET', '/terminals/t1/output', {'mode': 'last'})])
+
+
+if __name__ == '__main__':
+    unittest.main()
