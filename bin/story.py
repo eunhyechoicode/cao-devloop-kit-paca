@@ -7,7 +7,8 @@ Start
   story.py open         --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
                         (takes the Story: refused unless Paca shows a Story in Backlog or Todo that is assigned
                          to the conductor and to no person, every task that blocks it is Done, and no other
-                         Story is open)
+                         Story is open. With paca.enabled false Paca is not asked, and such a Story is also
+                         finished without the board)
   story.py describe     --story KEY [--why TEXT] [--criterion TEXT ...]
 
 Work items
@@ -530,19 +531,20 @@ def admitted(cfg, args):
 
 
 def do_open(cfg, args):
-    require_valid(cfg)
-    unfinished = paca_problems(cfg)[1]
+    board = board_on(cfg)
+    require_valid(cfg, board)
+    unfinished = paca_problems(cfg)[1] if board else []
     if unfinished:   # an empty name would be the status of a blocker that the key may not read
         sys.exit(f'configuration_error: {unfinished[0]}')
     if read_story(cfg, args.story, must_exist=False):
         sys.exit(f'EXISTS {args.story}\nhint: use `story.py next` to resume it')
-    story = admitted(cfg, args)
-    story_id = story['id']
+    story = admitted(cfg, args) if board else None
+    story_id, seen = (story['id'], on_board(story)) if story else (None, {})
     data = {'story': args.story, 'summary': args.summary, 'branch': args.branch,
             'base_sha': args.base_sha, 'state': 'tasks', 'tasks': [], 'pr': None,
             'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
             'why': args.why or '', 'criteria': list(args.criterion), 'board_status': 'in_progress',
-            'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': on_board(story)}}
+            'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': seen}}
     log(data, 'open')
     claims = Claims(cfg)
     with claims.locked():
@@ -1076,6 +1078,9 @@ def main(argv=None, cfg=None, pull=None):
                     give_up(cfg, data)
                 if data.get('state') in CLOSED and args.cmd != 'ack':
                     sys.exit(f"REFUSED {args.story} is closed ({closed_as(data)}): new work is a new Story")
+                if board_on(cfg) and not data.get('story_id') and data['state'] not in CLOSED:
+                    sys.exit(f'REFUSED {args.story} was opened with the board off: Paca does not have it\n'
+                             'hint: set paca.enabled to false until it is closed')
                 if args.cmd == 'sync' or args.cmd == 'close' and args.result == 'merged':
                     # These look at the board: first what is missing there.
                     if write_board(cfg, data) == 'BOARD_REFUSED':

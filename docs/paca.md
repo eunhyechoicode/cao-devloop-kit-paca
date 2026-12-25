@@ -204,7 +204,7 @@ members' ids, the receiver's address, the Analyst's account. The paths are examp
 
 | Setting | What it is |
 |---|---|
-| `paca.enabled` | `true`. With `false` the scripts write nothing to the board and give no links, and the conductor has no board tools; `story.py open` still reads the Story from Paca |
+| `paca.enabled` | `true`. With `false` the scripts write nothing to the board and give no links, the conductor has no board tools, and `story.py open` starts a Story without asking Paca: the other settings of `paca` and `paca_receiver` need no value for it. Finish such a Story before you set `true` |
 | `paca.url` | Paca's address for the kit's own calls. The conductor's key travels to it: without https only the network itself protects the key |
 | `paca.web_url` | Paca's address for people, when it is another one |
 | `paca.project_id`, `paca.task_prefix` | the id in the address of the project's pages; the task ID prefix in its general settings |

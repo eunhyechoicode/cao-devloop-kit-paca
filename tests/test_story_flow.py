@@ -162,11 +162,10 @@ class AdmissionTest(StoryCase):
                 (('Story', 'Todo', [CONDUCTOR, uid(77)]), f'it is assigned to a person: {uid(77)} (no member'),
                 (('Story', 'Todo', [DEVELOPER]), 'it is not assigned to the conductor'),
                 (('Story', 'Todo', []), 'it is not assigned to the conductor')):
-            for self.cfg['paca']['enabled'] in (True, False):   # the rule does not depend on the switch
-                with self.subTest(story):
-                    self.server.tasks = [task(456, *story)]
-                    Claims(self.cfg).put(S, uid(556), 'delivered')   # handed over: the place is free again
-                    self.refused(why + words)
+            with self.subTest(story):
+                self.server.tasks = [task(456, *story)]
+                Claims(self.cfg).put(S, uid(556), 'delivered')   # handed over: the place is free again
+                self.refused(why + words)
         self.assertEqual(self.server.writes, [])
 
     def test_a_story_in_backlog_or_todo_starts(self):
@@ -295,6 +294,75 @@ class AdmissionTest(StoryCase):
     def test_wrong_settings_stop_the_start(self):
         self.cfg['clones']['task_reviewer'] = '/srv/reviewer'
         self.assertIn('clones.task_reviewer is from an older kit', self.open(code=1))
+
+
+class NoBoardTest(StoryCase):
+    """The kit without a board: the example settings with only the switch changed, and a Paca that nobody may call."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(ROOT, 'workplace.local.example.json')) as fh:
+            self.cfg['paca'].update(json.load(fh)['paca'], enabled=False)
+        for name in [name for name, value in vars(Paca).items() if callable(value)]:
+            patch = mock.patch.object(Paca, name, side_effect=AssertionError(f'Paca.{name} was called'))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def other(self, cmd, *args, code=0):
+        return self.run_cli(cmd, '--story', 'APPAI-500', *args, code=code)
+
+    def test_one_story_is_merged_and_the_next_one_given_up(self):
+        start = ('--summary', 'x', '--branch', 'b', '--base-sha', sha(1))
+        self.open()
+        self.assertIn(f'EXISTS {S}', self.open(code=1))
+        self.assertIn(f'REFUSED ACTIVE {S}: one Story at a time', self.other('open', *start, code=1))
+        self.st('add-task', '--task', 'APPAI-457', '--summary', 'a')
+        self.assertIn('SYNC_SKIPPED', self.st('sync'))
+        self.st('planned')
+        self.do_task('APPAI-457', 10)
+        self.assertEqual(self.next(), 'ALL_DONE')
+        self.st('pr', '--number', '7', '--head', sha(20))
+        self.to_gate()
+        self.assertTrue(self.next().startswith('GATE'))
+        with mock.patch.object(merge_gate, 'story_pull'), mock.patch('gh_app.GitHubApp', side_effect=ConnectionError), \
+                self.assertRaises(ConnectionError):
+            merge_gate.fetch_and_decide(self.cfg, S)              # the settings do not stop it: it asks GitHub
+        self.assertEqual(merge_gate.board_holds(self.cfg, self.record()), [])
+        self.merged = True
+        self.st('merged')
+        self.st('result', '--tests', 'all passed')
+        for step in ('field', 'comment'):
+            self.st('reported', '--step', step)
+        self.st('close', '--result', 'merged')
+        self.assertEqual(self.next(), 'CLOSED merged')
+        self.other('open', *start)
+        self.other('add-task', '--task', 'APPAI-501', '--summary', 'b')
+        self.other('sync')
+        self.other('planned')
+        self.other('task', '--task', 'APPAI-501', '--status', 'implementing', '--lane', 'hard')
+        self.other('block', '--reason', 'HUMAN_DECISION', '--note', 'not wanted any more')
+        self.other('close', '--result', 'abandoned')
+        self.assertEqual(self.other('next').strip(), 'CLOSED abandoned')
+        self.assertEqual([(claim['story'], claim['story_id'], claim['state']) for claim in Claims(self.cfg).all()],
+                         [(S, None, 'accepted'), ('APPAI-500', None, 'accepted')])
+
+    def test_a_story_that_was_handed_over_before_the_board_went_off_is_opened(self):
+        Claims(self.cfg).put(S, uid(556), 'delivered')
+        self.open()
+        self.assertIsNone(self.record()['story_id'])
+
+    def test_a_board_that_is_switched_on_leaves_the_story_as_it_is(self):
+        self.open()
+        before = self.record()
+        self.cfg['paca']['enabled'] = True
+        for cmd in (('sync',), ('ack', '--note', 'n'), ('close', '--result', 'merged')):
+            self.assertIn(f'REFUSED {S} was opened with the board off', self.st(*cmd, code=1))
+        self.assertEqual(self.record(), before)
+
+    def test_wrong_settings_still_stop_the_start(self):
+        self.cfg['clones']['task_reviewer'] = '/srv/reviewer'
+        self.assertIn('clones.task_reviewer is from an older kit', self.open(code=1))
+        self.assertNotIn('paca', self.open(code=1))
 
 
 class LinkTest(StoryCase):
@@ -1480,20 +1548,6 @@ class WriteTest(StoryCase):
         self.assertIn('SYNCED', self.st('sync'))
         self.st('pr', '--number', '7', '--head', sha(20))
         self.assertEqual(self.written(), [])
-
-    def test_with_the_board_off_nothing_is_written(self):
-        self.cfg['paca']['enabled'] = False
-        self.open()
-        self.st('add-task', '--task', 'APPAI-457', '--summary', 'a')
-        self.assertIn('SYNC_SKIPPED', self.st('sync'))
-        self.st('planned')
-        self.do_task('APPAI-457', 10)
-        self.st('pr', '--number', '7', '--head', sha(20))
-        self.to_gate()
-        self.merged = True
-        self.st('merged')
-        self.st('close', '--result', 'merged')
-        self.assertEqual((self.written(), self.status()), ([], 'Todo'))
 
     def test_a_write_that_did_not_reach_paca_is_made_by_the_next_command(self):
         self.started()

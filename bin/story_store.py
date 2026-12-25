@@ -2,7 +2,8 @@
 """Which Stories this machine works on, for story.py, pr-watch and whatever hands Stories over: the records in
 state/stories/, and in state/claims.json the list of the Stories that were handed over or opened. Library only.
 
-A Story is opened once. The list knows it by its key and its id on the board.
+A Story is opened once. The list knows it by its key and its id on the board. One that was opened with the board
+off has no such id (null), and only its key says which one it is.
 
 A claim is `sending` (written before the message goes out), `delivered` (CAO has the message) or `accepted`
 (the conductor opened the Story's record). Delivered is not started: only the record says that. A claim is
@@ -55,8 +56,9 @@ def open_stories(cfg):
 
 def record_of(found, key, story_id):
     """The key under which a Story is among the records `found`, or None. The id on the board counts too: a Story
-    has another key after the project's prefix was changed."""
-    return key if key in found else next((k for k, data in found.items() if data.get('story_id') == story_id), None)
+    has another key after the project's prefix was changed. Without an id there is only the key."""
+    return key if key in found else next(
+        (k for k, data in found.items() if story_id and data.get('story_id') == story_id), None)
 
 
 def has_record(cfg, key):
@@ -110,7 +112,7 @@ class Claims:
         """Raise Refused unless this Story may be opened now."""
         rows = self.all()
         mine = next((row for row in rows if row['story'] == key and not row.get('about')), None)
-        if mine and mine['story_id'] != story_id:
+        if mine and None not in (mine['story_id'], story_id) and mine['story_id'] != story_id:
             raise Refused(f"MISMATCH {key} was taken with the board id {mine['story_id']}, not {story_id}")
         record = record_of(records(self.cfg), key, story_id)
         if record:
