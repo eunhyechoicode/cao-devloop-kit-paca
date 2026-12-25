@@ -6,7 +6,8 @@ text of the final report. story.py, merge_gate.py and the tests use it. Library 
 Internal steps and the statuses of the board are kept apart on purpose. A task is `implementing`,
 `review`, `filter`, `fixing` or `done` here; the board only ever shows Todo, In Progress, Review and
 Done. A Story is taken from Backlog or Todo; nothing here moves one out of Refinement. A stop has no
-status of its own: it is `blocked` in the record, and the Story keeps the status it had.
+status of its own: it is `blocked` in the record, and the Story keeps the status it had. Only a person stops one
+by its status: they set it to Refinement (the reason REFINEMENT), and set the old status back to let it go on.
 
 A task runs in one lane, normal or hard, which the conductor chooses before the work starts. Each
 lane has its own developer, reviewer and filter. On one commit the reviewer reviews, then the filter
@@ -31,7 +32,7 @@ STATUS_JOB = {'todo': 'developer', 'implementing': 'developer', 'fixing': 'devel
 # lane. The fixes stay with the developer who wrote the task.
 HARDER_AFTER_FIXES = 2
 REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE',
-           'RETRY_LIMIT', 'AFTER_MERGE')
+           'RETRY_LIMIT', 'AFTER_MERGE', 'REFINEMENT')
 REPORT_STEPS = ('field', 'comment')
 CLOSED = ('merged', 'abandoned')
 STARTS = ('backlog', 'todo')      # where a Story may start
@@ -85,6 +86,12 @@ def not_admitted(cfg, story, members, blockers):
     if waits_for:
         return f"it is blocked by {', '.join(waits_for)}, not {done} yet"
     return None
+
+
+def stopped_on_board(data):
+    """Does the record know that a person stopped the Story with the status Refinement? Any other stop that is open
+    then is kept in this one, as `under`."""
+    return (data.get('blocked') or {}).get('reason') == 'REFINEMENT'
 
 
 def is_human(task):
@@ -295,7 +302,7 @@ def compare_links(cfg, data, linked):
 def compare_story(cfg, data, shown):
     """The Story's status on the board against the record: (problem line or None, statuses to go through)."""
     due, seen, names = data.get('board_status'), status_key(cfg, shown), cfg['paca']['statuses']
-    if not due or seen == due:
+    if not due or seen == due or seen == 'refinement' and stopped_on_board(data):
         return None, []
     says = f"{data['story']} is {shown or 'without a status'} on the board, the record says {names[due]}"
     path = hops(STORY_MOVES, seen, due)

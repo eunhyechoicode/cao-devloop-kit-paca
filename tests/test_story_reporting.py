@@ -90,9 +90,9 @@ class ReportingTest(StoryCase):
         self.assertIn(f'REPORT_PENDING {S} not on the board yet', self.st('close', '--result', 'merged', code=9))
         self.server.instead = None
         self.move(S, 'Refinement')
-        self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', self.st('close', '--result', 'merged', code=11))
+        self.assertIn(f'BLOCKED {S} reason=REFINEMENT', self.st('close', '--result', 'merged', code=11))
         self.move(S, 'Review')
-        self.st('resume', '--note', 'put back')
+        self.st('sync')
         self.assertEqual(self.next(), 'REPORT done')
         self.st('close', '--result', 'merged')
         self.assertEqual((self.status(), self.next()), ('Done', 'CLOSED merged'))

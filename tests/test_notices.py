@@ -1,10 +1,13 @@
 """paca-receiver/notices.py and how handover.py tells what it finds: an answer or a stop on the board reaches the
 conductor once. The record is made and read by story.py itself, on the board of tests/test_story_flow.py."""
+import itertools
 import json
 import unittest
 from unittest import mock
 
 from test_handover import Killed, Passes  # first: it finds the folders of the receiver
+import notices
+import story
 from cao_api import CaoError
 from paca_api import Paca
 from story_store import Claims, Refused
@@ -46,6 +49,20 @@ class NoticeTest(Passes, StoryCase):
     def stop(self, how):
         return [f'DEVLOOP STOP story={S} why={how}', 'Do nothing more for this Story but run story.py sync for it, '
                 f'which looks at the board again and records the end; {FROM}']
+
+    def halt(self):
+        return [f'DEVLOOP STOP story={S} why=refinement', 'Do nothing more for this Story but run story.py sync for '
+                f'it, which looks at the board again and records the stop; {FROM}']
+
+    def back(self):
+        return [f'DEVLOOP BACK story={S}', 'A person set the status back. Run story.py sync for this Story, which '
+                f'looks at the board again and decides; {FROM}']
+
+    def refine(self):
+        """A person stops the Story, the conductor records it, and the person sets the status back."""
+        self.move(S, 'Refinement')
+        self.st('sync', code=11)
+        self.move(S, 'In Progress')
 
     def notices(self):
         return [(row['about'].split()[0], row['state']) for row in Claims(self.cfg).notices()]
@@ -140,9 +157,77 @@ class NoticeTest(Passes, StoryCase):
         self.look()
         self.assertEqual(self.handed(), [f'{S} why=taken_over', 'APPAI-500'])
 
+    # A person's Refinement --------------------------------------------------------------
+    def test_refinement_and_the_status_set_back_are_told_once_each_time(self):
+        self.server.writes.clear()
+        for status, code, told in (('Refinement', 11, self.halt()), ('In Progress', 0, self.back())) * 2:
+            self.move(S, status)
+            record = self.record()
+            self.look()
+            self.look()
+            self.assertEqual((self.sent(), self.record()), ([told], record))
+            self.st('sync', code=code)
+            self.look()
+            self.assertEqual((self.sent(), self.notices()), ([], []))
+        self.assertEqual((self.server.writes, self.record()['blocked'], self.alerts), ([], None, []))
+
+    def test_a_second_one_is_told_also_when_no_pass_came_in_between(self):
+        clock = itertools.count()
+        with mock.patch.object(story, 'now', lambda: '2026-12-25T00:{:02d}:{:02d}Z'.format(*divmod(next(clock), 60))):
+            for _ in range(2):
+                self.move(S, 'Refinement')
+                self.look()
+                self.assertEqual(self.sent(), [self.halt()])
+                self.st('sync', code=11)
+                self.move(S, 'In Progress')
+                self.st('sync')                                 # the person said it in chat
+            self.refine()
+            for _ in range(2):
+                self.look()
+                self.assertEqual(self.sent(), [self.back()])
+                self.move(S, 'Refinement')
+                self.st('sync')
+                self.move(S, 'In Progress')
+
+    def test_an_answer_and_the_status_set_back_are_two_things(self):
+        self.ask()
+        self.refine()
+        made = self.comment(DANA)
+        self.look()
+        self.assertEqual(self.sent(), [self.back()])
+        self.st('sync')
+        self.look()
+        self.assertEqual(self.sent(), [self.answer(f'comment {made}')])
+
+    def test_what_the_team_does_with_refinement_is_not_told(self):
+        def give_up(code=0):
+            self.st('close', '--result', 'abandoned', code=code)
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+        self.server.lose = lambda paca: None                    # it did not get to the end
+        give_up(9)
+        self.server.lose = None
+        self.move(S, 'Refinement')
+        self.look()
+        self.assertEqual((self.sent(), self.notices()), ([], []))
+        self.setUp()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+        with mock.patch.object(notices, 'the_story', lambda *a, real=notices.the_story: give_up() or real(*a)):
+            self.look()                                         # it is given up after the receiver read the record
+        self.assertEqual((self.status(), self.sent(), self.notices()), ('Refinement', [], []))
+
+    def test_without_a_board_nothing_is_told(self):
+        self.move(S, 'Refinement')
+        self.cfg['paca']['enabled'] = False
+        self.look()
+        self.cfg['paca']['enabled'] = True
+        story.write_story(self.cfg, dict(self.record(), story_id=None, board={'seen': {}}))   # opened with it off
+        self.look()
+        self.assertEqual((self.sent(), self.notices(), self.store.read('failures.json', None)), ([], [], 0))
+
     # Once, and only when it can be told --------------------------------------------------
     def test_a_lost_answer_of_cao_and_a_restart(self):
-        for act in (lambda: self.comment(DANA), lambda: self.give(S, DANA)):
+        for act in (lambda: self.comment(DANA), lambda: self.give(S, DANA), lambda: self.move(S, 'Refinement'),
+                    self.refine):
             for name, error in (('before', Killed()), ('after', Killed()), ('before', CaoError(500, 'no')),
                                 ('after', TimeoutError())):
                 self.setUp()
@@ -183,6 +268,17 @@ class NoticeTest(Passes, StoryCase):
         self.pause(False)
         self.look()
         self.assertEqual(self.sent(), [self.answer(f'comment {made}')])
+        self.pause(True)
+        self.move(S, 'Refinement')
+        self.look()
+        self.assertEqual(self.sent(), [self.halt()])
+        self.st('sync', code=11)
+        self.move(S, 'In Progress')
+        self.look()                                      # the team would go on
+        self.assertEqual((self.sent(), self.notices()), ([], []))
+        self.pause(False)
+        self.look()
+        self.assertEqual(self.sent(), [self.back()])
         self.pause(True)
         self.give(S, DANA)
         self.look()
