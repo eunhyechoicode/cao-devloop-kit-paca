@@ -239,7 +239,7 @@ never decide whether or when.
 | something cannot be saved | `clearing.py not-saved <id> --why TEXT` instead: nothing is cleared, no Story starts, and the user gets TEXT in an alert on GitHub, so put nothing private into it |
 | `REFUSED no clearing <id> waits for an answer` | nothing: that question is over |
 | `DEVLOOP DISPATCH` after a clearing | you know nothing of before: read `clearing.py notes` first (`NO_NOTES`: there are none). They are the user's words, for you alone: never quote them on the board or on GitHub |
-| a person says "do not clear now" | `clearing.py skip --by <who>`, only on such a word. It holds for the next Story only, which still comes with `DEVLOOP DISPATCH` |
+| a person says "do not clear now" | `clearing.py skip --by <who>`, only on such a word. It holds for the next Story only, which still comes with `DEVLOOP DISPATCH`. It may not stop a clearing that runs: when `clearing.py status` shows `state=clearing`, tell the person that sessions may still be cleared |
 | the user asks how far it is | `clearing.py status`: the mark of `skip`, and the last clearing |
 
 1. On the message, **read** S on the board: its text, the comments, the docs it names. They describe the

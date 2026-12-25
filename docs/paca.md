@@ -70,7 +70,9 @@ agent works or asks a person something, and no message waits for one. While the 
 
 - **A start in chat goes the same way.** The Story waits for its turn in the queue and for the clearing.
 - **"Do not clear now":** tell the conductor in chat, or run `python3 bin/clearing.py skip --by <your name>`. It holds
-  for the next Story only. `python3 bin/clearing.py status` shows it as `SKIP by=...`, and the last clearing.
+  for the next Story only. Say it before the clearing starts: a pass that is already clearing does not look at the mark,
+  so the other sessions may be cleared too. `python3 bin/clearing.py status` shows it as `SKIP by=...`, and the last
+  clearing.
 - **Leave nothing half-typed in an agent's window** when a Story is about to start: it is sent together with the command
   that clears the session.
 - **The receiver has to run.** When all of its settings are filled in it is in use, and while it is stopped no Story
@@ -365,7 +367,8 @@ The conductor is the only agent that changes the board, so you mark the Story yo
 
 ### A Story waits for the clearing
 
-The person in `owner_login` gets one of two alerts, once for each cause:
+The person in `owner_login` gets one alert for a continuous wait, also when its reason changes (the receiver's log has
+the latest), and a separate one when the clearing fails:
 
 | Alert | What happened | What to do |
 |---|---|---|
