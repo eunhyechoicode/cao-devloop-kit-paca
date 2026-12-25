@@ -148,7 +148,8 @@ def open_story_note(cfg):
 
 def stopped_stories(cfg, stories, alerts):
     """The Stories that stopped and wait for a person: (the alert key of each, the alerts not sent
-    yet). A key names the Story and the time it stopped: one alert for each stop, however long."""
+    yet). A key names the Story and the time it stopped: one alert for each stop, however long. The link to
+    the Story in Paca stands beside the text, because not every channel may carry it."""
     keys, new = [], []
     for story, data in stories.items():
         stop = data.get('blocked')
@@ -162,7 +163,7 @@ def stopped_stories(cfg, stories, alerts):
             new.append((key, f"[devloop] {story} stopped: {stop.get('reason')}",
                         f"{story} stopped with `{stop.get('reason')}` at step `{stop.get('step')}`: {stop.get('note')}"
                         f'{where} It stays stopped until a person answers the conductor.'
-                        + (f' In Paca: {link}' if link else '')))
+                        + (f' In Paca: {story}' if link else ''), *([link] if link else [])))
     return keys, new
 
 
@@ -325,8 +326,8 @@ def tick(cfg, store, dry_run=False):
             queue_wake(store, message)
     if conductor_id:
         flush_pending(cfg, store, cao, conductor_id, dry_run)
-    for key, title, body in user_alerts:
-        if notify_user(cfg, store, title, body, dry_run):       # else it is due again at the next tick
+    for key, title, body, *link in user_alerts:
+        if notify_user(cfg, store, title, body, dry_run, *link):       # else it is due again at the next tick
             alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
     for key in list(alerts):
         if key not in active:

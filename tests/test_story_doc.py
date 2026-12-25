@@ -136,6 +136,17 @@ class StoryDocTest(unittest.TestCase):
             for page in pages(**switch):
                 self.assertNotIn('example.org', page)
                 self.assertNotIn('In Paca', page)
+        # An address in a text from the board goes too, and does not stop the page.
+        st['tasks'][2]['summary'] = 'Check https://board.example.org/K-5 and HTTPS://api.example.org/web/K-6'
+        self.cfg['paca']['web_url'] = 'https://Board.example.org/'
+        self.assertIn('https://board.example.org/K-5', pages(board_links=True)[2])
+        off = pages()
+        self.assertIn('| Check (board)/K-5 and (board)/web/K-6 |', off[0])
+        self.assertIn('# K-4 · Check (board)/K-5 and (board)/web/K-6\n', off[2])
+        self.cfg['paca']['web_url'] = 'https://api.example.org/web'       # begins with the other one
+        self.assertIn('https://board.example.org/K-5 and (board)/K-6', pages()[2])
+        self.cfg['paca']['web_url'] = 'https://board.example.org/a)b'
+        self.assertIn('[K-1](https://board.example.org/a%29b/K-1) |', pages(board_links=True)[0])
         self.cfg['paca'].update(url='', web_url='')
         self.assertNotIn('In Paca', ''.join(pages(board_links=True)))
 

@@ -336,6 +336,21 @@ def task_link(cfg, key):
     return f"{address.rstrip('/')}/{key}"
 
 
+def board_links(cfg):
+    """May Paca's address be on GitHub, in the task records and in alerts?"""
+    return dotted(cfg, 'doc_tasks.board_links') is True
+
+
+def for_github(cfg, text):
+    """The text with Paca's own addresses replaced by "(board)", unless board_links(): a text from the board, such as
+    a task's title, may hold one."""
+    found = [str(dotted(cfg, f'paca.{name}') or '').rstrip('/') for name in ('web_url', 'url')]
+    found = sorted(filter(None, found), key=len, reverse=True)   # one may begin with the other
+    if board_links(cfg) or not found:
+        return text
+    return re.sub('|'.join(map(re.escape, found)), '(board)', text, flags=re.I)
+
+
 def account_problems(cfg):
     """Errors of `paca.accounts`, the accounts behind paca.members. Only the policies name them, so an empty one
     matters to write_policies() alone."""

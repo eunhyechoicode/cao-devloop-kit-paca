@@ -35,7 +35,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from workplace import load, task_link  # noqa: E402
+from workplace import board_links, for_github, load, task_link  # noqa: E402
 from flow import acting  # noqa: E402
 
 START = '<!-- what-changed:start -->'
@@ -150,7 +150,7 @@ def pr_link(cfg, number):
 
 def board_link(cfg, key):
     """The key as a link to Paca, or '' unless doc_tasks.board_links is true."""
-    link = (cfg.get('doc_tasks') or {}).get('board_links') is True and task_link(cfg, key)
+    link = board_links(cfg) and task_link(cfg, key).replace(')', '%29')   # a bare one would end the link
     return f'[{key}]({link})' if link else ''
 
 
@@ -449,9 +449,9 @@ def do_write(cfg, story, pr_number, into):
         kept = kept_text(path)
         if not kept and not is_human(task):
             pending.append(task['key'])
-        ok &= write_page(path, task_page(cfg, story, task, kept))
-    ok &= write_page(os.path.join(folder, 'README.md'), story_page(cfg, story, pr_number))
-    ok &= write_page(os.path.join(root, 'README.md'), index_page(cfg, root))
+        ok &= write_page(path, for_github(cfg, task_page(cfg, story, task, kept)))
+    ok &= write_page(os.path.join(folder, 'README.md'), for_github(cfg, story_page(cfg, story, pr_number)))
+    ok &= write_page(os.path.join(root, 'README.md'), for_github(cfg, index_page(cfg, root)))
     rel = os.path.relpath(folder, repo_root(into))
     print(f"WROTE {rel} pages={len(story.get('tasks', [])) + 1} index={doc_dir(cfg)}/README.md")
     if pending:

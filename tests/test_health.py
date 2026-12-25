@@ -144,12 +144,13 @@ class StoppedStoryTest(unittest.TestCase):
         stories['K-1']['blocked'].update(reason='HUMAN_APPROVAL', step='pr', pr=7)
         self.assertIn('Pull request #7.', watch.stopped_stories({}, stories, {})[1][0][2])
 
-    def test_the_alert_ends_with_the_link_to_paca(self):
-        def text(**paca):
-            return watch.stopped_stories({'paca': dict({'enabled': True}, **paca)}, self.stories(), {})[1][0][2]
-        self.assertTrue(text(web_url='https://board.example.org').endswith(
-            'answers the conductor. In Paca: https://board.example.org/K-1'))
-        self.assertTrue(text(web_url='', url='').endswith('answers the conductor.'))
+    def test_the_alert_names_paca_and_has_the_link_beside_the_text(self):
+        def alert(**paca):
+            [(_, _, body, *link)] = watch.stopped_stories({'paca': dict({'enabled': True}, **paca)}, self.stories(), {})[1]
+            return body.partition(' until ')[2], link
+        self.assertEqual(alert(web_url='https://board.example.org'),
+                         ('a person answers the conductor. In Paca: K-1', ['https://board.example.org/K-1']))
+        self.assertEqual(alert(web_url='', url=''), ('a person answers the conductor.', []))
 
 
 class OpenStoryNoteTest(unittest.TestCase):
@@ -303,6 +304,51 @@ class NotifyTest(unittest.TestCase):
                                                               for ok in (issue, command)]):
                 cfg['state_dir'] = tmp
                 self.assertEqual(watch.notify_user(cfg, watch.Store(cfg), 't', 'b'), issue or hook or command)
+
+    def bodies(self, web, switch, note='Here or new?'):
+        """What GitHub, the webhook and the command get of a stopped Story, through a tick of pr-watch."""
+        got = []
+
+        def run(cmd, **kwargs):
+            if cmd == 'say':
+                got.append(kwargs['input'])
+            else:
+                with open(cmd[-1]) as fh:
+                    got.append(fh.read())
+            return mock.Mock(returncode=0)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), \
+                mock.patch.object(alerts_module, 'GitHubApp'), mock.patch('subprocess.run', side_effect=run), \
+                mock.patch('urllib.request.urlopen', side_effect=lambda req, **_: (
+                    got.append(json.loads(req.data)['text']), mock.Mock())[1]), \
+                mock.patch.object(watch, 'GitHubApp', side_effect=watch.GitHubError(0, 'no route')), \
+                mock.patch.object(watch, 'open_stories', return_value={'K-1': {'blocked': {
+                    'reason': 'HUMAN_DECISION', 'note': note, 'at': 'x', 'step': 'tasks', 'pr': None}}}):
+            cfg = {'kit': 'kit', 'state_dir': tmp, 'owner_login': 'owner', 'base_branch': 'main',
+                   'watch': {'notify_webhook_env': 'HOOK', 'notify_command': 'say'},
+                   'paca': {'enabled': True, 'web_url': web}, 'doc_tasks': {'board_links': switch}}
+            watch.tick(cfg, watch.Store(cfg))
+        self.assertEqual(len(got), 3)
+        for text in got:
+            self.assertIn('Here or new?', text)
+            self.assertIn('In Paca: K-1', text)
+        return got
+
+    def test_only_with_the_switch_on_does_github_get_the_boards_address(self):
+        web = 'https://board.example.org'
+        for switch in (False, True):
+            github, *direct = self.bodies(web, switch, f'Here or new? See {web}/K-9')
+            self.assertEqual(web in github, switch)
+            self.assertEqual(github.endswith(f'In Paca: K-1 {web}/K-1\n'), switch)
+            for text in direct:
+                self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
+
+    def test_a_private_address_keeps_the_question_and_stays_off_github(self):
+        web = 'http://100.64.0.1:3000'
+        for switch in (False, True):
+            github, *direct = self.bodies(web, switch)
+            self.assertNotIn('100.64', github)
+            for text in direct:
+                self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
 
 
 if __name__ == '__main__':
