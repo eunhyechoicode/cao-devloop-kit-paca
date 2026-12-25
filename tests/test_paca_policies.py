@@ -292,6 +292,8 @@ class RoleTest(PolicyCase):
                 ('POST', '/tasks', dict(new, reporter_id=DANA, status_id=STATUS['Refinement'], assignee_ids=[CONDUCTOR])),
                 ('POST', '/tasks', dict(new, status_id=STATUS['Done'])),                   # new, and not in Todo
                 ('POST', '/tasks', dict(new, status_id=STATUS['In Progress'], assignee_ids=[DEVELOPER])),
+                ('POST', '/tasks', dict(new, assignee_ids=[DEVELOPER])),                   # story.py gives out the work
+                ('POST', '/tasks', dict(new, assignee_ids=[ANALYST])),
                 ('POST', '/tasks', {'title': 't'}),                                        # Paca's own default status
                 ('PATCH', f'/tasks/{draft}', {'assignee_ids': [DANA]}),                    # a draft for a person
                 ('PATCH', f'/tasks/{story}', {'assignee_ids': [DANA]}),                    # the team's, to a person alone
@@ -308,6 +310,7 @@ class RoleTest(PolicyCase):
             if t['status_id'] == STATUS['Refinement']:
                 self.assertFalse(self.may('team', 'GET', f"/tasks/{t['id']}"))
         self.assertTrue(self.may('conductor', 'GET', '/tasks'))
+        self.assertTrue(self.may('team', 'GET', f'/tasks/{uid(105)}'))
         for action, kind in (('docs:read', 'doc'), ('views:read', 'view')):      # a doc may be the note of a view
             self.assertTrue(allowed(self.policies['conductor'], action, f'project/{PROJECT}/{kind}/{uid(1)}', {}))
 

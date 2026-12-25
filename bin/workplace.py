@@ -161,7 +161,8 @@ def policy_tokens(cfg):
     def accounts(*roles):
         return ', '.join(f'"{ids[role]}"' for role in roles if ids[role])
     return {'PACA_PROJECT': dotted(cfg, 'paca.project_id', ''), 'CONDUCTOR_ACCOUNT': accounts('conductor'),
-            'TEAM_ACCOUNTS': accounts(*PACA_NAMES['members']), 'DRAFT_ACCOUNTS': accounts('conductor', 'analyst')}
+            'TEAM_ACCOUNTS': accounts(*PACA_NAMES['members']), 'DRAFT_ACCOUNTS': accounts('conductor', 'analyst'),
+            'OTHER_ACCOUNTS': accounts(*ACCOUNTS[1:])}
 
 
 def tokens_for(cfg, role):

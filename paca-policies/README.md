@@ -13,7 +13,8 @@ a role for every member of a project, so they get the smallest one.
 
 ## Put them into Paca
 
-Only an administrator of the project can do this: it takes `roles:write` and `roles:assign`.
+This takes a `SUPER_ADMIN` of the workspace: an administrator of the project alone cannot see the service accounts or
+take a workspace role from them.
 
 1. Fill `paca.project_id` and `paca.accounts` in `workplace.local.json`. An account's id is in the address of its page
    under Administration, Service accounts. It is **not** the id in `paca.members`, which is the account's place in this
@@ -24,7 +25,7 @@ Only an administrator of the project can do this: it takes `roles:write` and `ro
 4. On the project's Team page give the first role to the conductor's account and the second to the other six. Take
    every other role from them, there and under Administration: an account may do whatever any one of its roles allows.
 
-Repeat steps 2 and 3 when an id changes.
+When an id changes, repeat step 2 and paste the files into the same two roles.
 
 ## What the conductor may change
 
@@ -36,8 +37,9 @@ Paca looks at a change twice, at the task as it was and as it becomes. Both have
 - **A task outside Refinement with an account of the team among its assignees.** A person may be a second one.
 - **A task outside Refinement that is assigned to nobody**: a subtask that the team has not started.
 
-A new task is a draft, or starts in Todo with the conductor as its reporter; it may be assigned to a person, and is
-then theirs. A draft of a person, and work that is assigned to people alone, fit none of these.
+A new task is a draft, or starts in Todo with the conductor as its reporter and none of the other accounts as an
+assignee; it may be assigned to a person, and is then theirs. A draft of a person, and work that is assigned to people
+alone, fit none of these.
 
 What the conditions of Paca cannot say:
 
@@ -45,6 +47,11 @@ What the conditions of Paca cannot say:
   outside Refinement counts as the team's. Keep your own in Refinement, or assign them to yourself.
 - They do not know the field. Who may change a task may change its title too, and `docs:write` also deletes docs.
   `bin/paca_mcp.py` refuses both to the conductor.
+- They see a task as it is now. A draft counts as a person's while a person is its reporter, and work while the person
+  is a member of the project: give it to another person before you remove a member.
+- They know only the kit's accounts. The team takes a subtask that is assigned to another agent or to the Analyst, or a
+  person's unassigned one in Refinement, for its own, but Paca refuses the first write and the Story stops. Before the
+  team starts, put such a subtask into Todo and assign it to nobody.
 
 ## Assumptions
 

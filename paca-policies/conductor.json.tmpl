@@ -26,6 +26,7 @@
       "resources": ["project/{{PACA_PROJECT}}/task/*"],
       "conditions": {
         "StringEquals": { "task.status_category": ["todo"], "task.reporter_id": [{{CONDUCTOR_ACCOUNT}}] },
+        "StringNotEquals": { "task.assignee_id": [{{OTHER_ACCOUNTS}}] },
         "StringNotLike": { "resource.id": ["*"] }
       }
     },
