@@ -328,6 +328,7 @@ class NoticeTest(Passes, StoryCase):
     def test_a_task_after_the_merge_comes_after_an_answer(self):
         self.merge('APPAI-470')
         self.ask()
+        self.st('merged')                                # again, for pr-watch's line that came late
         self.move('APPAI-470', 'Done')
         made = self.comment(DANA)
         self.look()

@@ -653,7 +653,7 @@ def do_sync(cfg, data, linked, shown):
     if waits.get('reason') == 'AFTER_MERGE' and left:
         waits['note'] = 'after the merge: ' + ', '.join(left)
         print(f"HUMAN_OPEN {','.join(left)}")
-    elif waits.get('reason') == 'AFTER_MERGE' and not asking(data):     # a question ends with its answer
+    elif waits.get('reason') == 'AFTER_MERGE':
         end_stop(cfg, data)
         log(data, 'resume', reason='AFTER_MERGE', note="no person's task is open")
         print(f"RESUMED {data['story']} reason=AFTER_MERGE")
@@ -978,7 +978,8 @@ def apply(cfg, args, data, pull):
             end_stop(cfg, data)
             log(data, 'merged', head=data['merged']['head'])
         left = open_human(data)
-        if left:
+        # Run again it leaves another stop, or a question, as it is: the `resume` of that one leads to AFTER_MERGE.
+        if left and (other_stop(data) or {}).get('reason') in (None, 'AFTER_MERGE'):
             stop(data, 'AFTER_MERGE', 'after the merge: ' + ', '.join(t['key'] for t in left))
         return (f"MERGED {args.story} pr={data['pr']} commit={(data['merged']['commit'] or '')[:12]}"
                 + (f" waiting_for={','.join(t['key'] for t in left)}" if left else '')), 0

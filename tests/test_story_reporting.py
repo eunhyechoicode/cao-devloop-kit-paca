@@ -118,6 +118,24 @@ class ReportingTest(StoryCase):
         self.st('resume', '--note', 'n', '--answered-in-chat')
         self.assertTrue(self.next().startswith('REPORT result'))
 
+    def test_a_late_merged_leaves_another_stop_as_it_is(self):
+        for refinement in (False, True):
+            with self.subTest(refinement=refinement):
+                self.setUp()
+                self.merge(human=True)
+                self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'the disk is full')
+                if refinement:
+                    self.move(S, 'Refinement')
+                    self.st('sync', code=11)
+                self.assertIn('waiting_for=APPAI-470', self.st('merged'))
+                self.move('APPAI-470', 'Done')
+                if refinement:
+                    self.move(S, 'Review')
+                self.st('sync')
+                self.assertIn('BLOCKED reason=INFRASTRUCTURE', self.next())
+                self.st('resume', '--note', 'there is room again')
+                self.assertTrue(self.next().startswith('REPORT result'))
+
     def test_a_check_after_the_merge_is_not_lost_when_it_changes_hands(self):
         self.merge(human=True)
         for who in ([], [DEVELOPER]):
