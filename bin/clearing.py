@@ -18,20 +18,22 @@ For whoever hands a Story over: read() shows the last clearing and the mark; ask
 with it, and both raise Waits when it is not safe now; use_skip() uses the mark up when the Story is handed over.
 
 state/clearing.json has the last clearing: `asked`, `saved`, `clearing`, and at the end `cleared` or `failed` with the
-role of the agent and why. For a session it holds what CAO gave as `last_active` just before the clear command went
-out, `empty` once the session was seen to be, and `cleared` once the agent has named its role. A program that stopped
-goes on from there: when `last_active` is still the same, the command was never typed; when it is not, the command is
-not sent again.
+role of the agent and why; `cleared` counts the sessions ("7/7"). For each role `sessions` has a step and its time:
+`sending` the clear command, `empty` when the sign was seen, `cleared` when the agent has named its role too. No text of
+a session is kept. A program that stopped goes on from there: while CAO's `last_active` is still the one from before
+the command, that was never typed; after that it is not sent again.
 
-Seen in a trial through CAO, once for each program, with one agent that was `completed`:
-- `/clear` through `POST /terminals/<id>/input` emptied the session, and the terminal kept its id. The agent had
-  forgotten a word that it was told before, and still gave the role of its profile. A message to its inbox was
-  delivered and answered afterwards.
-- The status was `idle` then, not `completed`: with Codex at every look, with Claude Code after `processing` for about
-  18 seconds. A session that ends `completed` instead has answered the command as a text, so it was not emptied.
-- The inbox still lists the messages from before as `delivered`: that says nothing about the session.
-Not tried: a session that works, asks a person or has a message waiting (safe() keeps these out), and the conductor's
-own model.
+The sign that a session was emptied is its status `idle`, which CAO reads from the screen of either program: a turn
+that ended is `completed`. A command that was not carried out leaves the turn from before on the screen, and one that
+went out as a text adds a turn. A session that was `idle` before shows no turn either way. The sign costs no turn of an
+agent; a word to be forgotten would, in the long session before. CAO shows nothing of a program's own state. The role is
+asked, because CAO only knows the profile that a session was started with. The id in the answer shows that it is new.
+
+Seen in a trial through CAO, once for each program, with one agent that was `completed`: `/clear` through
+`POST /terminals/<id>/input` emptied the session. The terminal kept its id, the agent had forgotten a word and knew its
+role, and its inbox went on, with the old messages still `delivered`. The status was `idle` then, with Claude Code after
+18 seconds of `processing`. Not tried: a session that works, asks a person or has a message waiting (safe() keeps these
+out), and the conductor's own model.
 
 Only read in CAO's source (with tmux as its backend), so assumed:
 - The input route pastes the text and presses Enter at once, past the inbox, also into a session that works. With
@@ -39,23 +41,16 @@ Only read in CAO's source (with tmux as its backend), so assumed:
   a delivered message and a key sent through CAO.
 - A ready status can be old: it stays until the next turn is seen. `output_generation` counts whatever the session
   prints, and both programs draw something at least once a second while they work. So a session is ready when its
-  status says so and it has printed nothing for QUIET seconds, which is longer than the 2 seconds between CAO's paste
-  and its Enter.
+  status says so and it printed nothing for QUIET seconds, longer than the 2 between CAO's paste and its Enter.
 - What a person types in the tmux window or in CAO's web terminal goes past CAO: `last_active` stays, and so do a
-  `completed` status and its `status_generation`, even while the agent works on it. Only `output_generation` moves,
-  but the end of the conductor's own answer moves it too, so its value at the answer proves nothing. What shows such
-  typing is output within the QUIET seconds and, when the agent has replied, last words that are not the answer.
-- Not to be seen before the command goes out: a text that was typed more than QUIET seconds ago and not sent (it goes
-  out with the command, as a text), a message that was interrupted before the agent wrote anything, and what is typed
-  in the moment between the last look and the command.
-- An inbox message is `pending` until it is typed into a ready session; one that waits during a clearing comes into
-  the cleared session. `failed` is never sent again by CAO.
+  `completed` status and its `status_generation`, even while the agent works on it. `output_generation` moves, but the
+  end of the conductor's own answer moves it too, so its value at the answer proves nothing. What shows such typing is
+  output within the QUIET seconds and, when the agent has replied, last words that are not the answer.
+- Not to be seen beforehand: a text that was typed more than QUIET seconds ago and not sent (it goes out with the
+  command), a message interrupted before the agent wrote anything, and what is typed just before the command.
+- An inbox message is `pending` until it is typed into a ready session. CAO never sends a `failed` one again.
 - `GET /terminals/<id>/output?mode=last` is what the agent wrote last, with the output of a last command.
-- The first input into a session after a start of CAO's server gets CAO's own memory in front, when that is on and has
-  something for it. The command is then a text too.
-
-Why each agent is asked for its role: CAO only knows the profile that a session was started with, and that says
-nothing about what the agent still has. The id in the answer proves that it was given in this clearing.
+- CAO puts its own memory, if any, before the first input after a start of its server: the command is a text then.
 """
 import argparse
 import fcntl
@@ -167,7 +162,7 @@ def ask(cfg, cao, story):
         raise Waits(reason)
     with state(cfg) as data:
         data['clearing'] = {'id': secrets.token_hex(4), 'story': story, 'state': 'asked', 'asked_at': now(),
-                            'sessions': {}}
+                            'sessions': {}, 'cleared': f'0/{len(ROLE_ORDER)}'}
         return data['clearing']
 
 
@@ -179,14 +174,13 @@ def clear(cfg, cao):
     if row.get('state') not in ('saved', 'clearing'):
         raise Waits('the conductor has not answered')
     for role in ROLE_ORDER:             # the conductor first: a message is most likely to come to it
-        if row['sessions'].get(role) == 'cleared':
+        if row['sessions'].get(role, {}).get('step') == 'cleared':
             continue
         reason = safe(cfg, cao)         # each time: the sessions before this one took a while
         if reason:
             raise Waits(reason)
         team = read_team(cfg)['roles']
-        # The answer has to be the last thing the conductor did: what came later, also from a person in its window,
-        # was not saved.
+        # The answer has to be the last thing the conductor did: what came later, also from a person, was not saved.
         if row['state'] == 'saved' and f"SAVED {row['id']}" not in cao.last_message(team['conductor']['id']):
             with state(cfg) as data:
                 del data['clearing']
@@ -194,21 +188,29 @@ def clear(cfg, cao):
         why = clear_one(cfg, cao, row, role, team[role])
         if why:
             return change(cfg, state='failed', role=role, why=why)
-        row = change(cfg, sessions={**row['sessions'], role: 'cleared'})
+        step(cfg, row, role, 'cleared')
     return change(cfg, state='cleared')
+
+
+def step(cfg, row, role, name, **values):
+    """Keeps that a session is at this step now."""
+    sessions = {**row['sessions'], role: {'step': name, 'at': now(), **values}}
+    done = sum(session['step'] == 'cleared' for session in sessions.values())
+    row.update(change(cfg, state='clearing', sessions=sessions, cleared=f'{done}/{len(ROLE_ORDER)}'))
 
 
 def clear_one(cfg, cao, row, role, agent):
     """'' when this session was emptied and its agent named its role, else why not."""
     try:
-        if row['sessions'].get(role) != 'empty':
+        had = row['sessions'].get(role, {})
+        if had.get('step') != 'empty':
             active = cao.terminal(agent['id'])['last_active']
-            if row['sessions'].get(role) in (None, active):
-                row.update(change(cfg, state='clearing', sessions={**row['sessions'], role: active}))
+            if had.get('active') in (None, active):
+                step(cfg, row, role, 'sending', active=active)
                 cao.type_in(agent['id'], CLEAR[agent['provider']])
             if not ready(cao, agent['id'], lambda seen: seen['status'] == 'idle'):
-                return f'not empty and ready within {WAIT} seconds'
-            row.update(change(cfg, sessions={**row['sessions'], role: 'empty'}))
+                return f'no sign within {WAIT} seconds that the session was emptied'
+            step(cfg, row, role, 'empty')
         cao.type_in(agent['id'], QUESTION.format(row['id']))
         answer = re.compile(rf"^\W*{row['id']}\s+{role}\W*$", re.MULTILINE | re.IGNORECASE)
         if not ready(cao, agent['id'], lambda seen: answer.search(cao.last_message(agent['id']))):
@@ -216,7 +218,7 @@ def clear_one(cfg, cao, row, role, agent):
     except CaoError as exc:
         if exc.status == 0:
             raise
-        return str(exc)
+        return f'CAO answered {exc.status}'     # not its text: that may quote the session
     return ''
 
 
@@ -255,8 +257,7 @@ def show(cfg):
     if skip:
         print(f"SKIP by={skip['by']} at={skip['at']}: the sessions are not cleared before the next Story")
     if row:
-        done = sum(1 for value in row['sessions'].values() if value == 'cleared')
-        print(f"CLEARING {row['id']} story={row['story']} state={row['state']} cleared={done}/{len(ROLE_ORDER)}"
+        print(f"CLEARING {row['id']} story={row['story']} state={row['state']} cleared={row['cleared']}"
               + (f" role={row['role']} why={row['why']}" if row['state'] == 'failed' else ''))
     if not data:
         print('NO_CLEARING')

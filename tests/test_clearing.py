@@ -80,9 +80,8 @@ class ClearingTest(Passes, BoardCase):
         self.cao = Sessions()
         self.team({role: {'id': s['id'], 'provider': 'codex' if 'reviewer' in role else 'claude_code'}
                    for role, s in self.cao.all.items()})
-        path = os.path.join(self.cfg['state_dir'], 'clearing.json')
-        if os.path.exists(path):
-            os.remove(path)
+        with clearing.state(self.cfg) as data:
+            data.clear()
 
     def team(self, roles):
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
@@ -130,6 +129,10 @@ class ClearingTest(Passes, BoardCase):
         self.assertEqual(self.cao.typed, [(role, text) for role in ROLE_ORDER for text in ('/clear', question)])
         self.assertEqual(({s['knows'] for s in self.cao.all.values()}, self.cao.too_early), ({''}, []))
         self.assertEqual(self.run_command('status'), f"CLEARING {row['id']} story=DEV-8 state=cleared cleared=7/7")
+        row = read(self.cfg)['clearing']
+        self.assertEqual([(role, s['step'], set(s)) for role, s in row['sessions'].items()],
+                         [(role, 'cleared', {'step', 'at'}) for role in ROLE_ORDER])
+        self.assertRegex(' '.join(s['at'] for s in row['sessions'].values()), r'^(\d{4}-\d\d-\d\dT[\d:]{8}Z ?){7}$')
         self.waits('the conductor has not answered', clear)
         self.assertNotEqual(ask(self.cfg, self.cao, 'DEV-9')['id'], row['id'])
 
@@ -245,23 +248,26 @@ class ClearingTest(Passes, BoardCase):
         number = 2 * ROLE_ORDER.index('reviewer') + 1
         def refuses(call, *error):
             self.cao.fail = (call, 'before', CaoError(*error))
-        for why, cause in (
-                ('did not name its role within 120', lambda: self.cao.all['reviewer'].update(role='reviewer_hard')),
-                ('did not name its role within 120', lambda: self.cao.all['reviewer'].update(role='agent')),
-                ('not empty and ready within 120', lambda: setattr(self.cao, 'sleeps', lambda: stuck('/clear'))),
-                ('did not name its role within 120', lambda: setattr(self.cao, 'sleeps', lambda: stuck('This is'))),
+        no_role, no_sign = 'did not name its role within 120', 'no sign within 120 seconds that'
+        for step, why, cause in (
+                ('empty', no_role, lambda: self.cao.all['reviewer'].update(role='reviewer_hard')),
+                ('empty', no_role, lambda: self.cao.all['reviewer'].update(role='agent')),
+                ('sending', no_sign, lambda: setattr(self.cao, 'sleeps', lambda: stuck('/clear'))),
+                ('empty', no_role, lambda: setattr(self.cao, 'sleeps', lambda: stuck('This is'))),
                 # A text stood in its input line, or CAO put its memory in front: the command was sent as a text.
-                ('not empty and ready within 120', lambda: self.cao.all['reviewer'].update(typed='And ')),
-                ('cao 409: waits', lambda: refuses(number, 409, 'waits')),
-                ('cao 500: no pane', lambda: refuses(number + 1, 500, 'no pane'))):
-            with self.subTest(why):
+                ('sending', no_sign, lambda: self.cao.all['reviewer'].update(typed='And ')),
+                ('sending', 'CAO answered 409', lambda: refuses(number, 409, 'a text')),
+                ('empty', 'CAO answered 500', lambda: refuses(number + 1, 500, 'a text'))):
+            with self.subTest(why, step=step):
                 self.fresh()
                 self.answered()
                 cause()
                 row = clear(self.cfg, self.cao)
-                self.assertEqual((row['state'], row['role']), ('failed', 'reviewer'))
+                self.assertEqual((row['state'], row['role'], row['sessions']['reviewer']['step'], row['cleared']),
+                                 ('failed', 'reviewer', step, f'{number // 2}/7'))
                 self.assertIn(why, row['why'])
                 self.assertEqual(read(self.cfg)['clearing'], row)
+                self.assertNotRegex(json.dumps(row), 'a text|cannot run')
                 typed = {role for role, _ in self.cao.typed}
                 self.assertEqual(typed & set(ROLE_ORDER[ROLE_ORDER.index('reviewer') + 1:]), set())
                 self.waits('the conductor has not answered', clear)
