@@ -193,6 +193,11 @@ that day. The other six accounts need no key. No key belongs in `workplace.local
 
 ### The settings
 
+`workplace.local.example.json` has those that you have to give; copy it to `workplace.local.json`. While a value still
+says in words what belongs there, `workplace.py check` prints an `ERROR` for it. The empty ones come in a later step of
+the set-up: the members' ids, the receiver's address, the Analyst's account. The paths are examples, and only
+`paca-receiver/check.py` looks whether the files are there.
+
 | Setting | What it is |
 |---|---|
 | `paca.enabled` | `true`. With `false` the scripts write nothing to the board and give no links, and the conductor has no board tools; `story.py open` still reads the Story from Paca |

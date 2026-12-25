@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 import check  # noqa: E402
 from test_paca_api import DANA, HELPER, KEY, PacaCase, member, uid  # noqa: E402
 from test_paca_receiver import SECRET, certificate, settings  # noqa: E402
-from workplace import account_problems  # noqa: E402
+from workplace import PACA_NAMES, account_problems, load, problems  # noqa: E402
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -111,6 +111,32 @@ class CheckTest(PacaCase):
                 self.assertEqual(json.load(fh)['paca']['accounts']['analyst'], '')
         self.assertEqual([line[:29] for line in account_problems({'paca': {'accounts': {'analyst': 'x'}}})],
                          ['paca.accounts.analyst must be'])
+
+    def test_the_example_settings(self):
+        """Each of its keys is a setting of the kit. The check names what a person did not replace or fill in, but for the
+        paths; and what a later step of the set-up gives is no error, because `workplace.py policies` has to run before."""
+        def unknown(local, shared, at=''):
+            return [name for key, value in local.items() for name in (
+                [at + key] if key not in shared else unknown(value, shared[key], f'{at}{key}.') if isinstance(value, dict) else [])]
+
+        def said():
+            self.write('workplace.local.json', json.dumps(example))
+            errors, warnings = problems(load(self.dir))
+            return [line.split(' must be ')[0] for line in errors], [line for line in warnings if line.startswith('paca')]
+        for name in ('workplace.json', 'workplace.local.example.json'):
+            shutil.copy(os.path.join(ROOT, name), self.dir)
+        with open(os.path.join(self.dir, 'workplace.json')) as shared, \
+                open(os.path.join(self.dir, 'workplace.local.example.json')) as local:
+            example = json.load(local)
+            self.assertEqual(unknown(example, json.load(shared)), [])
+        roles = PACA_NAMES['members']
+        later = [f"paca is unfinished, empty: {', '.join(f'members.{role}' for role in roles)}",
+                 'paca_receiver is unfinished, empty: address']
+        self.assertEqual(said(), ([f'paca.{name}' for name in ('url', 'project_id', 'task_prefix', 'web_url')]
+                                  + [f'paca.accounts.{role}' for role in roles], later))
+        example['paca'].update(url='https://paca.example.com', web_url='', project_id=uid(1), task_prefix='DEV',
+                               accounts={role: uid(n) for n, role in enumerate(roles, 40)})
+        self.assertEqual(said(), ([], later))
 
     def test_an_empty_setting_has_one_line(self):
         self.conf.update(task_prefix='', statuses=dict(self.conf['statuses'], todo=''))
