@@ -513,8 +513,8 @@ refuses every fix, so send none. What is left is your judgment for the person wh
 Write that as the note, `story.py block --story S --reason RETRY_LIMIT --note "<final check>"` (the
 same stop, a better note: the person is alerted once), and as a comment on the Story. You never pass the
 task yourself: `done` stays refused without the filter's `PASS`. After `resume --more-rounds N`, run
-the refused `task ... --status fixing` again: now it goes through. For a pull request's result never
-`pr-result` again, which counts the same failure twice, but `sync` and `next`: it says `FIX_NEEDED`.
+the refused `task ... --status fixing` (`implementing` for a task that a person gave back) again: now it
+goes through. For a pull request's result never `pr-result` again, which counts the same failure twice, but `sync` and `next`: it says `FIX_NEEDED`.
 
 `sync` alone ends `REFINEMENT`, and `AFTER_MERGE` too: no `resume` for them. To go on after any other stop, check
 for yourself that the cause is gone, then
