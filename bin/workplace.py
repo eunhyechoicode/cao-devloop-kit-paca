@@ -348,7 +348,8 @@ def for_github(cfg, text):
     found = sorted(filter(None, found), key=len, reverse=True)   # one may begin with the other
     if board_links(cfg) or not found:
         return text
-    return re.sub('|'.join(map(re.escape, found)), '(board)', text, flags=re.I)
+    # What follows must not go on with a name in the host or the path: another address may only begin like ours.
+    return re.sub(f"(?:{'|'.join(map(re.escape, found))})" + r'(?![\w-]|\.\w)', '(board)', text, flags=re.I | re.A)
 
 
 def account_problems(cfg):

@@ -336,8 +336,9 @@ class NotifyTest(unittest.TestCase):
     def test_only_with_the_switch_on_does_github_get_the_boards_address(self):
         web = 'https://board.example.org'
         for switch in (False, True):
-            github, *direct = self.bodies(web, switch, f'Here or new? See {web}/K-9')
-            self.assertEqual(web in github, switch)
+            github, *direct = self.bodies(web, switch, f'Here or new? See {web}/K-9, not {web}.uk/K-9')
+            self.assertEqual(f'{web}/' in github, switch)
+            self.assertIn(f', not {web}.uk/K-9', github)
             self.assertEqual(github.endswith(f'In Paca: K-1 {web}/K-1\n'), switch)
             for text in direct:
                 self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)

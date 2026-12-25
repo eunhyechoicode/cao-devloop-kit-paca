@@ -150,7 +150,7 @@ def pr_link(cfg, number):
 
 def board_link(cfg, key):
     """The key as a link to Paca, or '' unless doc_tasks.board_links is true."""
-    link = board_links(cfg) and task_link(cfg, key).replace(')', '%29')   # a bare one would end the link
+    link = board_links(cfg) and task_link(cfg, key).replace('(', '%28').replace(')', '%29')
     return f'[{key}]({link})' if link else ''
 
 

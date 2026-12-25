@@ -51,6 +51,14 @@ class ReportingTest(StoryCase):
         self.st('close', '--result', 'merged')
         self.assertEqual(self.next(), 'CLOSED merged')
 
+    def test_the_result_has_no_address_of_the_board(self):
+        self.cfg['paca']['web_url'] = 'https://board.example.org'
+        self.add('APPAI-471', who=[DANA], status='Done')
+        self.change('APPAI-471', title='Check https://board.example.org/APPAI-471')
+        self.merge()
+        with open(self.st('result').split('RESULT ', 1)[1].split('\n')[0]) as fh:
+            self.assertIn('APPAI-471 Check (board)/APPAI-471 (by a person)', fh.read())
+
     def test_a_lost_report_is_sent_again_without_any_development(self):
         self.merge()
         self.st('result')

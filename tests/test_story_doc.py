@@ -145,8 +145,17 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('# K-4 · Check (board)/K-5 and (board)/web/K-6\n', off[2])
         self.cfg['paca']['web_url'] = 'https://api.example.org/web'       # begins with the other one
         self.assertIn('https://board.example.org/K-5 and (board)/K-6', pages()[2])
-        self.cfg['paca']['web_url'] = 'https://board.example.org/a)b'
-        self.assertIn('[K-1](https://board.example.org/a%29b/K-1) |', pages(board_links=True)[0])
+        for path, written in (('a)b', 'a%29b'), ('a(b)c', 'a%28b%29c')):
+            self.cfg['paca']['web_url'] = f'https://board.example.org/{path}'
+            self.assertIn(f'[K-1](https://board.example.org/{written}/K-1) |', pages(board_links=True)[0])
+        # Another address that only begins like the board's stays.
+        self.cfg['paca'].update(url='https://git', web_url='https://board.example.org/app')
+        st['tasks'][2]['summary'] = ('See https://board.example.org/application, https://board.example.org/app.old, '
+                                     'https://git.example.org, https://git-b and https://board.example.org/app. (https://git)\uc5d0\uc11c https://git\uc5d0\uc11c')
+        off = pages()
+        self.assertIn('See https://board.example.org/application, https://board.example.org/app.old, '
+                      'https://git.example.org, https://git-b and (board). ((board))\uc5d0\uc11c (board)\uc5d0\uc11c', off[2])
+        self.assertIn('[#4](https://github.com/owner/repo/pull/4)', off[0])
         self.cfg['paca'].update(url='', web_url='')
         self.assertNotIn('In Paca', ''.join(pages(board_links=True)))
 
