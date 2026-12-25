@@ -18,6 +18,11 @@ SHA1, SHA2 = '1' * 40, '2' * 40
 
 
 class LeakCheckTest(unittest.TestCase):
+    # Built here from pieces: no file of the kit holds a complete-looking token.
+    JWT_PART = 'eyJ' + 'A1b2' * 5
+    TOKENS = [('github_token', prefix + '_' + 'A1b2' * 8) for prefix in ('ghp', 'gho', 'ghu', 'ghs', 'ghr', 'github_pat')]
+    TOKENS.append(('jwt', '.'.join((JWT_PART, JWT_PART, 'sig'))))
+
     def test_clean_text(self):
         self.assertEqual(scan_text('npm test passed, see src/wallet.js:12 and /tmp/review.md'), [])
         self.assertEqual(scan_text('Co-Authored-By: Claude <noreply@anthropic.com>'), [])
@@ -32,11 +37,36 @@ class LeakCheckTest(unittest.TestCase):
             'paca_key': 'the key is _paca_' + '3f9a7c01' * 8 + '_',
             'private_key': '-----BEGIN RSA PRIVATE KEY-----',
             'email': 'mail alice@company.io',
-            'jwt': 'eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxMjM0NSJ9.sig',
+            'jwt': '.'.join((self.JWT_PART, self.JWT_PART, 'sig')),
         }
         for kind, text in cases.items():
             self.assertIn(kind, [k for k, _ in scan_text(text)], kind)
         self.assertEqual(scan_text('{"log": "x\\npaca_' + '3f9a7c01' * 8 + '"}'), [('paca_key', 1)])   # an n stands before it
+
+    def test_a_token_is_found_whatever_stands_before_it(self):
+        for kind, token in self.TOKENS:
+            for before in ('', 'x', '7', 'TOKEN_', '{"log": "x\\n', '"', "'"):
+                with self.subTest(token=token[:10], before=before):
+                    self.assertEqual(scan_text(before + token), [(kind, 1)])
+
+    def test_text_that_only_resembles_a_token_passes(self):
+        for text in ('the prefixes ghp_, gho_, ghu_, ghs_, ghr_ and github_pat_', 'TOKEN_ghp_' + 'A1b2' * 4,
+                     'xgithub_pat_' + 'A1b2' * 4, 'roughs_and_lengths_of_the_longest_words', 'laughs_' + 'a' * 19,
+                     'keyJar.keyJson.value', self.JWT_PART, 'x' + self.JWT_PART + '.sig.',
+                     '.'.join((self.JWT_PART, self.JWT_PART))):
+            with self.subTest(text=text):
+                self.assertEqual(scan_text(text), [])
+
+    def test_the_matched_text_is_never_printed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'body.md')
+            with open(path, 'w') as fh:
+                fh.writelines(f'TOKEN_{token}\n' for _, token in self.TOKENS)
+            run = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'leak_check.py'), path],
+                                 capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stderr), (1, ''))
+        self.assertEqual(run.stdout.splitlines(),
+                         [f'HIT {kind} {path} line={n}' for n, (kind, _) in enumerate(self.TOKENS, 1)])
 
 
 class WorkplaceTest(unittest.TestCase):
