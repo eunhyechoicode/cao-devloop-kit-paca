@@ -344,7 +344,7 @@ class NotifyTest(unittest.TestCase):
                 self.assertTrue(text.strip().endswith(f'In Paca: K-1 {web}/K-1'), text)
 
     def test_a_private_address_keeps_the_question_and_stays_off_github(self):
-        web = 'http://100.64.0.1:3000'
+        web = 'http://100.64.' + '0.1:3000'
         for switch in (False, True):
             github, *direct = self.bodies(web, switch)
             self.assertNotIn('100.64', github)

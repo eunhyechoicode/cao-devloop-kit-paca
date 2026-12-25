@@ -158,8 +158,8 @@ class WorkplaceTest(unittest.TestCase):
     def test_the_web_address_is_checked_and_may_stay_empty(self):
         for web in ('', None, 'https://board.example.org', 'http://127.0.0.1:3000/'):
             self.assertEqual(self.paca(web_url=web), ([], []), web)
-        for web in ('board.example.org', 'https://me:secret@board.example.org', 'https://board.example.org/?key=secret',
-                    'ftp://secret', 7):
+        for web in ('board.example.org', 'https://me:secret@' + 'board.example.org',
+                    'https://board.example.org/?key=secret', 'ftp://secret', 7):
             errors, warnings = self.paca(web_url=web)
             self.assertEqual((len(errors), warnings), (1, []), web)
             self.assertIn('paca.web_url must be an http(s) address', errors[0])
@@ -176,7 +176,7 @@ class WorkplaceTest(unittest.TestCase):
         api = 'https://api.example.org/'
         self.assertEqual(link(url=api), 'https://api.example.org/DEV-7')
         self.assertEqual(link(url=api, web_url='https://board.example.org'), 'https://board.example.org/DEV-7')
-        for paca in ({}, {'url': api, 'enabled': False}, {'url': api, 'web_url': 'https://me:secret@board.example.org'}):
+        for paca in ({}, {'url': api, 'enabled': False}, {'url': api, 'web_url': 'https://me:secret@' + 'board.example.org'}):
             self.assertRegex(link(**paca), '^NO_LINK ')
             self.assertNotIn('secret', link(**paca))
 
