@@ -64,6 +64,19 @@ class NoticeTest(Passes, StoryCase):
         self.st('sync', code=11)
         self.move(S, 'In Progress')
 
+    def task_done(self, *keys):
+        return [f'DEVLOOP TASK_DONE story={S}', ', '.join(keys),
+                f'Run story.py sync for this Story, which looks at the board again and decides; {FROM}']
+
+    def merge(self, *keys, early=()):
+        """The Story is merged, and Dana has these tasks: `early` ones before the merge, the others after it."""
+        for key in (*early, *keys):
+            self.add(key, who=[DANA])
+            self.st('add-task', '--task', key, '--summary', 's', '--owner', 'human', *['--after-merge'] * (key in keys))
+        self.build()
+        self.merged = True
+        self.st('merged')
+
     def notices(self):
         return [(row['about'].split()[0], row['state']) for row in Claims(self.cfg).notices()]
 
@@ -215,6 +228,116 @@ class NoticeTest(Passes, StoryCase):
             self.look()                                         # it is given up after the receiver read the record
         self.assertEqual((self.status(), self.sent(), self.notices()), ('Refinement', [], []))
 
+    # A person's task after the merge ---------------------------------------------------------
+    def test_each_task_after_the_merge_is_told_once_and_the_last_one_ends_the_wait(self):
+        self.merge('APPAI-470', 'APPAI-471')
+        self.look()
+        self.assertEqual(self.sent(), [])
+        self.server.writes.clear()
+        for key, says, then in (('APPAI-470', 'HUMAN_OPEN APPAI-471', 'BLOCKED reason=AFTER_MERGE resume=done '
+                                 'step=after-merge note=after the merge: APPAI-471'),
+                                ('APPAI-471', f'RESUMED {S} reason=AFTER_MERGE', 'REPORT result')):
+            self.move(key, 'Done')
+            record = self.record()
+            self.pause(True)                             # the team would go on
+            self.look()
+            self.assertEqual((self.sent(), self.notices()), ([], []))
+            self.pause(False)
+            self.look()
+            self.look()
+            self.assertEqual((self.sent(), self.record()), ([self.task_done(key)], record))
+            self.assertIn(says, self.st('sync'))
+            self.assertEqual(self.next(), then)
+            self.look()
+            self.assertEqual((self.sent(), self.notices(), self.server.writes), ([], [], []))
+            if key == 'APPAI-470':
+                self.assertIn('HUMAN_OPEN APPAI-471', self.st('close', '--result', 'merged', code=5))
+        self.st('result', '--tests', 'ok')
+        for step in ('field', 'comment'):
+            self.st('reported', '--step', step)
+        self.assertIn(f'CLOSED {S} merged', self.st('close', '--result', 'merged'))
+        self.assertEqual((self.look(), self.sent()), (None, []))
+
+    def test_a_task_that_is_done_again_and_one_more_before_the_sync(self):
+        clock = itertools.count()
+        with mock.patch.object(story, 'now', lambda: '2026-12-25T00:{:02d}:{:02d}Z'.format(*divmod(next(clock), 60))):
+            self.merge('APPAI-470', 'APPAI-471')
+            for _ in range(2):
+                self.move('APPAI-470', 'Done')
+                self.look()
+                self.assertEqual(self.sent(), [self.task_done('APPAI-470')])
+                self.st('sync')
+                self.move('APPAI-470', 'Todo')           # and no pass came before the next sync
+                self.st('sync')
+        for told in (['APPAI-470'], ['APPAI-470', 'APPAI-471']):         # the second one before any sync
+            self.move(told[-1], 'Done')
+            self.look()
+            self.assertEqual(self.sent(), [self.task_done(*told)])
+
+    def test_what_is_no_persons_task_after_the_merge(self):
+        reads = lambda: [q for _, q in self.server.seen if q.get('parent_task_id')]
+        self.add('APPAI-470', who=[DANA])
+        self.st('add-task', '--task', 'APPAI-470', '--summary', 's', '--owner', 'human', '--after-merge')
+        self.st('sync')
+        self.move('APPAI-470', 'Done')                   # before the merge
+        self.server.seen.clear()
+        self.look()
+        self.assertEqual((self.sent(), reads()), ([], []))
+        self.setUp()
+        self.merge(early=['APPAI-469'])                  # merged by hand, with a task for before the merge open
+        self.move('APPAI-469', 'Done')
+        self.server.seen.clear()
+        self.look()
+        self.assertEqual((self.sent(), reads()), ([], []))
+        for who in ([], [DEVELOPER], [HELPER], [DANA, DEVELOPER]):
+            self.setUp()
+            self.merge('APPAI-470')
+            self.add('APPAI-480', who=[DANA], status='Done')       # not in the record
+            self.move('APPAI-470', 'Review')
+            self.look()
+            self.give('APPAI-470', *who)                 # it is not, or not only, a person's now
+            self.move('APPAI-470', 'Done')
+            self.look()
+            self.assertEqual((self.sent(), self.notices()), ([], []), who)
+            self.st('sync', code=10)
+            self.assertTrue(self.next().startswith('BLOCKED reason=AFTER_MERGE'))
+
+    def test_a_task_after_the_merge_and_a_stop_do_not_hide_each_other(self):
+        for first in (True, False):                      # it is done before the stop, or while it stands
+            self.setUp()
+            self.merge('APPAI-470')
+            if first:
+                self.move('APPAI-470', 'Done')
+                self.look()
+                self.assertEqual(self.sent(), [self.task_done('APPAI-470')])
+            self.move(S, 'Refinement')
+            self.look()
+            self.assertEqual(self.sent(), [self.halt()])
+            self.st('sync', code=11)
+            self.move('APPAI-470', 'Done')
+            self.look()
+            self.assertEqual((self.sent(), self.notices()), ([], []))
+            self.move(S, 'In Progress')
+            self.look()
+            self.look()
+            self.assertEqual(self.sent(), [self.back()])
+            self.assertIn(f'RESUMED {S} reason=AFTER_MERGE', self.st('sync'))
+            self.look()
+            self.assertEqual((self.sent(), self.next()), ([], 'REPORT result'))
+
+    def test_a_task_after_the_merge_comes_after_an_answer(self):
+        self.merge('APPAI-470')
+        self.ask()
+        self.move('APPAI-470', 'Done')
+        made = self.comment(DANA)
+        self.look()
+        self.assertEqual(self.sent(), [self.answer(f'comment {made}')])
+        self.st('resume', '--note', 'n')
+        self.look()
+        self.assertEqual(self.sent(), [self.task_done('APPAI-470')])
+        self.st('sync')
+        self.assertEqual(self.next(), 'REPORT result')
+
     def test_without_a_board_nothing_is_told(self):
         self.move(S, 'Refinement')
         self.cfg['paca']['enabled'] = False
@@ -227,7 +350,7 @@ class NoticeTest(Passes, StoryCase):
     # Once, and only when it can be told --------------------------------------------------
     def test_a_lost_answer_of_cao_and_a_restart(self):
         for act in (lambda: self.comment(DANA), lambda: self.give(S, DANA), lambda: self.move(S, 'Refinement'),
-                    self.refine):
+                    self.refine, lambda: self.setUp() or self.merge('APPAI-470') or self.move('APPAI-470', 'Done')):
             for name, error in (('before', Killed()), ('after', Killed()), ('before', CaoError(500, 'no')),
                                 ('after', TimeoutError())):
                 self.setUp()

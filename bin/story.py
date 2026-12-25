@@ -55,7 +55,8 @@ Stop and go on
                          a person switched auto-merge off may merge after all; no answer on the board says that)
 
 Finish
-  story.py merged       --story KEY     (GitHub merged it; stops with AFTER_MERGE while a person's task is open)
+  story.py merged       --story KEY     (GitHub merged it; stops with AFTER_MERGE while a person's task is open:
+                                     the `sync` that finds the last one Done ends that)
   story.py result       --story KEY [--tests TEXT]      (writes the Result Summary)
   story.py reported     --story KEY --step field|comment   (it is saved on the board / on the pull request)
   story.py close        --story KEY --result merged|abandoned
@@ -608,12 +609,17 @@ def do_open(cfg, args):
 
 # ---------------------------------------------------------------- the Story's subtasks
 
+def subtasks(paca, story):
+    """The Story's direct subtasks, each with the kinds of its assignees."""
+    kinds = {m['id']: m['kind'] for m in paca.members()}
+    return [dict(x, assignees={a: kinds.get(a) for a in x['assignees']}) for x in paca.subtasks(story['id'])]
+
+
 def read_links(cfg, data):
-    """(the Story's direct subtasks, each with the kinds of its assignees; the Story's own status)"""
+    """(the Story's subtasks(); its own status)"""
     paca = Paca(cfg)
-    story, kinds = the_story(cfg, data, paca), {m['id']: m['kind'] for m in paca.members()}
-    return [dict(x, assignees={a: kinds.get(a) for a in x['assignees']})
-            for x in paca.subtasks(story['id'])], story['status']
+    story = the_story(cfg, data, paca)
+    return subtasks(paca, story), story['status']
 
 
 def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=False, status='todo', lane=None):
@@ -643,6 +649,14 @@ def do_sync(cfg, data, linked, shown):
     data['sync_due'] = bool(found['problems'])
     data['links'] = {'at': now(), 'ok': not found['problems']}
     log(data, 'sync', new=[i['key'] for i in found['new']], problems=found['problems'])
+    waits, left = data.get('blocked') or {}, [t['key'] for t in open_human(data)]
+    if waits.get('reason') == 'AFTER_MERGE' and left:
+        waits['note'] = 'after the merge: ' + ', '.join(left)
+        print(f"HUMAN_OPEN {','.join(left)}")
+    elif waits.get('reason') == 'AFTER_MERGE' and not asking(data):     # a question ends with its answer
+        end_stop(cfg, data)
+        log(data, 'resume', reason='AFTER_MERGE', note="no person's task is open")
+        print(f"RESUMED {data['story']} reason=AFTER_MERGE")
     return found
 
 
