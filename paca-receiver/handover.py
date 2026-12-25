@@ -16,7 +16,8 @@ asked to save what only its session knows, the sessions are cleared after its an
 anew and handed over. The question goes the way of a notice. What a clearing waits for is what look() returns, and
 goes_on() sees on this machine alone when the next pass is worth it. A clearing that failed, or that the conductor
 refused, is not tried again for this Story: the user's mark (clearing.py skip) lets the Story go. When there is no
-Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later.
+Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later. The log has a
+line for each session at the end; a stop right after the last step loses these, and state/clearing.json has them still.
 
 The user is told of a cause once, and again only when it was gone meanwhile (state/paca-receiver/alerts.json).
 An alert that no channel took is sent again at the next pass.
@@ -43,7 +44,7 @@ from alerts import notify_user, read_team, utcnow  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp  # noqa: E402
 from paca_api import Paca  # noqa: E402
-from story_store import Claims, open_stories  # noqa: E402
+from story_store import Claims, now, open_stories  # noqa: E402
 from workplace import load  # noqa: E402
 from choose import choose  # noqa: E402
 from notices import Notice, notice  # noqa: E402
@@ -120,7 +121,9 @@ def one_pass(cfg, store, paca, gh, cao, alerts):
         else:   # while it only waits, nobody looked whether an earlier reason still holds
             alerts.keep(f'story:{story.key}:')
     if not choice.story:
-        clearing.drop(cfg)
+        if not claims.given():      # a Story whose message is not settled may have to go again
+            clearing.drop(cfg)
+        store.write('waits.json', {})
         return store.log('no Story to hand over')
     key, story_id = choice.story['key'], choice.story['id']
     alerts.keep('clearing:')
@@ -150,20 +153,17 @@ def cleared(cfg, store, claims, paca, cao, alerts, key):
     if 'skip' in data:
         return ''
     if row.get('story') != key or row['state'] in clearing.RUNS:
+        if row.get('state') == 'failed':
+            tell_failed(store, alerts, row)     # another Story came first before this was told
         try:
             row = clearing.ask(cfg, cao, key)
             if row['state'] == 'asked':
-                tell(cfg, store, claims, paca, cao, alerts)     # the question, when it did not go out yet
-                store.log(f"{key} waits: the conductor has not answered clearing {row['id']}")
-                if late(cfg, row['asked_at']):
-                    alerts.tell(f"clearing:{row['id']}:asked", f'{key} waits for the conductor',
-                                f"The conductor was asked at {row['asked_at']} to save its work before the sessions "
-                                f'are cleared, and has not answered. {key} does not start until then. Look at the '
-                                'conductor, or run clearing.py skip to start it without a clearing.')
+                tell(cfg, store, claims, paca, cao, alerts, save=True)
+                still_waits(cfg, store, alerts, key, f"the conductor has not answered clearing {row['id']}")
                 return 'answer'
             row = clearing.clear(cfg, cao)
         except clearing.Waits as exc:
-            store.log(f'{key} waits: {exc}')
+            still_waits(cfg, store, alerts, key, exc)
             return 'safe'
         for role, session in row['sessions'].items():
             store.log(f"clearing {row['id']}: {role} {session['step']} at {session['at']}")
@@ -172,12 +172,30 @@ def cleared(cfg, store, claims, paca, cao, alerts, key):
         if row['state'] == 'cleared':
             return 'safe'       # it took minutes: the next pass chooses anew
     if row['state'] == 'failed':
-        store.log(f"{key} waits: clearing {row['id']} failed")      # not why: that may be the conductor's words
-        alerts.tell(f"clearing:{row['id']}:failed", f'{key} was not started: the sessions were not all cleared',
-                    f"{row['cleared']} sessions were cleared before {key}. It stopped at {row['role']}: {row['why']}. "
-                    f'Look at that session, then run clearing.py skip to start {key} without another clearing.')
+        tell_failed(store, alerts, row)
         return 'mark'
     return ''
+
+
+def tell_failed(store, alerts, row):
+    key = row['story']
+    store.log(f"{key} waits: clearing {row['id']} failed")      # not why: that may be the conductor's words
+    alerts.tell(f"clearing:{row['id']}", f'{key} was not started: the sessions were not all cleared',
+                f"{row['cleared']} sessions were cleared before {key}. It stopped at {row['role']}: {row['why']}. "
+                'Look at that session. clearing.py skip --by WHO starts the next Story without another clearing.')
+
+
+def still_waits(cfg, store, alerts, key, why):
+    """Logs why this Story waits, and tells the user once when it has waited too long, whatever it waited for."""
+    store.log(f'{key} waits: {why}')
+    first = store.read('waits.json', {})
+    if first.get('story') != key:
+        first = {'story': key, 'since': now()}
+        store.write('waits.json', first)
+    if late(cfg, first['since']):
+        alerts.tell(f"clearing:{key}:{first['since']}", f'{key} still waits for the clearing of the sessions',
+                    f"{key} has waited since {first['since']}. Now: {why}. Look at that session, or run clearing.py "
+                    f'skip --by WHO to start {key} without a clearing.')
 
 
 def goes_on(cfg, waits):
@@ -191,8 +209,8 @@ def goes_on(cfg, waits):
         return True     # the pass fails too then, and counts it
 
 
-def tell(cfg, store, claims, paca, cao, alerts):
-    """Sends the notice that each open Story has now, and the question of a clearing, if it was not sent yet."""
+def tell(cfg, store, claims, paca, cao, alerts, save=False):
+    """Sends the notice that each open Story has now and that was not sent; a clearing's question only with `save`."""
     stories = open_stories(cfg)
     found = {key: notice(cfg, data, paca) for key, data in stories.items()}
     row = clearing.read(cfg).get('clearing') or {}
@@ -205,7 +223,7 @@ def tell(cfg, store, claims, paca, cao, alerts):
                 claims.drop(row['story'], row['about'])
     sent = [row['story'] for row in claims.notices()]
     for key, new in found.items():
-        if not new or key in sent:
+        if not new or key in sent or new.about == 'save' and not save:
             continue
         terminal = conductor(cfg, store, cao, alerts, key)
         if not terminal or new.waits and paused(cfg, store):

@@ -450,19 +450,25 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.cao.before = TimeoutError()
         self.look()
         self.cao.before = None
-        self.pause(True)
-        self.assertEqual((self.look(), self.sent()), (None, []))
-        self.pause(False)
+        self.stories()
+        self.assertEqual((self.look(), self.sent()), (None, []))        # no Story needs it any more
+        self.stories(8)
         self.cao.after = TimeoutError()                 # it has the message, but its answer is lost
         self.assertEqual((self.look(), self.look(), self.sent()), (None, 'answer', ['DEVLOOP SAVE clearing']))
         self.cao.after = None
         self.answer()
         self.look()
-        self.cao.delivery = 'failed'
+        self.cao_restarts()
+        self.assertEqual((self.sent()[1:], len(self.cao.cleared())), (['DEV-8'], 7))
+
+    def cao_restarts(self):
+        """The Story's message gets no answer, and at the next pass the conductor does not run yet."""
+        self.cao.before = TimeoutError()
         self.look()
-        self.cao.delivery = 'queued'
+        self.cao.before, self.cao.terminals = None, []
         self.look()
-        self.assertEqual((self.sent()[1:], len(self.cao.cleared())), (['DEV-8', 'DEV-8'], 7))
+        self.cao.terminals = ['t0']
+        self.look()
 
     def test_a_moment_that_is_not_safe(self):
         self.cao.all[LAST]['status'] = 'processing'
@@ -501,32 +507,51 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.assertIn(f': failed {count}/7, reviewer: {why[role]}\n', self.log())
         self.assertNotIn(self.words, self.log())
 
-    def test_a_conductor_that_does_not_answer(self):
-        self.look()
-        for minutes, told in ((14, ()), (16, ('DEV-8 waits for the conductor: The conductor was asked',)), (30, ())):
-            with mock.patch.object(handover, 'utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
-                self.look()
-            self.told(*told)
+    def test_a_wait_without_end_is_told_once(self):
+        def another_last_line():
+            self.cao.all['conductor']['last'] = 'Saved.'
+        for comes, why in ((another_last_line, 'the conductor did something after its answer'),
+                           (lambda: self.message('failed'), f'{LAST} did not get message'),
+                           (lambda: None, 'the conductor has not answered clearing')):
+            self.look()
+            for minutes, told in ((14, ()), (16, (f'Z. Now: {why}',)), (30, ())):
+                if 'answered' not in why:
+                    self.answer()
+                comes()
+                with mock.patch.object(handover, 'utcnow', lambda: utcnow() + timedelta(minutes=minutes)), \
+                        mock.patch.object(handover, 'now', lambda: 'not again'):
+                    self.look()
+                    self.look()
+                self.told(*told)
+            self.stories()
+            self.look()
+            self.assertEqual(self.store.read('waits.json', None), {})
+            self.stories(8)
+            self.cao.messages.clear()
 
     def test_the_mark_holds_for_one_story(self):
+        self.cao.before = TimeoutError()                # the question does not go out, and is not needed any more
+        self.look()
         self.run_command('skip', '--by', 'dana')
-        self.cao.delivery = 'failed'
-        self.look()
+        self.cao_restarts()
         self.assertNotIn('skip', read(self.cfg))
-        self.cao.delivery = 'queued'
-        self.look()
-        self.assertEqual((self.sent(), self.cao.typed), (['DEV-8', 'DEV-8'], []))
+        self.assertEqual((self.sent(), self.cao.typed), (['DEV-8'], []))
         self.assertRegex(self.log(), r'DEV-8 goes without a clearing: the mark of dana, set at \S+Z\n')
 
     def test_the_story_that_comes_next_can_change(self):
         self.look()
+        self.answer('not-saved')
+        self.stories(9)
+        self.assertEqual(self.look(), 'answer')
+        self.told(f'0/7 sessions were cleared before DEV-8. It stopped at conductor: {self.words}. ')
+        self.assertEqual(self.store.read('waits.json', {})['story'], 'DEV-9')
         self.answer()
         first = read(self.cfg)['clearing']['id']
-        self.stories(9)
-        self.look()                                     # the same clearing goes on for DEV-9
+        self.stories(10)
+        self.look()                                     # the same clearing goes on for DEV-10
         self.assertEqual((read(self.cfg)['clearing']['id'], len(self.cao.cleared())), (first, 7))
-        self.stories(10)                                # it was for DEV-9
-        self.assertEqual((self.look(), len(self.sent())), ('answer', 2))
+        self.stories(11)                                # it was for DEV-10
+        self.assertEqual((self.look(), len(self.sent())), ('answer', 3))
         self.stories()
         self.assertEqual((self.look(), read(self.cfg)), (None, {}))
 
