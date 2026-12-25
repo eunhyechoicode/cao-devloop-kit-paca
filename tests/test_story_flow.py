@@ -2281,6 +2281,40 @@ class KeepTest(StoryCase):
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'and Todo', '--ask', DANA, code=11)
         self.assertIn('word=the user in chat', self.keep(self.K, 'chat', '--answered-in-chat'))
 
+    def test_the_question_itself_is_no_change_of_the_story(self):
+        write = Paca.set_assignees
+
+        def lost(paca, *args):
+            write(paca, *args)
+            raise PacaError(502, 'away', 'unknown')
+
+        for how in (write, lost, PacaError(502, 'away', 'unknown'), PacaError(403, 'no')):
+            for start in ([CONDUCTOR], [CONDUCTOR, DEVELOPER]):
+                for answer in ('comment', 'chat'):
+                    with self.subTest(how=how, start=start, answer=answer):
+                        self.setUp()
+                        self.give(S, *start)
+                        self.story_changed()
+                        with mock.patch.object(Paca, 'set_assignees', autospec=True, side_effect=how):
+                            self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'does it stay', '--ask', DANA,
+                                    code=0 if 'unknown' in str(how) or how is lost else 11)
+                        word = [self.comment(DANA)] if answer == 'comment' else ['chat', '--answered-in-chat']
+                        self.assertIn(f"KEPT {S} status='Todo' word=", self.keep(S, *word))
+                        self.assertEqual((self.item(S)['assignee_ids'], self.status()), ([CONDUCTOR], 'Todo'))
+
+    def test_a_change_after_the_question_is_one(self):
+        self.story_changed(assignee_ids=[CONDUCTOR, DEVELOPER])
+        self.give(S, CONDUCTOR)                                                    # an account that the stop found
+        self.assertIn('NOT_KEPT', self.keep(S, code=11))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'does it stay', '--ask', DANA, code=11)
+        word = self.comment(DANA)
+        self.give(S, CONDUCTOR, DANA, DEVELOPER)
+        self.assertIn('cannot stay like this', self.keep(S, word, code=1))
+        self.give(S, CONDUCTOR, DANA)
+        self.move(S, 'Backlog')
+        self.assertIn("it has status 'Backlog'", self.keep(S, word, code=11))
+        self.assertIn("KEPT APPAI-456 status='Backlog'", self.keep(S))             # Dana is off it again since
+
     def test_what_cannot_stay(self):
         for fields, *words in (
                 (dict(status_id=STATUS['Done']), 'Done comes from the review and the filter of its commit; give'),

@@ -567,7 +567,10 @@ def write_board(cfg, data):
                     set_stage(data)
                     print(f"BLOCKED {data['story']} reason={data['blocked']['reason']}")
                 if isinstance(exc, Changed):
-                    data['blocked'].setdefault('changed', {'key': key, 'found': first.get(key, exc.found)})
+                    found = first.get(key, exc.found)
+                    if key == data['story'] and found['assignees'] == board['seen']['assignees']:
+                        found = {'status': found['status']}     # the team changes the others itself, to ask a person
+                    data['blocked'].setdefault('changed', {'key': key, 'found': found})
                 write_story(cfg, data)
                 return 'BOARD_REFUSED' if refused else 'BOARD_BEHIND'
     if giving_up(data):
@@ -627,7 +630,7 @@ def keep(cfg, data, key, word):
         takes = found and step != 'done' and [kinds.get(a) for a in found['assignees']] == ['human']
         if not found:
             no = f'{why}; undo that, or run story.py drop-task when a person says that it goes'
-        elif found['assignees'] != left and not takes:
+        elif found['assignees'] not in (left, board['seen']['assignees'] if whole else left) and not takes:
             _, both = classify(cfg, {'assignees': {a: kinds.get(a) for a in found['assignees']}})
             no = (f"it {both or 'has other assignees, and only one person alone on an unfinished subtask can stay'}; "
                   f'set its assignees to {named(paca, left)}')
@@ -644,10 +647,11 @@ def keep(cfg, data, key, word):
                   'story.py resume without --keep')
     if no:
         sys.exit(f'REFUSED {key} cannot stay like this: {no}')
-    if found != stopped['found']:
+    state = {'status': found['status']} if whole else found     # the Story's assignees are the team's own here
+    if state != stopped['found']:
         end_stop(cfg, data)
         stop(data, 'HUMAN_DECISION', f'{key} was changed again: {why}')
-        other_stop(data)['changed'] = {'key': key, 'found': found}
+        other_stop(data)['changed'] = {'key': key, 'found': state}
         return f'NOT_KEPT {key} was changed again since the Story stopped: {why}'
     if takes:
         item.update(owner='human', status='todo', board={'seen': found, 'taken': {'word': word, 'at': now()}})
