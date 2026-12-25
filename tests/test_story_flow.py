@@ -1930,6 +1930,134 @@ class WriteTest(StoryCase):
                     self.st('resume', '--note', 'settled')
                     self.shows('Review', 'reviewer')
 
+    def refuse(self, step):
+        """Paca refuses what this step writes, and would take it afterwards."""
+        self.answer_writes_with(403, b'forbidden')
+        step(code=11)
+        self.server.instead, self.server.meanwhile = None, lambda: None
+        self.written()
+
+    def refused(self):
+        self.started()
+        self.refuse(self.to_review)
+
+    def test_after_a_refusal_a_subtask_that_is_not_the_teams_is_left_alone(self):
+        change = lambda **fields: lambda: self.change('APPAI-457', **fields)
+        for theirs, found in ((change(assignee_ids=[DANA]), "'In Progress', assigned to Dana Kim"),
+                              (change(assignee_ids=[DANA, DEVELOPER]), "'In Progress', assigned to Dana Kim"),
+                              (change(status_id=STATUS['Done']), "'Done', assigned to Developer"),
+                              (change(status_id=None), "'', assigned to Developer"),
+                              (change(parent_task_id=None, assignee_ids=[]), f'it is no longer a subtask of {S}'),
+                              (change(task_type_id=TYPE['Epic'], assignee_ids=[]), 'its type is Epic now')):
+            with self.subTest(found):
+                self.setUp()
+                self.refused()
+                was = dict(self.item('APPAI-457'))
+                theirs()
+                before = dict(self.item('APPAI-457'))
+                out = self.st('resume', '--note', 'n', code=11)
+                self.assertIn(found, out)
+                self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', out)
+                self.assertEqual((self.item('APPAI-457'), self.written()), (before, []))
+                was.pop('version')
+                self.change('APPAI-457', **dict(was, assignee_ids=[], status_id=STATUS['Todo']))
+                self.st('resume', '--note', 'put right')
+                self.shows('Review', 'reviewer')
+
+    def test_a_refusal_lets_a_person_change_that_subtask_only_and_only_until_it_is_taken(self):
+        self.started()
+        self.add('APPAI-458')
+        self.st('sync')
+        self.st('task', '--task', 'APPAI-458', '--status', 'implementing', '--lane', 'hard')
+        self.refuse(self.to_review)
+        for key in ('APPAI-457', 'APPAI-458'):
+            self.move(key, 'Todo')
+        self.st('resume', '--note', 'n')
+        self.assertEqual(self.written(), [('APPAI-457', 'Review'), ('APPAI-457', 'reviewer')])
+        self.assertIn("it has status 'Todo'", self.st('task', '--task', 'APPAI-458', '--status', 'review',
+                                                     '--base', sha(1), '--head', sha(3), code=11))
+        self.move('APPAI-458', 'In Progress')
+        self.st('resume', '--note', 'n')
+        self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'FAIL', '--head', sha(2),
+                '--report', 'r')
+        self.move('APPAI-457', 'Backlog')
+        self.written()
+        self.assertIn("it has status 'Backlog'", self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=11))
+        self.assertEqual(self.written(), [])
+
+    def test_only_a_write_to_a_subtask_that_paca_refused_lets_a_person_change_it(self):
+        def away():
+            self.started()
+            with mock.patch.object(Paca, 'set_status', side_effect=PacaError(0, 'away')):
+                self.to_review()
+
+        def the_story():
+            self.to_pull_request()
+            self.refuse(lambda code: self.st('verify', '--head', sha(20), code=code))
+        for before, key, then in ((away, 'APPAI-457', 'ack'), (the_story, S, 'resume')):
+            with self.subTest(before.__name__):
+                self.setUp()
+                before()
+                self.move(key, 'Todo')
+                self.written()
+                self.assertIn("the team left it with status 'In Progress'", self.st(then, '--note', 'n', code=11))
+                self.assertEqual(self.written(), [])
+
+    def test_a_lost_answer_after_a_refusal_is_one(self):
+        self.refused()
+        self.move('APPAI-457', 'Todo')
+        self.server.lose = lambda paca: None
+        self.assertIn('the outcome of this write is unknown', self.st('resume', '--note', 'n'))
+        self.server.lose = None
+        self.written()
+        self.move('APPAI-457', 'Todo')
+        self.assertIn('the last write to it has no answer', self.st('ack', '--note', 'n', code=11))
+        self.assertEqual(self.written(), [])
+
+    def test_a_refusal_ends_also_when_nothing_is_left_to_write(self):
+        self.refused()
+        self.server.instead = (503, b'down')
+        self.assertIn('BOARD_BEHIND', self.st('resume', '--note', 'n'))
+        self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'FAIL', '--head', sha(2),
+                '--report', 'r')
+        self.st('task', '--task', 'APPAI-457', '--status', 'fixing')          # so it is on the board as it has to be
+        self.server.instead = None
+        self.st('ack', '--note', 'n')
+        self.move('APPAI-457', 'Todo')
+        self.assertIn("it has status 'Todo'", self.to_review(code=11))
+        self.assertEqual(self.written(), [])
+
+    def test_a_refused_subtask_is_put_right_while_a_person_has_the_story_stopped(self):
+        for resume_first in (True, False):
+            with self.subTest(resume_first=resume_first):
+                self.setUp()
+                self.refused()
+                self.move(S, 'Refinement')
+                self.assertIn('reason=REFINEMENT', self.st('sync', code=11))
+                self.move('APPAI-457', 'Todo')
+                if resume_first:
+                    self.assertIn('RESUMED', self.st('resume', '--note', 'n'))
+                    self.assertTrue(self.next().startswith('BLOCKED reason=REFINEMENT'))
+                self.assertEqual(self.written(), [])
+                self.move(S, 'In Progress')
+                self.st('sync')
+                if not resume_first:
+                    self.assertTrue(self.next().startswith('BLOCKED reason=INFRASTRUCTURE'))
+                    self.st('resume', '--note', 'n')
+                self.shows('Review', 'reviewer')
+                self.assertIsNone(self.record()['blocked'])
+
+    def test_a_refused_subtask_that_is_put_right_does_not_hide_what_happened_to_the_story(self):
+        for change, code, words in ((lambda: self.give(S, DANA), 12, 'TAKEN_OVER'),
+                                    (lambda: self.move(S, 'Refinement'), 11, 'reason=REFINEMENT')):
+            with self.subTest(words):
+                self.setUp()
+                self.refused()
+                self.move('APPAI-457', 'Todo')
+                change()
+                self.assertIn(words, self.st('resume', '--note', 'n', code=code))
+                self.assertEqual(self.written(), [])
+
     def test_a_refused_write_does_not_replace_a_stop_that_is_there(self):
         self.started()
         self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1')
