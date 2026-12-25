@@ -71,7 +71,7 @@ class ClearingTest(Passes, BoardCase):
     def setUp(self):
         super().setUp()
         self.fresh()
-        patch = mock.patch.object(clearing.time, 'sleep', lambda seconds: self.cao.sleeps())
+        patch = mock.patch.object(clearing.time, 'sleep', lambda seconds: seconds and self.cao.sleeps())
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -101,7 +101,7 @@ class ClearingTest(Passes, BoardCase):
     def answered(self):
         """A clearing with the conductor's answer, which is the last thing that it did."""
         row = ask(self.cfg, self.cao, 'DEV-8')
-        self.cao.all['conductor']['last'] = self.run_command('saved', row['id'])
+        self.cao.all['conductor']['last'] = self.run_command('saved', row['id']).rpartition(': ')[2]
         return row['id']
 
     def waits(self, reason, function, *args):
@@ -153,13 +153,12 @@ class ClearingTest(Passes, BoardCase):
                  (f'{LAST} is gone', lambda: self.cao.all.pop(LAST)),
                  ('conductor did not get message 1 (pending)', lambda: message('pending', role='conductor')),
                  (f'{LAST} did not get message 1 (failed)', lambda: (message('failed'), message('delivered', 'y'))),
-                 (f'{LAST} did not get message 2 (failed)', lambda: (message('delivered'), message('failed'))),
-                 # A person typed in its window: CAO still says `completed`, but it prints.
-                 (f'{LAST} is working', lambda: setattr(self.cao, 'sleeps', prints)),
-                 (f'{LAST} is working', lambda: setattr(
-                     self.cao, 'sleeps', lambda: self.cao.all[LAST].update(status='waiting_user_answer')))]
+                 (f'{LAST} did not get message 2 (failed)', lambda: (message('delivered'), message('failed')))]
         cases += [(f'{LAST} is {status}', lambda status=status: self.cao.all[LAST].update(status=status))
                   for status in ('processing', 'waiting_user_answer', 'unknown', 'error')]
+        # A person typed in its window: CAO still says `completed`, but it prints.
+        later = cases + [(f'{LAST} is working', prints)]
+        cases += [(reason, lambda cause=cause: setattr(self.cao, 'sleeps', cause)) for reason, cause in later]
         for reason, cause in cases:
             for before in (True, False):        # before the conductor is asked, and after its answer
                 with self.subTest(reason, before=before):
@@ -203,11 +202,32 @@ class ClearingTest(Passes, BoardCase):
         self.assertEqual(self.cao.typed, [])
 
     def test_what_the_conductor_did_after_its_answer_is_not_lost(self):
-        clearing_id = self.answered()
-        self.cao.all['conductor']['last'] = 'Yes, I will do that in the next Story.'     # to a person, and it is done
-        self.waits('it has to be asked again', clear)
-        self.assertEqual((self.cao.typed, read(self.cfg)), ([], {}))
-        self.assertNotEqual(ask(self.cfg, self.cao, 'DEV-8')['id'], clearing_id)
+        for last in ('Yes, I will do that in the next Story.', 'I wrote {}', '{} and then more', '{}\nThen more.'):
+            for stopped in (False, True):       # also when the first command was not typed yet
+                with self.subTest(last, stopped=stopped):
+                    self.fresh()
+                    answer = self.cao.all['conductor']['last'] = f'SAVED {self.answered()}'
+                    if stopped:
+                        self.cao.fail = (1, 'before', Killed())
+                        self.assertRaises(Killed, clear, self.cfg, self.cao)
+                    self.cao.all['conductor']['last'] = last.format(answer)
+                    self.waits('it has to be asked again', clear)
+                    self.assertEqual((self.cao.typed, read(self.cfg)), ([], {}))
+                    self.assertNotIn(ask(self.cfg, self.cao, 'DEV-8')['id'], answer)
+
+    def test_a_conductor_that_starts_to_work_during_the_last_look(self):
+        inbox, looks = self.cao.inbox, []
+        def delivers_the_next(terminal, limit):
+            looks.append(terminal)
+            self.cao.all['conductor']['turn'] = 3 * (looks == [s['id'] for s in self.cao.all.values()] + ['t0'])
+            return inbox(terminal, limit)
+        with mock.patch.object(self.cao, 'inbox', delivers_the_next):
+            self.assertEqual(safe(self.cfg, self.cao), 'conductor is working')
+        self.cao = Sessions()
+        answer = f'All is on the board.\n\n`SAVED {self.answered()}`\n'
+        self.cao.last_message = lambda terminal: self.cao.all['conductor'].update(status='processing') or answer
+        self.waits('conductor is processing', clear)
+        self.assertEqual((self.cao.typed, read(self.cfg)['clearing']['state']), ([], 'saved'))
 
     # The clearing ---------------------------------------------------------------------
     def test_a_message_to_a_later_session_while_the_first_ones_are_cleared(self):
@@ -285,6 +305,7 @@ class ClearingTest(Passes, BoardCase):
     def test_notes(self):
         self.assertEqual(self.run_command('notes'), 'NO_NOTES')
         self.assertEqual(self.run_command('note', 'Write to me in Korean.\nAlways.'), 'NOTED')
+        os.chmod(os.path.join(self.cfg['state_dir'], 'notes.md'), 0o644)
         self.run_command('note', 'No Story on a Friday.')
         self.assertEqual([line.split(' ', 2)[2] for line in self.run_command('notes').splitlines()],
                          ['Write to me in Korean. Always.', 'No Story on a Friday.'])
