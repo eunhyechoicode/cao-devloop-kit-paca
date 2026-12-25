@@ -357,7 +357,8 @@ class BoardHoldTest(StoryCase):
 
     def test_a_story_that_is_not_as_the_record_has_it_holds(self):
         for what, act in (('STATUS_BEHIND', lambda: self.move(S, 'In Progress')),
-                          ('STATUS_CONFLICT', lambda: self.move(S, 'Refinement')),
+                          ('STATUS_CONFLICT', lambda: self.move(S, 'Done')),
+                          ('REFINEMENT', lambda: self.move(S, 'Refinement')),
                           ('TAKEN_OVER', lambda: self.give(S, DANA)),
                           ('DELETED', lambda: self.server.tasks.remove(self.item(S)))):
             with self.subTest(what):
@@ -449,6 +450,19 @@ class BoardHoldTest(StoryCase):
                     self.assertEqual((self.record()['ended']['how'], 'armed' in self.record()), (how, True))
                     self.assertEqual(self.gate('--guard', on=True, **pull)[1:], (0, calls))
                     self.assertEqual((self.record()['turned_off']['why'], 'armed' in self.record()), (why, False))
+
+    def test_auto_merge_goes_off_when_a_person_stops_the_story_on_the_board(self):
+        for known, why in ((False, f'board:REFINEMENT:{S}'), (True, 'story_blocked:REFINEMENT')):
+            with self.subTest(known=known):
+                self.setUp()
+                story_cli.record_armed(self.cfg, S, sha(20))
+                self.move(S, 'Refinement')
+                if known:
+                    self.assertIn('DISARM', self.st('sync', code=11))
+                out, _, calls = self.gate('--guard', on=True)
+                self.assertIn(why, out)
+                self.assertEqual((calls, 'armed' in self.record()), (['--disable-auto'], False))
+                self.assertIn(why, self.gate('--arm')[0])
 
     def test_who_ends_in_time_is_waited_for(self):
         held = story_cli.locked(self.cfg)

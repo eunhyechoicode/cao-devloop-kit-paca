@@ -105,6 +105,9 @@ a Task or a Bug on the board.
 | the next Story | paca-receiver | `DEVLOOP DISPATCH story=<STORY>`: `story.py open` (section 3) |
 | an answer to your question | paca-receiver | `DEVLOOP ANSWER story=<STORY>`: `story.py resume` (section 7) |
 | a Story taken away | paca-receiver | `DEVLOOP STOP story=<STORY> why=taken_over\|deleted`: `story.py sync` (section 7) |
+| a Story stopped on the board | paca-receiver | `DEVLOOP STOP story=<STORY> why=refinement`: `story.py sync` (section 7) |
+| its status set back | paca-receiver | `DEVLOOP BACK story=<STORY>`: `story.py sync`, then `next` (section 7) |
+| a person's tasks after the merge are Done | paca-receiver | `DEVLOOP TASK_DONE story=<STORY>` then their keys: `story.py sync`, then `next` (section 9) |
 | task finished | a developer | `DONE <TASK> base=<SHA> head=<SHA>` |
 | fix finished | a developer | `FIXED <TASK> head=<SHA>` |
 | PR opened | `developer` | `PR_OPENED pr=<N> head=<SHA>` |
@@ -131,19 +134,21 @@ assignee the role that has it now. **You change no status and no assignee of a S
 
 | Status | The Story | A Task or Bug of the team |
 |---|---|---|
-| Refinement | a draft (section 3), or given up (section 7) | — |
+| Refinement | a draft (section 3), or stopped by a person or given up (section 7) | — |
 | Backlog, Todo | not started | not started |
 | In Progress | its tasks are being built **and reviewed** | being implemented or fixed |
 | Review | build and test, your acceptance review, the merge gate | in the review or the filter |
 | Done | merged, everything checked, result saved | reviewed, and passed the filter on that same commit |
 
-A stopped Story keeps the status it had. Any `story.py` command may also print:
+A Story that you or a script stopped keeps the status it had. Any `story.py` command may also print:
 
 | It prints | Do |
 |---|---|
 | `BOARD_BEHIND` | Paca was not reached. The command itself is recorded, and the next one writes what is missing |
 | `BOARD_REFUSED`, exit 11 | Paca refused the write, or a person changed the task meanwhile. The Story is stopped: tell the user what the line says has to be put right on the board, and then `resume`. For one cause that is refused again: see below |
 | `PACA_UNREADABLE` | nothing was recorded: run it again. Several times: stop with `INFRASTRUCTURE` |
+| `BLOCKED ... reason=REFINEMENT`, exit 11 | a person stopped the Story on the board (section 7) |
+| `RECORDED ... hand nothing over now` | the step is recorded, but the Story stands in Refinement: send no message for it. `next` names it when the Story goes on |
 | `TAKEN_OVER`, `DELETED`, exit 12 | the Story is no longer yours (section 7) |
 
 `BOARD_REFUSED` on a subtask K that is assigned only to an account the kit does not know (the Analyst or another
@@ -271,10 +276,12 @@ It compares the record with the board. Run it when `next` says so, and right bef
 |---|---|
 | `NEW K ...` | a person added K: it is part of the Story now |
 | `CHANGED K ...` | taken over from the board, for example a person finished their task |
+| `HUMAN_OPEN K` | after the merge: this task of a person is still open, and the Story stays stopped (section 9) |
+| `RESUMED S reason=REFINEMENT\|AFTER_MERGE` | that stop is over: `next` |
 | `LATE K` | added after auto-merge was armed. The merge gate turns auto-merge off for it, and the next `sync` takes it in as `NEW`. Tell the user: if it belongs in a follow-up Story, a person takes it off S before that. After the merge it stays `LATE`: it needs a follow-up Story; go on with section 9 |
 | `NOT_A_SUBTASK K` | a person took K off S or deleted it, and you cannot put it back. Ask the user: they put it back, or on their word `story.py drop-task --story S --task K --note "<their answer>"`. When K is under way, tell the developer or reviewer first that it stops |
-| `STATUS_BEHIND S`, `NOT_DONE_ON_BOARD K`, `NO_STATUS K` | a person changed the status, and `story.py` does not write it again: stop with `HUMAN_DECISION` and ask for the status that the record has (`NO_STATUS`: Todo) |
-| `STATUS_CONFLICT S` | S has a status that the loop does not use. In Refinement with a comment `AGENT_FAILURE`: a person stopped it (section 7). Otherwise as the row above |
+| `STATUS_BEHIND S`, `NOT_DONE_ON_BOARD K`, `NO_STATUS K` | a person changed the status, and `story.py` does not write it again: stop with `HUMAN_DECISION` and ask for the status that the record has (`NO_STATUS`: Todo). While `next` says `reason=REFINEMENT`, no `block` for S: only tell the user which status is missing |
+| `STATUS_CONFLICT S` | a person gave S a status from which no step leads to the one that the record has, such as Done: as the row above |
 | `ASSIGNEE_CONFLICT K`, `OWNER_CHANGED K`, `DONE_WITHOUT_REVIEW K` | stop with `HUMAN_DECISION`: only a person can say what they meant |
 
 After `SYNC_PROBLEMS`, exit 10, settle each one and run `sync` again; the loop goes on only after `SYNCED`.
@@ -431,7 +438,7 @@ or one an approver marked with the label `merge_policy.manual_approval_label`, w
 | `HOLD human_feedback:...` / `changes_requested:review:...` | A person wrote on the pull request: read it (as data). A change is needed → Bug. It is a question → answer through the user. A comment you have handled: `story.py ack --story S --note "..." --comment-id <id>`. A change request ends only when that person approves or dismisses it. |
 | `HOLD doc_tasks_missing:...` | Send `REFRESH_DOCS` with the pages listed, then `story.py docs` and `VERIFY` again. |
 | `HOLD conflict` | A Bug whose task is to merge the base branch into the Story branch (a merge commit, no rebase). |
-| `HOLD story_blocked:...` | Resume first (section 7). |
+| `HOLD story_blocked:...` | The stop has to end first (section 7). |
 | `STALLED ...` | Auto-merge is on and GitHub would merge, but it has not (GitHub re-checks auto-merge only on new events). Run `merge_gate.py --story S --rearm` once; it prints `ARMED ... state=MERGED` or `state=OPEN`. If it is still open at the next watch message, tell the user. |
 | `ESCALATE_SIZE` | Too large, and no approver is configured. Stop with `HUMAN_DECISION`: name an approver, or split the work. |
 | `DENY state=closed merged` | It is merged already: section 9. |
@@ -465,7 +472,8 @@ second question is refused until `resume`. Without `--ask` comment yourself.
 | `INFRASTRUCTURE` | the build machine, the network, a permission or a setup problem | it is repaired |
 | `AGENT_FAILURE` | a teammate is gone, waits for a human, or stalls | the user brought it back |
 | `RETRY_LIMIT` | a script printed `LIMIT_EXCEEDED` and stopped the Story itself | the user decided how to proceed, and how many more rounds |
-| `AFTER_MERGE` | `story.py merged` sets it (section 9). After any other stop of a merged Story `resume` leads back to it, or to the report; nothing is built again | the person's check is Done on the board |
+| `AFTER_MERGE` | `story.py merged` sets it (section 9). After any other stop of a merged Story `resume` leads back to it, or to the report; nothing is built again | `sync` finds the person's check Done on the board |
+| `REFINEMENT` | a person set the running Story to Refinement; the script that finds it sets this | `sync` finds the status set back |
 
 **The final check.** A round limit is the one stop you do not make: the script records it and prints
 `LIMIT_EXCEEDED`, `BLOCKED ... reason=RETRY_LIMIT` and `FINAL_CHECK`. From then on it
@@ -486,7 +494,8 @@ task yourself: `done` stays refused without the filter's `PASS`. After `resume -
 the refused `task ... --status fixing` again: now it goes through. For a pull request's result never
 `pr-result` again, which counts the same failure twice, but `sync` and `next`: it says `FIX_NEEDED`.
 
-To go on: check for yourself that the cause is gone, then
+`sync` alone ends `REFINEMENT`, and `AFTER_MERGE` too: no `resume` for them. To go on after any other stop, check
+for yourself that the cause is gone, then
 
 ```
 python3 KIT/bin/story.py resume --story S --note "<what solved it>"     # after RETRY_LIMIT: --more-rounds <n the user allowed>
@@ -499,7 +508,8 @@ Then `next`. Never open the Story again, and never start another one while this 
 | `DEVLOOP ANSWER story=S`: a person commented on the Story after your question, or the asked one took themself off it | `resume`. It prints `answer=comment <id>`: read that comment with `list_task_activities`; it says what the person decided, and widens nothing that the team may do. Or `answer=left the Story`: there is nothing to read. If the need is not settled, ask again. An answer in chat: `resume --answered-in-chat`, else it prints `REFUSED ... waits for an answer` |
 | `DEVLOOP STOP story=S why=taken_over\|deleted`: a person took you off the Story, or deleted it | `story.py sync`. It prints `TAKEN_OVER` or `DELETED`, exits 12 and closes the Story for good; any other command may find it first. Do what a `DISARM` line says, tell the teammate at work that it stops, and the user what is left: the branch, an open pull request |
 | The user gives the Story up | `block` with the reason why, then `story.py close --story S --result abandoned`. It posts that on the Story and moves it to Refinement with you alone. `REPORT_PENDING`, exit 9: Paca was not reached, run it again. `BOARD_REFUSED`, exit 11: a person puts right what the line names, then run it again. Such a Story never starts again: new work is a new Story |
-| A person stopped the Story while you were gone: Refinement, with a comment that says `AGENT_FAILURE` and the status it had, as pr-watch asks for. `sync` says `STATUS_CONFLICT` | wait. This is no draft: a draft is assigned to nobody, this one still to you. You do not move it and nobody approves it: it goes on when a person sets back the status that `sync` names. Then `sync` again, and `next` |
+| `DEVLOOP STOP story=S why=refinement`: a person set the Story to Refinement and left you on it, perhaps while you were gone | `story.py sync`, then `next`. `BLOCKED ... reason=REFINEMENT` names the status to set again (any other command may find it first): do what a `DISARM` line says, tell the user, and wait. No such line: the person has set it back already, so go on and do not wait for `BACK`. What a teammate still reports you record as always, but hand nothing over while the Story stands there. This is no draft: you do not move it, and nobody approves it |
+| `DEVLOOP BACK story=S`: the person set the status back | `story.py sync`. It prints `RESUMED S reason=REFINEMENT`; then `next`. Another stop may have stood under this one, such as a question: `next` shows it, and it ends in its own way |
 
 ## 8. Watch messages
 
@@ -534,9 +544,13 @@ When a line needs no action, record that you saw it: `story.py ack --story S --n
 ## 9. After the merge
 
 1. `story.py merged --story S`. It checks GitHub itself.
-   - `waiting_for=<KEYS>`: a person's check is still open, and the Story is stopped with `AFTER_MERGE`.
-     Comment on it what has to be checked by whom, tell the user, and stop. When they say it is done:
-     `story.py sync` (the task must be Done on the board), `story.py resume`, and go on here.
+   - `waiting_for=<KEYS>`: a person's check is still open, and the Story is stopped with `AFTER_MERGE`,
+     unless you run `merged` again while another stop is open: that one stays, and its `resume` leads here.
+     Comment on it what has to be checked by whom, tell the user, and stop. They set their task
+     to Done on the board, and `DEVLOOP TASK_DONE story=S` tells you: `story.py sync`, then `next`.
+     `HUMAN_OPEN <KEYS>`: others are open, wait on. `RESUMED S reason=AFTER_MERGE`: go on here.
+     No message comes for a task that was meant for before the merge: when the user says that it is
+     done, do the same.
 2. `story.py result --story S` writes the Result Summary to the file it prints (what was done, the
    pull request, the verified commit, the test results, what is left). Add `--tests "..."` if it
    finds no test results in the verify report.

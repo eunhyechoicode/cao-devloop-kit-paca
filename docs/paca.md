@@ -17,7 +17,7 @@ has seen.
 | You, a person of the project | ask for Stories, approve drafts, answer questions, do the tasks assigned to you, approve exceptional pull requests on GitHub | — |
 | `conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
 | the other six roles | code, reviews, filters. On the board they are only assignees: they show who has a task now | read or write the board |
-| paca-receiver, a program | tells the conductor of the next Story, of your answer, and of a Story that was taken away | change anything on the board |
+| paca-receiver, a program | tells the conductor of the next Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge | change anything on the board |
 | pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |
 | the Analyst, if you have one | talks a vague idea through with you in Paca's chat and writes drafts ([its page](paca-analyst.md)) | start a draft, write code |
 
@@ -25,7 +25,7 @@ has seen.
 
 | Status | A Story | A subtask of the team |
 |---|---|---|
-| Refinement | a draft, or given up by the team | — |
+| Refinement | a draft, stopped by a person, or given up by the team | — |
 | Backlog, Todo | not started; it starts when it is assigned to the conductor | not started |
 | In Progress | its subtasks are built and reviewed | being built or fixed |
 | Review | build and test, the conductor's acceptance review, the merge | in the review or the filter |
@@ -107,11 +107,16 @@ The same Story never starts again: for more work of the team make a new one.
 
 - **Add work:** make a Task or a Bug as a subtask of the running Story, in Todo. Assigned to nobody it is the team's.
   Assigned to you it is yours: no agent touches it, and the Story waits until you set it to Done. When it can be done
-  only after the merge, do not add it yourself: ask the conductor to. What comes once the merge is released belongs in a
-  new Story.
+  only after the merge, do not add it yourself: ask the conductor to. After the merge set it to Done; you need to say
+  nothing in chat. What comes once the merge is released belongs in a new Story.
 - **Take work out:** take the subtask off the Story and tell the conductor.
-- **Leave the status and the assignees** of a running Story and of the team's subtasks alone. The team does not
-  overwrite such a change: it stops and asks you to set the old value again.
+- **Stop a running Story:** set it to **Refinement** and leave the conductor on it. An agent that is at work finishes,
+  and nothing new is handed out. To let the Story go on, set back the status it had: the stop's note names it, in chat
+  and in pr-watch's alert. You need to say nothing in chat. A question that the team asked still needs its answer.
+  If auto-merge is on, the kit turns it off, but only at its next check: until then GitHub can merge. When you turn it
+  off yourself, the team later asks you whether that commit may merge, and only a yes in chat counts.
+- **Otherwise leave the status and the assignees** of a running Story and of the team's subtasks alone. The team does
+  not overwrite such a change: it stops and asks you to set the old value again.
 
 An ordinary pull request merges without a person. Two kinds wait for one, on GitHub and not on the board: [Pull requests
 that need a person](github-app.md#6-pull-requests-that-need-a-person).
@@ -217,7 +222,7 @@ members' ids, the receiver's address, the Analyst's account. The paths are examp
 | `paca_receiver.read_interval_seconds` | 600: the receiver reads the board at least this often, also when a webhook got lost |
 | `paca_receiver.open_within_seconds` | 900: an alert comes when the conductor has not opened a Story this long after it got it |
 | `doc_tasks.board_links` | `false` keeps Paca's address out of GitHub, that is out of the task records and the alerts there. `true` puts links in |
-| `paused` | `true`: the receiver hands over no Story and no answer, and the merge gate refuses. It needs no restart |
+| `paused` | `true`: the receiver hands over no Story and tells nothing that lets one go on, only that a person stopped one or took it away, and the merge gate refuses. It needs no restart |
 
 ### Two addresses
 
@@ -287,9 +292,10 @@ that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `wa
 | `AGENT_FAILURE` | an agent that is gone or does not answer: bring it back, as below |
 | `RETRY_LIMIT` | your decision after too many rounds of fixes; the conductor adds what it recommends |
 | `AFTER_MERGE` | your check after the merge: set that task to Done |
+| `REFINEMENT` | the status that the Story had: you or somebody else set it to Refinement. Set back the one that the note names |
 
-Of these, only an answer on the Story and an approval on GitHub reach the conductor by themselves. For the others tell
-it in chat when the cause is gone.
+Four things reach the conductor by themselves: an answer on the Story, an approval on GitHub, your task for after the
+merge set to Done, and the status set back after Refinement. For the others tell it in chat when the cause is gone.
 
 After `BOARD_REFUSED` the line says why. *The team left it with …*: set the task back to exactly that. *Set its … to go
 on*: set that one value. Paca refused the change itself: repair the cause, such as a permission, and leave the task as
@@ -305,14 +311,15 @@ The conductor is the only agent that changes the board, so you mark the Story yo
    Story that has stopped as it is: a comment there can count as the answer to its question.
 3. Bring the agent back: `python3 bin/team.py up` when the whole team is gone, `python3 bin/team.py up --add-missing`
    when one role is.
-4. If you changed the status, set it back; tell the conductor in chat to go on. It finds its place with `story.py next`.
+4. If you changed the status, set it back. Tell the conductor in chat that the agent is there again. It finds
+   its place with `story.py next`.
 
 ### What nobody tells the conductor
 
 Say these in chat:
 
-- you stopped a Story through Refinement, or set its status back;
-- your own task is Done, when the team asked no question about it;
+- your own task for before the merge is Done, when the team asked no question about it; also one that was still open
+  when somebody merged the pull request by hand;
 - you wrote a comment on a Story when the team had asked nothing.
 
 To give a Story up, tell the conductor: it writes why on the Story and leaves it in Refinement with itself as the only
@@ -343,7 +350,7 @@ stand-ins, and these never met a real Paca:
 - the real MCP server behind `bin/paca_mcp.py`, the plugins' modules included;
 - a start of the team through a real CAO, with its statuses and its inbox;
 - the import of the Analyst, and everything else on its page;
-- the way back after pr-watch's note with `AGENT_FAILURE`;
+- a stop through Refinement and the way back, also after pr-watch's note with `AGENT_FAILURE`;
 - in `bin/paca_api.py`: the check of a task's version before a write, a list of more than one page, the server's
   release, and the roles and accounts of members;
 - the steps in Paca's pages here: the status, the accounts, the views, Revert.

@@ -1,5 +1,5 @@
 """Tells the conductor that runs what the board has for it, each thing once: one message in its CAO inbox. That is
-an answer or a stop for a Story that it works on (notices.py), or the next Story (choose.py). Library only.
+an answer, a stop or its end for a Story that it works on (notices.py), or the next Story (choose.py). Library only.
 
 look() is one pass, and receiver.py says when. What was sent without an answer of CAO is settled first. Then the
 board is read for the open Stories, and at last the Story that choose() names is handed over; a claim that has no

@@ -90,9 +90,9 @@ class ReportingTest(StoryCase):
         self.assertIn(f'REPORT_PENDING {S} not on the board yet', self.st('close', '--result', 'merged', code=9))
         self.server.instead = None
         self.move(S, 'Refinement')
-        self.assertIn(f'BLOCKED {S} reason=HUMAN_DECISION', self.st('close', '--result', 'merged', code=11))
+        self.assertIn(f'BLOCKED {S} reason=REFINEMENT', self.st('close', '--result', 'merged', code=11))
         self.move(S, 'Review')
-        self.st('resume', '--note', 'put back')
+        self.st('sync')
         self.assertEqual(self.next(), 'REPORT done')
         self.st('close', '--result', 'merged')
         self.assertEqual((self.status(), self.next()), ('Done', 'CLOSED merged'))
@@ -104,10 +104,37 @@ class ReportingTest(StoryCase):
         self.assertIn('HUMAN_OPEN', self.st('resume', '--note', 'n', code=1))
         self.assertIn('HUMAN_OPEN', self.st('result', code=1))
         self.move('APPAI-470', 'Done')
-        self.st('sync')
-        self.st('resume', '--note', 'checked on a phone')
+        self.assertIn(f'RESUMED {S} reason=AFTER_MERGE', self.st('sync'))
         self.assertEqual(self.status(), 'Review')   # until the result is saved: never back to In Progress
         self.assertTrue(self.next().startswith('REPORT result'))
+
+    def test_a_question_after_the_merge_ends_with_its_answer(self):
+        self.merge(human=True)
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which phone', '--ask', DANA)
+        self.st('merged')                         # pr-watch told it late
+        self.move('APPAI-470', 'Done')
+        self.st('sync')
+        self.assertIn('waits for an answer', self.st('resume', '--note', 'n', code=1))
+        self.st('resume', '--note', 'n', '--answered-in-chat')
+        self.assertTrue(self.next().startswith('REPORT result'))
+
+    def test_a_late_merged_leaves_another_stop_as_it_is(self):
+        for refinement in (False, True):
+            with self.subTest(refinement=refinement):
+                self.setUp()
+                self.merge(human=True)
+                self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'the disk is full')
+                if refinement:
+                    self.move(S, 'Refinement')
+                    self.st('sync', code=11)
+                self.assertIn('waiting_for=APPAI-470', self.st('merged'))
+                self.move('APPAI-470', 'Done')
+                if refinement:
+                    self.move(S, 'Review')
+                self.st('sync')
+                self.assertIn('BLOCKED reason=INFRASTRUCTURE', self.next())
+                self.st('resume', '--note', 'there is room again')
+                self.assertTrue(self.next().startswith('REPORT result'))
 
     def test_a_check_after_the_merge_is_not_lost_when_it_changes_hands(self):
         self.merge(human=True)
@@ -118,7 +145,6 @@ class ReportingTest(StoryCase):
         self.give('APPAI-470', DANA)
         self.move('APPAI-470', 'Done')
         self.st('sync')
-        self.st('resume', '--note', 'checked')
         self.assertTrue(self.next().startswith('REPORT result'))
 
     def test_the_report_waits_for_a_clean_sync(self):
@@ -126,7 +152,6 @@ class ReportingTest(StoryCase):
         self.move('APPAI-470', 'Done')
         self.take_out('APPAI-457')
         self.assertIn('NOT_A_SUBTASK APPAI-457', self.st('sync', code=10))
-        self.st('resume', '--note', 'checked')
         self.assertTrue(self.next().startswith('SYNC_FIRST'))
         self.move('APPAI-470', 'Todo')            # reopened: first what is wrong, then the wait for the person
         self.st('sync', code=10)
@@ -157,6 +182,7 @@ class ReportingTest(StoryCase):
     def test_a_stop_after_the_merge_never_leads_back_to_development(self):
         self.merge()
         self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'Paca rejects the field')
+        self.st('sync')                           # it ends only the wait for a person's task
         self.assertIn('reason=INFRASTRUCTURE resume=done', self.next())
         self.st('resume', '--note', 'fixed')
         self.assertEqual(self.status(), 'Review')
