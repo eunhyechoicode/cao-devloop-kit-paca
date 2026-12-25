@@ -66,8 +66,9 @@ approves it, in one of two ways:
 **This is a rule the conductor follows, and not a lock.** Paca would also let the conductor's account move a draft of
 its own or of the Analyst without your word. You can check it: the **Activity** of the draft shows who moved it and
 when, once you switch it from Comments to **All activity**. To take the move back, open the menu of that entry and
-choose **Revert**: the draft is in Refinement again and assigned to nobody. If the team had begun by then, it stops for
-good, as when you [take a Story over](#take-a-story-over).
+choose **Revert** (on both entries, when the status and the assignee have one each): the draft is in Refinement again
+and assigned to nobody. If the team had begun by then, it stops for good, as when you [take a Story
+over](#take-a-story-over).
 
 ### The conductor or the Analyst?
 
@@ -97,13 +98,15 @@ You are taken off the Story when it goes on. Two mistakes to avoid:
 ### Take a Story over
 
 Take the conductor off the Story, or delete the Story. The team stops for good and leaves the branch and an open pull
-request as they are. The same Story never starts again: for more work of the team make a new one.
+request as they are. If auto-merge is on already, turn it off on GitHub first: the kit does so only when it notices, up
+to five minutes later. The same Story never starts again: for more work of the team make a new one.
 
 ### Your own work in a Story
 
 - **Add work:** make a Task or a Bug as a subtask of the running Story, in Todo. Assigned to nobody it is the team's.
   Assigned to you it is yours: no agent touches it, and the Story waits until you set it to Done. When it can be done
-  only after the merge, tell the conductor. What comes once the merge is released belongs in a new Story.
+  only after the merge, do not add it yourself: ask the conductor to. What comes once the merge is released belongs in a
+  new Story.
 - **Take work out:** take the subtask off the Story and tell the conductor.
 - **Leave the status and the assignees** of a running Story and of the team's subtasks alone. The team does not
   overwrite such a change: it stops and asks you to set the old value again.
@@ -115,8 +118,9 @@ that need a person](github-app.md#6-pull-requests-that-need-a-person).
 
 Every task has an **Activity** list, which under **All activity** says who changed what and when. An entry that changed
 a field has **Revert** in its menu, for everyone who may edit the task. Revert is a new change, by you, that sets the
-old values again; it takes back that one entry and nothing that came later. A text or an importance can be taken back at
-any time. For a status or an assignee of a running Story the rule above holds.
+fields of that entry to their old values, also when somebody changed them again since: look at the later entries first.
+A text or an importance can be taken back at any time. For a status or an assignee of a running Story the rule above
+holds.
 
 ### Two views worth saving
 
@@ -166,7 +170,8 @@ settings go into `workplace.local.json`.
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `paca-receiver/check.py` also compares the settings with the project: the statuses, the types, the members and the
    release.
-8. **The team:** `python3 bin/team.py install`, then `python3 bin/team.py up`.
+8. **The team and pr-watch:** `python3 bin/team.py install`, then `python3 bin/team.py up`, then `pr-watch/start.sh` (or
+   `systemd/devloop-watch.service`). Without pr-watch nobody alerts you when a Story stops.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
 
 ### Why service accounts and not agents
@@ -190,7 +195,7 @@ that day. The other six accounts need no key. No key belongs in `workplace.local
 | Setting | What it is |
 |---|---|
 | `paca.enabled` | `true`. With `false` the scripts write nothing to the board and give no links, and the conductor has no board tools; `story.py open` still reads the Story from Paca |
-| `paca.url` | Paca's address for the kit's own calls |
+| `paca.url` | Paca's address for the kit's own calls. The conductor's key travels to it: without https only the network itself protects the key |
 | `paca.web_url` | Paca's address for people, when it is another one |
 | `paca.project_id`, `paca.task_prefix` | the id in the address of the project's pages; the task ID prefix in its general settings |
 | `paca.key_file` | the file with the conductor's key |
@@ -211,7 +216,7 @@ that day. The other six accounts need no key. No key belongs in `workplace.local
 | Example | `https://paca.example.com` | `https://receiver.example.com:9890/paca` |
 | Who opens it | people, and the conductor's links lead there | only Paca, from its API container. Nothing is to be seen there |
 | Setting | `paca.web_url`, or `paca.url` when that is empty | the webhook's URL in Paca; `address`, `port` and `path` in `paca_receiver` |
-| https | your choice; without it nothing but the network itself protects the conductor's key on its way | **required**, with a certificate for that name that Paca's API container trusts |
+| https | your choice | **required**, with a certificate for that name that Paca's API container trusts |
 
 `python3 bin/workplace.py link <KEY>` prints the link to a task as the conductor gives it, or `NO_LINK` with the reason.
 
@@ -261,7 +266,7 @@ person's change, and stops.
 ### It stopped and says why
 
 It tells you in chat, and pr-watch alerts you once for each stop, with the reason and what is needed: an issue on GitHub
-that mentions you, and `watch.notify_webhook_env` or `watch.notify_command` when you set them.
+that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `watch.notify_command` when you set them.
 
 | Reason | What it waits for |
 |---|---|
@@ -276,19 +281,21 @@ that mentions you, and `watch.notify_webhook_env` or `watch.notify_command` when
 Of these, only an answer on the Story and an approval on GitHub reach the conductor by themselves. For the others tell
 it in chat when the cause is gone.
 
-After `BOARD_REFUSED` a task on the board is not as the team left it, or Paca refused a change. The line says which
-value is due: set it on the board, then tell the conductor to go on.
+After `BOARD_REFUSED` the line says why. *The team left it with …*: set the task back to exactly that. *Set its … to go
+on*: set that one value. Paca refused the change itself: repair the cause, such as a permission, and leave the task as
+it is. Then tell the conductor to go on.
 
 ### It does not answer at all
 
 The conductor is the only agent that changes the board, so you mark the Story yourself.
 
 1. `python3 bin/team.py status` shows each agent. The kit never restarts one.
-2. If it takes longer, set the open Story to **Refinement** and write a comment that says `AGENT_FAILURE` and which
-   status it had. Leave the conductor as its assignee, or you take the Story over.
+2. If it takes longer and the Story has not stopped already, set it to **Refinement** and write a comment that says
+   `AGENT_FAILURE` and which status it had. Leave the conductor as its assignee, or you take the Story over. Leave a
+   Story that has stopped as it is: a comment there can count as the answer to its question.
 3. Bring the agent back: `python3 bin/team.py up` when the whole team is gone, `python3 bin/team.py up --add-missing`
    when one role is.
-4. Set the status that the Story had, and tell the conductor in chat to go on. It finds its place with `story.py next`.
+4. If you changed the status, set it back; tell the conductor in chat to go on. It finds its place with `story.py next`.
 
 ### What nobody tells the conductor
 
