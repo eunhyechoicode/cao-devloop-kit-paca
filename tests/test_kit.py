@@ -155,6 +155,31 @@ class WorkplaceTest(unittest.TestCase):
         for url in ('http://127.0.0.1:3000', 'http://[::1]:3000/paca/', 'https://paca.example.org/sub'):
             self.assertEqual(self.paca(url=url), ([], []), url)
 
+    def test_the_web_address_is_checked_and_may_stay_empty(self):
+        for web in ('', None, 'https://board.example.org', 'http://127.0.0.1:3000/'):
+            self.assertEqual(self.paca(web_url=web), ([], []), web)
+        for web in ('board.example.org', 'https://me:secret@board.example.org', 'https://board.example.org/?key=secret',
+                    'ftp://secret', 7):
+            errors, warnings = self.paca(web_url=web)
+            self.assertEqual((len(errors), warnings), (1, []), web)
+            self.assertIn('paca.web_url must be an http(s) address', errors[0])
+            self.assertNotIn('secret', errors[0])
+
+    def test_the_link_that_opens_a_task_in_paca(self):
+        def link(**paca):
+            with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
+                json.dump({'paca': paca}, fh)
+            res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'link', 'DEV-7'],
+                                 capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
+            self.assertEqual((res.returncode, res.stderr), (0, ''))
+            return res.stdout.strip()
+        api = 'https://api.example.org/'
+        self.assertEqual(link(url=api), 'https://api.example.org/DEV-7')
+        self.assertEqual(link(url=api, web_url='https://board.example.org'), 'https://board.example.org/DEV-7')
+        for paca in ({}, {'url': api, 'enabled': False}, {'url': api, 'web_url': 'https://me:secret@board.example.org'}):
+            self.assertRegex(link(**paca), '^NO_LINK ')
+            self.assertNotIn('secret', link(**paca))
+
     def test_two_paca_settings_with_one_value(self):
         self.assertEqual(self.paca(statuses={'backlog': 'Todo'}, types={'bug': 'Task'},
                                    members={'reviewer': self.PACA['members']['developer']})[0],

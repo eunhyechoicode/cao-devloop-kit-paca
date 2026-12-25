@@ -129,20 +129,27 @@ class StoppedStoryTest(unittest.TestCase):
 
     def test_one_alert_for_each_stop(self):
         alerts = {}
-        keys, new = watch.stopped_stories(self.stories(), alerts)
+        keys, new = watch.stopped_stories({}, self.stories(), alerts)
         self.assertEqual(keys, ['story:K-1:2026-12-18T00:06:00+00:00'])
         self.assertEqual([(k, title) for k, title, _ in new], [(keys[0], '[devloop] K-1 stopped: HUMAN_DECISION')])
         self.assertIn('One task is left: here or a new Story?', new[0][2])
         alerts[keys[0]] = {'last_sent': '2026-12-18T00:10:00+00:00'}
-        self.assertEqual(watch.stopped_stories(self.stories(), alerts), (keys, []))       # hours later: nothing new
-        again, new = watch.stopped_stories(self.stories(at='2026-12-18T05:00:00+00:00'), alerts)
+        self.assertEqual(watch.stopped_stories({}, self.stories(), alerts), (keys, []))       # hours later: nothing new
+        again, new = watch.stopped_stories({}, self.stories(at='2026-12-18T05:00:00+00:00'), alerts)
         self.assertEqual([k for k, _, _ in new], again)                                   # it stopped a second time
         self.assertNotEqual(again, keys)
 
     def test_the_pull_request_is_named(self):
         stories = self.stories()
         stories['K-1']['blocked'].update(reason='HUMAN_APPROVAL', step='pr', pr=7)
-        self.assertIn('Pull request #7.', watch.stopped_stories(stories, {})[1][0][2])
+        self.assertIn('Pull request #7.', watch.stopped_stories({}, stories, {})[1][0][2])
+
+    def test_the_alert_ends_with_the_link_to_paca(self):
+        def text(**paca):
+            return watch.stopped_stories({'paca': dict({'enabled': True}, **paca)}, self.stories(), {})[1][0][2]
+        self.assertTrue(text(web_url='https://board.example.org').endswith(
+            'answers the conductor. In Paca: https://board.example.org/K-1'))
+        self.assertTrue(text(web_url='', url='').endswith('answers the conductor.'))
 
 
 class OpenStoryNoteTest(unittest.TestCase):

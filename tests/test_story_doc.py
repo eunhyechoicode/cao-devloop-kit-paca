@@ -118,6 +118,27 @@ class StoryDocTest(unittest.TestCase):
         index = self.read(self.repo, 'doc-tasks', 'README.md')
         self.assertIn('| [K-1](K-1-points-summary/README.md) | Points summary | 2 | [#4]', index)
 
+    def test_links_to_the_board_only_with_the_switch_on(self):
+        st = story()
+        st['tasks'].append({'key': 'K-4', 'summary': 'confirm on a phone', 'status': 'todo', 'owner': 'human'})
+        self.cfg['paca'] = {'enabled': True, 'url': 'https://api.example.org', 'web_url': 'https://board.example.org'}
+
+        def pages(**switch):
+            self.cfg['doc_tasks'] = dict({'enabled': True, 'dir': 'doc-tasks'}, **switch)
+            self.assertEqual(quiet(story_doc.do_write, self.cfg, st, 4, self.repo)[0], 0)
+            return [self.read(self.folder(), name) for name in ('README.md', 'K-2.md', 'K-4.md')] + [
+                self.read(self.repo, 'doc-tasks', 'README.md')]
+        on = pages(board_links=True)
+        self.assertIn('| In Paca | [K-1](https://board.example.org/K-1) |', on[0])
+        for page, key in zip(on[1:3], ('K-2', 'K-4')):
+            self.assertIn(f'\nStory: [K-1](README.md) · In Paca: [{key}](https://board.example.org/{key})\n', page)
+        for switch in ({}, {'board_links': False}, {'board_links': 'false'}):
+            for page in pages(**switch):
+                self.assertNotIn('example.org', page)
+                self.assertNotIn('In Paca', page)
+        self.cfg['paca'].update(url='', web_url='')
+        self.assertNotIn('In Paca', ''.join(pages(board_links=True)))
+
     def test_a_blocker_the_filter_did_not_keep(self):
         st = story()
         task = st['tasks'][1]

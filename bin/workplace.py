@@ -3,6 +3,7 @@
 
   workplace.py show                      print the merged, non-secret values
   workplace.py get <dotted.key>          print one value (JSON for objects)
+  workplace.py link <KEY>                print the address that opens a Story, draft or task in Paca
   workplace.py check                     report settings that are wrong, unfinished or from an
                                          older kit; exit 1 on any ERROR
   workplace.py render <tmpl> <out> --role <role>
@@ -306,6 +307,8 @@ def paca_problems(cfg):
 
     for name, (form, words) in PACA_FORMS.items():
         check(name, paca.get(name), form, words)
+    if paca.get('web_url') not in (None, ''):   # it may stay empty: then people open paca.url too
+        check('web_url', paca['web_url'], *PACA_FORMS['url'])
     for group, keys in PACA_NAMES.items():
         values = paca.get(group, {})
         if not isinstance(values, dict):
@@ -321,6 +324,16 @@ def paca_problems(cfg):
         errors += [f"paca.{group}: {', '.join(same)} must differ from each other"
                    for same in users.values() if len(same) > 1]
     return errors, [f"paca is unfinished, empty: {', '.join(empty)}"] if empty else []
+
+
+def task_link(cfg, key):
+    """The address that opens a Story, a draft or a task in Paca's web interface, by its key alone. '' with the board
+    off, and without a usable address: a mistyped one is for paca_problems() to report, and must not be sent out.
+    Read in the source of Paca v0.24.0, not tried: /<KEY> leads to the task's page."""
+    address = dotted(cfg, 'paca.web_url') or dotted(cfg, 'paca.url')
+    if not board_on(cfg) or not re.fullmatch(PACA_FORMS['url'][0], str(address)):
+        return ''
+    return f"{address.rstrip('/')}/{key}"
 
 
 def account_problems(cfg):
@@ -470,6 +483,7 @@ def main():
     sub.add_parser('check')
     g = sub.add_parser('get')
     g.add_argument('key')
+    sub.add_parser('link').add_argument('key')
     r = sub.add_parser('render')
     r.add_argument('template')
     r.add_argument('out')
@@ -492,6 +506,8 @@ def main():
         if value is None:
             sys.exit(f'no such key: {args.key}')
         print(json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value)
+    elif args.cmd == 'link':
+        print(task_link(cfg, args.key) or 'NO_LINK the board is off, or paca.web_url (or else paca.url) has no usable address')
     elif args.cmd == 'render':
         if args.role not in cfg['team']:
             sys.exit(f'unknown role {args.role!r}; roles: {sorted(cfg["team"])}')

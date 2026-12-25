@@ -44,7 +44,7 @@ alone, fit none of these.
 What the conditions of Paca cannot say:
 
 - They do not know a task's parent. A person may add a subtask to a Story and assign nobody, so every unassigned task
-  outside Refinement counts as the team's. Keep your own in Refinement, or assign them to yourself.
+  outside Refinement counts as the team's. Assign your own to yourself.
 - They do not know the field. Who may change a task may change its title too, and `docs:write` also deletes docs.
   `bin/paca_mcp.py` refuses both to the conductor.
 - They see a task as it is now. A draft counts as a person's while a person is its reporter, and work while the person

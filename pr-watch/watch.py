@@ -33,7 +33,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'bin'))
 sys.path.insert(0, HERE)
-from workplace import board_on, load  # noqa: E402
+from workplace import board_on, load, task_link  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp, GitHubError  # noqa: E402
 from alerts import Store, notify_user, read_team, utcnow  # noqa: E402
@@ -146,7 +146,7 @@ def open_story_note(cfg):
     return note
 
 
-def stopped_stories(stories, alerts):
+def stopped_stories(cfg, stories, alerts):
     """The Stories that stopped and wait for a person: (the alert key of each, the alerts not sent
     yet). A key names the Story and the time it stopped: one alert for each stop, however long."""
     keys, new = [], []
@@ -158,9 +158,11 @@ def stopped_stories(stories, alerts):
         keys.append(key)
         if key not in alerts:
             where = f" Pull request #{stop['pr']}." if stop.get('pr') else ''
+            link = task_link(cfg, story)
             new.append((key, f"[devloop] {story} stopped: {stop.get('reason')}",
                         f"{story} stopped with `{stop.get('reason')}` at step `{stop.get('step')}`: {stop.get('note')}"
-                        f'{where} It stays stopped until a person answers the conductor.'))
+                        f'{where} It stays stopped until a person answers the conductor.'
+                        + (f' In Paca: {link}' if link else '')))
     return keys, new
 
 
@@ -308,7 +310,7 @@ def tick(cfg, store, dry_run=False):
                                     f"pr-watch failed to read GitHub {counters['github_errors']} times in a row: {exc}"))
 
     # 4. Stories that stopped -----------------------------------------------------------
-    keys, new = stopped_stories(open_stories(cfg), alerts)
+    keys, new = stopped_stories(cfg, open_stories(cfg), alerts)
     active.update(keys)
     user_alerts.extend(new)
 

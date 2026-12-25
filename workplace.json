@@ -18,6 +18,7 @@
   "paca": {
     "enabled": true,
     "url": "",
+    "web_url": "",
     "project_id": "",
     "key_file": "",
     "task_prefix": "",
@@ -90,7 +91,8 @@
   },
   "doc_tasks": {
     "enabled": true,
-    "dir": "doc-tasks"
+    "dir": "doc-tasks",
+    "board_links": false
   },
   "agent_tools": {
     "enabled": false,
