@@ -9,6 +9,7 @@
     "app_id": "1234567",
     "private_key_path": "~/.config/devloop/github-app.private-key.pem"
   },
+  "paca": { "accounts": { "analyst": "" } },
   "merge_policy": { "approvers": ["a-colleague"] },
   "agent_tools": { "enabled": false, "chunkhound": { "enabled": false } },
   "clones": {

@@ -37,10 +37,11 @@ TYPE = {name: uid(21 + i) for i, name in enumerate(('Task', 'Bug', 'Story', 'Epi
 DANA, CONDUCTOR, DEVELOPER, HELPER = (uid(n) for n in (31, 32, 33, 34))
 
 
-def member(member_id, kind, username, full_name):
-    out = {'id': member_id, 'user_id': uid(0), 'username': username, 'full_name': full_name, 'member_type': kind}
-    if kind == 'service_account':
-        out['service_account_id'] = member_id.replace('00003', '00004')   # the account is not the member
+def member(member_id, kind, username, full_name, *roles):
+    out = {'id': member_id, 'user_id': uid(0), 'username': username, 'full_name': full_name, 'member_type': kind,
+           'roles': [{'id': uid(80 + i), 'name': name} for i, name in enumerate(roles)]}
+    field = {'human': 'user_id', 'agent': 'agent_id', 'service_account': 'service_account_id'}[kind]
+    out[field] = member_id.replace('00003', '00004')   # the account is not the member
     return out
 
 
@@ -196,7 +197,7 @@ class PacaCase(unittest.TestCase):
             '/members': [member(DANA, 'human', 'dana', 'Dana Kim'),
                          member(CONDUCTOR, 'service_account', '', 'Conductor'),
                          member(DEVELOPER, 'service_account', '', 'Developer'),
-                         member(HELPER, 'agent', 'helper', '')]}
+                         member(HELPER, 'agent', 'helper', '', 'Editor', 'Viewer')]}
         self.server.tasks = [
             task(7, 'Story', 'Backlog', [CONDUCTOR], 5),
             task(8, 'Story', 'Todo', [DANA, CONDUCTOR], 30),
@@ -338,6 +339,8 @@ class PacaTest(PacaCase):
         self.assertEqual([(m['id'], m['name'], m['kind']) for m in self.paca.members()],
                          [(DANA, 'Dana Kim', 'human'), (CONDUCTOR, 'Conductor', 'service_account'),
                           (DEVELOPER, 'Developer', 'service_account'), (HELPER, 'helper', 'agent')])
+        self.assertEqual([(m['account'], m['roles']) for m in self.paca.members()],
+                         [(uid(41), []), (uid(42), []), (uid(43), []), (uid(44), ['Editor', 'Viewer'])])
         self.assertEqual({s['name']: s['id'] for s in self.paca.statuses()}, STATUS)
         self.assertEqual({t['name']: t['id'] for t in self.paca.types()}, TYPE)
         self.assertEqual(self.paca.fields()[1], {'key': 'risk', 'name': 'Risk level', 'type': 'select'})

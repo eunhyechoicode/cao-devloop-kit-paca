@@ -10,8 +10,9 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 import check  # noqa: E402
-from test_paca_api import DANA, KEY, PacaCase, uid  # noqa: E402
+from test_paca_api import DANA, HELPER, KEY, PacaCase, member, uid  # noqa: E402
 from test_paca_receiver import SECRET, certificate, settings  # noqa: E402
+from workplace import account_problems  # noqa: E402
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -85,6 +86,32 @@ class CheckTest(PacaCase):
             self.assertIn(words, line)
         self.assertEqual(self.run_it(), (1, lines + ['FOUND 10']))
 
+    def test_the_analyst_is_an_agent_with_that_one_role(self):
+        """The project has the agent HELPER with other roles all the time: only the one in the settings counts."""
+        analyst = uid(30)
+        self.server.lists['/members'].append(member(analyst, 'agent', 'analyst', 'Analyst', 'Analyst'))
+        self.found()                                                    # the setting is empty, as it is shipped
+        self.conf['accounts'] = {'analyst': uid(40)}
+        self.found()
+        for roles, has in ((('Admin', 'Analyst'), 'Admin, Analyst'), (('Editor',), 'Editor'), ((), 'none')):
+            self.server.lists['/members'][-1] = member(analyst, 'agent', 'analyst', 'Analyst', *roles)
+            line, = self.found('MEMBERS paca.accounts.analyst has to have ')
+            self.assertIn(f"Paca's role Analyst and no other; it has: {has}. On the Team page", line)
+        for account, what in ((uid(41), 'of the kind human'), (uid(43), 'of the kind service_account'),
+                              (uid(99), 'no member of it'), (HELPER, 'no member of it')):       # the last: not its account's id
+            self.conf['accounts'] = {'analyst': account}
+            line, = self.found(f'MEMBERS paca.accounts.analyst has to be the account of an agent in the project; it is {what}')
+            self.assertNotIn(account, line)
+        self.conf['members']['filter'] = DANA
+        self.found('MEMBERS paca.members.filter ', 'MEMBERS paca.accounts.analyst ')
+
+    def test_the_analyst_has_its_place_in_the_settings(self):
+        for name in ('workplace.json', 'workplace.local.example.json'):
+            with open(os.path.join(ROOT, name)) as fh:
+                self.assertEqual(json.load(fh)['paca']['accounts']['analyst'], '')
+        self.assertEqual([line[:29] for line in account_problems({'paca': {'accounts': {'analyst': 'x'}}})],
+                         ['paca.accounts.analyst must be'])
+
     def test_an_empty_setting_has_one_line(self):
         self.conf.update(task_prefix='', statuses=dict(self.conf['statuses'], todo=''))
         self.conf['members']['filter'] = self.receiver['key_file'] = ''
@@ -133,6 +160,7 @@ class CheckTest(PacaCase):
                                    ('task_prefix', KEY, ('SETTINGS paca.task_prefix', 'PREFIX ')),
                                    ('types', dict(good['types'], bug=KEY), ('TYPES paca.types.bug',)),
                                    ('types', [KEY], ('SETTINGS paca.types',)),
+                                   ('accounts', {'analyst': KEY}, ('MEMBERS paca.accounts.analyst ',)),
                                    ('members', dict(good['members'], filter=[KEY]), ('SETTINGS paca.members.filter',))):
             self.conf = dict(good, **{name: value})
             self.found(*lines)
