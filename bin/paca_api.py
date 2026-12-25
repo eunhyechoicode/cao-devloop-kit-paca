@@ -43,6 +43,8 @@ What the client assumes, each with a test in tests/test_paca_api.py:
     TASK_NOT_FOUND, by its number and by its id. One that the key may not read is answered with 403.
 15. GET /api/v1/version, outside the project, needs no key. `current` is the tag of the release, as
     v0.24.0; a build that was given no tag says "dev". (Read in the source, not tried.)
+16. A member has the names of its roles in this project in `roles`, and the id of its account in agent_id,
+    service_account_id or user_id, by its kind. (Read in the source, not tried.)
 """
 import http.client
 import json
@@ -184,9 +186,11 @@ class Paca:
                 for x in self._items('/custom-fields')]
 
     def members(self):
-        """`kind` is human, agent or service_account."""
-        return [{'id': x['id'], 'name': x['full_name'] or x['username'], 'kind': x['member_type']}
-                for x in self._items('/members')]
+        """`kind` is human, agent or service_account; `account` is the id of the account behind the member;
+        `roles` are the names of its roles in this project."""
+        return [{'id': x['id'], 'name': x['full_name'] or x['username'], 'kind': x['member_type'],
+                 'account': x.get('agent_id') or x.get('service_account_id') or x['user_id'],
+                 'roles': [role['name'] for role in x['roles']]} for x in self._items('/members')]
 
     def prefix(self):
         return self._call('GET', '')['task_id_prefix']

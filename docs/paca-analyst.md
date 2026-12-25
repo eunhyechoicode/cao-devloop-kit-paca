@@ -49,7 +49,7 @@ Over ACP that is so only for what the CLI does with the agent's key.
 
 - [ ] The Team page shows the agent with the role Analyst and no other.
 - [ ] The skill `devloop-story` is there: in the agent's Skills tab (LLM, and Claude Code in an environment) or among
-      the CLI's own skills (ACP). Codex, Cursor and Gemini CLI do not have it.
+      the CLI's own skills (ACP). As a Provider CLI, Codex, Cursor and Gemini CLI do not have it.
 - [ ] Ask it in chat for something small and vague. It asks back, then writes a draft: type Story, status Refinement,
       assigned to nobody.
 - [ ] The draft's description passes: `python3 bin/story_check.py <file>` prints `FITS`.

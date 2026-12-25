@@ -8,12 +8,16 @@ The first word of a line says where to look:
   FILE                    the receiver's certificate, key or secret file, with which it would not start
   PACA                    Paca, or a part of the project, cannot be read: nothing is known about that part
   VERSION PREFIX          Paca's release, the project's task prefix
-  STATUSES TYPES MEMBERS  a name or a role in the settings that the project does not have
+  STATUSES TYPES MEMBERS  a name or a role in the settings that the project does not have; MEMBERS also when the
+                          Analyst, paca.accounts.analyst, is no agent of the project or has not just the role Analyst
 
+While that setting is empty nothing is said of an Analyst, and never of another agent in the project. A role is known
+by its name only: not what it allows, nor whether the agent has one in the workspace too.
 An empty setting has only its SETTINGS line. No line repeats a setting's value: it could be a key in the wrong
 place. The settings name no custom field of Paca, so none is compared.
 
-Assumed, because the trial did not show it: how Paca tells its version (15 in bin/paca_api.py).
+Assumed, because the trial did not show it: how Paca tells its version, and a member's roles and account (15 and 16 in
+bin/paca_api.py).
 """
 import argparse
 import os
@@ -80,6 +84,18 @@ def ask(cfg):
     return found, lines
 
 
+def wrong_analyst(account, members):
+    """A line when `account`, paca.accounts.analyst, is no agent among `members` or has not just the role Analyst."""
+    member = next((m for m in members if m['account'] == account), None)
+    if not member or member['kind'] != 'agent':
+        return ['paca.accounts.analyst has to be the account of an agent in the project; it is '
+                + (f"of the kind {member['kind']}" if member else 'no member of it')]
+    if member['roles'] != ['Analyst']:
+        return ["paca.accounts.analyst has to have Paca's role Analyst and no other; it has: "
+                f"{', '.join(member['roles']) or 'none'}. On the Team page give it that one, take the others away"]
+    return []
+
+
 def compare(cfg, found):
     """A line for each thing that Paca has otherwise than the settings. `found` is as ask() gives it."""
     lines, prefix = [], texts(cfg, 'paca').get('task_prefix')
@@ -90,7 +106,9 @@ def compare(cfg, found):
     for group in [name for name in PACA_NAMES if name in found]:
         wanted = texts(cfg, f'paca.{group}')
         if group == 'members':
-            lines += [f'MEMBERS {line}' for line in wrong_roles(wanted, found[group])]
+            analyst = texts(cfg, 'paca.accounts').get('analyst')
+            lines += [f'MEMBERS {line}' for line in wrong_roles(wanted, found[group])
+                      + (wrong_analyst(analyst, found[group]) if analyst else [])]
             continue
         names = [x['name'] for x in found[group]]
         lines += [f"{group.upper()} paca.{group}.{key}: the project has {names.count(name) or 'none'} of this name; "
