@@ -273,8 +273,8 @@ that mentions you, and `watch.notify_webhook_env` or `watch.notify_command` when
 | `RETRY_LIMIT` | your decision after too many rounds of fixes; the conductor adds what it recommends |
 | `AFTER_MERGE` | your check after the merge: set that task to Done |
 
-Of these, only an answer on the Story and an approval on GitHub reach the conductor by themselves. For the others tell it
-in chat when the cause is gone.
+Of these, only an answer on the Story and an approval on GitHub reach the conductor by themselves. For the others tell
+it in chat when the cause is gone.
 
 After `BOARD_REFUSED` a task on the board is not as the team left it, or Paca refused a change. The line says which
 value is due: set it on the board, then tell the conductor to go on.
