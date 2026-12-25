@@ -55,8 +55,9 @@ Stop and go on
                          Story, or --answered-in-chat. --merge-allowed: the user said that a commit on which
                          a person switched auto-merge off may merge after all; no answer on the board says that.
                          --keep: the status that a person gave this task or the Story, and that the Story stopped
-                         over, stays until the work takes its next step. WORD is where a person said so: `chat`, or
-                         the id of their comment on the Story, after the question that `block --ask` posted)
+                         over, stays until the work takes its next step. WORD is where a person said so: `chat`
+                         (while a question waits, with --answered-in-chat), or the id of their comment on the Story,
+                         after the question that `block --ask` posted)
 
 Finish
   story.py merged       --story KEY     (GitHub merged it; stops with AFTER_MERGE while a person's task is open:
@@ -601,9 +602,10 @@ def keep(cfg, data, key, word):
                  'hint: run story.py resume without --keep, which names what is in the way')
     item, paca, names = data if whole else find_task(data, key), Paca(cfg), cfg['paca']['statuses']
     board, step = item['board'], data['blocked']['resume'] if whole else item['status']
+    due = {'assignees': [cfg['paca']['members']['conductor']]} if 'asked' in board else {}
     with reading(key):
         try:
-            look_again(cfg, data, paca, key, board, {'assignees': [cfg['paca']['members']['conductor']]}, 'status')
+            look_again(cfg, data, paca, key, board, due, 'status')
             sys.exit(f'REFUSED {key} is as the team left it: run story.py resume without --keep')
         except Changed as exc:
             found, why, no = exc.found, str(exc), None
@@ -1050,6 +1052,9 @@ def apply(cfg, args, data, pull):
         comment = args.keep[1] if args.keep and args.keep[1] != 'chat' else None
         if args.keep and not board_on(cfg):
             sys.exit('REFUSED --keep needs the board')
+        if args.keep and not comment and (comment == '' or asked and not args.answered_in_chat):
+            sys.exit("REFUSED --keep needs the person's word: the id of their comment, or `chat`, which needs "
+                     '--answered-in-chat while a question waits')
         if comment and not asked:
             sys.exit(f'REFUSED comment {comment} answers no question: ask the person with story.py block --ask first, '
                      'or in chat')

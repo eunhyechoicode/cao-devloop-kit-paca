@@ -2257,10 +2257,13 @@ class KeepTest(StoryCase):
                 early = self.comment(DANA)
                 self.assertIn('answers no question', self.keep(key, early, code=1))
                 self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'does it stay', '--ask', DANA, code=11)
-                self.assertIn('--answered-in-chat', self.keep(key, code=11))       # `chat` answers no question
+                # What answers the question is not yet a word in chat.
+                for answer in (lambda: None, lambda: self.give(S, CONDUCTOR), lambda: self.comment(LEE)):
+                    answer()
+                    for no in ('chat', ''):
+                        self.assertIn("--keep needs the person's word", self.keep(key, no, code=1))
                 word, other = self.comment(DANA), self.comment(DEVELOPER)
                 self.comment(LEE)
-                self.give(S, CONDUCTOR)                                            # an answer, but not the named one
                 for no in (early, other, uid(999)):
                     self.assertIn('none by a human member', self.keep(key, no, '--answered-in-chat', code=1))
                 self.assertIn(f'word=comment {word} of Name ({DANA})', self.keep(key, word))
@@ -2274,6 +2277,9 @@ class KeepTest(StoryCase):
         self.move(self.K, 'Todo')
         self.assertIn('NOT_KEPT', self.keep(self.K, word, code=11))
         self.assertIn('answers no question', self.keep(self.K, word, code=1))      # it was about Backlog
+        self.assertIn("--keep needs the person's word", self.keep(self.K, '', code=1))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'and Todo', '--ask', DANA, code=11)
+        self.assertIn('word=the user in chat', self.keep(self.K, 'chat', '--answered-in-chat'))
 
     def test_what_cannot_stay(self):
         for fields, *words in (
@@ -2294,6 +2300,13 @@ class KeepTest(StoryCase):
                 self.setUp()
                 self.story_changed(**fields)
                 self.stays(S, words)
+
+    def test_an_account_that_is_taken_off_the_story_is_no_status(self):
+        self.give(S, CONDUCTOR, DEVELOPER)                                         # it starts like that
+        self.story_changed(assignee_ids=[CONDUCTOR])
+        for status in ('Todo', 'In Progress'):                                     # the second one: only the account
+            self.move(S, status)
+            self.stays(S, f'only a status can stay; set its assignees to Conductor ({CONDUCTOR}), Developer')
 
     def test_the_end_of_a_subtasks_work_has_to_show(self):
         self.started()
