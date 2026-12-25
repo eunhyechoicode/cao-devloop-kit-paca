@@ -13,8 +13,10 @@ from datetime import timedelta
 from unittest import mock
 
 from test_handover import Cao, Killed, Passes
-from test_choose import BoardCase
+from test_choose import BoardCase, GitHub
 from test_paca_api import uid
+from test_paca_receiver import settings
+from test_story_flow import S, StoryCase
 import clearing
 import handover
 from alerts import utcnow
@@ -554,6 +556,33 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.assertEqual((self.look(), len(self.sent())), ('answer', 3))
         self.stories()
         self.assertEqual((self.look(), read(self.cfg)), (None, {}))
+
+
+class FromChatTest(Seven, StoryCase):
+    """A Story that a person starts in chat: the conductor has put it on the board, and story.py keeps the rule."""
+    cleared = staticmethod(handover.cleared)
+
+    def test_it_is_opened_only_after_the_clearing_or_with_the_mark(self):
+        self.gh, self.cfg['paca_receiver'] = GitHub(), settings(self.dir, port=9890)['paca_receiver']
+        for mark in (False, True):
+            self.fresh()
+            self.move(S, 'Todo')
+            self.assertIn('NOT_HANDED_OVER', self.open(code=1))
+            self.look()
+            self.assertIn('NOT_HANDED_OVER', self.open(code=1))     # so no record comes while a clearing runs
+            self.assertEqual((read(self.cfg)['clearing']['state'], self.claims()[1:]), ('asked', []))
+            if mark:
+                self.run_command('skip', '--by', 'dana')
+            else:
+                self.cao.messages[0]['status'] = 'delivered'
+                self.cao.all['conductor']['last'] = self.run_command('saved', read(self.cfg)['clearing']['id'])[-14:]
+                self.look()
+            self.look()
+            self.open()
+            self.look()
+            self.assertEqual((len(self.cao.cleared()), read(self.cfg)), (0 if mark else 7, {}))
+            os.remove(os.path.join(self.cfg['state_dir'], 'stories', f'{S}.json'))
+            os.remove(Claims(self.cfg).path)
 
 
 if __name__ == '__main__':

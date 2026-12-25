@@ -20,6 +20,7 @@ from workplace import load  # noqa: E402
 from story_store import Claims  # noqa: E402
 from test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, activity,  # noqa: E402
                            member, task, uid)
+from test_paca_receiver import settings  # noqa: E402
 
 S = 'APPAI-456'
 LEE = uid(41)
@@ -39,7 +40,7 @@ class StoryCase(PacaCase):
         board, self.cfg = self.board('APPAI', 456), load(ROOT)
         with open(os.path.join(ROOT, 'workplace.json')) as fh:
             base = json.load(fh)
-        self.cfg.update({k: base[k] for k in ('paca', 'merge_policy', 'limits', 'doc_tasks')})
+        self.cfg.update({k: base[k] for k in ('paca', 'paca_receiver', 'merge_policy', 'limits', 'doc_tasks')})
         self.cfg['paca'].update(board)
         self.cfg['repo'], self.cfg['owner_login'] = 'owner/repo', 'owner'
         self.cfg['state_dir'] = os.path.join(self.tmp.name, 'state')
@@ -248,6 +249,25 @@ class AdmissionTest(StoryCase):
         self.assertEqual((claim['story'], claim['story_id'], claim['state']), (S, uid(556), 'accepted'))
         Claims(self.cfg).drop(S)                                  # it has a record: the claim stays
         self.assertEqual(Claims(self.cfg).all(), [claim])
+
+    def test_with_a_receiver_in_use_only_a_story_that_was_handed_over_is_opened(self):
+        self.cfg['paca_receiver'] = settings(self.dir, port=9890)['paca_receiver']
+        claims = Claims(self.cfg)
+        claims.put(S, uid(556), 'delivered', 'save')              # a notice hands nothing over
+        before = claims.all()
+        self.assertRegex(self.open(code=1), rf'^REFUSED NOT_HANDED_OVER {S}: .*end your turn.*skip --by WHO.*$')
+        self.assertEqual((os.path.exists(story_cli.story_path(self.cfg, S)), claims.all()), (False, before))
+        claims.put(S, uid(556), 'sending')                        # it can be there before CAO's answer is
+        self.open()
+        self.assertEqual([claim['state'] for claim in claims.all()], ['delivered', 'accepted'])
+
+    def test_without_a_receiver_or_without_the_board_a_story_is_opened_at_once(self):
+        for board, empty in ((True, {'cert_file': ''}), (False, {})):
+            self.cfg['paca']['enabled'] = board
+            self.cfg['paca_receiver'] = dict(settings(self.dir, port=9890)['paca_receiver'], **empty)
+            self.open()
+            os.remove(story_cli.story_path(self.cfg, S))
+            os.remove(Claims(self.cfg).path)
 
     def test_a_key_that_was_taken_with_another_board_id_is_refused(self):
         Claims(self.cfg).put(S, uid(77), 'delivered')
