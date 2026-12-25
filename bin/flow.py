@@ -247,11 +247,12 @@ def compare_links(cfg, data, linked):
     late      items added after auto-merge was armed: follow-up work, not part of this Story
     changed   {key: {field: value}} the record should take over from the board
     seen      {key: on_board()} of the team's tasks that it has not written to yet
+    taken     {key: on_board()} of the team's tasks that a person took after they were started: a problem too
     problems  lines that stop the loop until someone settles them
     """
     done_name = cfg['paca']['statuses']['done']
     recorded = {t['key']: t for t in data.get('tasks', [])}
-    out = {'new': [], 'late': [], 'changed': {}, 'seen': {}, 'problems': []}
+    out = {'new': [], 'late': [], 'changed': {}, 'seen': {}, 'taken': {}, 'problems': []}
     seen = set()
     for item in relevant(cfg, linked):
         key = item['key']
@@ -283,6 +284,8 @@ def compare_links(cfg, data, linked):
             if task['status'] != 'todo' or data.get('merged'):
                 out['problems'].append(f'OWNER_CHANGED {key} is already {task["status"]} as '
                                        f"{task.get('owner', 'ai')}")
+                if owner == 'human':
+                    out['taken'][key] = on_board(item)
                 continue
             # The mark goes too: with it, a task of the team would never be built.
             out['changed'].setdefault(key, {}).update(owner=owner, after_merge=False)

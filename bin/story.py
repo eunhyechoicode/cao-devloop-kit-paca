@@ -57,7 +57,8 @@ Stop and go on
                          --keep: the status that a person gave this task or the Story, and that the Story stopped
                          over, stays until the work takes its next step. WORD is where a person said so: `chat`
                          (while a question waits, with --answered-in-chat), or the id of their comment on the Story,
-                         after the question that `block --ask` posted)
+                         after the question that `block --ask` posted. A subtask that a person assigned to
+                         themself alone becomes their task: the team does no more on it, and the merge waits for it)
 
 Finish
   story.py merged       --story KEY     (GitHub merged it; stops with AFTER_MERGE while a person's task is open:
@@ -593,13 +594,18 @@ def take_repairs(cfg, data):
 
 def keep(cfg, data, key, word):
     """For `resume --keep`: the status that a person gave the Story or a subtask stays, on their `word`. Only the
-    change that the Story stopped over, as the stop has it. It is then what the team left, and `kept` until the
-    task's own status, or the Story's, changes in the record. Exits when it cannot stay. Returns None, or the line
-    for a task that was changed again: the Story is then stopped over that."""
+    change that the Story stopped over, as the stop has it, or the last sync when that found the subtask `taken`.
+    It is then what the team left, and `kept` until the task's own status, or the Story's, changes in the record. A
+    subtask that is assigned to one person alone, and not done, becomes theirs, as a sync takes over one that was
+    not started; its commits then count for no review, so the gate names them. Exits when it cannot stay. Returns
+    None, or the line for a task that was changed again: the Story is then stopped over that."""
     stopped, whole = other_stop(data).get('changed') or {}, key == data['story']
+    by_sync = (data.get('links') or {}).get('taken', {})
+    if stopped.get('key') != key and key in by_sync:
+        stopped = {'key': key, 'found': by_sync[key]}
     if stopped.get('key') != key:
         sys.exit(f"REFUSED {data['story']} is not stopped over a change of {key}\n"
-                 'hint: run story.py resume without --keep, which names what is in the way')
+                 'hint: run story.py sync, or story.py resume without --keep: they name what is in the way')
     item, paca, names = data if whole else find_task(data, key), Paca(cfg), cfg['paca']['statuses']
     board, step = item['board'], data['blocked']['resume'] if whole else item['status']
     due = {'assignees': [cfg['paca']['members']['conductor']]} if 'asked' in board else {}
@@ -611,29 +617,36 @@ def keep(cfg, data, key, word):
             found, why, no = exc.found, str(exc), None
         kinds, sent = {m['id']: m['kind'] for m in paca.members()}, board.get('sent') or {}
         left = sent['value'] if sent.get('field') == 'assignees' else board['seen']['assignees']
+        takes = found and step != 'done' and [kinds.get(a) for a in found['assignees']] == ['human']
         if not found:
             no = f'{why}; undo that, or run story.py drop-task when a person says that it goes'
-        elif found['assignees'] != left:
+        elif found['assignees'] != left and not takes:
             _, both = classify(cfg, {'assignees': {a: kinds.get(a) for a in found['assignees']}})
-            no = (f"it {both or 'has other assignees, and only a status can stay'}; set its assignees to "
-                  f'{named(paca, left)}')
+            no = (f"it {both or 'has other assignees, and only one person alone on an unfinished subtask can stay'}; "
+                  f'set its assignees to {named(paca, left)}')
         elif not found['status']:
             no = 'it has no status; give it one'
         elif whole and found['status'] == names['refinement']:
             no = 'a Story in Refinement is stopped; story.py sync ends that when a person has set the status back'
         elif found['status'] == names['done'] and step != 'done':
             no = (f"Done comes from {'the merge' if whole else 'the review and the filter of its commit'}; give it "
-                  'another status' + ('' if whole else ', or take it off the Story when nobody wants it'))
+                  'another status' + ('' if whole else ', and Done again when it is their task in the record' if takes
+                                      else ', or take it off the Story when nobody wants it'))
         elif step == 'done' and found['status'] != names['done']:
             no = (f"its work is done, and the board has to say so; set it to {board['seen']['status']!r} again and run "
                   'story.py resume without --keep')
     if no:
         sys.exit(f'REFUSED {key} cannot stay like this: {no}')
-    if found['status'] != (stopped['found'] or {}).get('status'):
+    if found != stopped['found']:
         end_stop(cfg, data)
         stop(data, 'HUMAN_DECISION', f'{key} was changed again: {why}')
         other_stop(data)['changed'] = {'key': key, 'found': found}
         return f'NOT_KEPT {key} was changed again since the Story stopped: {why}'
+    if takes:
+        item.update(owner='human', status='todo', board={'seen': found, 'taken': {'word': word, 'at': now()}})
+        log(data, 'keep', task=key, field='assignees', value=found['assignees'], word=word)
+        print(f"KEPT {key} owner=human assigned to {named(paca, found['assignees'])} word={word}")
+        return None
     board['seen'].update(found)
     for mark in ('sent', 'refused'):
         board.pop(mark, None)
@@ -753,7 +766,7 @@ def do_sync(cfg, data, linked, shown):
     for line in found['problems']:
         print(line)
     data['sync_due'] = bool(found['problems'])
-    data['links'] = {'at': now(), 'ok': not found['problems']}
+    data['links'] = {'at': now(), 'ok': not found['problems'], 'taken': found['taken']}
     log(data, 'sync', new=[i['key'] for i in found['new']], problems=found['problems'])
     waits, left = data.get('blocked') or {}, [t['key'] for t in open_human(data)]
     if waits.get('reason') == 'AFTER_MERGE' and left:
@@ -914,7 +927,9 @@ def apply(cfg, args, data, pull):
     if cmd == 'task':
         task, code = find_task(data, args.task), 0
         if is_human(task) and board_on(cfg):
-            sys.exit(f"REFUSED {args.task} is a person's task: it follows the board, run story.py sync")
+            sys.exit(f"REFUSED {args.task} is a person's task: it follows the board, run story.py sync\n"
+                     'hint: hand nothing of it on. What the team has committed for it counts as unreviewed: the gate '
+                     'names it (unreviewed_changes)')
         if is_human(task) and args.status not in ('todo', 'done'):
             sys.exit(f"REFUSED {args.task} is a person's task: only todo or done")
         if not is_human(task) and args.status in ('implementing', 'fixing') and data.get('blocked'):

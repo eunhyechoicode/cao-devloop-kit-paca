@@ -2288,10 +2288,16 @@ class KeepTest(StoryCase):
                 (dict(parent_task_id=None), f'it is no longer a subtask of {S}; undo that', 'drop-task'),
                 (dict(task_type_id=TYPE['Epic']), 'its type is Epic now', 'drop-task'),
                 (dict(assignee_ids=[DANA, DEVELOPER]), 'person and to a role at once; set its assignees to Developer'),
-                (dict(assignee_ids=[DANA]), 'only a status can stay; set its assignees to Developer'),
-                (dict(assignee_ids=[], status_id=STATUS['Todo']), 'only a status can stay')):
-            with self.subTest(words[0]):
+                (dict(assignee_ids=[DANA], status_id=STATUS['Done']), 'and Done again when it is their task'),
+                (dict(assignee_ids=[DANA], status_id=None), 'it has no status; give it one'),
+                (dict(assignee_ids=[DANA, LEE]), 'only one person alone on an unfinished subtask can stay; set its'),
+                (dict(assignee_ids=[uid(49)]), 'other assignees'),                 # no member
+                (dict(assignee_ids=[HELPER]), 'other assignees'),
+                (dict(assignee_ids=[CONDUCTOR]), 'other assignees'),
+                (dict(assignee_ids=[], status_id=STATUS['Todo']), 'other assignees')):
+            with self.subTest(fields):
                 self.setUp()
+                self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
                 self.changed(**fields)
                 self.stays(self.K, *words)
         for fields, words in ((dict(status='Done'), 'Done comes from the merge; give it another status'),
@@ -2306,7 +2312,8 @@ class KeepTest(StoryCase):
         self.story_changed(assignee_ids=[CONDUCTOR])
         for status in ('Todo', 'In Progress'):                                     # the second one: only the account
             self.move(S, status)
-            self.stays(S, f'only a status can stay; set its assignees to Conductor ({CONDUCTOR}), Developer')
+            self.stays(S, f'other assignees, and only one person alone on an unfinished subtask can stay; set its '
+                          f'assignees to Conductor ({CONDUCTOR}), Developer')
 
     def test_the_end_of_a_subtasks_work_has_to_show(self):
         self.started()
@@ -2314,9 +2321,12 @@ class KeepTest(StoryCase):
         self.st('review', '--task', self.K, '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
         self.st('task', '--task', self.K, '--status', 'filter')
         self.st('review', '--task', self.K, '--stage', 'filter', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
-        self.move(self.K, 'Backlog')
+        self.give(self.K, DANA)
         self.st('task', '--task', self.K, '--status', 'done', code=11)
         self.written()
+        self.stays(self.K, 'only one person alone on an unfinished subtask can stay')
+        self.give(self.K, self.cfg['paca']['members']['filter'])
+        self.move(self.K, 'Backlog')
         self.stays(self.K, "its work is done, and the board has to say so; set it to 'Review' again")
         self.move(self.K, 'Done')                                                  # with both verdicts it may
         self.assertIn('NOT_KEPT', self.keep(self.K, code=11))
@@ -2387,8 +2397,93 @@ class KeepTest(StoryCase):
         reviewer = self.cfg['paca']['members']['reviewer']
         self.stays(self.K, f'set its assignees to reviewer ({reviewer})')
         self.give(self.K, reviewer)
+        self.assertIn('NOT_KEPT', self.keep(self.K, code=11))
         self.keep(self.K)
         self.assertEqual(self.written(), [])
+
+    def verdict(self, stage, verdict):
+        return self.st('review', '--task', self.K, '--stage', stage, '--verdict', verdict, '--head', sha(2),
+                       '--report', 'r')
+
+    def taken_at(self, status):
+        """Dana takes the subtask while it is in the step before `status`, and the write of that one finds it."""
+        self.started()
+        if status != 'review':
+            self.to_review()
+            self.verdict('review', 'PASS' if status == 'filter' else 'FAIL')
+        self.give(self.K, DANA)
+        self.st(*('task', '--task', self.K, '--status', status),
+                *(('--base', sha(1), '--head', sha(2)) if status == 'review' else ()), code=11)
+        self.written()
+
+    def test_a_subtask_that_a_person_took_is_theirs(self):
+        for status, stage in (('review', 'review'), ('filter', 'filter'), ('fixing', None)):
+            with self.subTest(status):
+                self.setUp()
+                self.taken_at(status)
+                [before], board = self.record()['tasks'], dict(self.item(self.K))
+                self.assertIn(f'KEPT {self.K} owner=human assigned to Dana Kim ({DANA}) word=the user in chat',
+                              self.keep(self.K))
+                [task] = self.record()['tasks']
+                self.assertEqual(task['board'].pop('taken')['word'], 'the user in chat')
+                self.assertEqual(task, dict(before, owner='human', after_merge=False, status='todo', board={
+                    'seen': {'status': self.status(self.K), 'assignees': [DANA]}}))
+                [event] = [e for e in self.record()['history'] if e['event'] == 'keep']
+                self.assertEqual([event[k] for k in ('task', 'field', 'value', 'word')],
+                                 [self.K, 'assignees', [DANA], 'the user in chat'])
+                self.assertIn('SYNCED', self.st('sync'))
+                self.assertTrue(self.next().startswith(f'WAIT_HUMAN {self.K}'))
+                # What was handed out comes back: a verdict is recorded, and nothing goes on.
+                if stage:
+                    self.assertIn(f'REVIEW {self.K} {stage}=PASS', self.verdict(stage, 'PASS'))
+                for step in (['filter'], ['fixing'], ['done'], ['review', '--base', sha(1), '--head', sha(3)]):
+                    self.assertIn('hand nothing of it on',
+                                  self.st('task', '--task', self.K, '--status', *step, code=1))
+                self.assertEqual((self.written(), self.item(self.K)), ([], board))
+                # Given back, it has the fix rounds that it had.
+                self.give(self.K, DEVELOPER)
+                self.assertIn(f'CHANGED {self.K} owner=ai', self.st('sync'))
+                [task] = self.record()['tasks']
+                self.assertEqual((task['rounds'], 'taken' in task['board']), (before['rounds'], False))
+
+    def test_a_subtask_that_a_sync_found_taken(self):
+        self.started()
+        self.to_review()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which way')
+        self.give(self.K, DANA)                                                    # the answer: I do it
+        self.st('resume', '--note', 'n')
+        self.written()
+        self.assertIn(f'OWNER_CHANGED {self.K}', self.st('sync', code=10))
+        self.assertIn('is not blocked', self.keep(self.K, code=1))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'is it yours', '--ask', DANA, code=0)
+        word = self.comment(DANA)
+        self.assertIn(f'word=comment {word} of Name ({DANA})', self.keep(self.K, word))
+        self.assertIn('SYNCED', self.st('sync'))
+        self.assertTrue(self.next().startswith(f'WAIT_HUMAN {self.K}'))
+        self.assertEqual([write for write in self.written() if write[0] == self.K], [])
+        self.move(self.K, 'Done')
+        self.st('sync')
+        self.give(self.K, DEVELOPER)                                               # the other way round: no
+        self.assertIn(f'OWNER_CHANGED {self.K} is already done as human', self.st('sync', code=10))
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'whose is it')
+        self.assertIn(f'is not stopped over a change of {self.K}', self.keep(self.K, code=1))
+
+    def test_only_the_person_that_the_stop_found_takes_it(self):
+        self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+        self.taken_at('review')
+        self.give(self.K, LEE)
+        out = self.keep(self.K, code=11)
+        self.assertIn(f'NOT_KEPT {self.K} was changed again', out)
+        self.assertIn(f'assigned to Lee ({LEE})', self.record()['blocked']['note'])
+        self.give(self.K, DEVELOPER)                                               # given back, and moved
+        self.move(self.K, 'Todo')
+        self.assertIn('NOT_KEPT', self.keep(self.K, code=11))
+        [task] = self.record()['tasks']
+        self.assertEqual((task['owner'], task['status'], self.written()), ('ai', 'review', []))
+        self.assertNotIn('kept', task['board'])
+        self.give(self.K, LEE)
+        self.st('resume', '--note', 'n', code=11)                                  # nothing is taken without a word
+        self.assertEqual(self.record()['tasks'][0]['owner'], 'ai')
 
     def test_with_the_board_off_nothing_is_kept(self):
         self.changed()

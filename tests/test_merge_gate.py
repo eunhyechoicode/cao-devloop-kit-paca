@@ -355,6 +355,40 @@ class BoardHoldTest(StoryCase):
         self.give('APPAI-459')                                    # the team's now, and never built
         self.assertEqual(self.holds(), ['board:CHANGED:APPAI-459'])
 
+    def test_the_commits_of_a_subtask_that_a_person_took_are_named_until_they_are_reviewed(self):
+        def ranges():
+            tasks, commits = self.record()['tasks'], [{'sha': sha(n)} for n in range(10, 24)]
+            return [found for found in unreviewed_ranges(compare, 'main', tasks, commits, sha(23)) if found[1]]
+
+        def compare(a, b):
+            first, last = 9 if a == 'main' else int(a, 16), int(b, 16)
+            return [f'f{n}' for n in range(first + 1, last + 1)], sha(first)
+
+        self.add('APPAI-458', 'Bug')
+        self.st('sync')
+        self.st('task', '--task', 'APPAI-458', '--status', 'implementing', '--lane', 'normal')
+        self.give('APPAI-458', DANA)
+        self.st('task', '--task', 'APPAI-458', '--status', 'review', '--base', sha(20), '--head', sha(22), code=11)
+        self.st('resume', '--note', 'n', '--keep', 'APPAI-458', 'chat')
+        self.st('sync')
+        self.assertIn('human_task_open:APPAI-458', run(story=self.record())[1])
+        self.assertIn('REFUSED not done yet: APPAI-458', self.st('verify', '--head', sha(22), code=1))
+        self.move('APPAI-458', 'Done')
+        self.st('sync')
+        unreviewed = [(sha(10), [f'f{n}' for n in range(11, 24)])]
+        self.assertEqual(ranges(), unreviewed)
+        self.assertIn(f':since={sha(10)}', run(story=self.record(), unreviewed=ranges())[1])
+        self.add('APPAI-459', 'Bug')                              # the way on: their review, from `since`
+        self.st('sync')
+        self.st('task', '--task', 'APPAI-459', '--status', 'implementing', '--lane', 'normal')
+        self.st('task', '--task', 'APPAI-459', '--status', 'review', '--base', sha(10), '--head', sha(23))
+        for stage, then in (('review', 'filter'), ('filter', 'done')):
+            self.st('review', '--task', 'APPAI-459', '--stage', stage, '--verdict', 'PASS', '--head', sha(23),
+                    '--report', 'r')
+            self.assertEqual(ranges(), unreviewed)
+            self.st('task', '--task', 'APPAI-459', '--status', then)
+        self.assertEqual(ranges(), [])
+
     def test_a_story_that_is_not_as_the_record_has_it_holds(self):
         for what, act in (('STATUS_BEHIND', lambda: self.move(S, 'In Progress')),
                           ('STATUS_CONFLICT', lambda: self.move(S, 'Done')),
