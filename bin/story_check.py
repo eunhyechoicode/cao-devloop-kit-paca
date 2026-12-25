@@ -18,14 +18,20 @@ import sys
 
 PARTS = GOAL, CRITERIA, OUT = 'Goal', 'Acceptance criteria', 'Out of scope'
 HEADING = re.compile(r'(#{1,6})\s+(.*?)\s*$')
+FENCE = re.compile(r'(?:\s|[-*+]\s|\d+[.)]\s)*(`{3,}(?=[^`]*$)|~{3,})(.*)')      # opens or closes a code block
 ITEM = re.compile(r'(\s*)(?:[-*+]|\d+[.)])(?:\s+(.*))?$')
 
 
 def part(text, name):
-    """The lines under every heading `name`, with those of headings below it. None when there is no such heading."""
-    lines, level = None, 0      # level: of the heading `name` while its lines are read, else 0
+    """The lines under every heading `name`, with those of headings below it. None when there is no such heading.
+    Nothing in a code block is a heading."""
+    lines, level, block = None, 0, ''   # level: of the heading `name` while its lines are read; block: the open fence
     for line in text.splitlines():
-        heading = HEADING.match(line)
+        heading, fence = not block and HEADING.match(line), FENCE.match(line)
+        if fence and not block:
+            block = fence[1]
+        elif fence and fence[1].startswith(block) and not fence[2].strip():
+            block = ''
         if heading and (not level or len(heading[1]) <= level):
             level = len(heading[1]) if heading[2].lower() == name.lower() else 0
             lines = lines or [] if level else lines
@@ -39,7 +45,9 @@ def points(lines):
     found, wrong, indent, gap = [], [], 0, True     # gap: an empty line came before this one
     for line in lines:
         item = ITEM.match(line)
-        if item and found and len(item[1]) > indent:
+        if HEADING.match(line) or FENCE.match(line):
+            wrong.append(f'this is not in the list: {line.strip()}')
+        elif item and found and len(item[1]) > indent:
             wrong.append(f'this point has a list of its own: {found[-1]}')
         elif item:
             found.append(item[2] or '')

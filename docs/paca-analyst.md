@@ -21,14 +21,14 @@ An administrator of the project does this once.
 3. **Choose the role Analyst by hand, and no other.** A bundle carries no role: the agent gets what you choose here.
 4. Press **Preview**, read what it says, then **Apply**.
 5. Enter the provider's API key on the agent's page. No key is in the file.
-6. Put the id from the address of the agent's page into `paca.accounts.analyst` in `workplace.local.json`, and follow
-   [the steps for the roles](../paca-policies/README.md#put-them-into-paca) again. Without it the conductor may not
-   start the Analyst's drafts.
+6. Put the id from the address of the agent's page into `paca.accounts.analyst` in `workplace.local.json`, and do what
+   [the page on the roles](../paca-policies/README.md#put-them-into-paca) says for an id that changes. Without it the
+   conductor may not start the Analyst's drafts.
 
 ## Ways to run it
 
 The bundle is for the first way. An agent's type cannot be changed after the import: for another way create a new agent
-by hand, also with the role Analyst alone.
+by hand, also with the role Analyst alone, and do step 6 with its id.
 
 | Type in Paca | It needs | How it gets the kit's rules and Story format | What keeps it from pushing |
 |---|---|---|---|
@@ -47,7 +47,9 @@ Over ACP that is so only for what the CLI does with the agent's key.
 
 ## Check it after the installation
 
-- [ ] The Team page shows the agent with the role Analyst and no other; its Skills tab shows `devloop-story`.
+- [ ] The Team page shows the agent with the role Analyst and no other.
+- [ ] The skill `devloop-story` is there: in the agent's Skills tab (LLM, and Claude Code in an environment) or among
+      the CLI's own skills (ACP). Codex, Cursor and Gemini CLI do not have it.
 - [ ] Ask it in chat for something small and vague. It asks back, then writes a draft: type Story, status Refinement,
       assigned to nobody.
 - [ ] The draft's description passes: `python3 bin/story_check.py <file>` prints `FITS`.

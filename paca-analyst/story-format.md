@@ -9,7 +9,7 @@ Who needs what, and why, in two or three sentences.
 
 ## Acceptance criteria
 - One point that a test or a person can check, with the result that is to be seen.
-- The next one. No point has a list of its own, and nothing but the list stands in this part.
+- The next one. No point has a list or a code block of its own, and nothing but the list stands in this part.
 
 ## Out of scope
 What a reader could expect and will not get. When there is nothing of this kind, say so.

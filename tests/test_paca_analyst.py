@@ -183,6 +183,24 @@ class StoryCheck(StoryCase):
         self.assertIn("--why='Why. ### More Still why.' \\\n--criterion=One. \\\n--criterion=Two. \\\n--criterion=Three.\n",
                       run(CHECK, stdin=text.replace('## Goal', '## GOAL'))[1])
 
+    def test_nothing_in_a_code_block_is_a_heading(self):
+        example = '## Acceptance criteria\n- Example\n'
+        for later in (f'```\n{example}```\n', f'~~~~\n{example}```\n{example}```\n~~~~\n'):
+            code, out, _ = run(CHECK, stdin=f'{self.GOOD}\n## Open questions\n{later}')
+            self.assertEqual((code, in_shell(out)[1:]), (0, ['--criterion=One.', '--criterion=Two.']))
+        for goal in ('Why.\n```\n# list\n```\nStill why.', '```id``` is why.\nStill why.'):
+            code, out, _ = run(CHECK, stdin=self.GOOD.replace('Why.', goal))
+            self.assertEqual((code, in_shell(out)[0]), (0, '--why=' + ' '.join(goal.split())))
+        fenced = self.GOOD.replace('## Out of scope\nNothing.', '## Notes\n```\n## Out of scope\nNothing.\n```')
+        self.assertEqual(run(CHECK, stdin=fenced), (1, 'UNFIT Out of scope: there is no heading with this name\n', ''))
+
+    def test_the_criteria_hold_no_heading_and_no_code_block(self):
+        for body, wrong in (('- One.\n```\n# Total\n```\n- Two.', ['```', '# Total', '```']),
+                            ('- One.\n  ```\n  ls\n  ```\n- Two.', ['```', '```']),
+                            ('- One.\n- Two.\n### Notes\nA note.', ['### Notes'])):
+            self.assertEqual(run(CHECK, stdin=self.GOOD.replace('- One.\n- Two.', body)), (1, ''.join(
+                f'UNFIT Acceptance criteria: this is not in the list: {line}\n' for line in wrong), ''))
+
     def test_a_file_that_is_not_there(self):
         code, out, err = run(CHECK, '/nowhere.md')
         self.assertEqual((code, out), (2, ''))
