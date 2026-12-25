@@ -2468,6 +2468,50 @@ class KeepTest(StoryCase):
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'whose is it')
         self.assertIn(f'is not stopped over a change of {self.K}', self.keep(self.K, code=1))
 
+    def test_what_was_seen_first_stays_until_the_stop_ends(self):
+        for again in (lambda: self.st('sync', code=10), lambda: self.to_review(code=11)):
+            for change in (lambda: self.move(self.K, 'Review'), lambda: self.give(self.K, LEE)):
+                self.setUp()
+                self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+                self.started()
+                self.give(self.K, DANA)
+                self.st('sync', code=10)
+                self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'is it yours', '--ask', DANA)
+                word = self.comment(DANA)
+                change()                                                           # after their word
+                again()
+                self.assertIn(f'NOT_KEPT {self.K}', self.keep(self.K, word, code=11))
+                self.assertEqual(self.record()['tasks'][0]['owner'], 'ai')
+                self.assertIn(f'KEPT {self.K} owner=human', self.keep(self.K))     # a new word, for what is there now
+
+    def test_a_hand_off_that_comes_back_while_the_question_waits(self):
+        self.started()
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which way', '--ask', DANA)
+        self.give(self.K, DANA)
+        word = self.comment(DANA)
+        self.to_review(code=11)
+        self.st('sync', code=11)
+        self.assertIn(f'KEPT {self.K} owner=human', self.keep(self.K, word))
+
+    def test_a_subtask_that_is_given_back_has_the_round_limit_it_had(self):
+        implementing = 'task', '--task', self.K, '--status', 'implementing'
+        self.started()
+        for code in (0, 0, 0, 4):
+            self.to_review()
+            self.verdict('review', 'FAIL')
+            self.st('task', '--task', self.K, '--status', 'fixing', code=code)
+        self.give(self.K, DANA)
+        self.st('sync', code=10)
+        self.keep(self.K)
+        self.give(self.K, DEVELOPER)
+        self.st('sync')
+        self.written()
+        self.assertTrue(self.next().startswith(f'NEXT {self.K} status=todo rounds=3'))
+        self.assertIn(f'BLOCKED {S} reason=RETRY_LIMIT', self.st(*implementing, code=4))
+        self.assertEqual((self.record()['tasks'][0]['status'], self.written()), ('todo', []))
+        self.st('resume', '--note', 'one more', '--more-rounds', '1')
+        self.assertIn('status=implementing rounds=4', self.st(*implementing))
+
     def test_only_the_person_that_the_stop_found_takes_it(self):
         self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
         self.taken_at('review')

@@ -28,8 +28,9 @@ Work items
   story.py next         --story KEY     (the one thing to do next, also after a restart)
   story.py task         --story KEY --task KEY --status implementing|review|filter|fixing|done
                         [--head SHA] [--base SHA] [--lane normal|hard]
-                        (implementing: the task has a lane, or --lane gives it one. filter: the review is
-                         recorded on the task head. done: the filter passed on that same base and head)
+                        (implementing: the task has a lane, or --lane gives it one. One that a person gave
+                         back after fix rounds uses one more. filter: the review is recorded on the task head.
+                         done: the filter passed on that same base and head)
   story.py review       --story KEY --task KEY --stage review|filter --verdict PASS|FAIL --head SHA --report FILE
 
 Pull request
@@ -512,6 +513,12 @@ def find_answer(cfg, data, paca, named=None):
     return own, 'left the Story' if added and asked['person'] not in on_story else None
 
 
+def seen_taken(data):
+    """{key: on_board()} of the subtasks that a sync found taken by a person, for the stop that is open. What was seen
+    first stays until the stop ends, because a person's word is about that. {} without a stop."""
+    return (data.get('links') or {}).get('taken', {}) if data.get('blocked') else {}
+
+
 def write_board(cfg, data):
     """Write to Paca what is due by the record, which is saved already, one field at a time. The first write
     that fails ends it. Returns None, BOARD_BEHIND or BOARD_REFUSED.
@@ -553,13 +560,14 @@ def write_board(cfg, data):
                 refused = exc.outcome == 'conflict' or 400 <= exc.status < 500
                 print(f'BOARD_REFUSED {note}' if refused else
                       f'BOARD_BEHIND {note}\nhint: the next command tries again')
+                first = seen_taken(data)
                 # A stop that is there keeps its own question. Giving up asks none, so it says what is in the way.
                 if refused and (not data.get('blocked') or giving_up(data)):
                     stop(data, 'HUMAN_DECISION' if exc.outcome else 'INFRASTRUCTURE', note)
-                    if isinstance(exc, Changed):
-                        data['blocked']['changed'] = {'key': key, 'found': exc.found}
                     set_stage(data)
                     print(f"BLOCKED {data['story']} reason={data['blocked']['reason']}")
+                if isinstance(exc, Changed):
+                    data['blocked'].setdefault('changed', {'key': key, 'found': first.get(key, exc.found)})
                 write_story(cfg, data)
                 return 'BOARD_REFUSED' if refused else 'BOARD_BEHIND'
     if giving_up(data):
@@ -600,9 +608,8 @@ def keep(cfg, data, key, word):
     not started; its commits then count for no review, so the gate names them. Exits when it cannot stay. Returns
     None, or the line for a task that was changed again: the Story is then stopped over that."""
     stopped, whole = other_stop(data).get('changed') or {}, key == data['story']
-    by_sync = (data.get('links') or {}).get('taken', {})
-    if stopped.get('key') != key and key in by_sync:
-        stopped = {'key': key, 'found': by_sync[key]}
+    if stopped.get('key') != key and key in seen_taken(data):
+        stopped = {'key': key, 'found': seen_taken(data)[key]}
     if stopped.get('key') != key:
         sys.exit(f"REFUSED {data['story']} is not stopped over a change of {key}\n"
                  'hint: run story.py sync, or story.py resume without --keep: they name what is in the way')
@@ -766,7 +773,7 @@ def do_sync(cfg, data, linked, shown):
     for line in found['problems']:
         print(line)
     data['sync_due'] = bool(found['problems'])
-    data['links'] = {'at': now(), 'ok': not found['problems'], 'taken': found['taken']}
+    data['links'] = {'at': now(), 'ok': not found['problems'], 'taken': {**found['taken'], **seen_taken(data)}}
     log(data, 'sync', new=[i['key'] for i in found['new']], problems=found['problems'])
     waits, left = data.get('blocked') or {}, [t['key'] for t in open_human(data)]
     if waits.get('reason') == 'AFTER_MERGE' and left:
@@ -945,7 +952,7 @@ def apply(cfg, args, data, pull):
             sys.exit('REFUSED review needs --base and --head: what the reviewer and the filter look at')
         if (args.base or args.head) and args.status != 'review':
             sys.exit('REFUSED --base and --head go with --status review: the review starts again on them')
-        if args.status == 'fixing':
+        if args.status == 'fixing' or args.status == 'implementing' and task['rounds']:
             if limit_check(cfg, data, 'task_review_rounds', task['rounds'] + 1):
                 return stop_at_limit(data, f"{args.task} was sent back {task['rounds']} times and is still "
                                            'not through the review.'), 4
