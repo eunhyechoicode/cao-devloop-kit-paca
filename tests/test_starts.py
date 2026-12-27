@@ -60,6 +60,9 @@ class StartTest(unittest.TestCase):
             for program, (words, output) in zip(programs(), pool.map(start, programs())):
                 with self.subTest(program):
                     self.assertIn(words, output)
+        args = [arg.replace('K-2', 'K-3') for arg in STARTS['verdict'][0]]
+        self.assertIn('NO_TASK K-3 in K-1', output_of([LAUNCHER, 'verdict', *args], cwd=kit, env={
+            'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': ''}))
         with self.subTest('clones.sh'):     # the settings name no clone, so it makes none and asks GitHub nothing
             done = subprocess.run([ROOT / 'bin' / 'clones.sh'], cwd=kit, capture_output=True, text=True, env={
                 'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': os.environ['PATH'], 'DEVLOOP_GIT_EMAIL': 'x'})
