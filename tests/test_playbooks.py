@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ('playbooks/*.md', 'agents/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'pr-watch/*.py', 'paca-receiver/*.py', 'workplace.json',
-         'tests/*.py', 'README.md', 'docs/*.md', 'paca-policies/README.md')
+         'tests/*.py', 'README.md', 'docs/*.md', 'docs/*.svg', 'paca-policies/README.md')
 EXAMPLES = ('test_playbooks.py', 'test_launcher.py')     # they have an old form on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
          for files in FILES for path in sorted(ROOT.glob(files)) if path.name not in EXAMPLES}

@@ -39,9 +39,9 @@ costs no model tokens. The developer's text sits between two markers and survive
 ```
 all tasks done
   → developer: gh pr create                       (pull request N)
-  → developer: bin/devloop story_doc write --story S --pr N --into .
+  → developer: devloop story_doc write --story S --pr N --into .
   → developer: writes "What changed" in each task page
-  → developer: bin/devloop story_doc check (must print OK)
+  → developer: devloop story_doc check (must print OK)
   → developer: commit "<STORY>: task records", push, reply PR_OPENED with that head
   → the build and test (`VERIFY`) and the conductor's acceptance review cover the records with the code
   → merge: the records land in the base branch with the code
