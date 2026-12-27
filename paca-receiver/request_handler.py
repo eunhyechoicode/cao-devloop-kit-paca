@@ -21,17 +21,17 @@ CONNECTION_TIMEOUT_SECONDS = 10     # for one connection, from the handshake to 
 
 class IncomingRequestHandler(BaseHTTPRequestHandler):
     def handle(self):
-        self.answer_by = time.monotonic() + CONNECTION_TIMEOUT_SECONDS - 2
-        limit = threading.Timer(CONNECTION_TIMEOUT_SECONDS, self.hang_up)
-        limit.daemon = True
-        limit.start()
+        self.reply_by = time.monotonic() + CONNECTION_TIMEOUT_SECONDS - 2
+        hang_up_timer = threading.Timer(CONNECTION_TIMEOUT_SECONDS, self.hang_up)
+        hang_up_timer.daemon = True
+        hang_up_timer.start()
         try:
             self.connection.do_handshake()   # here and not in accept(), where one client would hold all others
             super().handle()
         except OSError as exc:   # also what ssl raises
             write_log(self.server.store, f'a connection failed: {exc}')
         finally:
-            limit.cancel()
+            hang_up_timer.cancel()
 
     def hang_up(self):
         write_log(self.server.store, f'a connection was cut after {CONNECTION_TIMEOUT_SECONDS} seconds')
@@ -57,7 +57,8 @@ class IncomingRequestHandler(BaseHTTPRequestHandler):
 
     def receive_board_webhook(self):
         board_events = self.server.board_events
-        status, reason, board_event = check_webhook(self.server.cfg, self.server.secret, self.headers, self.rfile.read)
+        status, reason, board_event = check_webhook(self.server.cfg, self.server.webhook_secret, self.headers,
+                                                    self.rfile.read)
         if board_event:
             try:
                 board_events.put_nowait(board_event)
@@ -69,12 +70,12 @@ class IncomingRequestHandler(BaseHTTPRequestHandler):
     def start_draft(self):
         cfg, store = self.server.cfg, self.server.store
         status, reason, key = check_start_request(cfg, store, self.server.start_secret, self.headers, self.rfile.read)
-        text = ''
+        answer_json = ''
         if key:
-            text = json.dumps(start(cfg, key, 'chat', self.answer_by - time.monotonic(),
-                                    lambda line: write_log(store, line)))
-            reason = f'{key} by chat: {text}'
-        self.reply(status, reason, text.encode())
+            answer_json = json.dumps(start(cfg, key, 'chat', self.reply_by - time.monotonic(),
+                                           lambda line: write_log(store, line)))
+            reason = f'{key} by chat: {answer_json}'
+        self.reply(status, reason, answer_json.encode())
 
     def reply(self, status, reason, body=b''):
         self.send_response(status)

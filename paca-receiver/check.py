@@ -30,20 +30,20 @@ from signed_request import read_secret  # noqa: E402
 from workplace import PACA_NAMES, PACA_VERSION, dotted, load, paca_problems, receiver_problems  # noqa: E402
 
 
-def texts(cfg, path):
+def text_settings(cfg, path):
     """The settings under `path` that are a text and not empty. The others are for the settings check to report."""
     group = dotted(cfg, path)
     return {k: v for k, v in group.items() if v and isinstance(v, str)} if isinstance(group, dict) else {}
 
 
-def reason(exc, path):
+def reason_without_path(exc, path):
     """Why the file at `path` is of no use, without the path: a secret in the wrong place may look like one."""
     text = getattr(exc, 'strerror', None) or str(exc)   # the text of an OSError has the path in another spelling
     return text.replace(path, 'the file') if path else text
 
 
-def files(receiver):
-    lines, pair = [], []
+def check_files(receiver):
+    lines, readable_tls_files = [], []
     for name in [name for name in ('cert_file', 'key_file', 'secret_file', 'start_secret_file') if name in receiver]:
         try:
             if name.endswith('secret_file'):
@@ -52,10 +52,10 @@ def files(receiver):
                 with open(receiver[name], 'rb') as fh:
                     if not fh.read().strip():
                         raise OSError(f'{receiver[name]} is empty')
-                pair.append(name)
+                readable_tls_files.append(name)
         except (OSError, PacaError) as exc:
-            lines.append(f"FILE paca_receiver.{name}: {reason(exc, receiver[name])}")
-    if len(pair) == 2:
+            lines.append(f"FILE paca_receiver.{name}: {reason_without_path(exc, receiver[name])}")
+    if len(readable_tls_files) == 2:
         try:
             tls_context(receiver)
         except OSError as exc:
@@ -63,26 +63,26 @@ def files(receiver):
     return lines
 
 
-def ask(cfg):
+def read_from_paca(cfg):
     """({part: what Paca has}, the lines for what it does not tell). A 403 or 404 is about one part; after any other
     error nothing more is asked."""
-    paca, found, lines = texts(cfg, 'paca'), {}, []
-    where = {name: paca.get(name, '') for name in ('url', 'project_id', 'key_file')}
+    paca, from_paca, lines = text_settings(cfg, 'paca'), {}, []
+    connection = {name: paca.get(name, '') for name in ('url', 'project_id', 'key_file')}
     try:
-        if paca_problems({'paca': where})[0]:
+        if paca_problems({'paca': connection})[0]:
             raise PacaError(0, 'the settings for its address, project or key file are wrong')
-        client = Paca({'paca': dict(where, task_prefix='not used here')})
+        client = Paca({'paca': dict(connection, task_prefix='not used here')})
         for part in ('version', 'prefix', *PACA_NAMES):
             try:
-                found[part] = getattr(client, part)()
+                from_paca[part] = getattr(client, part)()
             except PacaError as exc:
                 if exc.status not in (403, 404):
                     raise
                 lines.append(f'PACA the {part} cannot be read: {exc}')
     except PacaError as exc:
         what = 'refuses the key' if exc.status == 401 else 'cannot be read'
-        lines.append(f"PACA {what}, so nothing more is compared: {reason(exc, where['key_file'])}")
-    return found, lines
+        lines.append(f"PACA {what}, so nothing more is compared: {reason_without_path(exc, connection['key_file'])}")
+    return from_paca, lines
 
 
 def wrong_analyst(account, members):
@@ -97,30 +97,32 @@ def wrong_analyst(account, members):
     return []
 
 
-def compare(cfg, found):
-    """A line for each thing that Paca has otherwise than the settings. `found` is as ask() gives it."""
-    lines, prefix = [], texts(cfg, 'paca').get('task_prefix')
-    if found.get('version', PACA_VERSION) != PACA_VERSION:
-        lines.append(f"VERSION this Paca is {found['version']!r}, the supported release is {PACA_VERSION}")
-    if prefix and found.get('prefix', prefix) != prefix:
-        lines.append(f"PREFIX paca.task_prefix is another than the project's, {found['prefix']!r}")
-    for group in [name for name in PACA_NAMES if name in found]:
-        wanted = texts(cfg, f'paca.{group}')
+def compare_with_settings(cfg, from_paca):
+    """A line for each thing that Paca has otherwise than the settings. `from_paca` is as read_from_paca() gives it."""
+    lines, prefix = [], text_settings(cfg, 'paca').get('task_prefix')
+    if from_paca.get('version', PACA_VERSION) != PACA_VERSION:
+        lines.append(f"VERSION this Paca is {from_paca['version']!r}, the supported release is {PACA_VERSION}")
+    if prefix and from_paca.get('prefix', prefix) != prefix:
+        lines.append(f"PREFIX paca.task_prefix is another than the project's, {from_paca['prefix']!r}")
+    for group in [name for name in PACA_NAMES if name in from_paca]:
+        wanted = text_settings(cfg, f'paca.{group}')
         if group == 'members':
-            analyst = texts(cfg, 'paca.accounts').get('analyst')
-            lines += [f'MEMBERS {line}' for line in wrong_roles(wanted, found[group])
-                      + (wrong_analyst(analyst, found[group]) if analyst else [])]
+            analyst = text_settings(cfg, 'paca.accounts').get('analyst')
+            lines += [f'MEMBERS {line}' for line in wrong_roles(wanted, from_paca[group])
+                      + (wrong_analyst(analyst, from_paca[group]) if analyst else [])]
             continue
-        names = [x['name'] for x in found[group]]
+        names = [x['name'] for x in from_paca[group]]
         lines += [f"{group.upper()} paca.{group}.{key}: the project has {names.count(name) or 'none'} of this name; "
                   f"it has: {', '.join(names)}" for key, name in wanted.items() if names.count(name) != 1]
     return lines
 
 
 def check(cfg):
-    settings = [f'SETTINGS {line}' for found in (paca_problems(cfg), receiver_problems(cfg)) for line in sum(found, [])]
-    found, unread = ask(cfg)
-    return settings + files(texts(cfg, 'paca_receiver')) + unread + compare(cfg, found)
+    settings_lines = [f'SETTINGS {line}' for errors, warnings in (paca_problems(cfg), receiver_problems(cfg))
+                      for line in errors + warnings]
+    from_paca, unread_lines = read_from_paca(cfg)
+    return (settings_lines + check_files(text_settings(cfg, 'paca_receiver')) + unread_lines
+            + compare_with_settings(cfg, from_paca))
 
 
 def main():

@@ -15,7 +15,7 @@ from alerts import utcnow  # noqa: E402
 from paca_api import PacaError, read_private  # noqa: E402
 
 
-def check_signed_body(receiver, secret, header, headers, read):
+def check_signed_body(receiver, secret, signature_header, headers, read):
     """(0, '', the raw body), or (status, reason, None) when it is refused. `read(n)` gives n bytes of the body; it is
     not called before the size is known to be allowed."""
     length = headers.get('Content-Length', '')
@@ -25,7 +25,7 @@ def check_signed_body(receiver, secret, header, headers, read):
         return 413, 'the body is over max_body_bytes', None
     raw = read(int(length))
     signature = 'sha256=' + hmac.new(secret, raw, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(signature.encode(), headers.get(header, '').encode()):
+    if not hmac.compare_digest(signature.encode(), headers.get(signature_header, '').encode()):
         return 401, 'a missing or wrong signature', None
     return 0, '', raw
 
