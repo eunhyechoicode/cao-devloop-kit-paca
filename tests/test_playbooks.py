@@ -23,7 +23,7 @@ def is_old(name):
     before it. A file that is no command has its own name, and python may start it."""
     if re.fullmatch(r'commands/\w+\.py', name):
         return not (ROOT / name).exists()
-    return Path(name).stem in COMMANDS
+    return re.search(r'([\w-]+)\.py$', name)[1] in COMMANDS
 
 
 def old_forms(text):
@@ -49,6 +49,7 @@ class PlaybooksTest(unittest.TestCase):
                          ['KIT/bin/story.py', 'story.py', 'commands/none.py', 'python3 commands/story.py'])
         self.assertEqual(old_forms('paca-receiver/receiver.py, start_tool.py, python3 pr-watch/watch.py, '
                                    'python3 paca-analyst/build.py skill, bin/automerge_gate.py'), [])
+        self.assertEqual(old_forms('python3 story.py, <br/>story.py'), ['python3 story.py', '<br/>story.py'])
         self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop  story-check`'),
                          ['story', 'story-check'])
 
