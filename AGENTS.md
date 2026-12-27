@@ -14,7 +14,7 @@ for pull requests and for pushes to `main`. There is no npm and no build step.
 ## Rules
 
 - Python standard library only: add no dependency.
-- The code must run on Python 3.10.
+- The code runs and is tested on the Python that `.tool-versions` names. The number stands only there.
 
 ## How the code is written
 

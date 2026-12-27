@@ -60,8 +60,8 @@ receiver checks the draft and starts it. [What is checked, and what is trust](pa
 1. **The secret.** Make a new one, for example with `openssl rand -hex 32`, in a file with mode 0600. It is not the
    webhook's and not a key of Paca. Put its path on the kit's machine into `paca_receiver.start_secret_file` in
    `workplace.local.json`, and start the receiver again.
-2. **The CLI's machine** needs Python 3.10 and has to reach the receiver. Copy `paca-analyst/start_tool.py` to it, and
-   the secret into a file with mode 0600.
+2. **The CLI's machine** needs the Python that the kit's [.tool-versions](../.tool-versions) names, and has to reach the
+   receiver. Copy `paca-analyst/start_tool.py` to it, and the secret into a file with mode 0600.
 3. **The entry in the CLI.** For a CLI that takes `mcpServers` it looks like this. **It was not tried with a CLI.**
 
    ```json
