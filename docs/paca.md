@@ -414,7 +414,7 @@ One release: **v0.24.0**, with the plugin paca-plugin-webhook v0.2.1. `workplace
 `paca.version`, and `paca-receiver/check.py` says when the server runs another. So a newer Paca needs a change of the
 kit first. What to compare with the new release before that:
 
-- the numbered assumptions at the head of `bin/paca_api.py`, and those in `bin/paca_mcp.py` (the names and the fields of
+- the numbered assumptions at the head of `shared/paca/api.py`, and those in `bin/paca_mcp.py` (the names and the fields of
   the MCP server's tools) and in `paca-receiver/board_webhook.py` (the form of a webhook);
 - the assumptions on [the page on the roles](../paca-policies/README.md#assumptions);
 - the steps on [the plugin's page](paca-webhook-plugin.md), [the Analyst's page](paca-analyst.md) and this one.
@@ -435,7 +435,7 @@ stand-ins, and these never met a real Paca:
 - the import of the Analyst, and everything else on its page;
 - a person's change that stays, and a subtask put right after Paca refused it;
 - a stop through Refinement and the way back, also after pr-watch's note with `AGENT_FAILURE`;
-- in `bin/paca_api.py`: the check of a task's version before a write, a list of more than one page, the server's
+- in `shared/paca/api.py`: the check of a task's version before a write, a list of more than one page, the server's
   release, and the roles and accounts of members;
 - the steps in Paca's pages here: the status, the accounts, the views, Revert.
 
