@@ -19,6 +19,7 @@ COMMANDS = dict(line.split()[:2] for line in subprocess.run([sys.executable, ROO
 # The folders that are gone. state/paca-receiver/ and ~/.config/systemd/ are others; before an update the old start.sh
 # stops what it started; tick_supervisor.sh is of the other project.
 OLD_PLACE = r'(?<!state/)(?<!\.config/)\b(?:paca-receiver|pr-watch|systemd)/(?!start\.sh stop|tick_)[\w.-]*'
+OLD_STOPS = {'README.md': 2, 'docs/guide-ko.md': 2}     # before the update each of the two programs is stopped once
 
 
 def is_old(name):
@@ -42,6 +43,9 @@ def commands_named(text):
 class PlaybooksTest(unittest.TestCase):
     def test_no_command_is_called_by_its_file(self):
         self.assertEqual([(place, name) for place, text in TEXTS.items() for name in old_forms(text)], [])
+        stops = {place: len(re.findall(r'(?:paca-receiver|pr-watch)/start\.sh stop', text))
+                 for place, text in TEXTS.items()}
+        self.assertEqual({place: count for place, count in stops.items() if count}, OLD_STOPS)
 
     def test_each_command_that_is_named_exists(self):
         self.assertEqual([(place, name) for place, text in TEXTS.items() for name in commands_named(text)
