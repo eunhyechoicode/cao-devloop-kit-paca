@@ -1,7 +1,8 @@
 """Tells the conductor that runs what the board has for it, each thing once: one message in its CAO inbox. That is
 an answer, a stop or its end for a Story that it works on (notices.py), or the next Story (choose.py). Library only.
 
-look() is one pass, and receiver.py says when. What was sent without an answer of CAO is settled first. Then the
+read_board_and_hand_over() is one pass, and board_reader.py says when.
+What was sent without an answer of CAO is settled first. Then the
 board is read for the open Stories, and at last the Story that choose() names is handed over; a claim that has no
 record yet holds the one free place. While the kit is paused only a stop is told.
 
@@ -13,7 +14,8 @@ same way. It is kept until the board or the record no longer shows what it is ab
 
 Before that Story the team's seven sessions are cleared (bin/clearing.py), one step in each pass: the conductor is
 asked to save what only its session knows, the sessions are cleared after its answer, and then the Story is chosen
-anew and handed over. The question goes the way of a notice. What a clearing waits for is what look() returns, and
+anew and handed over. The question goes the way of a notice. What a clearing waits for is what
+read_board_and_hand_over() returns, and
 goes_on() sees on this machine alone when the next pass is worth it. A clearing that failed, or that the conductor
 refused, is not tried again for this Story: the user's mark (clearing.py skip) lets the Story go. When there is no
 Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later. The log has a
@@ -85,7 +87,7 @@ class Alerts:
             self.store.write('alerts.json', self.sent)
 
 
-def look(cfg, store, notify=notify_user):
+def read_board_and_hand_over(cfg, store, notify=notify_user):
     """One pass with the real services. A failure is logged and counted, and the user is told when it lasts. Returns
     what a clearing waits for, for goes_on(), or None."""
     alerts, failures, waits = Alerts(cfg, store, notify), store.read('failures.json', 0), None
@@ -199,7 +201,7 @@ def still_waits(cfg, store, alerts, key, why):
 
 
 def goes_on(cfg, waits):
-    """Is there a next step for the clearing that look() said waits? Asks neither Paca nor GitHub."""
+    """Is there a next step for a clearing that read_board_and_hand_over() said waits? Asks neither Paca nor GitHub."""
     data = clearing.read(cfg)
     if 'skip' in data or waits == 'answer' and data.get('clearing', {}).get('state') != 'asked':
         return True

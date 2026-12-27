@@ -20,6 +20,8 @@ def utcnow():
 
 
 class Store:
+    """The folder state/<program>/ of one program, with its small JSON records and its log."""
+
     def __init__(self, cfg, name='watch'):
         self.name = name
         self.dir = os.path.join(cfg['state_dir'], name)

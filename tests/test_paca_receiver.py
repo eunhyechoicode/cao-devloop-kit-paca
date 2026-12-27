@@ -1,4 +1,4 @@
-"""paca-receiver: what it refuses, what becomes a hint, and that it answers while work hangs."""
+"""paca-receiver: what it refuses, what becomes a board event, and that it answers while work hangs."""
 import hashlib
 import hmac
 import http.client
@@ -20,7 +20,9 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
+import board_reader  # noqa: E402
 import receiver  # noqa: E402
+import request_handler  # noqa: E402
 import signed_request  # noqa: E402
 import start_draft  # noqa: E402
 from alerts import Store, utcnow  # noqa: E402
@@ -84,8 +86,8 @@ def settings(folder, **changes):
 
 
 class CheckWebhookTest(unittest.TestCase):
-    def decide(self, raw, headers=None, path='/paca', read=None):
-        return check_webhook(settings('/srv'), SECRET.encode(), path, signed(raw) if headers is None else headers,
+    def decide(self, raw, headers=None, read=None):
+        return check_webhook(settings('/srv'), SECRET.encode(), signed(raw) if headers is None else headers,
                              read or (lambda n: raw[:n]))
 
     def refused(self, status, word, *args, **more):
@@ -112,10 +114,6 @@ class CheckWebhookTest(unittest.TestCase):
     def test_the_test_event_and_the_other_events_are_answered_and_dropped(self):
         for event in ('webhook.test', 'task.deleted', 'task.comment.updated', 'agent.session.started'):
             self.assertEqual(self.decide(body(event)), (200, f'"{event}" is not used', None))
-
-    def test_another_path(self):
-        for path in ('/', '/paca/', '/paca?x=1'):
-            self.refused(404, 'path', body('task.created'), path=path)
 
     def test_a_size_over_the_limit_or_none_is_refused_before_anything_is_read(self):
         read = mock.Mock(side_effect=AssertionError('the body was read'))
@@ -207,11 +205,11 @@ class CheckStartRequestTest(unittest.TestCase):
 
 
 class Stop(BaseException):
-    """Ends the worker of a test."""
+    """Ends the board reader of a test."""
 
 
-class Hints(queue.Queue):
-    """Waiting for a hint costs no time: the clock of the test goes on instead."""
+class BoardEvents(queue.Queue):
+    """Waiting for a board event costs no time: the clock of the test goes on instead."""
 
     def __init__(self):
         super().__init__()
@@ -227,67 +225,74 @@ class Hints(queue.Queue):
             raise
 
 
-class WorkerTest(unittest.TestCase):
+class BoardReaderTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
         self.cfg = settings(self.dir)
-        self.store, self.hints, self.reads = Store(self.cfg, 'paca-receiver'), Hints(), []
+        self.store, self.board_events, self.reads = Store(self.cfg, 'paca-receiver'), BoardEvents(), []
 
     def record(self, key, state):
         os.makedirs(os.path.join(self.cfg['state_dir'], 'stories'), exist_ok=True)
         with open(os.path.join(self.cfg['state_dir'], 'stories', key + '.json'), 'w') as fh:
             json.dump({'story': key, 'state': state}, fh)
 
-    def run_worker(self, *during):
-        """Runs the worker until it has read the board once for each of `during`, which are called in those reads.
+    def run_reader(self, *during):
+        """Runs the board reader until it has read the board once for each of `during`, which are called in those reads.
         Returns the times of the reads and the reasons in the log."""
         left = list(during)
 
         def look(cfg, store):
-            self.reads.append(self.hints.now)
+            self.reads.append(self.board_events.now)
             waits = left.pop(0)()
             if not left:
                 raise Stop
             return waits
-        with mock.patch.object(receiver, 'look', look), \
-                mock.patch.object(receiver.time, 'monotonic', lambda: self.hints.now), self.assertRaises(Stop):
-            receiver.worker(self.cfg, self.store, self.hints)
+        with mock.patch.object(board_reader, 'read_board_and_hand_over', look), self.assertRaises(Stop), \
+                mock.patch.object(board_reader.time, 'monotonic', lambda: self.board_events.now):
+            board_reader.board_reader_loop(self.cfg, self.store, self.board_events)
         with open(self.store.path('log.md')) as fh:
             return self.reads, [line.split('the board is read: ')[1].strip() for line in fh if 'is read: ' in line]
 
     def test_the_board_is_read_at_the_start_and_at_the_interval(self):
-        reads, why = self.run_worker(*[lambda: None] * 3)
+        reads, why = self.run_reader(*[lambda: None] * 3)
         self.assertEqual((reads, why), ([5, 605, 1205], ['the start', 'the interval', 'the interval']))
 
-    def test_hints_that_wait_lead_to_one_read_and_one_during_a_read_to_one_more(self):
+    def test_board_events_that_wait_lead_to_one_read_and_one_during_a_read_to_one_more(self):
         def come(count):
-            return lambda: [self.hints.put({'event': 'task.updated'}) for _ in range(count)]
-        reads, why = self.run_worker(come(3), come(1), come(0), come(0))
-        self.assertEqual((reads, why), ([5, 5, 5, 605], ['the start', 'a hint', 'a hint', 'the interval']))
+            return lambda: [self.board_events.put({'event': 'task.updated'}) for _ in range(count)]
+        reads, why = self.run_reader(come(3), come(1), come(0), come(0))
+        self.assertEqual((reads, why), ([5, 5, 5, 605], ['the start', 'a board event', 'a board event',
+                                                         'the interval']))
         with open(self.store.path('log.md')) as fh:
-            self.assertEqual(fh.read().count('hint {"event": "task.updated"}'), 4)
+            self.assertEqual(fh.read().count('board event {"event": "task.updated"}'), 4)
 
     def test_the_end_of_a_story_leads_to_a_read(self):
         self.record('DEV-3', 'pr')
-        reads, why = self.run_worker(lambda: self.record('DEV-3', 'merged'), lambda: self.record('DEV-4', 'tasks'),
-                                     lambda: self.record('DEV-4', 'abandoned'), lambda: None)
-        self.assertEqual((reads, why), ([5, 10, 610, 615], ['the start', 'the end of DEV-3', 'the interval',
-                                                            'the end of DEV-4']))
+        others = [f'DEV-{n}' for n in range(4, 9)]
+        reads, why = self.run_reader(lambda: self.record('DEV-3', 'merged'),
+                                     lambda: [self.record(key, 'tasks') for key in others],
+                                     lambda: [self.record(key, 'abandoned') for key in others], lambda: None)
+        self.assertEqual((reads, why), ([5, 10, 610, 615], ['the start', 'a Story ended', 'the interval',
+                                                            'a Story ended']))
+        with open(self.store.path('log.md')) as fh:
+            self.assertEqual([line.split(' UTC ')[1].strip() for line in fh if 'ended' in line], [
+                'DEV-3 ended', 'the board is read: a Story ended', *(f'{key} ended' for key in others),
+                'the board is read: a Story ended'])
 
     def test_a_clearing_that_waits_leads_to_a_read_when_it_can_go_on(self):
-        with mock.patch.object(receiver, 'goes_on', side_effect=[False, False, True]) as goes_on:
-            reads, why = self.run_worker(lambda: 'answer', lambda: None, lambda: None)
+        with mock.patch.object(board_reader, 'goes_on', side_effect=[False, False, True]) as goes_on:
+            reads, why = self.run_reader(lambda: 'answer', lambda: None, lambda: None)
         self.assertEqual((reads, why), ([5, 20, 620], ['the start', 'the clearing goes on', 'the interval']))
         self.assertEqual(goes_on.call_args[0], (self.cfg, 'answer'))
 
-    def test_a_read_that_fails_does_not_end_the_worker(self):
+    def test_a_read_that_fails_does_not_end_the_board_reader(self):
         def fail():
             raise RuntimeError('no luck')
-        reads, _ = self.run_worker(fail, lambda: None)
+        reads, _ = self.run_reader(fail, lambda: None)
         self.assertEqual(reads, [5, 605])
         with open(self.store.path('log.md')) as fh:
-            self.assertIn("the worker goes on after an error: RuntimeError('no luck')", fh.read())
+            self.assertIn("the board reader goes on after an error: RuntimeError('no luck')", fh.read())
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -307,9 +312,10 @@ class ServerTest(unittest.TestCase):
             shutil.copy(os.path.join(self.made, name), self.dir)
         self.write_secret(SECRET + '\n')
         self.cfg = settings(self.dir)
-        self.first_read = threading.Event()   # the worker's line about a read comes before the read itself
-        for name, value in (('look', lambda cfg, store: self.first_read.set()), ('TICK', 0.01)):   # no board is read here
-            patch = mock.patch.object(receiver, name, value)
+        self.first_read = threading.Event()   # the board reader's line about a read comes before the read itself
+        for name, value in (('read_board_and_hand_over', lambda cfg, store: self.first_read.set()),
+                            ('CHECK_EVERY_SECONDS', 0.01)):   # no board is read here
+            patch = mock.patch.object(board_reader, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -320,21 +326,23 @@ class ServerTest(unittest.TestCase):
         os.chmod(path, mode)
 
     def start(self):
-        ended, work = threading.Event(), receiver.worker
+        ended, work = threading.Event(), board_reader.board_reader_loop
 
-        def worker(*args):
+        def loop(*args):
             try:
                 work(*args)
             except SystemExit:
                 ended.set()
 
-        def end_worker():   # one that goes on would read the board in the middle of another test
-            with mock.patch.object(receiver, 'look', side_effect=SystemExit):
-                server.hints.put({})
+        def end_reader():   # one that goes on would read the board in the middle of another test
+            with mock.patch.object(board_reader, 'read_board_and_hand_over', side_effect=SystemExit):
+                board_events.put({})
                 self.assertTrue(ended.wait(20))
-        with mock.patch.object(receiver, 'worker', worker):
-            server = receiver.Receiver(self.cfg, Store(self.cfg, 'paca-receiver'))
-        self.addCleanup(end_worker)
+        store, board_events = Store(self.cfg, 'paca-receiver'), queue.Queue(receiver.MAX_WAITING_EVENTS)
+        server = receiver.IncomingRequestServer(self.cfg, store, board_events)
+        with mock.patch.object(board_reader, 'board_reader_loop', loop):
+            board_reader.start_board_reader(self.cfg, store, board_events)
+        self.addCleanup(end_reader)
         self.port = server.server_address[1]
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -378,6 +386,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.cfg['state_dir']), ['paca-receiver'])
         self.assertEqual(os.listdir(os.path.join(self.cfg['state_dir'], 'paca-receiver')), ['log.md'])
 
+    def test_another_path(self):
+        self.start()
+        for path in ('/', '/paca/', '/paca?x=1'):
+            self.assertEqual(self.send(body('task.created'), path=path), (404, b''))
+        self.log('404 another path')
+
     def start_with_its_secret(self):
         self.write_secret(START_SECRET + '\n', name='start_secret_file')
         self.write_secret(PACA_KEY, name='paca.key')
@@ -388,17 +402,17 @@ class ServerTest(unittest.TestCase):
     def test_without_its_secret_there_is_no_path_to_start_a_draft(self):
         self.start()
         raw = start_body()
-        with mock.patch.object(receiver, 'start') as start:
+        with mock.patch.object(request_handler, 'start') as start:
             for headers in (asks(raw), asks(raw, SECRET), asks(raw, ''), signed(raw)):
                 self.assertEqual(self.send(raw, headers, path='/paca/start'), (404, b''))
         start.assert_not_called()
         for path, found in (('/', '/start'), ('/a/', '/a/start'), ('/start', '/start/start')):   # never the webhook's
-            self.assertEqual(receiver.start_path({'path': path}), found)
+            self.assertEqual(start_draft.start_path({'path': path}), found)
 
     def test_a_request_to_start_a_draft_has_its_own_answer(self):
         self.start_with_its_secret()
         raw, answer = start_body(), {'result': 'refused', 'point': 'type'}
-        with mock.patch.object(receiver, 'start', return_value=answer) as start:
+        with mock.patch.object(request_handler, 'start', return_value=answer) as start:
             status, text = self.send(raw, asks(raw), path='/paca/start')
             self.assertEqual((status, json.loads(text)), (200, answer))
             self.assertEqual(self.send(raw, asks(raw), path='/paca/start'), (409, b''))
@@ -418,7 +432,8 @@ class ServerTest(unittest.TestCase):
         def hangs(cfg):
             go.wait(20)
             raise PacaError(0, 'too late')
-        with mock.patch.object(receiver, 'SECONDS', 3), mock.patch.object(start_draft, 'Paca', hangs):
+        with mock.patch.object(request_handler, 'CONNECTION_TIMEOUT_SECONDS', 3), \
+                mock.patch.object(start_draft, 'Paca', hangs):
             self.cfg['paca']['task_prefix'] = 'DEV'
             self.start_with_its_secret()
             status, text = self.send(raw, asks(raw), path='/paca/start')
@@ -432,7 +447,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.send(raw, signed(raw, secret)), (200, b''))
             self.assertEqual(self.send(raw)[0], 401)
 
-    def test_it_answers_while_the_work_on_a_hint_hangs(self):
+    def test_it_answers_while_the_work_on_a_board_event_hangs(self):
         self.start()
         go, done = threading.Event(), []
         self.addCleanup(go.set)
@@ -441,9 +456,9 @@ class ServerTest(unittest.TestCase):
             go.wait(20)
             done.append(1)
         self.assertTrue(self.first_read.wait(20), 'the board was not read at the start')
-        with mock.patch.object(receiver, 'look', look):
+        with mock.patch.object(board_reader, 'read_board_and_hand_over', look):
             self.assertEqual(self.send(body('task.created'))[0], 200)
-            self.log('the board is read: a hint')
+            self.log('the board is read: a board event')
             self.assertEqual(self.send(body('task.updated'))[0], 200)
             self.assertEqual(done, [])
             go.set()
@@ -458,27 +473,28 @@ class ServerTest(unittest.TestCase):
                 mock.patch.object(sys, 'stderr') as err:
             self.assertEqual(self.send(body('task.created'))[0], 200)
             for _ in range(500):
-                if 'hint {' not in str(err.mock_calls):
+                if 'board event {' not in str(err.mock_calls):
                     time.sleep(0.01)
-            self.assertIn('hint {', str(err.mock_calls))
+            self.assertIn('board event {', str(err.mock_calls))
         self.send(body('task.updated'))
-        self.log('hint {"event": "task.updated"')
+        self.log('board event {"event": "task.updated"')
 
-    def test_a_hint_that_finds_the_queue_full_is_answered_with_503(self):
-        with mock.patch.object(receiver, 'WAITING', 1):
+    def test_a_board_event_that_finds_the_queue_full_is_answered_with_503(self):
+        with mock.patch.object(receiver, 'MAX_WAITING_EVENTS', 1):
             self.start()
             go, busy = threading.Event(), threading.Event()
             self.addCleanup(go.set)
             self.assertTrue(self.first_read.wait(20), 'the board was not read at the start')
-            with mock.patch.object(receiver, 'look', lambda cfg, store: (busy.set(), go.wait(20))):
+            with mock.patch.object(board_reader, 'read_board_and_hand_over',
+                                   lambda cfg, store: (busy.set(), go.wait(20))):
                 self.assertEqual(self.send(body('task.created'))[0], 200)
                 busy.wait(5)
                 self.assertEqual([self.send(body('task.updated'))[0] for _ in range(2)], [200, 503])
                 self.assertEqual(self.send(body('webhook.test'))[0], 200)
-            self.log('503 1 hints wait already, this one is lost: {"event": "task.updated"')
+            self.log('503 1 board events wait already, this one is lost: {"event": "task.updated"')
 
     def test_a_slow_client_is_cut_and_holds_nobody(self):
-        with mock.patch.object(receiver, 'SECONDS', 1):
+        with mock.patch.object(request_handler, 'CONNECTION_TIMEOUT_SECONDS', 1):
             self.start()
             silent = socket.create_connection(('127.0.0.1', self.port), timeout=5)   # never begins with TLS
             self.addCleanup(silent.close)
@@ -549,7 +565,7 @@ class ServerTest(unittest.TestCase):
         self.run_it()
         self.log('paca-receiver started')
         self.assertEqual(self.send(body('task.created'))[0], 200)
-        self.log('the pass failed (1 in a row): ')
+        self.log('the pass failed (1 in a row): ', 'board event {')     # main() gave both the same queue
         self.assertEqual(self.send(body('webhook.test'))[0], 200)
 
 

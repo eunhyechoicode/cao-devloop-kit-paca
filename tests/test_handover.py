@@ -80,7 +80,7 @@ class Passes:
         with mock.patch.object(handover, 'GitHubApp', lambda cfg: self.gh), \
                 mock.patch.object(handover, 'Cao', lambda cfg: self.cao), \
                 mock.patch.object(handover, 'cleared', self.cleared):
-            return handover.look(self.cfg, self.store, notify)
+            return handover.read_board_and_hand_over(self.cfg, self.store, notify)
 
     def handed(self):
         """The Stories in the conductor's inbox, the first one first."""

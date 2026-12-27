@@ -1,8 +1,8 @@
 """The check of a webhook of Paca's official plugin paca-plugin-webhook (v0.2.1), and the board event that it makes.
 
-The checks of a request, in this order: the method and the path, the size, X-Paca-Signature over the raw bytes,
-then the JSON, the project and sent_at. Until the signature is right nothing of the body is read as anything, and
-the sender is told only the status.
+The checks of a request, in this order: the method and the path (request_handler.py), the size, X-Paca-Signature over
+the raw bytes, then the JSON, the project and sent_at. Until the signature is right nothing of the body is read as
+anything, and the sender is told only the status.
 
 A board event names the event, the task's id and alias, who acted, and for a comment its id. It holds no text of a
 person: a value that does not look like an id (id_or_none()) is None there, and so is one that the plugin does not know.
@@ -27,11 +27,9 @@ from signed_request import check_signed_body, id_or_none, is_recent
 BOARD_EVENT_NAMES = ('task.created', 'task.updated', 'task.comment.added')
 
 
-def check_webhook(cfg, secret, path, headers, read):
+def check_webhook(cfg, secret, headers, read):
     """(status, reason, board event or None) for one POST. The reason is for the log."""
     receiver = cfg['paca_receiver']
-    if path != receiver['path']:
-        return 404, 'another path', None
     status, reason, raw = check_signed_body(receiver, secret, 'X-Paca-Signature', headers, read)
     if status:
         return status, reason, None

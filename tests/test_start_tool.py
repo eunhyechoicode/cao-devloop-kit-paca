@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'paca-analyst'))
 import start_tool  # noqa: E402
-from test_paca_receiver import START_SECRET, Store, certificate, receiver, settings, start_draft  # noqa: E402
+from test_paca_receiver import START_SECRET, Store, certificate, request_handler, settings, start_draft  # noqa: E402
 
 
 class StandIn(BaseHTTPRequestHandler):
@@ -33,7 +33,8 @@ class StartToolTest(unittest.TestCase):
         self.secret.write_text(START_SECRET + '\n')
         self.secret.chmod(0o600)
         self.server = HTTPServer(('127.0.0.1', 0), StandIn)
-        self.server.socket = receiver.tls(self.cfg['paca_receiver']).wrap_socket(self.server.socket, server_side=True)
+        self.server.socket = request_handler.tls_context(self.cfg['paca_receiver']).wrap_socket(
+            self.server.socket, server_side=True)
         self.server.seen, self.server.gives = [], (200, '{"result": "started"}')
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close()))

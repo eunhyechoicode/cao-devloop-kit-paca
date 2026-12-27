@@ -1,11 +1,11 @@
 """Starts a draft of the Analyst that a person has approved: it gets the status Todo and the conductor as its only
-assignee, with the conductor's key. Library only; receiver.py calls start() for a signed request.
+assignee, with the conductor's key. Library only; request_handler.py calls start() for a signed request.
 
 A request to start a draft goes to the webhook's path with /start behind it. That path exists only when
 paca_receiver.start_secret_file names a file (mode 0600) with a secret that is neither the webhook's nor the
 conductor's key. It is a POST of just {"key": "DEV-8", "sent_at": "2026-12-25T10:11:12Z"} with the header
 X-Devloop-Signature: sha256=<the HMAC-SHA256 of the raw body in hex>; sent_at is UTC, with or without decimals, and at
-most max_age_seconds from now, either way. The request itself does the work, not the worker, which can
+most max_age_seconds from now, either way. The request itself does the work, not the board reader, which can
 be busy for minutes. The answer is 200 with the JSON of start(), or 409 when this very request was accepted before
 (starts.json holds it until its time has run out). With any other status it has started nothing.
 
@@ -48,6 +48,10 @@ RECORDS = {'chat': 'Started after a chat with the Analyst. The Analyst reported 
 ITEMS = ('bulletListItem', 'numberedListItem', 'checkListItem', 'toggleListItem')
 ONE = threading.Lock()      # one start at a time
 STARTS_LOCK = threading.Lock()   # for starts.json
+
+
+def start_path(receiver):
+    return receiver['path'].rstrip('/') + '/start'
 
 
 def check_start_request(cfg, store, secret, headers, read):

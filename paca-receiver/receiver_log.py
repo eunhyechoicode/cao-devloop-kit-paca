@@ -3,7 +3,7 @@ import sys
 
 
 def write_log(store, line):
-    """A log that cannot be written, as on a full disk, must not end the worker or an answer."""
+    """A log that cannot be written, as on a full disk, must not end the board reader or an answer."""
     try:
         store.log(line)
     except OSError as exc:
