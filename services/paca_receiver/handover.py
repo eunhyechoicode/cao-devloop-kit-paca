@@ -38,18 +38,20 @@ Not seen in a trial, but read in CAO's source, so assumed here:
 Two events of Paca for the same change lead to one read or to two. The second one finds the claim or the record.
 """
 from datetime import datetime
+from enum import StrEnum
 
-from commands.clearing import (RUNS, Waits, ask as ask_conductor, clear as clear_sessions,  # noqa: E402
-                               drop as drop_clearing, read as read_clearing, safe as safe_to_clear, use_skip)
+from commands.clearing import (Waits, ask as ask_conductor, clear as clear_sessions, drop as drop_clearing,
+                               read as read_clearing, safe as safe_to_clear, use_skip)
 from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
+from shared.team.clearing_state import RUNS, ClearingState
 from shared.team.installed_profiles import file_that_is_gone
 from shared.team.record import read_team  # noqa: E402
 from shared.team.roles import TeamRole
 from shared.cao.api import Cao, CaoError  # noqa: E402
 from shared.github.api import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
-from shared.story.records import Claims, now, open_stories  # noqa: E402
+from shared.story.records import Claims, ClaimState, now, open_stories
 from commands.team import ROLE_ORDER
 from commands.workplace import load  # noqa: E402
 from services.paca_receiver.choose import choose_next_story
@@ -63,6 +65,14 @@ SAVE = ('The sessions of the whole team, yours too, are cleared before the next 
         'saved {0}, with --stories and the keys of those drafts, and with --notes when you wrote notes. End that turn '
         'with this line of your own, and nothing after it:\nSAVED {0}\nWhen something cannot be saved, run '
         'KIT/bin/devloop clearing not-saved {0} --why TEXT instead: then nothing is cleared, and the user is told why')
+
+
+class ClearingWaitsFor(StrEnum):
+    """What has to come before the next step of a clearing."""
+    INSTALL = 'install'             # the user installs the profiles again
+    ANSWER = 'answer'               # the conductor's
+    SAFE = 'safe'                   # a moment in which the sessions may be cleared
+    MARK = 'mark'                   # the user's, of `devloop clearing skip`
 
 
 class PassFailed(RuntimeError):
@@ -114,7 +124,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
     """Settles the open claims, sends the notices, and then chooses one Story and hands it over. Returns what its
     clearing waits for, or None."""
     claims = Claims(cfg)
-    for claim in claims.given() + [notice for notice in claims.notices() if notice['state'] == 'sending']:
+    for claim in claims.given() + [notice for notice in claims.notices() if notice['state'] == ClaimState.SENDING]:
         follow_up_claim(cfg, store, claims, claim, cao, alerts)
     send_notices(cfg, store, claims, paca, cao, alerts)
     if is_paused(cfg, store):
@@ -145,7 +155,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
         claims.check(key, story_id)   # `devloop story open` may have run since the list was read: then the pass ends
         if is_paused(cfg, store):     # and so may the pause have begun
             return
-        claim = claims.put(key, story_id, 'sending')
+        claim = claims.put(key, story_id, ClaimState.SENDING)
         skip_mark = use_skip(cfg, key)
     if skip_mark:
         store.log(f"{key} goes without a clearing: the mark of {skip_mark['by']}, set at {skip_mark['at']}")
@@ -155,41 +165,41 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
 
 def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
     """Takes the next step of the clearing before this Story. '' when the Story may be handed over now, else what that
-    waits for: the user's 'install' of the profiles, the conductor's 'answer', a 'safe' moment, or the user's 'mark'."""
+    waits for, as ClearingWaitsFor."""
     problem = file_that_is_gone(cfg, ROLE_ORDER)
     if problem:
         store.log(f'{key} waits: {problem}')
         alerts.tell_user_once(f'profile:{problem}', f'{key} was not started: an installed profile is old',
                               f'{key} waits, and no session is cleared: {problem}.')
-        return 'install'
+        return ClearingWaitsFor.INSTALL
     clearing_file = read_clearing(cfg)
     last_clearing = clearing_file.get('clearing') or {}
     if 'skip' in clearing_file:
         return ''
     if last_clearing.get('story') != key or last_clearing['state'] in RUNS:
-        if last_clearing.get('state') == 'failed':
+        if last_clearing.get('state') == ClearingState.FAILED:
             report_failed_clearing(store, alerts, last_clearing)   # another Story came first before this was told
         try:
             last_clearing = ask_conductor(cfg, cao, key)
-            if last_clearing['state'] == 'asked':
+            if last_clearing['state'] == ClearingState.ASKED:
                 send_notices(cfg, store, claims, paca, cao, alerts, ask_to_save=True)
                 report_waiting_story(cfg, store, alerts, key,
                                      f"the conductor has not answered clearing {last_clearing['id']}")
-                return 'answer'
+                return ClearingWaitsFor.ANSWER
             last_clearing = clear_sessions(cfg, cao)
         except Waits as exc:
             report_waiting_story(cfg, store, alerts, key, exc)
-            return 'safe'
+            return ClearingWaitsFor.SAFE
         for role, session in last_clearing['sessions'].items():
             store.log(f"clearing {last_clearing['id']}: {role} {session['step']} at {session['at']}")
         store.log(f"clearing {last_clearing['id']}: {last_clearing['state']} {last_clearing['cleared']}"
                   + (f", {last_clearing['role']}: {last_clearing['why']}"
-                     if last_clearing['state'] == 'failed' else ''))
-        if last_clearing['state'] == 'cleared':
-            return 'safe'       # it took minutes: the next pass chooses anew
-    if last_clearing['state'] == 'failed':
+                     if last_clearing['state'] == ClearingState.FAILED else ''))
+        if last_clearing['state'] == ClearingState.CLEARED:
+            return ClearingWaitsFor.SAFE        # it took minutes: the next pass chooses anew
+    if last_clearing['state'] == ClearingState.FAILED:
         report_failed_clearing(store, alerts, last_clearing)
-        return 'mark'
+        return ClearingWaitsFor.MARK
     return ''
 
 
@@ -217,13 +227,14 @@ def report_waiting_story(cfg, store, alerts, key, reason):
 
 def clearing_can_go_on(cfg, waits_for):
     """Is there a next step for a clearing that read_board_and_hand_over() said waits? Asks neither Paca nor GitHub."""
-    if waits_for == 'install':
+    if waits_for == ClearingWaitsFor.INSTALL:
         return not file_that_is_gone(cfg, ROLE_ORDER)
     clearing_file = read_clearing(cfg)
-    if 'skip' in clearing_file or waits_for == 'answer' and clearing_file.get('clearing', {}).get('state') != 'asked':
+    if 'skip' in clearing_file or (waits_for == ClearingWaitsFor.ANSWER and
+                                   clearing_file.get('clearing', {}).get('state') != ClearingState.ASKED):
         return True
     try:
-        return waits_for == 'safe' and not safe_to_clear(cfg, Cao(cfg))
+        return waits_for == ClearingWaitsFor.SAFE and not safe_to_clear(cfg, Cao(cfg))
     except (CaoError, OSError):
         return True     # the pass fails too then, and counts it
 
@@ -234,7 +245,7 @@ def send_notices(cfg, store, claims, paca, cao, alerts, ask_to_save=False):
     stories = open_stories(cfg)
     next_notices = {key: next_notice(cfg, record, paca) for key, record in stories.items()}
     last_clearing = read_clearing(cfg).get('clearing') or {}
-    if last_clearing.get('state') == 'asked':
+    if last_clearing.get('state') == ClearingState.ASKED:
         next_notices[f"clearing {last_clearing['id']}"] = Notice('save', f"DEVLOOP SAVE clearing={last_clearing['id']}",
                                                           SAVE.format(last_clearing['id']), True)
     with claims.locked():
@@ -249,7 +260,7 @@ def send_notices(cfg, store, claims, paca, cao, alerts, ask_to_save=False):
         if not terminal or new_notice.held_while_paused and is_paused(cfg, store):
             continue
         with claims.locked():
-            claim = claims.put(key, stories.get(key, {}).get('story_id'), 'sending', new_notice.about)
+            claim = claims.put(key, stories.get(key, {}).get('story_id'), ClaimState.SENDING, new_notice.about)
         send_to_conductor(store, claims, claim, terminal, cao, new_notice.first_line, new_notice.rest)
 
 
@@ -277,7 +288,7 @@ def follow_up_claim(cfg, store, claims, claim, cao, alerts):
     """Settles a notice, or a claim without a record: it is given up when its message never arrived. Else the notice
     is told, and the claim holds the place, so that choose_next_story() gives no Story."""
     key = claim['story']
-    if claim['state'] == 'sending':
+    if claim['state'] == ClaimState.SENDING:
         terminal = find_conductor_terminal(cfg, store, cao, alerts, key)
         if not terminal:
             return

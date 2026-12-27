@@ -116,10 +116,10 @@ from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, TASK_TO_BOARD, U
                                armed_on_head, classify, closed_as, compare_links, compare_story, is_human, next_step,
                                not_admitted, on_board, open_before_merge, open_human, relevant, result_text, status_of,
                                stopped_on_board, timing, verify_rows, work_snapshot)
-from shared.paca.api import Paca, PacaError
+from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.roles import check_roles
 from shared.paca.statuses import BoardStatus
-from shared.story.records import Claims, Refused, now
+from shared.story.records import Claims, ClaimState, Refused, now
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner,
                                  TaskSource, TaskStatus, Verdict)
 from shared.team.roles import Job, Lane, TeamRole
@@ -380,7 +380,7 @@ class Changed(PacaError):
     the Story any more."""
 
     def __init__(self, why, found):
-        super().__init__(0, why, 'conflict')
+        super().__init__(0, why, WriteOutcome.CONFLICT)
         self.found = found
 
 
@@ -469,7 +469,7 @@ def write_field(cfg, data, paca, key, board, field, value, task):
         write(key, value, task['status'], task['assignees'], task['version'])
         board['seen'][field] = value
     except PacaError as exc:
-        if exc.outcome != 'unknown':
+        if exc.outcome != WriteOutcome.UNKNOWN:
             del board['sent']
         if exc.status == 403:
             board['refused'] = True
@@ -491,7 +491,7 @@ def ask(cfg, data, paca, board, due):
     asked = asking(data)
     the_story(cfg, data, paca)      # before its comments: those of a deleted one cannot be read
     if asked['person'] and asked['person'] not in [m['id'] for m in paca.members() if m['kind'] == 'human']:
-        raise PacaError(0, f"{asked['person']} is no human member of the project", 'conflict')
+        raise PacaError(0, f"{asked['person']} is no human member of the project", WriteOutcome.CONFLICT)
     comments = paca.comments(data['story'])
     asked['comment'] = question_in(asked, comments)
     if not asked['comment']:
@@ -567,7 +567,7 @@ def write_board(cfg, data):
                 note = f'{key} was to have {what}: {exc}'
                 if asked and (field != 'status' or giving_up(data)):
                     asked['failed'] = note
-                refused = exc.outcome == 'conflict' or 400 <= exc.status < 500
+                refused = exc.outcome == WriteOutcome.CONFLICT or 400 <= exc.status < 500
                 print(f'BOARD_REFUSED {note}' if refused else
                       f'BOARD_BEHIND {note}\nhint: the next command tries again')
                 first = seen_taken(data)
@@ -756,7 +756,7 @@ def do_open(cfg, args):
             sys.exit(f'REFUSED {exc}')
         drop_clearing(cfg)      # one that waits half-way must not go on after this Story
         write_story(cfg, data)
-        claims.put(args.story, story_id, 'accepted')
+        claims.put(args.story, story_id, ClaimState.ACCEPTED)
     return data
 
 

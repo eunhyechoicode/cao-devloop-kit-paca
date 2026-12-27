@@ -7,5 +7,5 @@ GREEN = {'success', 'neutral', 'skipped'}       # GitHub's words: with these con
 class CheckResult(StrEnum):
     """The kit's words for a check run and for a commit status. GitHub has more, such as `cancelled` or `error`."""
     SUCCESS = 'success'
-    FAILURE = 'failure'             # also every word of GitHub that the kit does not know
+    FAILURE = 'failure'             # also a conclusion or a commit status that the kit does not know
     PENDING = 'pending'             # not completed yet

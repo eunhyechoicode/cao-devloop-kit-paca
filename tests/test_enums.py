@@ -7,34 +7,43 @@ argument of one of the CALLS, and what one of the RETURNS gives back.
 Not seen, and left to the review, is a word that is compared with a variable of another name or with a part of a list,
 one in a table or a list without a name of its own, one after an `or`, one inside a text, and one that is given to a
 command as `choices` or `default`: many of these words also mean something else, such as a command. In a dictionary that
-is written out nothing says what has the field, so its `stage` is always taken for a ReviewStage, also in
-`pr_result = {'stage': ...}`.
+is written out and gets no name there nothing says what has the field, so its `stage` is always taken for a
+ReviewStage.
 
-Fourteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner, the FAIL
+Fifteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner, the FAIL
 that `said` is compared with and the conductor in `role`; in commands/story_doc.py the two keys of `outcome`; in
-commands/agent_tools.py the conductor in `places`; in commands/merge_gate.py StopReason.HUMAN_APPROVAL, compared with
-`blocked`, and the HOLD of record_in_use; in commands/paca_mcp.py the conductor in board_ids(); in
-services/paca_receiver/handover.py the conductor in `terminal`; in services/pr_watch/github_poll.py the failure that
-`before` is compared with; in shared/story/flow.py the normal lane of acting() and BoardStatus.REFINEMENT, compared with
-`seen`."""
+commands/agent_tools.py the conductor in `places`; in commands/clearing.py the ASKED of answer_with(); in
+commands/merge_gate.py StopReason.HUMAN_APPROVAL, compared with `blocked`, and the HOLD of record_in_use; in
+commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/handover.py the conductor in `terminal`; in
+services/pr_watch/github_poll.py the failure that `before` is compared with; in shared/story/flow.py the normal lane of
+acting() and BoardStatus.REFINEMENT, compared with `seen`."""
 import ast
 import subprocess
 import unittest
 
+from commands.clearing import SessionStep
 from commands.merge_gate import Decision
+from services.paca_receiver.handover import ClearingWaitsFor
 from shared.github.checks import CheckResult
 from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.paca.api import WriteOutcome
 from shared.paca.statuses import BoardStatus
+from shared.story.records import ClaimState
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
                                  TaskStatus, Verdict)
+from shared.team.clearing_state import ClearingState
 from shared.team.roles import Job, Lane, TeamRole
 
 # The name of a field of a record, of an argument, a variable or a list -> the enum of what it holds. Where two enums
-# share the name of a field, the name of what has the field stands before it. For a new enum it is enough to add its
-# names here.
+# share the name of a field, the name of what has the field stands before it, or of the function that is given it. For a
+# new enum it is enough to add its names here.
 FIELDS = {
     'status': TaskStatus, 'task_status': TaskStatus, 'STEPS': TaskStatus,
     'state': StoryState, 'result': StoryState, 'CLOSED': StoryState,
+    'row.state': ClearingState, 'clearing.state': ClearingState, 'last_clearing.state': ClearingState,
+    'change.state': ClearingState, 'answer_with.state': ClearingState, 'RUNS': ClearingState,
+    'step': SessionStep, 'waits_for': ClearingWaitsFor, 'claim.state': ClaimState, 'notice.state': ClaimState,
+    'outcome': WriteOutcome, 'maybe_done': WriteOutcome,
     'reason': StopReason, 'how': StoryEnd, 'owner': TaskOwner, 'source': TaskSource,
     'board_status': BoardStatus, 'resume': BoardStatus, 'statusId': BoardStatus, 'statuses': BoardStatus,
     'STARTS': BoardStatus,
@@ -49,14 +58,17 @@ TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus,
           'team': (TeamRole, None), 'members': (TeamRole, None), 'roles': (TeamRole, None),
           'ROLE_NAMES': (TeamRole, None), 'TOOL_ROLES': (None, TeamRole),
           'EXIT': (Decision, None), 'states': (None, CheckResult), 'checks': (None, CheckResult),
-          'check_results': (None, CheckResult)}
+          'check_results': (None, CheckResult), 'WORDS': (WriteOutcome, None)}
 # A function -> (the position of the argument, its enum), such as stop(data, reason, ...).
 CALLS = {'stop': (1, StopReason), 'end': (1, StoryEnd), 'StoryLost': (0, StoryEnd), 'StoryStopped': (0, BoardStatus),
          'status_name': (1, BoardStatus), 'last_result': (1, PullRequestStage), 'on_task_commit': (1, ReviewStage),
          'new_task': (3, TaskSource), 'acting': (1, Job), 'name_of': (1, TeamRole), 'accounts': (0, TeamRole),
-         'render': (2, TeamRole), 'tools_for': (1, TeamRole), 'section': (1, TeamRole)}
+         'render': (2, TeamRole), 'tools_for': (1, TeamRole), 'section': (1, TeamRole),
+         'step': (3, SessionStep), 'claims.put': (2, ClaimState), 'PacaError': (2, WriteOutcome),
+         'super().__init__': (2, WriteOutcome)}
 # A function -> the enum of what it returns, alone or with something else.
-RETURNS = {'decide': Decision, 'fetch_and_decide': Decision, 'lane_of': Lane}
+RETURNS = {'decide': Decision, 'fetch_and_decide': Decision, 'lane_of': Lane,
+           'take_next_clearing_step': ClearingWaitsFor}
 
 listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py', 'bin/devloop'],
                         cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
@@ -78,16 +90,19 @@ def name_of(node):
     return getattr(parts(node)[1], 'value', None)
 
 
+def enum_of_field(holder, name):
+    return FIELDS.get(f'{holder}.{name}', FIELDS.get(name))
+
+
 def enum_of(node):
     """The enum of what is read or written there, or None."""
     holder, name = name_of(parts(node)[0]), name_of(node)
-    if holder in TABLES:
-        return TABLES[holder][1]
-    return FIELDS.get(f'{holder}.{name}', FIELDS.get(name))
+    return TABLES[holder][1] if holder in TABLES else enum_of_field(holder, name)
 
 
 def places(tree):
     """(the enum that belongs there or None, what stands there)"""
+    holders = {node.value: name_of(node.targets[0]) for node in ast.walk(tree) if isinstance(node, ast.Assign)}
     for node in ast.walk(tree):
         holder, field = parts(node)
         if name_of(holder) in TABLES:
@@ -106,13 +121,16 @@ def places(tree):
                 keys, held = TABLES[name_of(target)]
                 yield from [(keys, key) for key in value.keys] + [(held, one) for one in value.values]
         if isinstance(node, ast.Dict):
-            yield from ((FIELDS.get(getattr(key, 'value', None)), value) for key, value in zip(node.keys, node.values))
+            yield from ((enum_of_field(holders.get(node), getattr(key, 'value', None)), value)
+                        for key, value in zip(node.keys, node.values))
         if isinstance(node, ast.FunctionDef):
             yield from ((RETURNS.get(node.name), part.value) for part in ast.walk(node) if isinstance(part, ast.Return))
         if isinstance(node, ast.arguments):
             yield from ((FIELDS.get(arg.arg), value) for arg, value in zip(node.args[::-1], node.defaults[::-1]))
         if isinstance(node, ast.Call):
-            yield from ((FIELDS.get(keyword.arg), keyword.value) for keyword in node.keywords)
+            function = name_of(node.func)
+            given_to = name_of(node.func.value) if function == 'update' else function      # row.update(state=...)
+            yield from ((enum_of_field(given_to, keyword.arg), keyword.value) for keyword in node.keywords)
             position, enum = CALLS.get(ast.unparse(node.func), (0, None))
             yield from ((enum, value) for value in node.args[position:position + 1])
             yield from ((enum_of(node), default) for default in node.args[1:2])     # task.get('owner', 'ai')
@@ -156,20 +174,27 @@ class EnumTest(unittest.TestCase):
                        "[stage for stage in ('review', x)]", "STATUS_JOB = {x: 'filter'}", "args.lane == 'hard'",
                        "conf['members']['conductor']", "acting(task, 'filter')", "acting(task, ReviewStage.FILTER)",
                        "EXIT['HOLD']", "def decide(): return 'DENY', 'paused'", "cur['checks'].get(name) == 'success'",
-                       "decision == Verdict.PASS"):
+                       "decision == Verdict.PASS", "exc.outcome != 'unknown'", "raise PacaError(0, why, 'conflict')",
+                       "waits_for == 'safe'", "def take_next_clearing_step(cfg): return 'mark'"):
             self.assertEqual(len(wrong_values(source)), 1, source)
         for source in ("task['status'] == TaskStatus.DONE", "pull['state'] == 'open'", "cmd == 'review'",
                        "log(data, 'pr')", "{'pr': number}", "m['kind'] == 'human'", "queue.get() == 'done'",
-                       "body.update(status='completed', conclusion='success')"):
+                       "body.update(status='completed', conclusion='success')", "got['status'] == 'failed'",
+                       "answer.get('delivery') == 'failed'", "{'result': 'unknown'}"):
             self.assertEqual(wrong_values(source), [], source)
 
     def test_two_enums_for_a_field_of_one_name_are_told_apart(self):
         for right in ("args.stage == ReviewStage.FILTER", "pr_result['stage'] == PullRequestStage.VERIFY",
-                      "task['status'] = TaskStatus.TODO", "data['board_status'] = BoardStatus.TODO"):
+                      "task['status'] = TaskStatus.TODO", "data['board_status'] = BoardStatus.TODO",
+                      "data['clearing'] = {'state': ClearingState.ASKED}", "row.update(state=ClearingState.SAVED)",
+                      "step(cfg, row, role, SessionStep.CLEARED)", "claim['state'] == ClaimState.SENDING"):
             self.assertEqual(wrong_values(right), [], right)
         for wrong in ("args.stage == PullRequestStage.VERIFY", "pr_result.get('stage') == ReviewStage.FILTER",
                       "args.stage == 'verify'", "pr_result['stage'] == 'filter'",
-                      "task['status'] = BoardStatus.TODO", "data['board_status'] = TaskStatus.TODO"):
+                      "task['status'] = BoardStatus.TODO", "data['board_status'] = TaskStatus.TODO",
+                      "data['clearing'] = {'state': 'asked'}", "change(cfg, state=SessionStep.CLEARED)",
+                      "step(cfg, row, role, ClearingState.CLEARED)", "claim['state'] == SessionStep.SENDING",
+                      "claims.put(key, story_id, 'sending')", "claim.update(state=ClearingState.CLEARED)"):
             self.assertEqual(len(wrong_values(wrong)), 1, wrong)
 
 

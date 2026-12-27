@@ -35,7 +35,7 @@ import json
 import re
 import threading
 
-from shared.paca.api import Paca, PacaError  # noqa: E402
+from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
 from shared.private_file import read_private  # noqa: E402
@@ -148,9 +148,9 @@ class Start:
                                           conf['statuses'][BoardStatus.TODO], [conf['members'][TeamRole.CONDUCTOR]],
                                           conf['statuses'][BoardStatus.REFINEMENT], [], draft['version'])
         except PacaError as exc:
-            if exc.outcome == 'unknown':
+            if exc.outcome == WriteOutcome.UNKNOWN:
                 return {'result': 'unknown', 'http': exc.status}
-            return refused('changed' if exc.outcome == 'conflict' else 'paca', exc.status)
+            return refused('changed' if exc.outcome == WriteOutcome.CONFLICT else 'paca', exc.status)
         self.answer = {'result': 'started', 'record': 'missing'}
         try:
             paca.add_comment(draft['id'], APPROVAL_COMMENTS[self.way])
