@@ -41,6 +41,7 @@ class IncomingRequestServer(ThreadingHTTPServer):
 
 
 def load_checked_settings():
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     cfg = load()
     require_valid(cfg)
     unfinished = receiver_problems(cfg)[1] + paca_problems(cfg)[1]
@@ -50,7 +51,6 @@ def load_checked_settings():
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     cfg = load_checked_settings()
     store = Store(cfg, 'paca-receiver')
     # An event only means "read the board again". Its content is not trusted.
