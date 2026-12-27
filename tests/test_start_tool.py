@@ -1,0 +1,97 @@
+"""paca-analyst/start_tool.py against a stand-in for the receiver, over TLS on the loopback address."""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'paca-analyst'))
+import start_tool  # noqa: E402
+from test_paca_receiver import START_SECRET, Store, certificate, receiver, settings, start_draft  # noqa: E402
+
+
+class StandIn(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.server.seen.append((self.path, self.headers, self.rfile.read(int(self.headers['Content-Length']))))
+        status, body = self.server.gives
+        if status:      # else the connection ends without an answer
+            self.wfile.write(f'HTTP/1.0 {status} x\r\nLocation: {self.path}\r\n\r\n{body}'.encode())
+
+
+@unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
+class StartToolTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        certificate(self.dir)
+        self.secret, self.cfg = pathlib.Path(self.dir, 'secret'), settings(self.dir)
+        self.secret.write_text(START_SECRET + '\n')
+        self.secret.chmod(0o600)
+        self.server = HTTPServer(('127.0.0.1', 0), StandIn)
+        self.server.socket = receiver.tls(self.cfg['paca_receiver']).wrap_socket(self.server.socket, server_side=True)
+        self.server.seen, self.server.gives = [], (200, '{"result": "started"}')
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close()))
+        self.url = f'https://127.0.0.1:{self.server.server_port}/paca/start'
+        self.env = {'DEVLOOP_START_URL': self.url, 'DEVLOOP_START_SECRET_FILE': str(self.secret),
+                    'DEVLOOP_START_CERT_FILE': os.path.join(self.dir, 'cert_file')}
+
+    def says(self, words, args=None, sent=1, **env):
+        self.server.seen.clear()
+        text = start_tool.start({'key': 'DEV-8'} if args is None else args, dict(self.env, **env))
+        self.assertIn(words, text)
+        self.assertEqual((text.startswith('Started'), len(self.server.seen)), (words.startswith('Started'), sent), text)
+        self.assertNotRegex(text, f'{START_SECRET}|127.0.0.1|{self.server.server_port}|{self.dir}|again|retry')
+
+    def test_the_receiver_takes_each_call_as_a_request_of_its_own(self):
+        for _ in range(2):
+            self.says('Started: DEV-8 is in Todo. The comment that records the approval is there.')
+            (path, headers, raw), = self.server.seen
+            took = receiver.decide_start(self.cfg, Store(self.cfg), START_SECRET.encode(), headers, lambda n: raw)
+            self.assertEqual((path, took), ('/paca/start', (200, 'accepted', 'DEV-8')))
+
+    def test_each_answer_in_words(self):
+        rows = start_draft.__doc__.split('of the checks:')[1].strip().splitlines()
+        self.assertEqual({n for row in rows for n in row.strip().split('  ')[0].split(', ')}, set(start_tool.POINTS))
+        cases = [(200, '{"result": "started", "record": "missing"}', 'Started: DEV-8 is in Todo. The comment that '
+                  'records the approval is missing'), (409, '', 'This request for DEV-8 was already taken')]
+        cases += [(200, json.dumps({'result': 'refused', 'point': name}), f'This did not start DEV-8: {words}.')
+                  for name, words in start_tool.POINTS.items()]
+        cases += [(status, '', f'refused the request (HTTP {status})') for status in (400, 401, 404, 503)]
+        cases += [(status, text, 'not known whether DEV-8') for status, text in (
+            (200, '{"result": "unknown", "http": 0}'), (0, ''), (200, '<html>'), (302, ''), (502, ''))]
+        for *self.server.gives, words in cases:
+            self.says(words)
+
+    def test_what_is_not_sent(self):
+        for args in ({}, [], 'DEV-8', {'key': 'DEV-8', 'way': 'x'}, {'key': 'dev-8'}, {'key': 'DEV-8\n'}, {'key': 8}):
+            self.says('Nothing was sent: the tool takes the key', args, sent=0)
+        for name, value, words in (
+                ('CERT_FILE', '', 'reached (SSLCertVerificationError)'),
+                ('URL', self.url.replace('127.0.0.1', '127.1'), 'reached (SSLCertVerificationError)'),   # no name of it
+                ('URL', 'https://127.0.0.1:1/', 'reached (ConnectionRefusedError)'), ('URL', '', 'not set up'),
+                ('URL', self.url.replace('https', 'http'), 'not set up'), ('SECRET_FILE', '', 'not set up'),
+                ('SECRET_FILE', os.devnull, 'not set up'), ('CERT_FILE', str(self.secret), 'not set up')):
+            self.says(words, sent=0, **{f'DEVLOOP_START_{name}': value})
+        self.secret.chmod(0o640)
+        self.says('not set up', sent=0)
+
+    def test_it_speaks_mcp_and_needs_nothing_of_the_kit(self):
+        alone = shutil.copy(start_tool.__file__, os.path.join(self.dir, 'alone.py'))
+        call = {'id': 3, 'method': 'tools/call', 'params': {'name': 'start_draft', 'arguments': {'key': 'DEV-8'}}}
+        asks = [{'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}},
+                {'method': 'notifications/initialized'}, {'id': 2, 'method': 'tools/list'}, call,
+                dict(call, id=4, params={'name': 'start_draft'}), dict(call, id=5, params={'name': 'other'})]
+        res = subprocess.run([sys.executable, '-I', alone], input='\n'.join(map(json.dumps, asks)), env=self.env,
+                             capture_output=True, text=True, timeout=30)
+        first, tools, started, refused, other = [json.loads(line) for line in res.stdout.splitlines()]
+        self.assertEqual((first['id'], first['result']['protocolVersion'], res.stderr), (1, '2025-06-18', ''))
+        self.assertEqual([(tool['name'], [*tool['inputSchema']['properties']]) for tool in tools['result']['tools']],
+                         [('start_draft', ['key'])])
+        self.assertIn('Started: DEV-8', started['result']['content'][0]['text'])
+        self.assertEqual([x['result']['isError'] for x in (started, refused)] + ['error' in other], [False, True, True])
