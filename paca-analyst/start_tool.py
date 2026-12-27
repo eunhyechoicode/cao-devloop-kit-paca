@@ -54,6 +54,7 @@ def start(args, env=os.environ):
         if url.scheme != 'https' or not url.hostname or not secret or others:
             raise ValueError
         trust = ssl.create_default_context(cafile=env.get('DEVLOOP_START_CERT_FILE') or None)
+        trust.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN     # as Python 3.13 does: the named one is enough alone
         conn = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=15, context=trust)  # it takes 10
     except FAULTS:
         return ('Nothing was sent: the tool is not set up on this machine. Tell the person that DEVLOOP_START_URL, '
@@ -87,6 +88,8 @@ def reply(asked):
     if method == 'initialize':      # what is used here is the same in every version of MCP
         return {'result': {'protocolVersion': params['protocolVersion'], 'capabilities': {'tools': {}},
                            'serverInfo': {'name': 'devloop-start', 'version': '1'}}}
+    if method == 'ping':
+        return {'result': {}}
     if method == 'tools/list':
         return {'result': {'tools': [TOOL]}}
     if method == 'tools/call' and params['name'] == TOOL['name']:

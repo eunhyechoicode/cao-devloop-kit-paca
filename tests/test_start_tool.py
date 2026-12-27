@@ -81,16 +81,28 @@ class StartToolTest(unittest.TestCase):
         self.secret.chmod(0o640)
         self.says('not set up', sent=0)
 
+    def test_a_certificate_that_an_authority_signed_is_enough_alone(self):
+        own = os.path.join(self.dir, 'own')
+        pathlib.Path(self.dir, 'more').write_text('subjectAltName=IP:127.0.0.1\nauthorityKeyIdentifier=keyid\n')
+        for args in ('req -new -newkey rsa:2048 -nodes -subj /CN=receiver -keyout own_key -out asks',
+                     'x509 -req -in asks -CA cert_file -CAkey key_file -set_serial 2 -extfile more -out own'):
+            subprocess.run(['openssl', *args.split()], cwd=self.dir, check=True, capture_output=True)
+        self.says('reached (SSLCertVerificationError)', sent=0, DEVLOOP_START_CERT_FILE=own)    # not the one shown yet
+        self.server.socket.context.load_cert_chain(own, own + '_key')
+        self.says('Started: DEV-8', DEVLOOP_START_CERT_FILE=own)
+
     def test_it_speaks_mcp_and_needs_nothing_of_the_kit(self):
         alone = shutil.copy(start_tool.__file__, os.path.join(self.dir, 'alone.py'))
         call = {'id': 3, 'method': 'tools/call', 'params': {'name': 'start_draft', 'arguments': {'key': 'DEV-8'}}}
         asks = [{'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}},
                 {'method': 'notifications/initialized'}, {'id': 2, 'method': 'tools/list'}, call,
+                {'id': 6, 'method': 'ping'},
                 dict(call, id=4, params={'name': 'start_draft'}), dict(call, id=5, params={'name': 'other'})]
         res = subprocess.run([sys.executable, '-I', alone], input='\n'.join(map(json.dumps, asks)), env=self.env,
                              capture_output=True, text=True, timeout=30)
-        first, tools, started, refused, other = [json.loads(line) for line in res.stdout.splitlines()]
+        first, tools, started, pong, refused, other = [json.loads(line) for line in res.stdout.splitlines()]
         self.assertEqual((first['id'], first['result']['protocolVersion'], res.stderr), (1, '2025-06-18', ''))
+        self.assertEqual(pong, {'jsonrpc': '2.0', 'id': 6, 'result': {}})
         self.assertEqual([(tool['name'], [*tool['inputSchema']['properties']]) for tool in tools['result']['tools']],
                          [('start_draft', ['key'])])
         self.assertIn('Started: DEV-8', started['result']['content'][0]['text'])
