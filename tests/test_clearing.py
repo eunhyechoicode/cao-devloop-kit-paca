@@ -18,16 +18,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
 from test_handover import Cao, Killed, Passes  # noqa: E402
 from test_choose import BoardCase, GitHub  # noqa: E402
 from test_paca_api import uid  # noqa: E402
 from test_paca_receiver import settings  # noqa: E402
 from test_story_flow import S, StoryCase, sha  # noqa: E402
-import clearing  # noqa: E402
+from commands.clearing import QUESTION, Waits, ask, clear, main, read, safe, state, use_skip  # noqa: E402
+from commands.team import ROLE_ORDER  # noqa: E402
 import handover  # noqa: E402
 from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
-from clearing import ROLE_ORDER, Waits, ask, clear, read, safe, use_skip  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
 
@@ -98,7 +97,7 @@ class Seven(Passes):
     def setUp(self):
         super().setUp()
         self.fresh()
-        patch = mock.patch.object(clearing.time, 'sleep', lambda seconds: seconds and self.cao.sleeps())
+        patch = mock.patch('time.sleep', lambda seconds: seconds and self.cao.sleeps())
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -107,7 +106,7 @@ class Seven(Passes):
         self.cao = Sessions()
         self.team({role: {'id': s['id'], 'provider': 'codex' if 'reviewer' in role else 'claude_code'}
                    for role, s in self.cao.all.items()})
-        with clearing.state(self.cfg) as data:
+        with state(self.cfg) as data:
             data.clear()
 
     def team(self, roles):
@@ -119,7 +118,7 @@ class Seven(Passes):
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
-                clearing.main(argv, self.cfg)
+                main(argv, self.cfg)
         except SystemExit as exc:
             self.assertEqual(out.getvalue(), '')
             return str(exc.code)
@@ -155,7 +154,7 @@ class ClearingTest(Seven, BoardCase):
         self.cao.all['conductor']['last'] = f"SAVED {row['id']}"
         self.assertEqual(read(self.cfg)['clearing']['state'], 'saved')
         self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
-        question = clearing.QUESTION.format(row['id'])
+        question = QUESTION.format(row['id'])
         self.assertEqual(self.cao.typed, [(role, text) for role in ROLE_ORDER for text in ('/clear', question)])
         self.assertEqual(({s['knows'] for s in self.cao.all.values()}, self.cao.too_early), ({''}, []))
         self.assertEqual(self.run_command('status'), f"CLEARING {row['id']} story=DEV-8 state=cleared cleared=7/7")
@@ -342,7 +341,7 @@ class ClearingTest(Seven, BoardCase):
     def test_notes(self):
         self.assertEqual(self.run_command('notes'), 'NO_NOTES')
         path = os.path.join(self.cfg['state_dir'], 'notes.md')
-        with mock.patch.object(clearing.os, 'fchmod'):      # it is never open to others, also not for a moment
+        with mock.patch('os.fchmod'):      # it is never open to others, also not for a moment
             self.assertEqual(self.run_command('note', 'Write to me in Korean.\nAlways.'), 'NOTED')
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         os.chmod(path, 0o644)
@@ -369,7 +368,7 @@ class ClearingTest(Seven, BoardCase):
         self.assertEqual(self.run_command('status'), 'CLEARING - story=DEV-8 state=skipped cleared=0/7')
 
     def test_the_file_is_changed_under_a_lock(self):
-        with clearing.state(self.cfg), open(os.path.join(self.cfg['state_dir'], '.clearing.lock')) as other:
+        with state(self.cfg), open(os.path.join(self.cfg['state_dir'], '.clearing.lock')) as other:
             with self.assertRaises(BlockingIOError):
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
@@ -608,7 +607,7 @@ class FromChatTest(Seven, StoryCase):
                         ('block', '--reason', 'HUMAN_DECISION', '--note', 'n'), ('close', '--result', 'abandoned')):
             self.run_cli(command[0], '--story', 'APPAI-500', *command[1:])
         self.assertEqual(list(read(self.cfg)), ['skip'])    # the mark is for the next Story still
-        with clearing.state(self.cfg) as data:
+        with state(self.cfg) as data:
             del data['skip']
         self.cfg['paca']['enabled'] = True
         self.assertEqual((self.look(), read(self.cfg)['clearing']['cleared']), ('answer', '0/7'))

@@ -33,12 +33,10 @@ import signal
 import subprocess
 import sys
 import threading
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from shared.paca.api import Paca, PacaError  # noqa: E402
-from shared.paca.key import read_key  # noqa: E402
-from workplace import board_on, load, require_valid  # noqa: E402
+from shared.paca.api import Paca, PacaError
+from shared.paca.key import read_key
+from commands.workplace import board_on, load, require_valid
 
 PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
           'NODE_EXTRA_CA_CERTS')
@@ -161,7 +159,3 @@ def main():
     code = server.wait()
     log.join(5)
     os._exit(code)                                    # the other thread may still be reading stdin
-
-
-if __name__ == '__main__':
-    main()

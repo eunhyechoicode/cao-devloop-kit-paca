@@ -10,14 +10,11 @@ see.
 The start of a draft (start_draft.py) reads the board too, outside the queue.
 """
 import json
-import os
 import queue
-import sys
 import threading
 import time
 from enum import Enum
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.story.records import open_stories  # noqa: E402
 from handover import clearing_can_go_on, read_board_and_hand_over  # noqa: E402
 from receiver_log import write_log  # noqa: E402

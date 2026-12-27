@@ -17,13 +17,9 @@ The Story's own record keeps `state` (tasks, pr, merged, abandoned), which pr-wa
 and next to it `board_status`, `blocked`, how it `ended` without a merge, and the head commits each
 result belongs to.
 """
-import os
-import sys
 from datetime import datetime
 
-# For a time: workplace is still a file of bin/, known by its bare name.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bin'))
-from workplace import JOBS, LANES, board_on, lane_role  # noqa: E402,F401 (LANES: for story.py)
+from commands.workplace import board_on, lane_role
 
 TASK_STATUSES = ('todo', 'implementing', 'review', 'filter', 'fixing', 'done')
 REVIEW_STAGES = ('review', 'filter')

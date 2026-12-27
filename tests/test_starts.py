@@ -11,26 +11,29 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDERS = ('bin', 'paca-receiver', 'pr-watch')
+LAUNCHER = ROOT / 'bin' / 'devloop'
+FOLDERS = ('paca-receiver', 'pr-watch')
 # The arguments of a start, and the words that come after all imports that it reaches. Most commands refuse the word x
 # when all is imported. These here have an import inside a function, which that does not reach, or take x for a file.
-# merge_gate.py has more of them, which it reaches only with an answer of GitHub: test_imports.py asks for their names.
+# merge_gate has more of them, which it reaches only with an answer of GitHub: test_imports.py asks for their names.
 STARTS = {
-    'leak_check.py': (['x'], 'HIT unreadable x'),
-    'merge_gate.py': (['--story', 'K-1'], 'github_app.app_id'),
-    'paca_mcp.py': ([], 'not set: paca.url'),
-    'story.py': (['merged', '--story', 'K-1'], 'github_app.app_id'),
-    'story_doc.py': (['check', '--story', 'K-1', '--into', '.'], 'MISSING doc-tasks/K-1-s/README.md'),
-    'verdict.py': (['task', '--stage', 'review', '--task', 'K-2', '--story', 'K-1', '--head', 'a' * 40, '--report',
-                    'report.md', '--verdict', 'PASS'], 'NO_TASK K-2 in K-1'),
-    'workplace.py': (['render', str(ROOT / 'agents' / 'devloop_conductor.md.tmpl'), 'out.md', '--role', 'conductor'],
-                     'RENDERED out.md'),
+    'leak_check': (['x'], 'HIT unreadable x'),
+    'merge_gate': (['--story', 'K-1'], 'github_app.app_id'),
+    'paca_mcp': ([], 'not set: paca.url'),
+    'story': (['merged', '--story', 'K-1'], 'github_app.app_id'),
+    'story_doc': (['check', '--story', 'K-1', '--into', '.'], 'MISSING doc-tasks/K-1-s/README.md'),
+    'verdict': (['task', '--stage', 'review', '--task', 'K-2', '--story', 'K-1', '--head', 'a' * 40, '--report',
+                 'report.md', '--verdict', 'PASS'], 'github_app.app_id'),    # gh_app says it, which this starts
+    'workplace': (['render', str(ROOT / 'agents' / 'devloop_conductor.md.tmpl'), 'out.md', '--role', 'conductor'],
+                  'RENDERED out.md'),
 }
 
 
-def commands():
-    return [path for folder in FOLDERS for path in sorted((ROOT / folder).rglob('*.py'))
-            if "\nif __name__ == '__main__':" in path.read_text(encoding='utf-8')]
+def programs():
+    """What starts each command and each program, as words for python3."""
+    return [[LAUNCHER, path.stem] for path in sorted((ROOT / 'commands').glob('*.py')) if path.stem != '__init__'] + [
+        [path] for folder in FOLDERS for path in sorted((ROOT / folder).rglob('*.py'))
+        if "\nif __name__ == '__main__':" in path.read_text(encoding='utf-8')]
 
 
 def output_of(args, **how):
@@ -47,23 +50,27 @@ class StartTest(unittest.TestCase):
         os.makedirs(os.path.join(kit, 'state', 'stories'))
         os.mkdir(os.path.join(kit, '.git'))
         for name, text in (('report.md', 'A report.'), ('state/stories/K-1.json', json.dumps(
-                {'story': 'K-1', 'story_id': 'x', 'summary': 's', 'state': 'pr', 'pr': 7, 'tasks': []}))):
+                {'story': 'K-1', 'story_id': 'x', 'summary': 's', 'state': 'pr', 'pr': 7, 'tasks': [{'key': 'K-2'}]}))):
             Path(kit, name).write_text(text)
 
-        def start(command):
-            args, words = STARTS.get(command.name, (['x'], f'usage: {command.name}'))
-            return words, output_of([str(command), *args], cwd=kit, env={'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': ''})
+        def start(program):
+            args, words = STARTS.get(program[-1], (['x'], ' '.join(['usage:', program[0].name, *program[1:]])))
+            return words, output_of([*program, *args], cwd=kit, env={'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': ''})
         with ThreadPoolExecutor() as pool:
-            for command, (words, output) in zip(commands(), pool.map(start, commands())):
-                with self.subTest(command.name):
+            for program, (words, output) in zip(programs(), pool.map(start, programs())):
+                with self.subTest(program):
                     self.assertIn(words, output)
+        args = [arg.replace('K-2', 'K-3') for arg in STARTS['verdict'][0]]
+        self.assertIn('NO_TASK K-3 in K-1', output_of([LAUNCHER, 'verdict', *args], cwd=kit, env={
+            'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': ''}))
+        with self.subTest('clones.sh'):     # the settings name no clone, so it makes none and asks GitHub nothing
+            done = subprocess.run([ROOT / 'bin' / 'clones.sh'], cwd=kit, capture_output=True, text=True, env={
+                'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': os.environ['PATH'], 'DEVLOOP_GIT_EMAIL': 'x'})
+            self.assertEqual((done.returncode, done.stdout.count(' is empty\n'), done.stderr), (0, 7, ''))
 
-    def test_bin_holds_only_what_a_person_or_an_agent_calls(self):
-        """Each file there is a command that is started above, also when another file imports it too. clones.sh is not
-        started: it would ask GitHub and make clones."""
-        files = {path for path in (ROOT / 'bin').iterdir() if path.name not in ('__pycache__', '.DS_Store')}
-        self.assertEqual(files - set(commands()), {ROOT / 'bin' / 'clones.sh'})
-        self.assertEqual([path.name for path in files if not path.read_text(encoding='utf-8').startswith('#!')], [])
+    def test_bin_holds_only_the_launcher_and_the_script_for_the_clones(self):
+        self.assertEqual({path.name for path in (ROOT / 'bin').iterdir()} - {'__pycache__', '.DS_Store'},
+                         {'devloop', 'clones.sh'})
 
     def test_each_test_file_runs_alone(self):
         files = sorted(path.name for path in (ROOT / 'tests').glob('test_*.py'))

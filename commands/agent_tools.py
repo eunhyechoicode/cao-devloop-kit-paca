@@ -22,12 +22,9 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from leak_check import scan_text  # noqa: E402
-from workplace import CLONE_ROLES, agent_tools_on, load, tool_problems  # noqa: E402
+from commands.leak_check import scan_text
+from commands.workplace import CLONE_ROLES, agent_tools_on, load, tool_problems
 
 START = '<!-- devloop-tools:start'
 END = '<!-- devloop-tools:end -->'
@@ -353,7 +350,3 @@ def main():
         lines = findings(cfg, repo, args.ref)
         print('\n'.join(lines) if lines else 'OK' if agent_tools_on(cfg) else 'OK (agent_tools is off)')
         sys.exit(1 if lines else 0)
-
-
-if __name__ == '__main__':
-    main()

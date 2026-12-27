@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Starts each command of the kit: devloop COMMAND [ARGUMENT ...]. Without a command it lists them.
+
+It imports only the command that is called, so a fault in one stops no other. The arguments, what is read and printed
+and the exit code are the command's own.
+"""
+import sys
+from importlib import import_module
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+COMMANDS = {    # each is the file of this name in commands/
+    'agent_tools': 'tell the agents which search tools they have',
+    'clearing': "the clearing of the team's sessions before the next Story",
+    'gh_app': "act on GitHub as the kit's GitHub App",
+    'leak_check': 'look for paths, addresses and keys that must not be published',
+    'merge_gate': "decide whether a Story's pull request may be merged, and arm it",
+    'paca_mcp': "the conductor's MCP server for the board",
+    'story': "the conductor's record of each Story",
+    'story_check': 'check the form of the text of a Story',
+    'story_doc': 'write the task records of a Story into the repository',
+    'team': 'start the seven agents once, and show how they are',
+    'verdict': "record a reviewer's verdict on GitHub",
+    'workplace': 'show and check the settings of this kit',
+}
+NO_SUCH_COMMAND = 64    # no command ends with this code of its own
+
+if len(sys.argv) == 1:
+    for name, does in COMMANDS.items():
+        print(f'{name:12} {does}')
+    sys.exit()
+name = sys.argv[1]
+if name not in COMMANDS:
+    print(f"devloop: no command {name!r}. There are: {', '.join(COMMANDS)}", file=sys.stderr)
+    sys.exit(NO_SUCH_COMMAND)
+sys.argv[:2] = [f'devloop {name}']      # argparse shows this as the name of the program
+sys.exit(import_module(f'commands.{name}').main())

@@ -35,7 +35,8 @@ def scan_text(text):
     return hits
 
 
-def main(paths):
+def main():
+    paths = sys.argv[1:]
     if not paths:
         sys.exit('usage: leak_check.py FILE [FILE ...]')
     found = False
@@ -53,7 +54,3 @@ def main(paths):
     if found:
         sys.exit(1)
     print('CLEAN')
-
-
-if __name__ == '__main__':
-    main(sys.argv[1:])

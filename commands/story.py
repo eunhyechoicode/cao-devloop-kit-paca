@@ -108,21 +108,17 @@ import os
 import sys
 import time
 from contextlib import contextmanager
-from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, HERE)
-import clearing  # noqa: E402
-from workplace import board_on, for_github, load, paca_problems, receiver_problems, require_valid  # noqa: E402
-from shared.story.flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
+from commands.clearing import drop as drop_clearing
+from commands.workplace import LANES, board_on, for_github, load, paca_problems, receiver_problems, require_valid
+from shared.story.flow import (CLOSED, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,
                                TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, classify, closed_as,
                                compare_links, compare_story, is_human, next_step, not_admitted, on_board,
                                open_before_merge, open_human, relevant, result_text, stopped_on_board, timing,
                                verify_rows, work_snapshot)
-from shared.paca.api import Paca, PacaError  # noqa: E402
-from shared.paca.roles import check_roles  # noqa: E402
-from shared.story.records import Claims, Refused, now  # noqa: E402
+from shared.paca.api import Paca, PacaError
+from shared.paca.roles import check_roles
+from shared.story.records import Claims, Refused, now
 
 
 def stories_dir(cfg):
@@ -739,7 +735,7 @@ def do_open(cfg, args):
                               'before that: then it comes without a clearing')
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
-        clearing.drop(cfg)      # one that waits half-way must not go on after this Story
+        drop_clearing(cfg)      # one that waits half-way must not go on after this Story
         write_story(cfg, data)
         claims.put(args.story, story_id, 'accepted')
     return data
@@ -1267,7 +1263,7 @@ def give_up(cfg, data):
 
 
 def write_result(cfg, data, tests):
-    from leak_check import scan_text
+    from commands.leak_check import scan_text
     if not data.get('merged'):
         sys.exit(f"REFUSED {data['story']} is not merged: run story.py merged first")
     left = open_human(data)
@@ -1352,7 +1348,3 @@ def main(argv=None, cfg=None, pull=None):
     if out:     # not when the command was not done
         print(out)
     sys.exit(code or (11 if trouble == 'BOARD_REFUSED' else 0))
-
-
-if __name__ == '__main__':
-    main()

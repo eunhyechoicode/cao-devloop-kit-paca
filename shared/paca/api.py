@@ -52,16 +52,12 @@ What the client assumes, each with a test in tests/test_paca_api.py:
 """
 import http.client
 import json
-import os
 import re
-import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
-# For a time: workplace is still a file of bin/, known by its bare name.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bin'))
-from workplace import UUID  # noqa: E402
+from commands.workplace import UUID
 
 TIMEOUT = 20      # seconds, for one request
 PAGE_SIZE = 100   # the most that every list accepts

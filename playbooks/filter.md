@@ -60,7 +60,7 @@ You do not review the commit a second time from the start.
    ```
    `FAIL` if you kept at least one blocker or a check failed; otherwise `PASS`. The report's nits
    may follow under `## Findings` as `[nit]`.
-7. `python3 KIT/bin/verdict.py task --stage filter --story <STORY> --task <TASK> --head <HEAD> --verdict PASS|FAIL --report <file>`
+7. `KIT/bin/devloop verdict task --stage filter --story <STORY> --task <TASK> --head <HEAD> --verdict PASS|FAIL --report <file>`
 8. Reply to the conductor with the script's last line, then one line per kept blocker and one per
    dropped one:
    ```

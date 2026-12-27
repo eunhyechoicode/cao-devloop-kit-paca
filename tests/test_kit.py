@@ -11,10 +11,9 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
-from leak_check import scan_text  # noqa: E402
-import workplace  # noqa: E402
-from workplace import problems  # noqa: E402
+from commands.leak_check import scan_text  # noqa: E402
+from commands.workplace import (CLONE_ROLES, PACA_VERSION, _merge, effort_problems, load, paca_problems,  # noqa: E402
+                                problems, receiver_problems, render, template_path)
 from test_paca_api import PacaCase  # noqa: E402
 
 SHA1, SHA2 = '1' * 40, '2' * 40
@@ -65,7 +64,7 @@ class LeakCheckTest(unittest.TestCase):
             path = os.path.join(folder, 'body.md')
             with open(path, 'w') as fh:
                 fh.writelines(f'TOKEN_{token}\n' for _, token in self.TOKENS)
-            run = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'leak_check.py'), path],
+            run = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'leak_check', path],
                                  capture_output=True, text=True)
         self.assertEqual((run.returncode, run.stderr), (1, ''))
         self.assertEqual(run.stdout.splitlines(),
@@ -85,16 +84,16 @@ class WorkplaceTest(unittest.TestCase):
         shutil.rmtree(self.kit)
 
     def test_merge_and_expand(self):
-        cfg = workplace.load(self.kit)
+        cfg = load(self.kit)
         self.assertEqual(cfg['repo'], 'acme/app')
         self.assertEqual(cfg['team']['developer']['workdir'], '/srv/dev')
         self.assertEqual(cfg['team']['conductor']['workdir'], self.kit)
         self.assertEqual(cfg['team']['reviewer_hard']['model'], 'gpt-6.3-astra')
 
     def test_every_template_renders(self):
-        cfg = workplace.load(self.kit)
+        cfg = load(self.kit)
         for role, spec in cfg['team'].items():
-            text = workplace.render(cfg, workplace.template_path(cfg, role), role)
+            text = render(cfg, template_path(cfg, role), role)
             self.assertIn(f"name: {spec['profile']}\n", text)
             self.assertIn(f"model: {spec['model']}", text)
             self.assertIn(f"provider: {spec['provider']}", text)
@@ -105,17 +104,17 @@ class WorkplaceTest(unittest.TestCase):
             self.assertIn('"discovery"', text)
 
     def test_what_the_conductor_may_change_on_the_board(self):
-        cfg = workplace.load(self.kit)
+        cfg = load(self.kit)
         for role in cfg['team']:
-            text = ' '.join(workplace.render(cfg, workplace.template_path(cfg, role), role).split())
+            text = ' '.join(render(cfg, template_path(cfg, role), role).split())
             for words in ('change only the Stories and drafts that you created or that were assigned to you',
                           'Never a draft that a person wrote', 'unless the user names it in chat to start',
-                          'Paca does not enforce this for your account', '`KIT/bin/paca_mcp.py`'):
+                          'Paca does not enforce this for your account', '`KIT/bin/devloop paca_mcp`'):
                 self.assertEqual(words in text, role == 'conductor', (role, words))
 
     def test_each_role_gets_its_own_effort(self):
-        cfg = workplace.load(self.kit)
-        text = {role: workplace.render(cfg, workplace.template_path(cfg, role), role) for role in cfg['team']}
+        cfg = load(self.kit)
+        text = {role: render(cfg, template_path(cfg, role), role) for role in cfg['team']}
         self.assertIn('claudeConfig:\n  effort: "medium"\n', text['developer'])
         self.assertIn('claudeConfig:\n  effort: "xhigh"\n', text['developer_hard'])
         self.assertIn('claudeConfig:\n  effort: "low"\n', text['filter'])
@@ -124,23 +123,23 @@ class WorkplaceTest(unittest.TestCase):
         front = text['conductor'].split('---')[1]
         self.assertNotIn('Config:', front)        # no effort set: the model's own default
         self.assertNotIn('\n\n', front)          # and no empty line where it would have been
-        self.assertEqual(workplace.effort_problems(cfg), [])
+        self.assertEqual(effort_problems(cfg), [])
 
     def test_an_unknown_effort_is_an_error(self):
-        cfg = workplace.load(self.kit)
+        cfg = load(self.kit)
         cfg['team']['filter']['effort'] = 'ultra'
         cfg['team']['reviewer']['effort'] = 'ultra'      # Codex checks its own levels
         cfg['team']['developer']['effort'] = 'X-High'
-        self.assertEqual(workplace.effort_problems(cfg), [
+        self.assertEqual(effort_problems(cfg), [
             "team.developer.effort: 'X-High' is not a level such as low, medium, high or xhigh",
             "team.filter.effort: 'ultra'; Claude Code knows low, medium, high, xhigh, max"])
 
     def test_settings_of_the_four_agent_team_are_named(self):
-        cfg = workplace.load(self.kit)
+        cfg = load(self.kit)
         cfg['clones']['task_reviewer'] = '/srv/rev'
         cfg['checks']['task_review_1'] = 'devloop/review-1'
         del cfg['team']['filter_hard']
-        errors, _ = workplace.problems(cfg)
+        errors, _ = problems(cfg)
         self.assertIn('clones.task_reviewer is from an older kit: use clones.filter', errors)
         self.assertIn('checks.task_review_1 is from an older kit: use checks.task_filter (one review, then the filter)',
                       errors)
@@ -149,15 +148,15 @@ class WorkplaceTest(unittest.TestCase):
     PACA = {'url': 'https://paca.example.org', 'project_id': '6d1f0c1e-0000-4000-8000-000000000001',
             'key_file': '/srv/paca.key', 'task_prefix': 'DEV',
             'members': {role: f'6d1f0c1e-0000-4000-8000-0000000001{i:02d}'
-                        for i, role in enumerate(('conductor',) + workplace.CLONE_ROLES)}}
+                        for i, role in enumerate(('conductor',) + CLONE_ROLES)}}
 
     def paca(self, **changes):
-        cfg = workplace.load(self.kit)
-        cfg['paca'] = workplace._merge(workplace._merge(cfg['paca'], self.PACA), changes)
-        return workplace.paca_problems(cfg)
+        cfg = load(self.kit)
+        cfg['paca'] = _merge(_merge(cfg['paca'], self.PACA), changes)
+        return paca_problems(cfg)
 
     def test_paca_settings_that_are_not_filled_in_are_a_warning(self):
-        errors, warnings = workplace.paca_problems(workplace.load(self.kit))
+        errors, warnings = paca_problems(load(self.kit))
         self.assertEqual((errors, len(warnings)), ([], 1))
         for name in ('url', 'project_id', 'key_file', 'task_prefix', 'members.filter_hard'):
             self.assertIn(name, warnings[0])
@@ -184,7 +183,7 @@ class WorkplaceTest(unittest.TestCase):
                          ["paca.members.filter must be a member's id (a UUID in small letters)"])
         for name in (['Bug'], '  '):
             self.assertEqual(self.paca(types={'bug': name})[0], ['paca.types.bug must be a name'])
-        self.assertIn(workplace.PACA_VERSION, self.paca(version='v9.99.9')[0][0])
+        self.assertIn(PACA_VERSION, self.paca(version='v9.99.9')[0][0])
         for url in ('http://127.0.0.1:3000', 'http://[::1]:3000/paca/', 'https://paca.example.org/sub'):
             self.assertEqual(self.paca(url=url), ([], []), url)
 
@@ -202,7 +201,7 @@ class WorkplaceTest(unittest.TestCase):
         def link(**paca):
             with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
                 json.dump({'paca': paca}, fh)
-            res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'link', 'DEV-7'],
+            res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'workplace', 'link', 'DEV-7'],
                                  capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
             self.assertEqual((res.returncode, res.stderr), (0, ''))
             return res.stdout.strip()
@@ -224,7 +223,7 @@ class WorkplaceTest(unittest.TestCase):
         def check(paca):
             with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
                 json.dump({'paca': paca, 'paca_receiver': self.RECEIVER}, fh)
-            return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
+            return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'workplace', 'check'],
                                   capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
         res = check(dict(self.PACA, key_file='~/paca.key', enabled=False))   # load() expands ~
         self.assertEqual((res.returncode, 'paca' in res.stdout), (0, False), res.stdout)
@@ -248,15 +247,15 @@ class WorkplaceTest(unittest.TestCase):
     def receiver(self, **changes):
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
             json.dump({'paca_receiver': dict(self.RECEIVER, **changes)}, fh)
-        cfg = workplace.load(self.kit)   # it expands ~
-        found = workplace.receiver_problems(cfg)
-        for old, new in zip(found, workplace.problems(cfg)):
+        cfg = load(self.kit)   # it expands ~
+        found = receiver_problems(cfg)
+        for old, new in zip(found, problems(cfg)):
             self.assertEqual([x for x in new if 'paca_receiver' in x], old)   # problems() has them too
         return found
 
     def test_the_receiver_listens_on_this_machine_only_unless_a_setting_says_more(self):
         self.assertEqual(self.receiver(), ([], []))
-        self.assertEqual(workplace.load(self.kit)['paca_receiver']['address'], '127.0.0.1')
+        self.assertEqual(load(self.kit)['paca_receiver']['address'], '127.0.0.1')
         self.assertEqual(self.receiver(address='192.0.2.7'), ([], []))
         for said in ({}, {'listen_on_every_interface': 'no'}):
             errors, _ = self.receiver(address='0.0.0.0', **said)
@@ -283,14 +282,14 @@ class WorkplaceTest(unittest.TestCase):
                 self.assertIn(f'paca_receiver.{name} must be ', errors[0])
                 self.assertNotIn('secret', errors[0].replace('secret_file', ''))
         self.assertEqual(self.receiver(start_secret_file='~/start'), ([], []))      # and without it: the tests above
-        self.assertEqual(workplace.load(self.kit)['paca_receiver']['start_secret_file'], os.path.expanduser('~/start'))
-        self.assertEqual(workplace.receiver_problems({'paca_receiver': ['secret']})[0], ['paca_receiver must be an object'])
+        self.assertEqual(load(self.kit)['paca_receiver']['start_secret_file'], os.path.expanduser('~/start'))
+        self.assertEqual(receiver_problems({'paca_receiver': ['secret']})[0], ['paca_receiver must be an object'])
 
     def test_a_block_that_the_kit_does_not_know_is_named(self):
         def check(local):
             with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
                 json.dump(local, fh)
-            res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'check'],
+            res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'workplace', 'check'],
                                  capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
             return res.returncode, [line for line in res.stdout.splitlines() if line.startswith('ERROR')]
         self.assertEqual(check({'_note': 'a comment'}), (0, []))
@@ -333,7 +332,7 @@ class StoryTest(PacaCase):
         shutil.rmtree(self.kit)
 
     def story(self, *args, ok=True):
-        res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'story.py'), *args],
+        res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'story', *args],
                              capture_output=True, text=True, env=self.env)
         if ok is not None:
             self.assertEqual(res.returncode == 0, ok, res.stdout + res.stderr)

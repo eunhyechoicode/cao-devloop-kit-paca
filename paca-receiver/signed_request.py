@@ -5,12 +5,9 @@ space too.
 """
 import hashlib
 import hmac
-import os
 import re
-import sys
 from datetime import datetime
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.clock import utcnow  # noqa: E402
 from shared.paca.api import PacaError  # noqa: E402
 from shared.private_file import read_private  # noqa: E402

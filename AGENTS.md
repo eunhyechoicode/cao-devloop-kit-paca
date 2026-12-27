@@ -32,7 +32,8 @@ A reviewer checks new names against these rules.
 
 | Folder | What stands there |
 |---|---|
-| `bin/` | commands that a person or an agent calls; their paths stay |
+| `bin/` | `devloop`, the one file that starts every command, and `clones.sh` until it moves |
+| `commands/` | the commands that a person or an agent calls, each through `bin/devloop` |
 | `services/` | programs that run all the time, each with its `start.sh` and its systemd unit |
 | `shared/` | code that two or more programs or commands import; nobody calls it |
 | `agents/` | what an agent is given: profiles, playbooks, the Analyst |
@@ -43,12 +44,16 @@ A reviewer checks new names against these rules.
 - **Not there yet:** `services/` and `setup/`. Until they come, the programs stand in `paca-receiver/` and `pr-watch/`,
   their units in `systemd/`, and the policies in `paca-policies/`. `agents/` has only the profiles: the playbooks
   stand in `playbooks/`, the Analyst in `paca-analyst/`.
-- **Begun:** `bin/` holds only commands, and what was only imported there is in `shared/`. Some commands are still
-  imported too; a later change splits `workplace.py` and `leak_check.py`.
+- **Imports go in one direction:** `commands/`, `services/` and `setup/` import from `shared/`, and `shared/` from
+  none of them. Not everywhere yet: `shared/` still imports `workplace` and `leak_check` from `commands/`. The
+  refactoring of the big files ends that, and the test for the direction comes with it.
 - **Folder names have `_`**, so that Python can import them.
 - **An enum stands beside the thing it describes**, in `shared/` only when two or more files outside use it. There is no
   `enums.py`.
-- **`shared/` is imported in one form:** `from shared.store import Store`, with the kit's own folder on Python's search
-  path and never `shared/` itself. With two forms Python loads a file twice, and an exception or a lock exists two times.
+- **Imports have one form:** `from commands.story import read_story` and `from shared.store import Store`, with the
+  kit's own folder on Python's search path and never `commands/` or `shared/` itself. With two forms Python loads a file
+  twice, and an exception or a lock exists two times.
+- **Only `bin/devloop`, the programs and the tests have a line that changes the search path.** The programs and the
+  tests lose theirs later.
 
 A reviewer checks where new files stand against these rules.

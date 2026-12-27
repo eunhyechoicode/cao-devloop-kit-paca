@@ -12,10 +12,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
 from test_handover import Killed, Passes  # noqa: E402
 import notices  # noqa: E402
-import story  # noqa: E402
+from commands.story import write_story  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from shared.story.records import Claims, Refused  # noqa: E402
@@ -194,7 +193,7 @@ class NoticeTest(Passes, StoryCase):
 
     def test_a_second_one_is_told_also_when_no_pass_came_in_between(self):
         clock = itertools.count()
-        with mock.patch.object(story, 'now', lambda: '2026-12-25T00:{:02d}:{:02d}Z'.format(*divmod(next(clock), 60))):
+        with mock.patch('commands.story.now', lambda: '2026-12-25T00:{:02d}:{:02d}Z'.format(*divmod(next(clock), 60))):
             for _ in range(2):
                 self.move(S, 'Refinement')
                 self.look()
@@ -268,7 +267,7 @@ class NoticeTest(Passes, StoryCase):
 
     def test_a_task_that_is_done_again_and_one_more_before_the_sync(self):
         clock = itertools.count()
-        with mock.patch.object(story, 'now', lambda: '2026-12-25T00:{:02d}:{:02d}Z'.format(*divmod(next(clock), 60))):
+        with mock.patch('commands.story.now', lambda: '2026-12-25T00:{:02d}:{:02d}Z'.format(*divmod(next(clock), 60))):
             self.merge('APPAI-470', 'APPAI-471')
             for _ in range(2):
                 self.move('APPAI-470', 'Done')
@@ -352,7 +351,7 @@ class NoticeTest(Passes, StoryCase):
         self.cfg['paca']['enabled'] = False
         self.look()
         self.cfg['paca']['enabled'] = True
-        story.write_story(self.cfg, dict(self.record(), story_id=None, board={'seen': {}}))   # opened with it off
+        write_story(self.cfg, dict(self.record(), story_id=None, board={'seen': {}}))   # opened with it off
         self.look()
         self.assertEqual((self.sent(), self.notices(), self.store.read('failures.json', None)), ([], [], 0))
 

@@ -22,13 +22,10 @@ import subprocess
 import sys
 import time
 import urllib.parse
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shared.team.record import team_file  # noqa: E402
-from workplace import CLONE_ROLES, load, render, template_path, cao_token, dotted  # noqa: E402
-from shared.cao.api import Cao, CaoError  # noqa: E402
+from shared.team.record import team_file
+from commands.workplace import CLONE_ROLES, load, render, template_path, cao_token, dotted
+from shared.cao.api import Cao, CaoError
 
 ROLE_ORDER = ('conductor',) + CLONE_ROLES
 
@@ -204,7 +201,3 @@ def main():
     elif args.cmd == 'ids':
         with open(team_file(cfg)) as fh:
             print(fh.read().strip())
-
-
-if __name__ == '__main__':
-    main()

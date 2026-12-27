@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_story_flow import S, StoryCase, sha  # noqa: E402
 
 FOLDER = os.path.join(ROOT, 'paca-analyst')
-CHECK = os.path.join(ROOT, 'bin', 'story_check.py')
+CHECK = [os.path.join(ROOT, 'bin', 'devloop'), 'story_check']
 
 
 def read(name):
@@ -25,8 +25,9 @@ def read(name):
         return fh.read()
 
 
-def run(*args, stdin=None):
-    done = subprocess.run([sys.executable, *args], input=stdin, capture_output=True, text=True, encoding='utf-8')
+def run(program, *args, stdin=None):
+    done = subprocess.run([sys.executable, *program, *args], input=stdin, capture_output=True, text=True,
+                          encoding='utf-8')
     return done.returncode, done.stdout, done.stderr
 
 
@@ -105,12 +106,12 @@ class Bundle(unittest.TestCase):
         self.assertEqual((skill['name'], skill['content'].count(rules), skill['content'].count(form)), ('devloop-story', 1, 1))
         self.assertTrue(skill['content'].startswith('---\nname: devloop-story\n'))
         self.assertNotIn('{{', skill['content'])
-        self.assertEqual(run(os.path.join(FOLDER, 'build.py'), 'skill'), (0, skill['content'] + '\n', ''))
+        self.assertEqual(run([os.path.join(FOLDER, 'build.py')], 'skill'), (0, skill['content'] + '\n', ''))
         with tempfile.TemporaryDirectory() as tmp:
             for name in ('build.py', 'rules.md', 'skill.md', 'story-format.md'):
                 with open(os.path.join(tmp, name), 'w', encoding='utf-8') as out:
                     out.write(read(name))
-            self.assertEqual(run(os.path.join(tmp, 'build.py')), (0, '', ''))
+            self.assertEqual(run([os.path.join(tmp, 'build.py')]), (0, '', ''))
             with open(os.path.join(tmp, 'analyst.json'), encoding='utf-8') as fh:
                 self.assertEqual(fh.read(), self.text, 'run paca-analyst/build.py')
 
@@ -120,7 +121,7 @@ class Bundle(unittest.TestCase):
     def test_nothing_in_it_is_a_secret(self):
         files = [os.path.join(FOLDER, name) for name in os.listdir(FOLDER) if '.' in name]
         self.assertIn(os.path.join(FOLDER, 'analyst.json'), files)
-        self.assertEqual(run(os.path.join(ROOT, 'bin', 'leak_check.py'), *files,
+        self.assertEqual(run([os.path.join(ROOT, 'bin', 'devloop'), 'leak_check'], *files,
                              os.path.join(ROOT, 'docs', 'paca-analyst.md')), (0, 'CLEAN\n', ''))
 
     def test_the_rules_hold_the_analyst_to_drafts(self):

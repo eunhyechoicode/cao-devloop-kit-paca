@@ -63,18 +63,14 @@ at that moment, gh merges at once instead of waiting; branch protection decides 
 """
 import argparse
 import json
-import os
 import subprocess
 import sys
 from datetime import datetime
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,  # noqa: E402
+from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,
                                      marked_for_approval)
-from shared.story.flow import board_on, compare_links, compare_story  # noqa: E402
-from workplace import load, problems  # noqa: E402
+from shared.story.flow import compare_links, compare_story
+from commands.workplace import board_on, load, problems
 
 LOCK_SECONDS = 10
 STOPS = ('HOLD', 'WAIT_HUMAN_APPROVAL', 'ESCALATE_SIZE', 'DENY')   # auto-merge must not stay on
@@ -198,7 +194,7 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     doc = cfg.get('doc_tasks') or {}
     records = ''
     if doc.get('enabled'):
-        from story_doc import doc_dir, folder_name
+        from commands.story_doc import doc_dir, folder_name
         records = doc_dir(cfg) + '/'
         if files is not None:
             folder = f'{records}{folder_name(story)}/'
@@ -299,7 +295,7 @@ def board_holds(cfg, story):
     if not board_on(cfg):
         return []
     from shared.paca.api import PacaError
-    from story import StoryLost, read_links
+    from commands.story import StoryLost, read_links
     try:
         linked, shown = read_links(cfg, story)
     except StoryLost as lost:
@@ -319,7 +315,7 @@ def board_holds(cfg, story):
 def story_pull(cfg, story_key):
     """The Story's pull request as GitHub shows it now, or None when it has none."""
     from shared.github.api import GitHubApp
-    from story import read_story
+    from commands.story import read_story
     n = read_story(cfg, story_key).get('pr')
     return GitHubApp(cfg).get(f'pulls/{n}') if n else None
 
@@ -347,7 +343,7 @@ def fetch_and_decide(cfg, story_key):
     """(decision, detail, pull request, branch)."""
     from shared.github.approvals import review_facts
     from shared.github.api import GitHubApp  # imported here so decide() stays importable without config
-    from story import read_story
+    from commands.story import read_story
     story = read_story(cfg, story_key)
     errors, _ = problems(cfg, board_on(cfg))
     if errors:
@@ -414,7 +410,7 @@ def gh_pr(cfg, what, *args):
 
 def arm(cfg, story_key, pr_number, head):
     """Arm GitHub's auto-merge as the repository owner (gh), pinned to the checked head."""
-    from story import record_armed
+    from commands.story import record_armed
     gh_pr(cfg, f'arm pr={pr_number}', 'merge', str(pr_number), '--auto', '--squash', '--match-head-commit', head)
     record_armed(cfg, story_key, head)
     info = json.loads(gh_pr(cfg, f'view pr={pr_number}', 'view', str(pr_number), '--json',
@@ -424,7 +420,7 @@ def arm(cfg, story_key, pr_number, head):
 
 
 def disarm(cfg, story_key, pr_number, why=None):
-    from story import record_armed
+    from commands.story import record_armed
     gh_pr(cfg, f'disarm pr={pr_number}', 'merge', str(pr_number), '--disable-auto')
     record_armed(cfg, story_key, None, why)
     print(f'DISARMED pr={pr_number}')
@@ -433,7 +429,7 @@ def disarm(cfg, story_key, pr_number, why=None):
 def turn_off(cfg, story_key, pr, why=None):
     """Switch auto-merge off if it is on, in every mode. When GitHub already shows it off although
     the gate had switched it on, the record learns that. True when something was switched off."""
-    from story import read_story, record_armed, record_switched_off
+    from commands.story import read_story, record_armed, record_switched_off
     if not pr or pr.get('merged'):
         if why and pr and read_story(cfg, story_key)['state'] == 'abandoned':   # no `story.py merged` comes for it
             record_armed(cfg, story_key, None, why)
@@ -452,7 +448,7 @@ def note_wait(cfg, story_key, pr, decision, detail):
     """Nothing to do now. When auto-merge is on, the record says so too, also when this script died
     right after arming or a person switched it on. Unless only the merge itself is awaited,
     pr-watch has to wake the conductor again."""
-    from story import record_armed, record_gate_wait
+    from commands.story import record_armed, record_gate_wait
     if pr.get('auto_merge'):
         record_armed(cfg, story_key, pr['head']['sha'])
     if decision == 'WAIT' and detail != 'already_armed':
@@ -469,7 +465,7 @@ def main():
     how.add_argument('--guard', action='store_true')
     args = ap.parse_args()
     cfg = load()
-    from story import RecordInUse, locked
+    from commands.story import RecordInUse, locked
     try:
         with locked(cfg, LOCK_SECONDS):
             act(cfg, args)
@@ -507,7 +503,3 @@ def act(cfg, args):
     elif acting and decision in ('WAIT', 'STALLED'):
         note_wait(cfg, args.story, pr, decision, detail)
     sys.exit(EXIT[decision])
-
-
-if __name__ == '__main__':
-    main()

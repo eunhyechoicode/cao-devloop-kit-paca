@@ -33,9 +33,8 @@ from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'bin'))
 sys.path.insert(0, HERE)
-from workplace import board_on, load, task_link  # noqa: E402
+from commands.workplace import board_on, load, task_link  # noqa: E402
 from shared.cao.api import Cao, CaoError  # noqa: E402
 from shared.github.api import GitHubApp, GitHubError  # noqa: E402
 from shared.alerts import notify_user  # noqa: E402
@@ -43,7 +42,7 @@ from shared.clock import utcnow  # noqa: E402
 from shared.store import Store  # noqa: E402
 from shared.team.record import read_team  # noqa: E402
 from shared.story.flow import CLOSED, closed_as  # noqa: E402
-from merge_gate import EXIT, required_contexts  # noqa: E402
+from commands.merge_gate import EXIT, required_contexts  # noqa: E402
 from shared.story.records import open_stories  # noqa: E402
 import health  # noqa: E402
 import github_poll  # noqa: E402
@@ -68,7 +67,7 @@ def story_records(cfg):
 
 def ask_gate(cfg, story, dry_run):
     """(exit code, what the gate said). A dry run only has it decide."""
-    cmd = [sys.executable, os.path.join(cfg['kit'], 'bin', 'merge_gate.py'), '--story', story]
+    cmd = [sys.executable, os.path.join(cfg['kit'], 'bin', 'devloop'), 'merge_gate', '--story', story]
     try:
         res = subprocess.run(cmd + ([] if dry_run else ['--guard']), capture_output=True, text=True,
                              timeout=GATE_SECONDS)

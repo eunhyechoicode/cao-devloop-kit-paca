@@ -22,7 +22,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import board_reader  # noqa: E402
 import receiver  # noqa: E402
 import request_handler  # noqa: E402
@@ -32,7 +31,7 @@ from shared.clock import utcnow  # noqa: E402
 from shared.store import Store  # noqa: E402
 from board_webhook import check_webhook  # noqa: E402
 from shared.paca.api import PacaError  # noqa: E402
-from workplace import PACA_NAMES  # noqa: E402
+from commands.workplace import PACA_NAMES  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, PROJECT, uid  # noqa: E402
 
 SECRET, TEXT = 'the-shared-secret', 'Please start with the login page.'

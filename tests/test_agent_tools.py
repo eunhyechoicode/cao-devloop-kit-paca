@@ -12,16 +12,17 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
-import agent_tools  # noqa: E402
-import workplace  # noqa: E402
+from commands.agent_tools import (END, START, TEXT, USES, do_setup, do_write, findings, needs_import,  # noqa: E402
+                                  read, section)
+from commands.leak_check import scan_text  # noqa: E402
+from commands.workplace import CLONE_ROLES, problems, tool_problems  # noqa: E402
 
 VERSIONS = {'semble': '0.9.1', 'chunkhound': '6.2.0', 'agentsview': '0.51.0'}
 HAND = '# Rules\n\n- Run `npm test`.\n'
 
 
 def all_help(tool, command):
-    return ' '.join(w for words in agent_tools.USES[tool].values() for w in words)
+    return ' '.join(w for words in USES[tool].values() for w in words)
 
 
 class AgentToolsTest(unittest.TestCase):
@@ -38,8 +39,8 @@ class AgentToolsTest(unittest.TestCase):
         self.cfg['agent_tools']['enabled'] = True
         self.cfg['agent_tools']['chunkhound']['enabled'] = True
         self.installed = dict(VERSIONS)
-        for name, fake in (('version', lambda tool: self.installed.get(tool, '')), ('help_text', all_help)):
-            patch = mock.patch.object(agent_tools, name, side_effect=fake)
+        for patch in (mock.patch('commands.agent_tools.version', side_effect=lambda tool: self.installed.get(tool, '')),
+                      mock.patch('commands.agent_tools.help_text', side_effect=all_help)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -48,16 +49,16 @@ class AgentToolsTest(unittest.TestCase):
             fh.write(text)
 
     def get(self, name, folder=None):
-        return agent_tools.read(os.path.join(folder or self.repo, name))
+        return read(os.path.join(folder or self.repo, name))
 
     def write(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            agent_tools.do_write(self.cfg, self.repo)
+            do_write(self.cfg, self.repo)
         return out.getvalue()
 
     def setup_machine(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = agent_tools.do_setup(self.cfg)
+            code = do_setup(self.cfg)
         return code, out.getvalue()
 
     def test_the_kit_ships_with_it_switched_off_and_chunkhound_apart(self):
@@ -95,7 +96,7 @@ class AgentToolsTest(unittest.TestCase):
         self.write()
         self.assertTrue(os.path.islink(os.path.join(self.repo, 'CLAUDE.md')))
         self.assertNotIn('@AGENTS.md', self.get('AGENTS.md'))
-        self.assertFalse(agent_tools.needs_import(self.repo))
+        self.assertFalse(needs_import(self.repo))
 
     def test_each_tool_goes_only_to_the_file_of_its_role(self):
         self.put('AGENTS.md', HAND)
@@ -122,7 +123,7 @@ class AgentToolsTest(unittest.TestCase):
         self.setup_machine()
         self.assertEqual(self.get('AGENTS.md'), HAND)
         self.assertEqual(self.get('CLAUDE.local.md', self.kit), '')
-        self.assertEqual(agent_tools.findings(self.cfg, self.repo), [])
+        self.assertEqual(findings(self.cfg, self.repo), [])
 
     def test_nothing_is_written_for_a_tool_that_is_not_installed(self):
         self.put('AGENTS.md', HAND)
@@ -136,27 +137,26 @@ class AgentToolsTest(unittest.TestCase):
         self.assertIn('MISSING chunkhound', out)
 
     def test_damaged_markers_are_never_guessed_at(self):
-        for text in (HAND + agent_tools.START + ' -->\nhalf', HAND + agent_tools.END + '\n',
-                     agent_tools.END + '\n' + agent_tools.START + ' -->\n'):
+        for text in (HAND + START + ' -->\nhalf', HAND + END + '\n', END + '\n' + START + ' -->\n'):
             self.put('AGENTS.md', text)
             with self.assertRaises(SystemExit):
                 self.write()
             self.assertEqual(self.get('AGENTS.md'), text)
-            self.assertTrue([f for f in agent_tools.findings(self.cfg, self.repo) if f.startswith('DAMAGED')])
+            self.assertTrue([f for f in findings(self.cfg, self.repo) if f.startswith('DAMAGED')])
 
     def test_write_needs_the_top_folder_of_a_repository(self):
         with self.assertRaises(SystemExit):
-            agent_tools.do_write(self.cfg, self.kit)
+            do_write(self.cfg, self.kit)
 
     def test_check_is_clean_right_after_writing(self):
         self.put('AGENTS.md', HAND)
         self.write()
         self.setup_machine()
-        self.assertEqual(agent_tools.findings(self.cfg, self.repo), [])
+        self.assertEqual(findings(self.cfg, self.repo), [])
 
     def test_check_names_everything_that_went_stale(self):
         def kinds():
-            return sorted({line.split()[0] for line in agent_tools.findings(self.cfg, self.repo)})
+            return sorted({line.split()[0] for line in findings(self.cfg, self.repo)})
         self.put('AGENTS.md', HAND)
         self.assertEqual(kinds(), ['NOT_IGNORED', 'NOT_IMPORTED', 'OUTDATED'])
         self.write()
@@ -181,63 +181,63 @@ class AgentToolsTest(unittest.TestCase):
         git('add', '.')
         git('commit', '-qm', 'x')
         self.put('AGENTS.md', HAND)
-        self.assertEqual(agent_tools.findings(self.cfg, self.repo, 'HEAD'), [])
-        self.assertTrue(agent_tools.findings(self.cfg, self.repo))
+        self.assertEqual(findings(self.cfg, self.repo, 'HEAD'), [])
+        self.assertTrue(findings(self.cfg, self.repo))
 
     def test_check_sees_an_option_the_new_version_dropped(self):
         self.put('AGENTS.md', HAND)
         self.write()
         self.setup_machine()
-        with mock.patch.object(agent_tools, 'help_text', return_value='usage: file_path line path query'):
-            lines = agent_tools.findings(self.cfg, self.repo)
+        with mock.patch('commands.agent_tools.help_text', return_value='usage: file_path line path query'):
+            lines = findings(self.cfg, self.repo)
         self.assertTrue(any(l.startswith('CHANGED semble') and '--max-snippet-lines' in l for l in lines))
 
     def test_the_texts_name_every_option_they_are_checked_for(self):
-        for tool, commands in agent_tools.USES.items():
+        for tool, commands in USES.items():
             for words in commands.values():
                 for word in (w for w in words if w.startswith('--')):
-                    self.assertIn(word, agent_tools.TEXT[tool])
+                    self.assertIn(word, TEXT[tool])
 
     def test_the_section_is_short_and_fit_to_publish(self):
-        text = agent_tools.section(self.cfg, list(workplace.CLONE_ROLES), VERSIONS)
+        text = section(self.cfg, list(CLONE_ROLES), VERSIONS)
         self.assertLess(len(text.splitlines()), 60)
-        self.assertEqual(agent_tools.scan_text(text), [])
+        self.assertEqual(scan_text(text), [])
 
     def test_the_examples_fit_any_repository(self):
         self.cfg['base_branch'] = 'trunk'
-        text = agent_tools.section(self.cfg, list(workplace.CLONE_ROLES), VERSIONS)
+        text = section(self.cfg, list(CLONE_ROLES), VERSIONS)
         self.assertNotIn('src/', text)
         self.assertIn('origin/trunk..HEAD', text)  # a clone's own base branch is never brought up to date
         self.assertNotRegex(text, r'\{[a-z]+\}')
 
     def test_each_tool_says_when_to_use_it(self):
-        text = agent_tools.section(self.cfg, list(workplace.CLONE_ROLES), VERSIONS)
+        text = section(self.cfg, list(CLONE_ROLES), VERSIONS)
         semble, chunkhound = text.split('### ')[1:]
         self.assertIn('Writing code:', semble)
         self.assertIn('Reviewing:', semble)
         self.assertIn('`MAP`', chunkhound)   # the conductor's line in a TASK message
 
     def test_research_looks_at_the_source_and_not_at_old_records(self):
-        text = agent_tools.section(self.cfg, list(workplace.CLONE_ROLES), VERSIONS)
+        text = section(self.cfg, list(CLONE_ROLES), VERSIONS)
         self.assertRegex(text, r'chunkhound research --path-filter \S+ "')
 
     def test_failed_calls_are_searched_by_teammate_not_by_key(self):
         """--failed looks only at the output of failed calls, which hardly ever names the task's key."""
-        line = next(l for l in agent_tools.TEXT['agentsview'].splitlines() if '--failed' in l)
+        line = next(l for l in TEXT['agentsview'].splitlines() if '--failed' in l)
         self.assertNotIn('<KEY>', line)
         self.assertIn('--regex', line)
         self.assertIn('--project', line)
 
     def test_settings_that_make_no_sense_are_errors(self):
-        self.assertEqual(workplace.tool_problems(self.cfg), [])
+        self.assertEqual(tool_problems(self.cfg), [])
         bad = copy.deepcopy(self.cfg)
         bad['agent_tools']['agentsview']['roles'] = ['conductor', 'filter']
         bad['agent_tools']['semble']['roles'] = ['conductor']
         bad['agent_tools']['grepper'] = {'enabled': True}
-        self.assertEqual(len(workplace.tool_problems(bad)), 3)
-        self.assertTrue(set(workplace.tool_problems(bad)) <= set(workplace.problems(bad)[0]))
+        self.assertEqual(len(tool_problems(bad)), 3)
+        self.assertTrue(set(tool_problems(bad)) <= set(problems(bad)[0]))
         bad['agent_tools']['enabled'] = False
-        self.assertEqual(workplace.tool_problems(bad), [])
+        self.assertEqual(tool_problems(bad), [])
 
 
 if __name__ == '__main__':

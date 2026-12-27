@@ -1,6 +1,6 @@
-"""The one form of import for shared/, in every Python file of the repository: `from shared.store import Store`, and
-not `import shared.store`. A file that moves into shared/ needs nothing here: from then on its bare name is unknown, and
-what it defines is imported from its new place only."""
+"""The one form of import for shared/ and commands/, in every Python file of the repository: `from shared.store import
+Store`, and not `import shared.store`. A file that moves there needs nothing here: from then on its bare name is
+unknown, and what it defines is imported from its new place only."""
 import ast
 import json
 import os
@@ -10,18 +10,19 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SHARED = ROOT / 'shared'
+PACKAGES = ('shared', 'commands')       # the folders that are imported with their name
+LAUNCHER = Path('bin/devloop')          # it is Python too, but nothing can import it
 # How a file that is started finds the kit's folder. The number says how many folders the file is below it.
 KIT_LINE = 'sys.path.insert(0, str(Path(__file__).resolve().parents[{}]))'
 LOADERS = {'runpy', 'importlib'}    # they load a file by its path or by a text, so it could be loaded a second time
 
-listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py'], cwd=ROOT,
-                        capture_output=True, text=True, check=True).stdout.splitlines()
+listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py', LAUNCHER],
+                        cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
 TREES = {Path(name): ast.parse((ROOT / name).read_text(encoding='utf-8'))
          for name in sorted(set(listed)) if (ROOT / name).exists()}
-# The one name by which each file is imported: in shared/ with its folders, everywhere else without them.
-MODULES = {'.'.join(path.with_suffix('').parts) if path.parts[0] == 'shared' else path.stem: path for path in TREES
-           if path.name != '__init__.py'}
+# The one name by which each file is imported: in PACKAGES with its folders, everywhere else without them.
+MODULES = {'.'.join(path.with_suffix('').parts) if path.parts[0] in PACKAGES else path.stem: path for path in TREES
+           if path.name != '__init__.py' and path != LAUNCHER}
 
 
 def imports(path):
@@ -29,7 +30,7 @@ def imports(path):
     for node in ast.walk(TREES[path]):
         if isinstance(node, ast.Import):
             for name in [alias.name for alias in node.names]:    # `import shared.x` is no form that is_known() knows
-                yield node.lineno, f'import {name}' if name.startswith('shared') else name, []
+                yield node.lineno, f'import {name}' if name.startswith(PACKAGES) else name, []
         if isinstance(node, ast.ImportFrom):
             yield node.lineno, '.' * node.level + (node.module or ''), [alias.name for alias in node.names]
         if isinstance(node, ast.Name) and node.id == '__import__':
@@ -49,8 +50,8 @@ def is_known(module):
     return module in MODULES or module.split('.')[0] in sys.stdlib_module_names - LOADERS
 
 
-def modules_that_reach_shared():
-    found, new = set(), {module for module in MODULES if module.startswith('shared.')}
+def modules_that_reach_packages():
+    found, new = set(), {module for module in MODULES if module.startswith(PACKAGES)}
     while new:
         found |= new
         new = {module for module, path in MODULES.items() if module not in found
@@ -59,7 +60,7 @@ def modules_that_reach_shared():
 
 
 def is_started(path):
-    return path.stem.startswith('test_') or any(
+    return path == LAUNCHER or path.stem.startswith('test_') or any(
         isinstance(node, ast.If) and ast.unparse(node.test) == "__name__ == '__main__'" for node in TREES[path].body)
 
 
@@ -76,9 +77,12 @@ def search_path_lines(path):
 
 class ImportTest(unittest.TestCase):
     def test_each_module_is_imported_by_its_one_name(self):
-        """Not as bin.x, not by the old name of a file that moved, not as `from shared import x`, not by a loader."""
+        """Not by the old name of a file that moved, not as `from shared import x`, not by a loader. Only the launcher
+        has one, for the command that is called."""
         wrong = [f'{path}:{line} {module}' for path in TREES for line, module, _ in imports(path)
-                 if not is_known(module)]
+                 if not is_known(module) and (path, module) != (LAUNCHER, 'importlib')]
+        self.assertEqual([ast.unparse(node) for node in ast.walk(TREES[LAUNCHER]) if isinstance(node, ast.Call)
+                          and ast.unparse(node.func).endswith('import_module')], ["import_module(f'commands.{name}')"])
         for path in TREES:
             for line, target in patched(path):
                 parts = target.split('.')
@@ -86,11 +90,11 @@ class ImportTest(unittest.TestCase):
                     wrong.append(f'{path}:{line} {target}')
         self.assertEqual(wrong, [])
 
-    def test_a_name_of_shared_is_imported_from_the_file_that_defines_it(self):
+    def test_a_name_is_imported_from_the_file_that_defines_it(self):
         """Not from another file that only imports it too, as the old place of the name may do. A patch of the name in
         such a file reaches only that file's own code, so only a test that imports the file may have one."""
         only_imported = {(module, name): place for module, path in MODULES.items() for _, place, names in imports(path)
-                         if place.startswith('shared.') for name in names}
+                         if place.startswith(PACKAGES) for name in names}
         self.assertEqual([f'{path}:{line} {name} is in {only_imported[module, name]}, not in {module}'
                           for path in TREES for line, module, names in imports(path) for name in names
                           if (module, name) in only_imported], [])
@@ -99,29 +103,30 @@ class ImportTest(unittest.TestCase):
                           for module, _, name in [target.rpartition('.')] if (module, name) in only_imported
                           and module not in [used for _, used, _ in imports(path)]], [])
 
-    def test_the_search_path_has_the_kit_and_never_shared(self):
-        """A file that is started puts the kit's folder there itself, before what it imports reaches shared/. A file
-        that is only imported does not."""
-        wrong, reach_shared = [], modules_that_reach_shared()
+    def test_the_search_path_has_the_kit_and_never_a_folder_of_packages(self):
+        """A file that is started puts the kit's folder there itself, before what it imports reaches PACKAGES. A file
+        that is only imported does not, and a file of PACKAGES puts nothing there."""
+        wrong, reach_packages = [], modules_that_reach_packages()
         for path in TREES:
             lines, form = list(search_path_lines(path)), KIT_LINE.format(len(path.parts) - 1)
             if len(lines) != sum(isinstance(node, ast.Attribute) and ast.unparse(node) == 'sys.path'
                                  for node in ast.walk(TREES[path])):
                 wrong.append(f'{path} uses sys.path in another way than sys.path.insert(0, FOLDER)')
-            wrong += [f'{path}:{line} puts shared/ or a folder of it on the search path'
-                      for line, _, folder in lines if SHARED in (folder, *folder.parents)]
+            wrong += [f'{path}:{line} changes the search path' for line, _, _ in lines if path.parts[0] in PACKAGES]
+            wrong += [f'{path}:{line} puts {name}/ or a folder of it on the search path' for name in PACKAGES
+                      for line, _, folder in lines if ROOT / name in (folder, *folder.parents)]
             wrong += [f'{path}:{line} is not {form}' for line, text, folder in lines if folder == ROOT and text != form]
             kit_lines = [line for line, _, folder in lines if folder == ROOT]
             if kit_lines and not is_started(path):
                 wrong.append(f'{path}:{kit_lines[0]} is only imported: the file that is started has this line')
-            reached = [line for line, module, _ in imports(path) if module in reach_shared]
+            reached = [line for line, module, _ in imports(path) if module in reach_packages]
             if reached and is_started(path) and not (kit_lines and kit_lines[0] < min(reached)):
-                wrong.append(f'{path}:{min(reached)} reaches shared/ and has no line before it: {form}')
+                wrong.append(f'{path}:{min(reached)} reaches {PACKAGES} and has no line before it: {form}')
         self.assertEqual(wrong, [])
 
-    def test_each_file_of_shared_can_be_loaded_first(self):
+    def test_each_file_of_the_packages_can_be_loaded_first(self):
         """Two files that need each other may load in one order only, and the test below loads all in one order."""
-        for module in [module for module in MODULES if module.startswith('shared.')]:
+        for module in [module for module in MODULES if module.startswith(PACKAGES)]:
             with self.subTest(module):
                 done = subprocess.run([sys.executable, '-c', f'import {module}'], cwd=ROOT, capture_output=True,
                                       text=True)
@@ -131,7 +136,8 @@ class ImportTest(unittest.TestCase):
         """And each name that one file imports from another is there, also when the import is inside a function."""
         asked = sorted({(module, name) for path in TREES for _, module, names in imports(path) if module in MODULES
                         for name in names})
-        folders = [str(ROOT), *sorted({str(ROOT / path.parent) for path in TREES if path.parts[0] != 'shared'})]
+        folders = [str(ROOT), *sorted({str(ROOT / path.parent) for path in MODULES.values()
+                                         if path.parts[0] not in PACKAGES})]
         code = (f'import json, sys\nsys.path[:0] = {folders}\nimport {", ".join(MODULES)}\n'
                 f'for module, name in {asked}:\n    getattr(sys.modules[module], name)\n'
                 'print(json.dumps([[name, module.__file__] for name, module in sys.modules.items()'
@@ -142,7 +148,7 @@ class ImportTest(unittest.TestCase):
         for name, file in json.loads(done.stdout):
             names.setdefault(Path(file).resolve(), []).append(name)
         loaded = {file: found for file, found in names.items() if ROOT in file.parents}
-        self.assertEqual(set(loaded), {ROOT / path for path in TREES})
+        self.assertEqual(set(loaded), {ROOT / path for path in TREES if path != LAUNCHER})
         self.assertEqual([found for found in loaded.values() if len(found) > 1], [])
 
 

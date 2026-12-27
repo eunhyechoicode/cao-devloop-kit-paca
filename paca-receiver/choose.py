@@ -12,16 +12,13 @@ more important.
 Paca refuses a link that would close a circle of blockers. One that is there all the same is found through any
 unfinished blockers, waiting Stories or not, because no Story in it would ever start.
 """
-import os
-import sys
 from collections import namedtuple
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.story.flow import STARTS, find_shortest_path, not_admitted, unfinished  # noqa: E402
 from shared.paca.api import PacaError  # noqa: E402
 from shared.paca.roles import check_roles  # noqa: E402
 from shared.story.records import Claims, Refused, record_of, records  # noqa: E402
-from workplace import paca_problems  # noqa: E402
+from commands.workplace import paca_problems  # noqa: E402
 
 # `story` as shared/paca/api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.
 # A `problem` says what could not be read: then there is no story, and nothing is known about the others.
