@@ -279,10 +279,13 @@ Fill in your repository, App, CAO and clone paths, and do the steps 1 to 6 of
 `bin/devloop workplace check`. Then:
 
 ```sh
-python3 -m unittest discover -s tests                     # unit tests, no network
+python3 -m unittest discover -s tests -t .                # unit tests, no network
 bin/devloop gh_app whoami                                 # the App can act on the repository
 setup/clones.sh                                           # one clone per working agent
 ```
+
+The tests run from the kit's folder, and so does one test file alone, for example
+`python3 -m unittest tests.shared.paca.test_paca_api`.
 
 Then the steps 7 and 8 there: the receiver with Paca's plugin, the team, and pr-watch.
 `bin/devloop team status` shows the status and the model of each agent.
@@ -380,7 +383,7 @@ install with agents that still have the old text: the check reads the installed 
 | `services/pr_watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
 | `setup/` | what a person runs to set the kit up: `setup/check.py` compares Paca with the settings, `setup/repackage.py` prepares the webhook plugin, `setup/clones.sh` makes the clones |
 | `setup/paca_policies/` | the two roles of the team's accounts in Paca |
-| `tests/` | unit tests for every rule, with stand-ins for Paca, CAO and GitHub |
+| `tests/` | unit tests for every rule, in the same shape as the code, with stand-ins for Paca, CAO and GitHub |
 | `docs/` | the architecture drawing, GitHub App setup, the work with Paca, task records, the search tools, who looks at what, the comparison with the super-agent example, the test runs, a guide in Korean for the people on the board ([guide-ko.md](docs/guide-ko.md)) |
 
 ## Rules every agent follows

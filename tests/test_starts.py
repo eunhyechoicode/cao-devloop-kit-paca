@@ -2,6 +2,7 @@
 test file runs alone. Nothing is reached or launched: the settings are the empty ones, and so is PATH."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from shared.kit_folder import KIT_FOLDER as ROOT
+
 LAUNCHER = ROOT / 'bin' / 'devloop'
 # The arguments of a start, and the words that come after all imports that it reaches. Most commands refuse the word x
 # when all is imported. These here have an import inside a function, which that does not reach, or take x for a file.
@@ -26,6 +28,9 @@ STARTS = {
     'workplace': (['render', str(ROOT / 'agents' / 'profiles' / 'devloop_conductor.md.tmpl'), 'out.md', '--role',
                    'conductor'], 'RENDERED out.md'),
 }
+# Each file that has a test, whatever its name is and wherever it stands, by the name of its module.
+TEST_FILES = sorted('.'.join(path.relative_to(ROOT).with_suffix('').parts) for path in ROOT.glob('tests/**/*.py')
+                    if re.search(r'^ +def test_', path.read_text(encoding='utf-8'), re.M))
 
 
 def programs():
@@ -70,14 +75,23 @@ class StartTest(unittest.TestCase):
         self.assertEqual({path.name for path in (ROOT / 'bin').iterdir()} - {'__pycache__', '.DS_Store'}, {'devloop'})
 
     def test_each_test_file_runs_alone(self):
-        files = sorted(path.name for path in (ROOT / 'tests').glob('test_*.py'))
-
         def load(name):
-            return output_of(['-m', 'unittest', f'tests/{name}', '-k', 'no test has this name'], cwd=ROOT)
+            return output_of(['-m', 'unittest', name, '-k', 'no test has this name'], cwd=ROOT)
         with ThreadPoolExecutor() as pool:
-            for name, output in zip(files, pool.map(load, files)):
+            for name, output in zip(TEST_FILES, pool.map(load, TEST_FILES)):
                 with self.subTest(name):
                     self.assertIn('Ran 0 tests', output)
+
+    def test_the_command_of_the_workflow_loads_each_test_file(self):
+        """The loader says nothing of a folder without an __init__.py or of a name that it does not take."""
+        workflow = (ROOT / '.github' / 'workflows' / 'test.yml').read_text(encoding='utf-8')
+        (start, top), = re.findall(r'run: python3 -m unittest discover -s (\S+) -t (\S+)\n', workflow)
+
+        def modules(tests):
+            for test in tests:
+                yield from modules(test) if isinstance(test, unittest.TestSuite) else [type(test).__module__]
+        loaded = unittest.TestLoader().discover(str(ROOT / start), top_level_dir=str(ROOT / top))
+        self.assertEqual(sorted(set(modules(loaded))), TEST_FILES)
 
 
 if __name__ == '__main__':

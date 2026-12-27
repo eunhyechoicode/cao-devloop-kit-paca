@@ -4,12 +4,12 @@ import re
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from shared.kit_folder import KIT_FOLDER as ROOT
+
 FILES = ('agents/playbooks/*.md', 'agents/profiles/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'services/**/*.py', 'setup/*.py',
-         'workplace.json', 'tests/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',
+         'workplace.json', 'tests/**/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',
          'setup/paca_policies/README.md')
 EXAMPLES = ('test_playbooks.py', 'test_installed_profiles.py')     # they have old forms on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
@@ -19,16 +19,21 @@ COMMANDS = dict(line.split()[:2] for line in subprocess.run([sys.executable, ROO
                                                             capture_output=True, text=True).stdout.splitlines())
 # The places that are gone. state/paca-receiver/, state/paca-policies/ and ~/.config/systemd/ are others; before an
 # update the old start.sh stops what it started; tick_supervisor.sh is of the other project. The playbooks stand in
-# agents/ now, and the templates of the profiles one folder deeper than before.
+# agents/ now, and the templates of the profiles one folder deeper than before. The last one is the command for the
+# tests without the folder that they import from.
 OLD_PLACE = (r'(?<!state/)(?<!\.config/)\b(?:paca-receiver|paca-policies|paca-analyst|pr-watch|systemd)/'
              r'(?!start\.sh stop|tick_)[\w.-]*'
-             r'|(?<!agents/)\bplaybooks/[\w.*-]*|\bbin/clones\.sh|\bagents/[^/\s]+\.md\.tmpl')
+             r'|(?<!agents/)\bplaybooks/[\w.*-]*|\bbin/clones\.sh|\bagents/[^/\s]+\.md\.tmpl'
+             r'|discover -s tests(?!\S* -t \.)')
 OLD_STOPS = {'README.md': 2, 'docs/guide-ko.md': 2}     # before the update each of the two programs is stopped once
 
 
 def is_old(name):
     """commands/<name>.py says what the file of a command does, and so do the files of services/ and setup/. Any other
-    name of a file that the launcher starts is old, and so is a start with python. Python may start other files."""
+    name of a file that the launcher starts is old, and so is a start with python. Python may start other files. A file
+    in tests/ is old when it does not stand there."""
+    if test := re.search(r'\btests/[\w/]+\.py$', name):
+        return not (ROOT / test[0]).exists()
     if re.fullmatch(r'(?:commands|services|setup)/[\w/]+\.py', name):
         return not (ROOT / name).exists()
     return bool(re.search(r'\b(?:services|setup)/', name)) or re.search(r'(<?[\w-]+>?)\.py$', name)[1] in COMMANDS
@@ -36,7 +41,10 @@ def is_old(name):
 
 def old_forms(text):
     return (re.findall(OLD_PLACE, text)
-            + [name for name in re.findall(r'(?:\bpython[\d.]* +)?[\w./<>-]+\.py\b', text) if is_old(name)])
+            + [name for name in re.findall(r'(?:\bpython[\d.]* +)?[\w./<>-]+\.py\b', text) if is_old(name)]
+            # A test file named as a module, as python3 -m unittest takes it.
+            + [name for name in re.findall(r'\btests(?:\.\w+)*?\.test_\w+', text)
+               if not (ROOT / f"{name.replace('.', '/')}.py").exists()])
 
 
 def commands_named(text):
@@ -72,6 +80,12 @@ class PlaybooksTest(unittest.TestCase):
                                    'python3 agents/analyst/build.py skill, bin/automerge_gate.py'), [])
         self.assertEqual(old_forms('KIT/agents/playbooks/filter.md, agents/profiles/*.md.tmpl, setup/paca_policies/, '
                                    'state/paca-policies/, docs/paca-analyst.md, the skill `paca-analyst`'), [])
+        self.assertEqual(old_forms('python3 -m unittest discover -s tests, tests/test_kit.py, ../tests/test_check.py'),
+                         ['discover -s tests', 'tests/test_kit.py', '../tests/test_check.py'])
+        self.assertEqual(old_forms('python3 -m unittest discover -s tests -t ., tests/commands/test_kit.py, '
+                                   'tests/test_starts.py, test_check.py'), [])
+        self.assertEqual(old_forms('tests.test_paca_api, tests.setup.test_none.NoneTest.test_x, tests.test_starts, '
+                                   'tests.shared.paca.test_paca_api'), ['tests.test_paca_api', 'tests.setup.test_none'])
         self.assertEqual(old_forms('python3 story.py, <br/>story.py'), ['python3 story.py', '<br/>story.py'])
         self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop  story-check`'),
                          ['story', 'story-check'])

@@ -23,14 +23,15 @@ import subprocess
 import sys
 import time
 
-from commands.workplace import KIT, load
+from commands.workplace import load
+from shared.kit_folder import KIT_FOLDER
 from shared.story.flow import REVIEW_STAGES, acting
 from commands.leak_check import scan_text
 
 
 def gh_app(*args):
-    res = subprocess.run([sys.executable, os.path.join(KIT, 'bin', 'devloop'), 'gh_app', *args], capture_output=True,
-                         text=True)
+    res = subprocess.run([sys.executable, os.path.join(KIT_FOLDER, 'bin', 'devloop'), 'gh_app', *args],
+                         capture_output=True, text=True)
     out = (res.stdout + res.stderr).strip()
     if res.returncode != 0:
         sys.exit(out or f'devloop gh_app {args[0]} failed')

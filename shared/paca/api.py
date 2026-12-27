@@ -15,7 +15,7 @@ undoes nothing: a caller that needs two writes handles the case that only the fi
 Written from the source of the one supported Paca release (PACA_VERSION in commands/workplace.py). A trial
 by hand on a real server of that release did the reads and the three writes, and confirmed 5 and the
 empty status filter of 3. It did not try the version check (11) or a list of more than one page (2).
-What the client assumes, each with a test in tests/test_paca_api.py:
+What the client assumes, each with a test in tests/shared/paca/test_paca_api.py:
 
  1. An answer is {"success": true, "data": {...}}; an error has an HTTP status of 400 or more.
  2. A list is data.items, with data.next_cursor as long as more follows; page_size may be 100.
