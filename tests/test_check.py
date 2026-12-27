@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 import check  # noqa: E402
 from test_paca_api import DANA, HELPER, KEY, PacaCase, member, uid  # noqa: E402
 from test_paca_receiver import SECRET, certificate, settings  # noqa: E402
-from workplace import PACA_NAMES, account_problems, load, problems  # noqa: E402
+from commands.workplace import PACA_NAMES, account_problems, load, problems  # noqa: E402
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')

@@ -64,15 +64,12 @@ import secrets
 import sys
 import time
 from contextlib import contextmanager
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shared.team.record import read_team  # noqa: E402
-from shared.cao.api import CaoError  # noqa: E402
-from shared.story.records import now, open_stories  # noqa: E402
-from team import ROLE_ORDER  # noqa: E402
-from workplace import load  # noqa: E402
+from shared.team.record import read_team
+from shared.cao.api import CaoError
+from shared.story.records import now, open_stories
+from commands.team import ROLE_ORDER
+from commands.workplace import load
 
 # What differs between the programs: the command that empties a session.
 CLEAR = {'claude_code': '/clear', 'codex': '/clear'}
@@ -329,7 +326,3 @@ def main(argv=None, cfg=None):
         show(cfg)
     else:
         show(cfg)
-
-
-if __name__ == '__main__':
-    main()

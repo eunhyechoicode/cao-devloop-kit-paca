@@ -13,9 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-# For a time: workplace is still a file of bin/, known by its bare name.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bin'))
-from workplace import repo_parts  # noqa: E402
+from commands.workplace import repo_parts
 
 API = 'https://api.github.com'
 UA = 'cao-devloop-kit'

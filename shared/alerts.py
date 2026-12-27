@@ -5,11 +5,9 @@ import subprocess
 import sys
 import urllib.request
 
-# For a time: leak_check and workplace are still files of bin/, known by their bare names.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
-from leak_check import scan_text  # noqa: E402
-from shared.github.api import GitHubApp  # noqa: E402
-from workplace import board_links, for_github  # noqa: E402
+from commands.leak_check import scan_text
+from shared.github.api import GitHubApp
+from commands.workplace import board_links, for_github
 
 
 def notify_user(cfg, store, title, body, dry_run=False, link=''):
@@ -32,7 +30,7 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
         body_file = store.path('notify-body.md')
         with open(body_file, 'w') as fh:
             fh.write(public + '\n')
-        res = subprocess.run([sys.executable, os.path.join(cfg['kit'], 'bin', 'gh_app.py'), 'issue',
+        res = subprocess.run([sys.executable, os.path.join(cfg['kit'], 'bin', 'devloop'), 'gh_app', 'issue',
                               '--title', title, '--body-file', body_file], capture_output=True, text=True)
         sent.append('github' if res.returncode == 0 else f"github_failed:{(res.stderr or res.stdout).strip()[:120]}")
         del gh

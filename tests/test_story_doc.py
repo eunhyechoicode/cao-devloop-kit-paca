@@ -8,8 +8,8 @@ from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
-import story_doc  # noqa: E402
+from commands.story_doc import PLACEHOLDER, START, do_check, do_write, findings, folder_name, sentence  # noqa: E402
+from commands.workplace import for_github  # noqa: E402
 
 B, H1, H2, H3 = '0' * 40, '1' * 40, '2' * 40, '3' * 40
 
@@ -88,12 +88,12 @@ class StoryDocTest(unittest.TestCase):
             return fh.read()
 
     def test_why_reads_as_a_sentence(self):
-        self.assertEqual(story_doc.sentence('Why: one spend can empty a wallet.'), 'One spend can empty a wallet.')
-        self.assertEqual(story_doc.sentence('one spend can empty a wallet.'), 'One spend can empty a wallet.')
-        self.assertEqual(story_doc.sentence(None), '')
+        self.assertEqual(sentence('Why: one spend can empty a wallet.'), 'One spend can empty a wallet.')
+        self.assertEqual(sentence('one spend can empty a wallet.'), 'One spend can empty a wallet.')
+        self.assertEqual(sentence(None), '')
 
     def test_write_builds_story_task_pages_and_index(self):
-        code, out = quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
+        code, out = quiet(do_write, self.cfg, story(), 4, self.repo)
         self.assertEqual(code, 0)
         self.assertIn('TODO what-changed: K-2, K-3', out)
         page = self.read(self.folder(), 'README.md')
@@ -127,7 +127,7 @@ class StoryDocTest(unittest.TestCase):
 
         def pages(**switch):
             self.cfg['doc_tasks'] = dict({'enabled': True, 'dir': 'doc-tasks'}, **switch)
-            self.assertEqual(quiet(story_doc.do_write, self.cfg, st, 4, self.repo)[0], 0)
+            self.assertEqual(quiet(do_write, self.cfg, st, 4, self.repo)[0], 0)
             return [self.read(self.folder(), name) for name in ('README.md', 'K-2.md', 'K-4.md')] + [
                 self.read(self.repo, 'doc-tasks', 'README.md')]
         on = pages(board_links=True)
@@ -159,10 +159,10 @@ class StoryDocTest(unittest.TestCase):
                       'https://git.example.org, https://git-b and (board). ((board))\uc5d0\uc11c (board)\uc5d0\uc11c', off[2])
         self.assertIn('[#4](https://github.com/owner/repo/pull/4)', off[0])
         for end, written in (('_', '(board)_'), *((x, f'https://board.example.org/app{x}') for x in ('_v2', '__old', '-old'))):
-            self.assertEqual(story_doc.for_github(self.cfg, f'https://board.example.org/app{end}'), written)
+            self.assertEqual(for_github(self.cfg, f'https://board.example.org/app{end}'), written)
         self.cfg['paca']['web_url'] = 'https://board.example.org'
         for text in ('_{}_', '__{}__', '_See {}._'):
-            self.assertEqual(story_doc.for_github(self.cfg, text.format('https://board.example.org')), text.format('(board)'))
+            self.assertEqual(for_github(self.cfg, text.format('https://board.example.org')), text.format('(board)'))
         self.cfg['paca'].update(url='', web_url='')
         self.assertNotIn('In Paca', ''.join(pages(board_links=True)))
 
@@ -177,7 +177,7 @@ class StoryDocTest(unittest.TestCase):
         report(self.state, f'K-3-filter-{H3[:8]}-20261214T000600Z.md',
                '# Filter: K-3 — PASS\nNothing kept.\n\n## Findings\n\n## Dropped\n'
                '- [dropped] docs/a.md:1 — wording, not a blocker under AGENTS.md\n')
-        quiet(story_doc.do_write, self.cfg, st, 4, self.repo)
+        quiet(do_write, self.cfg, st, 4, self.repo)
         page = self.read(self.folder(), 'README.md')
         self.assertIn('| [K-3](K-3.md) | Task | docs | AI, normal lane | [`3333333`]', page)
         self.assertIn('| 0 | FAIL | PASS |', page)
@@ -190,24 +190,24 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('### Round 1 · Filter: K-3 — PASS', detail)
 
     def test_check_needs_what_changed_and_write_keeps_it(self):
-        quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
-        code, out = quiet(story_doc.do_check, self.cfg, story(), self.repo)
+        quiet(do_write, self.cfg, story(), 4, self.repo)
+        code, out = quiet(do_check, self.cfg, story(), self.repo)
         self.assertEqual(code, 1)
         self.assertIn('MISSING what-changed K-2', out)
         for key in ('K-2', 'K-3'):
             path = os.path.join(self.folder(), f'{key}.md')
-            text = self.read(path).replace(story_doc.PLACEHOLDER, f'{key} added a thing.')
+            text = self.read(path).replace(PLACEHOLDER, f'{key} added a thing.')
             with open(path, 'w') as fh:
                 fh.write(text)
-        quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
+        quiet(do_write, self.cfg, story(), 4, self.repo)
         self.assertIn('K-2 added a thing.', self.read(self.folder(), 'K-2.md'))
-        code, out = quiet(story_doc.do_check, self.cfg, story(), self.repo)
+        code, out = quiet(do_check, self.cfg, story(), self.repo)
         self.assertEqual((code, out.strip()), (0, 'OK doc-tasks/K-1-points-summary'))
 
     def test_a_leaking_report_is_not_written(self):
         report(self.state, f'K-3-review-{H3[:8]}-20261214T000400Z.md',
                '# Review: K-3 — PASS\nRan in /home/someone/work/repo.\n')
-        code, out = quiet(story_doc.do_write, self.cfg, story(), 4, self.repo)
+        code, out = quiet(do_write, self.cfg, story(), 4, self.repo)
         self.assertEqual(code, 2)
         self.assertIn('HIT home_path', out)
         self.assertFalse(os.path.exists(os.path.join(self.folder(), 'K-3.md')))
@@ -215,29 +215,29 @@ class StoryDocTest(unittest.TestCase):
     def test_earlier_findings_of_a_re_review_are_not_new_findings(self):
         text = ('# Review: K-2 — PASS (re-review)\nok\n\n## Earlier findings\n- [blocker] totals — FIXED\n'
                 '\n## Findings\n- [nit] a.js:1 — long line\n')
-        self.assertEqual(story_doc.findings(text), [('nit', 'a.js:1 — long line')])
-        self.assertEqual(story_doc.findings('- [major] no heading at all'), [('major', 'no heading at all')])
+        self.assertEqual(findings(text), [('nit', 'a.js:1 — long line')])
+        self.assertEqual(findings('- [major] no heading at all'), [('major', 'no heading at all')])
 
     def test_a_persons_task_gets_a_short_page_and_needs_no_what_changed(self):
         st = story()
         st['tasks'].append({'key': 'K-4', 'summary': 'confirm on a phone', 'status': 'todo',
                             'owner': 'human', 'after_merge': True, 'reviews': {}, 'rounds': 0})
-        quiet(story_doc.do_write, self.cfg, st, 4, self.repo)
+        quiet(do_write, self.cfg, st, 4, self.repo)
         page = self.read(self.folder(), 'K-4.md')
         self.assertIn('| Done by | a person |', page)
         self.assertIn('| When | after the merge |', page)
         self.assertIn('Its outcome is recorded on the board.', page)
-        self.assertNotIn(story_doc.START, page)
+        self.assertNotIn(START, page)
         self.assertIn('| [K-4](K-4.md) | Task | confirm on a phone | person, after merge |', self.read(self.folder(), 'README.md'))
-        code, out = quiet(story_doc.do_check, self.cfg, st, self.repo)
+        code, out = quiet(do_check, self.cfg, st, self.repo)
         self.assertNotIn('K-4', out)
 
     def test_not_a_repository(self):
         with self.assertRaises(SystemExit):
-            story_doc.do_write(self.cfg, story(), 4, self.tmp.name)
+            do_write(self.cfg, story(), 4, self.tmp.name)
 
     def test_folder_name_falls_back_to_summary(self):
-        self.assertEqual(story_doc.folder_name({'story': 'K-9', 'branch': 'feature/x', 'summary': 'Hello, World!'}),
+        self.assertEqual(folder_name({'story': 'K-9', 'branch': 'feature/x', 'summary': 'Hello, World!'}),
                          'K-9-hello-world')
 
 

@@ -4,7 +4,7 @@
 # clones are left as they are. Two roles may share a clone: give them the same path.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
-W="python3 $KIT/bin/workplace.py get"
+W="python3 $KIT/bin/devloop workplace get"
 REPO="$($W repo)"; OWNER="$($W owner_login)"
 EMAIL="${DEVLOOP_GIT_EMAIL:-$(gh api "users/$OWNER" --jq '"\(.id)+\(.login)@users.noreply.github.com"')}"
 for role in conductor developer developer_hard reviewer reviewer_hard filter filter_hard; do

@@ -13,7 +13,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import handover  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.store import Store  # noqa: E402

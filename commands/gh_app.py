@@ -20,16 +20,12 @@ The installation token is cached in state/gh-app-token.json (mode 0600) and neve
 """
 import argparse
 import json
-import os
 import sys
 import urllib.parse
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from workplace import load  # noqa: E402
-from leak_check import scan_text  # noqa: E402
-from shared.github.api import GitHubApp, GitHubError  # noqa: E402
+from commands.workplace import load
+from commands.leak_check import scan_text
+from shared.github.api import GitHubApp, GitHubError
 
 
 def _read_body(path):
@@ -135,7 +131,3 @@ def main():
         if exc.status in (401, 403):
             hint = '\nhint: check the App permissions in docs/github-app.md and that the App is installed on the repo'
         sys.exit(f'FAILED {args.cmd}: {exc}{hint}')
-
-
-if __name__ == '__main__':
-    main()

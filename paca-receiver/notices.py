@@ -14,15 +14,12 @@ Assumed, because the trial did not show it:
 - Paca sends an event when a person is added to or taken off a Story, or comments on it. If it does not, or if the
   event gets lost, the interval finds the answer.
 """
-import os
-import sys
 from collections import namedtuple
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.story.flow import compare_links, open_human, stopped_on_board  # noqa: E402
-from story import StoryLost, StoryStopped, asking, find_answer, is_set_back, subtasks, the_story  # noqa: E402
+from commands.story import StoryLost, StoryStopped, asking, find_answer, is_set_back, subtasks, the_story  # noqa: E402
 from shared.story.records import open_stories  # noqa: E402
-from workplace import board_on  # noqa: E402
+from commands.workplace import board_on  # noqa: E402
 
 # `about` tells two notices of one Story apart. All but that of an answer have the time of the last sync in it: a
 # sync records what the board shows, so what differs from the record after the next one is new. `first_line` is

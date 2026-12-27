@@ -33,12 +33,9 @@ import argparse
 import os
 import re
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from workplace import board_links, for_github, load, task_link  # noqa: E402
-from shared.story.flow import acting  # noqa: E402
+from commands.workplace import board_links, for_github, load, task_link
+from shared.story.flow import acting
 
 START = '<!-- what-changed:start -->'
 END = '<!-- what-changed:end -->'
@@ -417,7 +414,7 @@ def kept_text(path):
 
 
 def leaks(text):
-    from leak_check import scan_text
+    from commands.leak_check import scan_text
     return scan_text(text)
 
 
@@ -495,12 +492,8 @@ def main():
     c.add_argument('--into', default='.')
     args = ap.parse_args()
     cfg = load()
-    from story import read_story
+    from commands.story import read_story
     story = read_story(cfg, args.story)
     if args.cmd == 'write':
         sys.exit(do_write(cfg, story, args.pr or story.get('pr'), args.into))
     sys.exit(do_check(cfg, story, args.into))
-
-
-if __name__ == '__main__':
-    main()

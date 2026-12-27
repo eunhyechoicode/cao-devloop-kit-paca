@@ -22,9 +22,7 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -153,9 +151,9 @@ def paca_tokens(cfg):
     """The conductor's MCP server for the board and its tools, as lines of the profile; '' with the board off."""
     if not board_on(cfg):
         return {'PACA_TOOLS': '', 'PACA_MCP_BLOCK': ''}
-    from paca_mcp import TOOLS   # it imports this module
+    from commands.paca_mcp import TOOLS   # it imports this module
     return {'PACA_TOOLS': '\n'.join(f'  - "@paca/{tool}"' for tool in TOOLS),
-            'PACA_MCP_BLOCK': f"  paca:\n    type: stdio\n    command: {cfg['kit']}/bin/paca_mcp.py\n    args: []"}
+            'PACA_MCP_BLOCK': f"  paca:\n    type: stdio\n    command: {cfg['kit']}/bin/devloop\n    args: [paca_mcp]"}
 
 
 def policy_tokens(cfg):
@@ -541,7 +539,3 @@ def main():
         print(f'RENDERED {args.out}')
     elif args.cmd == 'policies':
         write_policies(cfg)
-
-
-if __name__ == '__main__':
-    main()

@@ -15,10 +15,9 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
-import merge_gate  # noqa: E402
-import paca_mcp  # noqa: E402
-import workplace  # noqa: E402
+from commands.merge_gate import board_holds  # noqa: E402
+from commands.paca_mcp import refusal  # noqa: E402
+from commands.workplace import UUID  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, DEVELOPER, PROJECT, STATUS, TYPE, StandIn, member, task, uid  # noqa: E402
 from test_story_flow import S, StoryCase, sha  # noqa: E402
 
@@ -88,7 +87,7 @@ class PolicyCase(StoryCase):
         paca = {'project_id': PROJECT, 'members': self.cfg['paca']['members'], 'accounts': dict(self.accounts, **accounts)}
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
             json.dump({'paca': paca}, fh)
-        return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'workplace.py'), 'policies'],
+        return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'workplace', 'policies'],
                               capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
 
     def fill(self, **accounts):
@@ -156,7 +155,7 @@ class FilledTest(PolicyCase):
         self.assertEqual(len(team), 7)
         for policies, drafts in ((self.policies, {analyst}), (self.fill(), set())):
             for name, policy in policies.items():
-                named = {m.group() for m in re.finditer(workplace.UUID, json.dumps(policy))}
+                named = {m.group() for m in re.finditer(UUID, json.dumps(policy))}
                 self.assertEqual(named, {PROJECT} | team | (drafts if name == 'conductor' else set()))
                 self.assertNotIn('""', json.dumps(policy))
                 lists = [set(s['conditions']['StringEquals']['task.assignee_id']) for s in policy['statements']
@@ -204,7 +203,7 @@ class WriteTest(PolicyCase):
         self.st('sync')
         self.st('pr', '--number', '7', '--head', sha(20))
         self.to_gate()
-        self.assertEqual(merge_gate.board_holds(self.cfg, self.record()), [])      # it only reads, with the same key
+        self.assertEqual(board_holds(self.cfg, self.record()), [])      # it only reads, with the same key
         self.merged = True
         self.st('merged')
         self.st('result', '--tests', 'all pass')
@@ -292,7 +291,7 @@ class RoleTest(PolicyCase):
                         'add_task_comment': ('POST', f"/tasks/{args.get('taskId')}/activities/comments"),
                         'write_doc': ('PUT', '/docs/by-path')}[name]
         self.assertFalse(self.may('team', method, path, body), (name, args))
-        return paca_mcp.refusal({'name': name, 'arguments': args}, self.cfg), self.may('conductor', method, path, body)
+        return refusal({'name': name, 'arguments': args}, self.cfg), self.may('conductor', method, path, body)
 
     def writes_to(self, number):
         """The forms of bin/paca_mcp.py that write to a task that is there."""

@@ -15,11 +15,10 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
-import merge_gate  # noqa: E402
-import story as story_cli  # noqa: E402
+from commands.merge_gate import board_holds, decide, fetch_and_decide, turn_off  # noqa: E402
+from commands.story import main, record_armed, record_switched_off, story_path, write_story  # noqa: E402
 from shared.paca.api import Paca, PacaError  # noqa: E402
-from workplace import load  # noqa: E402
+from commands.workplace import load  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
 from test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, activity,  # noqa: E402
                            member, task, uid)
@@ -53,7 +52,7 @@ class StoryCase(PacaCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             try:
-                story_cli.main(list(args), cfg=self.cfg, pull=self.pull)
+                main(list(args), cfg=self.cfg, pull=self.pull)
                 got = 0
             except SystemExit as exc:
                 got = exc.code or 0
@@ -259,7 +258,7 @@ class AdmissionTest(StoryCase):
         claims.put(S, uid(556), 'delivered', 'save')              # a notice hands nothing over
         before = claims.all()
         self.assertRegex(self.open(code=1), rf'^REFUSED NOT_HANDED_OVER {S}: .*end your turn.*skip --by WHO.*$')
-        self.assertEqual((os.path.exists(story_cli.story_path(self.cfg, S)), claims.all()), (False, before))
+        self.assertEqual((os.path.exists(story_path(self.cfg, S)), claims.all()), (False, before))
         claims.put(S, uid(556), 'sending')                        # it can be there before CAO's answer is
         self.open()
         self.assertEqual([claim['state'] for claim in claims.all()], ['delivered', 'accepted'])
@@ -269,7 +268,7 @@ class AdmissionTest(StoryCase):
             self.cfg['paca']['enabled'] = board
             self.cfg['paca_receiver'] = dict(settings(self.dir, port=9890)['paca_receiver'], **empty)
             self.open()
-            os.remove(story_cli.story_path(self.cfg, S))
+            os.remove(story_path(self.cfg, S))
             os.remove(Claims(self.cfg).path)
 
     def test_a_key_that_was_taken_with_another_board_id_is_refused(self):
@@ -277,11 +276,11 @@ class AdmissionTest(StoryCase):
         self.assertIn(f'REFUSED MISMATCH {S} was taken with the board id {uid(77)}, not {uid(556)}', self.open(code=1))
 
     def test_a_story_that_ran_under_another_key_is_not_opened_again(self):
-        path = story_cli.story_path(self.cfg, 'OLD-456')
+        path = story_path(self.cfg, 'OLD-456')
         with open(path, 'w') as fh:
             json.dump({'story': 'OLD-456', 'state': 'abandoned', 'story_id': uid(556)}, fh)
         self.assertIn('REFUSED EXISTS OLD-456', self.open(code=1))
-        self.assertEqual((os.path.exists(story_cli.story_path(self.cfg, S)), Claims(self.cfg).all()), (False, []))
+        self.assertEqual((os.path.exists(story_path(self.cfg, S)), Claims(self.cfg).all()), (False, []))
 
     def test_the_list_of_the_old_dispatcher_is_not_touched(self):
         old = os.path.join(self.cfg['state_dir'], 'dispatch', 'claims.json')
@@ -300,7 +299,7 @@ class AdmissionTest(StoryCase):
         self.assertIn('REFUSED state_corrupt:', self.open(code=1))
 
     def test_a_damaged_record_counts_as_an_open_story(self):
-        with open(story_cli.story_path(self.cfg, 'APPAI-1'), 'w') as fh:
+        with open(story_path(self.cfg, 'APPAI-1'), 'w') as fh:
             fh.write('{')
         self.assertIn('REFUSED ACTIVE APPAI-1', self.open(code=1))
 
@@ -310,7 +309,7 @@ class AdmissionTest(StoryCase):
             other.start()
             other.join(0.5)
             self.assertTrue(other.is_alive())
-            self.assertFalse(os.path.exists(story_cli.story_path(self.cfg, S)))
+            self.assertFalse(os.path.exists(story_path(self.cfg, S)))
         other.join()
         self.assertEqual(self.record()['state'], 'tasks')
 
@@ -347,11 +346,11 @@ class NoBoardTest(StoryCase):
         self.st('pr', '--number', '7', '--head', sha(20))
         self.to_gate()
         self.assertTrue(self.next().startswith('GATE'))
-        with mock.patch.object(merge_gate, 'story_pull'), \
+        with mock.patch('commands.merge_gate.story_pull'), \
                 mock.patch('shared.github.api.GitHubApp', side_effect=ConnectionError), \
                 self.assertRaises(ConnectionError):
-            merge_gate.fetch_and_decide(self.cfg, S)              # the settings do not stop it: it asks GitHub
-        self.assertEqual(merge_gate.board_holds(self.cfg, self.record()), [])
+            fetch_and_decide(self.cfg, S)              # the settings do not stop it: it asks GitHub
+        self.assertEqual(board_holds(self.cfg, self.record()), [])
         self.merged = True
         self.st('merged')
         self.st('result', '--tests', 'all passed')
@@ -588,7 +587,7 @@ class StatusTest(StoryCase):
         self.assertTrue(self.next().startswith('FINAL_REVIEW'))
         self.result('final', 'PASS', sha(20))
         self.assertTrue(self.next().startswith('GATE'))
-        story_cli.record_armed(self.cfg, S, sha(20))
+        record_armed(self.cfg, S, sha(20))
         self.assertTrue(self.next().startswith('ARMED'))
 
     def test_a_defect_in_the_pull_request_becomes_a_bug_with_both_reviews(self):
@@ -700,7 +699,7 @@ class StatusTest(StoryCase):
     def test_work_added_after_arming_is_for_a_follow_up_story(self):
         self.to_pull_request()
         self.to_gate()
-        story_cli.record_armed(self.cfg, S, sha(20))
+        record_armed(self.cfg, S, sha(20))
         self.add('APPAI-461', 'Bug')
         self.assertIn('LATE APPAI-461', self.st('sync'))
         self.assertEqual(len(self.record()['tasks']), 1)
@@ -784,7 +783,7 @@ class StopTest(StoryCase):
         self.assertEqual((self.status(), stop['reason'], stop['step']), ('In Progress', 'RETRY_LIMIT', 'APPAI-457:filter'))
         self.assertTrue(self.next().startswith('BLOCKED reason=RETRY_LIMIT'))
         self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=1)
-        with mock.patch.object(story_cli, 'now', return_value='2030-01-01T00:00:00Z'):
+        with mock.patch('commands.story.now', return_value='2030-01-01T00:00:00Z'):
             # The conductor's final check replaces the note of the same stop: one alert, not two.
             self.st('block', '--reason', 'RETRY_LIMIT', '--note', 'the same finding three times: split the task')
             self.assertEqual(self.record()['blocked'], dict(stop, note='the same finding three times: split the task'))
@@ -811,28 +810,28 @@ class StopTest(StoryCase):
     def test_fix_after_arming_asks_to_turn_auto_merge_off(self):
         self.to_pull_request()
         self.to_gate()
-        story_cli.record_armed(self.cfg, S, sha(20))
+        record_armed(self.cfg, S, sha(20))
         self.assertIn('DISARM', self.result('final', 'FAIL', sha(20)))
         self.assertTrue(self.next().startswith('DISARM'))         # until the gate has really done it
-        story_cli.record_armed(self.cfg, S, None)
+        record_armed(self.cfg, S, None)
         self.assertTrue(self.next().startswith('FIX_NEEDED'))
 
     def test_stopping_or_giving_up_an_armed_story_turns_auto_merge_off_first(self):
         self.to_pull_request()
         self.to_gate()
-        story_cli.record_armed(self.cfg, S, sha(20))
+        record_armed(self.cfg, S, sha(20))
         self.assertIn('DISARM', self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n'))
         self.assertIn('then: BLOCKED', self.next())
         self.assertIn('REFUSED auto-merge is on', self.st('close', '--result', 'abandoned', code=1))
-        story_cli.record_armed(self.cfg, S, None)
+        record_armed(self.cfg, S, None)
         self.assertTrue(self.next().startswith('BLOCKED'))
         self.st('close', '--result', 'abandoned')
 
     def test_auto_merge_a_person_switched_off_needs_their_word(self):
         self.to_pull_request()
         self.to_gate()
-        story_cli.record_armed(self.cfg, S, sha(20))
-        story_cli.record_switched_off(self.cfg, S, sha(20))
+        record_armed(self.cfg, S, sha(20))
+        record_switched_off(self.cfg, S, sha(20))
         for reason in ('DEPENDENCY', 'HUMAN_DECISION'):           # an answer to another question
             self.st('block', '--reason', reason, '--note', 'n')
             self.st('resume', '--note', 'n')
@@ -1274,23 +1273,23 @@ class AskTest(StoryCase):
                 self.setUp()
                 self.build()
                 self.to_gate()
-                story_cli.record_armed(self.cfg, S, sha(20))
+                record_armed(self.cfg, S, sha(20))
                 act()
                 self.assertIn(f'DISARM run merge_gate.py --story {S} --disarm now', self.st('sync', code=12))
                 self.assertIn(f'--disarm, then: CLOSED abandoned {how}', self.next())
                 pull = {'number': 7, 'state': 'open', 'base': {'ref': self.cfg['base_branch']}, 'user': {'login': 'owner'},
                         'head': {'sha': sha(20)}, 'auto_merge': {'merge_method': 'squash'}}
-                self.assertEqual(merge_gate.decide(self.cfg, self.record(), pull, [], [], [], [], {}, {}, {}, 'bot'),
+                self.assertEqual(decide(self.cfg, self.record(), pull, [], [], [], [], {}, {}, {}, 'bot'),
                                  ('DENY', 'story_closed'))
-                with mock.patch.object(merge_gate, 'gh_pr') as gh, contextlib.redirect_stdout(io.StringIO()):
-                    self.assertTrue(merge_gate.turn_off(self.cfg, S, pull))
+                with mock.patch('commands.merge_gate.gh_pr') as gh, contextlib.redirect_stdout(io.StringIO()):
+                    self.assertTrue(turn_off(self.cfg, S, pull))
                 self.assertIn('--disable-auto', gh.call_args.args)
                 self.assertTrue(self.next().startswith(f'CLOSED abandoned {how}'))
 
     def test_a_take_over_counts_also_when_the_members_cannot_be_read(self):
         self.build()
         self.to_gate()
-        story_cli.record_armed(self.cfg, S, sha(20))
+        record_armed(self.cfg, S, sha(20))
         self.give(S, DANA)
         del self.server.lists['/members']
         out = self.st('sync', code=12)
@@ -1353,7 +1352,7 @@ class AskTest(StoryCase):
         self.assertIn(f'TAKEN_OVER {S}', self.give_up(code=12))
         self.setUp()
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
-        with mock.patch.object(story_cli, 'end', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch('commands.story.end', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.give_up()                                                 # all is written, and there it ended
         back()
         self.assertIn(f'BOARD_REFUSED {S}', self.give_up(code=11))
@@ -1363,7 +1362,7 @@ class AskTest(StoryCase):
         self.assertIn(f'CLOSED {S} abandoned', self.give_up())
         self.assertEqual((self.written(), self.next()), ([], 'CLOSED abandoned'))
         self.server.instead = (503, b'down')
-        self.assertEqual(merge_gate.board_holds(self.cfg, self.record()), [])      # the gate has the same switch
+        self.assertEqual(board_holds(self.cfg, self.record()), [])      # the gate has the same switch
 
     def test_giving_up_stops_at_a_write_that_paca_refuses(self):
         for kind, asks, what, done in (
@@ -1604,7 +1603,7 @@ class StatsTest(StoryCase):
                            step(8, 'fixing'), step(10, 'review'), step(11, 'filter'),
                            step(12, 'done'),
                            {'at': at(20), 'event': 'merged'}]
-        story_cli.write_story(self.cfg, data)
+        write_story(self.cfg, data)
         out = self.st('stats').splitlines()
         self.assertEqual(out[0], f'STATS {S} minutes=20.0 reviews_failed=1')
         self.assertEqual(out[1], 'APPAI-457 implementing=4.0 review=3.0 filter=2.0 fixing=2.0 '
@@ -2209,7 +2208,7 @@ class KeepTest(StoryCase):
         self.assertNotIn('kept', self.record()['tasks'][0]['board'])
 
     def test_the_storys_status_stays_until_its_own_changes_and_the_gate_waits(self):
-        holds = lambda: merge_gate.board_holds(self.cfg, self.record())
+        holds = lambda: board_holds(self.cfg, self.record())
         for verdict in ('FAIL', 'PASS'):
             with self.subTest(verdict):
                 self.setUp()

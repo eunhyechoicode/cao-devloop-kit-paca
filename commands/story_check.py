@@ -84,7 +84,3 @@ def main():
         sys.exit(1)
     print('FITS')
     print(' \\\n'.join([f'--why={shlex.quote(why)}'] + [f'--criterion={shlex.quote(c)}' for c in criteria]))
-
-
-if __name__ == '__main__':
-    main()

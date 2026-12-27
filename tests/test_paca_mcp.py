@@ -14,9 +14,8 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
-import paca_mcp  # noqa: E402
-import workplace  # noqa: E402
+from commands.paca_mcp import TOOLS  # noqa: E402
+from commands.workplace import PACA_VERSION, load, problems, render, template_path  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TYPE, PacaCase, uid  # noqa: E402
 
 # It lists tools as the real one does, more than the kit wants, answers a call with the key in the text, and keeps what
@@ -48,15 +47,15 @@ class WrapperTest(PacaCase):
         shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
         self.seen, self.runner = os.path.join(self.kit, 'seen'), os.path.join(self.kit, 'runner')
         with open(self.runner, 'w') as fh:
-            fh.write(SERVER % (sys.executable, self.seen, [*paca_mcp.TOOLS, *OTHERS]))
+            fh.write(SERVER % (sys.executable, self.seen, [*TOOLS, *OTHERS]))
         os.chmod(self.runner, 0o700)
         self.conf = dict(self.board('DEV', 8), mcp={'runner': self.runner})
 
     def start(self, **env):
         with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
             json.dump({'paca': self.conf}, fh)
-        return subprocess.Popen([os.path.join(ROOT, 'bin', 'paca_mcp.py')], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True,
+        return subprocess.Popen([os.path.join(ROOT, 'bin', 'devloop'), 'paca_mcp'], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                 env=dict(os.environ, DEVLOOP_KIT=self.kit, **env))
 
     def run_wrapper(self, *messages, **env):
@@ -79,7 +78,7 @@ class WrapperTest(PacaCase):
     def test_only_the_tools_of_the_list_are_shown(self):
         res = self.run_wrapper({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
         [answer] = [json.loads(line) for line in res.stdout.splitlines()]
-        self.assertEqual([t['name'] for t in answer['result']['tools']], list(paca_mcp.TOOLS))
+        self.assertEqual([t['name'] for t in answer['result']['tools']], list(TOOLS))
         self.assertEqual(answer['result']['tools'][0], {'name': 'list_tasks', 'description': 'd'})
 
     def test_a_call_of_any_other_tool_is_refused_and_the_server_not_asked(self):
@@ -208,18 +207,18 @@ class WrapperTest(PacaCase):
 class ProfileTest(unittest.TestCase):
     def head(self, cfg, role):
         """(the allowed tools, the MCP servers) in the head of a role's profile."""
-        head = workplace.render(cfg, workplace.template_path(cfg, role), role).split('---')[1]
+        head = render(cfg, template_path(cfg, role), role).split('---')[1]
         tools, servers = head.split('allowedTools:\n')[1].split('mcpServers:\n')
         return re.findall(r'^  - "(.*)"$', tools, re.M), re.findall(r'^  (\S+):$', servers, re.M), servers
 
     def test_the_list_of_tools(self):
-        self.assertEqual(paca_mcp.TOOLS, (
+        self.assertEqual(TOOLS, (
             'list_tasks', 'get_task', 'get_task_by_number', 'search_tasks', 'list_task_links', 'list_task_activities',
             'list_docs', 'read_doc', 'search_docs', 'list_task_statuses', 'list_task_types', 'list_project_members',
             'create_task', 'update_task', 'create_task_link', 'add_task_comment', 'write_doc'))
 
     def test_only_the_conductor_has_the_board_and_only_with_the_board_on(self):
-        cfg = workplace.load(ROOT)
+        cfg = load(ROOT)
         common = ['@builtin', 'fs_*', 'execute_bash', '@cao-mcp-server/send_message', '@cao-mcp-server/list_siblings',
                   'discovery']
         for on in (True, False):
@@ -227,16 +226,16 @@ class ProfileTest(unittest.TestCase):
             for role in cfg['team']:
                 has = on and role == 'conductor'
                 tools, names, servers = self.head(cfg, role)
-                self.assertEqual(tools, common + [f'@paca/{tool}' for tool in paca_mcp.TOOLS] * has, role)
+                self.assertEqual(tools, common + [f'@paca/{tool}' for tool in TOOLS] * has, role)
                 self.assertEqual(names, ['cao-mcp-server'] + ['paca'] * has, role)
-                self.assertEqual(f"    command: {cfg['kit']}/bin/paca_mcp.py\n    args: []\n" in servers, has, role)
+                self.assertEqual(f"    command: {cfg['kit']}/bin/devloop\n    args: [paca_mcp]\n" in servers, has, role)
         self.assertEqual(len(cfg['team']), 7)
 
     def test_the_package_has_one_exact_version(self):
         def errors(on=True, **mcp):
-            cfg = workplace.load(ROOT)
+            cfg = load(ROOT)
             cfg['paca'].update(enabled=on, mcp=dict(cfg['paca']['mcp'], **mcp))
-            return [e for e in workplace.problems(cfg)[0] if 'paca.mcp' in e]
+            return [e for e in problems(cfg)[0] if 'paca.mcp' in e]
         self.assertEqual(errors(), [])
         for version in ('latest', '^0.24.0', '~0.24.0', '0.24', '0.x', '>=0.24.0', '0.24.0 || 1', '*', '', None):
             self.assertEqual(errors(version=version),
@@ -245,8 +244,8 @@ class ProfileTest(unittest.TestCase):
         for package in ('@paca-ai/paca-mcp@latest', '', '-p'):
             self.assertEqual(errors(package=package), ["paca.mcp.package must be the package's name without a version"])
         self.assertEqual(errors(runner=''), ['paca.mcp.runner must be the program that runs a package, such as npx'])
-        cfg = workplace.load(ROOT)
-        self.assertEqual('v' + cfg['paca']['mcp']['version'], workplace.PACA_VERSION)
+        cfg = load(ROOT)
+        self.assertEqual('v' + cfg['paca']['mcp']['version'], PACA_VERSION)
 
 
 if __name__ == '__main__':

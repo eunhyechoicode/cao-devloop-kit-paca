@@ -12,17 +12,15 @@ The settings are `paca_receiver` and `paca` in workplace.json. Without all of th
 secret file (mode 0600), it does not start.
 """
 import argparse
-import os
 import queue
 import sys
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.store import Store  # noqa: E402
 from shared.paca.api import PacaError  # noqa: E402
-from workplace import load, paca_problems, receiver_problems, require_valid  # noqa: E402
+from commands.workplace import load, paca_problems, receiver_problems, require_valid  # noqa: E402
 from board_reader import start_board_reader  # noqa: E402
 from receiver_log import write_log  # noqa: E402
 from request_handler import IncomingRequestHandler, tls_context  # noqa: E402

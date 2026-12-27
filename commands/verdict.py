@@ -22,19 +22,15 @@ import shutil
 import subprocess
 import sys
 import time
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from workplace import load  # noqa: E402
-from shared.story.flow import REVIEW_STAGES, acting  # noqa: E402
-from leak_check import scan_text  # noqa: E402
-
-HERE = os.path.dirname(os.path.abspath(__file__))
+from commands.workplace import KIT, load
+from shared.story.flow import REVIEW_STAGES, acting
+from commands.leak_check import scan_text
 
 
 def gh_app(*args):
-    res = subprocess.run([sys.executable, os.path.join(HERE, 'gh_app.py'), *args], capture_output=True, text=True)
+    res = subprocess.run([sys.executable, os.path.join(KIT, 'bin', 'devloop'), 'gh_app', *args], capture_output=True,
+                         text=True)
     out = (res.stdout + res.stderr).strip()
     if res.returncode != 0:
         sys.exit(out or f'gh_app.py {args[0]} failed')
@@ -74,7 +70,7 @@ def name_of(cfg, role):
 
 def task_actor(cfg, story, task_key, stage):
     """The role the Story's record names for this stage of the task: its lane decides."""
-    from story import read_story
+    from commands.story import read_story
     task = next((t for t in read_story(cfg, story)['tasks'] if t['key'] == task_key), None)
     if not task:
         sys.exit(f'NO_TASK {task_key} in {story}')
@@ -142,7 +138,3 @@ def main():
                  '--conclusion', 'success' if args.verdict == 'APPROVE' else 'failure',
                  '--title', f'{args.verdict}: acceptance review by {label}', '--summary-file', path))
     print(f'FINAL pr={args.pr} {args.verdict} head={head} report={path}')
-
-
-if __name__ == '__main__':
-    main()

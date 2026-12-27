@@ -12,7 +12,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(ROOT, 'pr-watch'))
-from shared.alerts import notify_user  # noqa: E402 (first: it finds bin/ by itself)
+from shared.alerts import notify_user  # noqa: E402
 import health  # noqa: E402
 import watch  # noqa: E402
 from shared.store import Store  # noqa: E402
@@ -186,8 +186,8 @@ class ArmedStoryTest(unittest.TestCase):
             json.dump({'story': key, 'state': state, 'pr': pr, **fields}, fh)
 
     def gate(self, cmd, timeout, **_):
-        self.assertEqual((cmd[1:3], timeout), ([os.path.join('kit', 'bin', 'merge_gate.py'), '--story'], 120))
-        self.asked.append(cmd[3:])
+        self.assertEqual((cmd[1:4], timeout), ([os.path.join('kit', 'bin', 'devloop'), 'merge_gate', '--story'], 120))
+        self.asked.append(cmd[4:])
         if isinstance(self.answer, Exception):
             raise self.answer
         return subprocess.CompletedProcess(cmd, *self.answer)

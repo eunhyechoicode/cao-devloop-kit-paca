@@ -32,16 +32,13 @@ and with `http`, Paca's status (0: no answer), when that is the reason. The poin
 """
 import hashlib
 import json
-import os
 import re
-import sys
 import threading
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.paca.api import Paca, PacaError  # noqa: E402
 from shared.private_file import read_private  # noqa: E402
 from signed_request import check_signed_body, is_recent, read_secret  # noqa: E402
-from story_check import check  # noqa: E402
+from commands.story_check import check  # noqa: E402
 
 # way -> the comment on the Story
 APPROVAL_COMMENTS = {'chat': 'Started after a chat with the Analyst. The Analyst reported that a person approved this '

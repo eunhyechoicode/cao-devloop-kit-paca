@@ -36,12 +36,10 @@ Not seen in a trial, but read in CAO's source, so assumed here:
   `error`; while it works, asks a person or is `unknown`, the message waits in its inbox.
 Two events of Paca for the same change lead to one read or to two. The second one finds the claim or the record.
 """
-import os
-import sys
 from datetime import datetime
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
-import clearing  # noqa: E402
+from commands.clearing import (RUNS, Waits, ask as ask_conductor, clear as clear_sessions,  # noqa: E402
+                               drop as drop_clearing, read as read_clearing, safe as safe_to_clear, use_skip)
 from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.team.record import read_team  # noqa: E402
@@ -49,7 +47,7 @@ from shared.cao.api import Cao, CaoError  # noqa: E402
 from shared.github.api import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from shared.story.records import Claims, now, open_stories  # noqa: E402
-from workplace import load  # noqa: E402
+from commands.workplace import load  # noqa: E402
 from choose import choose_next_story  # noqa: E402
 from notices import Notice, next_notice  # noqa: E402
 
@@ -128,7 +126,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
             alerts.keep_all_with_prefix(f'story:{skipped.key}:')
     if not choice.story:
         if not claims.given():      # a Story whose message is not settled may have to go again
-            clearing.drop(cfg)
+            drop_clearing(cfg)
         store.write('waits.json', {})
         return store.log('no Story to hand over')
     key, story_id = choice.story['key'], choice.story['id']
@@ -144,7 +142,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
         if is_paused(cfg, store):     # and so may the pause have begun
             return
         claim = claims.put(key, story_id, 'sending')
-        skip_mark = clearing.use_skip(cfg, key)
+        skip_mark = use_skip(cfg, key)
     if skip_mark:
         store.log(f"{key} goes without a clearing: the mark of {skip_mark['by']}, set at {skip_mark['at']}")
     send_to_conductor(store, claims, claim, terminal, cao, f'DEVLOOP DISPATCH story={key}',
@@ -154,22 +152,22 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
 def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
     """Takes the next step of the clearing before this Story. '' when the Story may be handed over now, else what that
     waits for: the conductor's 'answer', a 'safe' moment, or the user's 'mark'."""
-    clearing_file = clearing.read(cfg)
+    clearing_file = read_clearing(cfg)
     last_clearing = clearing_file.get('clearing') or {}
     if 'skip' in clearing_file:
         return ''
-    if last_clearing.get('story') != key or last_clearing['state'] in clearing.RUNS:
+    if last_clearing.get('story') != key or last_clearing['state'] in RUNS:
         if last_clearing.get('state') == 'failed':
             report_failed_clearing(store, alerts, last_clearing)   # another Story came first before this was told
         try:
-            last_clearing = clearing.ask(cfg, cao, key)
+            last_clearing = ask_conductor(cfg, cao, key)
             if last_clearing['state'] == 'asked':
                 send_notices(cfg, store, claims, paca, cao, alerts, ask_to_save=True)
                 report_waiting_story(cfg, store, alerts, key,
                                      f"the conductor has not answered clearing {last_clearing['id']}")
                 return 'answer'
-            last_clearing = clearing.clear(cfg, cao)
-        except clearing.Waits as exc:
+            last_clearing = clear_sessions(cfg, cao)
+        except Waits as exc:
             report_waiting_story(cfg, store, alerts, key, exc)
             return 'safe'
         for role, session in last_clearing['sessions'].items():
@@ -209,11 +207,11 @@ def report_waiting_story(cfg, store, alerts, key, reason):
 
 def clearing_can_go_on(cfg, waits_for):
     """Is there a next step for a clearing that read_board_and_hand_over() said waits? Asks neither Paca nor GitHub."""
-    clearing_file = clearing.read(cfg)
+    clearing_file = read_clearing(cfg)
     if 'skip' in clearing_file or waits_for == 'answer' and clearing_file.get('clearing', {}).get('state') != 'asked':
         return True
     try:
-        return waits_for == 'safe' and not clearing.safe(cfg, Cao(cfg))
+        return waits_for == 'safe' and not safe_to_clear(cfg, Cao(cfg))
     except (CaoError, OSError):
         return True     # the pass fails too then, and counts it
 
@@ -223,7 +221,7 @@ def send_notices(cfg, store, claims, paca, cao, alerts, ask_to_save=False):
     `ask_to_save`."""
     stories = open_stories(cfg)
     next_notices = {key: next_notice(cfg, record, paca) for key, record in stories.items()}
-    last_clearing = clearing.read(cfg).get('clearing') or {}
+    last_clearing = read_clearing(cfg).get('clearing') or {}
     if last_clearing.get('state') == 'asked':
         next_notices[f"clearing {last_clearing['id']}"] = Notice('save', f"DEVLOOP SAVE clearing={last_clearing['id']}",
                                                           SAVE.format(last_clearing['id']), True)

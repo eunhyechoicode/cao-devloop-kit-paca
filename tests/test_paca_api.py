@@ -20,9 +20,8 @@ from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.join(ROOT, 'bin'))
 from shared.paca.api import Paca, PacaError  # noqa: E402
-from workplace import PACA_NAMES  # noqa: E402
+from commands.workplace import PACA_NAMES  # noqa: E402
 
 KEY = 'paca-key-3f9a7c'
 
