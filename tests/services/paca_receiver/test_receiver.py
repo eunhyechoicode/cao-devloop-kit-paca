@@ -73,6 +73,7 @@ class ServerTest(unittest.TestCase):
                 self.assertTrue(ended.wait(20))
         store, board_events = Store(self.cfg, 'paca-receiver'), queue.Queue(waiting)
         server = IncomingRequestServer(self.cfg, store, board_events)
+        server.daemon_threads = False       # server_close() then waits for the threads of the requests
         with mock.patch('services.paca_receiver.board_reader.board_reader_loop', loop):
             start_board_reader(self.cfg, store, board_events)
         self.addCleanup(end_reader)
@@ -159,6 +160,7 @@ class ServerTest(unittest.TestCase):
 
     def test_the_answer_to_a_start_comes_before_the_connection_is_cut(self):
         go = threading.Event()
+        self.addCleanup(self.log, 'start of DEV-8 by chat: ')     # the last that the thread which hangs writes
         self.addCleanup(go.set)
         raw = start_body()
 
