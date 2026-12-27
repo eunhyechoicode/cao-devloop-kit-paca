@@ -10,6 +10,8 @@ import urllib.request
 
 from commands.workplace import cao_token, dotted
 
+READY = ('idle', 'completed')       # CAO's words for a terminal that is ready for input
+
 
 class CaoError(RuntimeError):
     def __init__(self, status, detail):

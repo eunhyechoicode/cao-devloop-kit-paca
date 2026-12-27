@@ -72,17 +72,33 @@ import json
 import subprocess
 import sys
 from datetime import datetime
+from enum import StrEnum
 
 from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,
                                      marked_for_approval)
+from shared.github.checks import GREEN, CheckResult
 from shared.story.flow import compare_links, compare_story
 from shared.story.status import CLOSED, StopReason, StoryState, TaskOwner, TaskStatus
 from commands.workplace import board_on, load, problems
 
 LOCK_SECONDS = 10
-STOPS = ('HOLD', 'WAIT_HUMAN_APPROVAL', 'ESCALATE_SIZE', 'DENY')   # auto-merge must not stay on
-EXIT = {'ARM': 0, 'DENY': 1, 'WAIT': 3, 'HOLD': 5, 'ESCALATE_SIZE': 6, 'STALLED': 7, 'WAIT_HUMAN_APPROVAL': 8}
-GREEN = {'success', 'neutral', 'skipped'}
+
+
+class Decision(StrEnum):
+    """The gate's answer, the first word of its line. More on each is at the head of this file."""
+    ARM = 'ARM'                         # auto-merge may be turned on
+    DENY = 'DENY'                       # out of scope, or the kit is paused
+    WAIT = 'WAIT'                       # in scope, but not yet, for example while a check runs
+    HOLD = 'HOLD'                       # something must be fixed or read first
+    ESCALATE_SIZE = 'ESCALATE_SIZE'     # too big, and nobody is named who could approve it
+    STALLED = 'STALLED'                 # it is armed and GitHub could merge it, but has not
+    WAIT_HUMAN_APPROVAL = 'WAIT_HUMAN_APPROVAL'
+
+
+# Auto-merge must not stay on.
+STOPS = (Decision.HOLD, Decision.WAIT_HUMAN_APPROVAL, Decision.ESCALATE_SIZE, Decision.DENY)
+EXIT = {Decision.ARM: 0, Decision.DENY: 1, Decision.WAIT: 3, Decision.HOLD: 5, Decision.ESCALATE_SIZE: 6,
+        Decision.STALLED: 7, Decision.WAIT_HUMAN_APPROVAL: 8}
 
 
 def ts(value):
@@ -105,17 +121,19 @@ def required_contexts(branch, cfg):
 
 
 def check_states(check_runs, combined_status):
-    """name -> 'success' | 'failure' | 'pending'; for check runs the newest run per name wins.
+    """name -> CheckResult; for check runs the newest run per name wins.
     GitHub's combined status already holds only the newest status per context."""
     states = {}
     for run in sorted(check_runs, key=lambda r: r.get('completed_at') or r.get('started_at') or ''):
         if run.get('status') != 'completed':
-            states[run.get('name')] = 'pending'
+            states[run.get('name')] = CheckResult.PENDING
         else:
-            states[run.get('name')] = 'success' if run.get('conclusion') in GREEN else 'failure'
+            states[run.get('name')] = CheckResult.SUCCESS if run.get('conclusion') in GREEN else CheckResult.FAILURE
     for st in (combined_status or {}).get('statuses', []):
-        state = st.get('state')
-        states[st.get('context')] = 'success' if state == 'success' else ('pending' if state == 'pending' else 'failure')
+        commit_state = st.get('state')
+        states[st.get('context')] = (CheckResult.SUCCESS if commit_state == CheckResult.SUCCESS else
+                                     CheckResult.PENDING if commit_state == CheckResult.PENDING else
+                                     CheckResult.FAILURE)
     return states
 
 
@@ -161,19 +179,19 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     base = cfg['base_branch']
     checks = cfg.get('checks', {})
     if cfg.get('paused'):
-        return 'DENY', 'paused'
+        return Decision.DENY, 'paused'
     if not pr:
-        return 'DENY', 'no_pull_request'
+        return Decision.DENY, 'no_pull_request'
     if pr.get('state') != 'open':
-        return 'DENY', f"state={pr.get('state')}{' merged' if pr.get('merged') else ''}"
+        return Decision.DENY, f"state={pr.get('state')}{' merged' if pr.get('merged') else ''}"
     if pr.get('draft'):
-        return 'DENY', 'draft'
+        return Decision.DENY, 'draft'
     if (pr.get('base') or {}).get('ref') != base:
-        return 'DENY', f"base={(pr.get('base') or {}).get('ref')}"
+        return Decision.DENY, f"base={(pr.get('base') or {}).get('ref')}"
     if (pr.get('user') or {}).get('login') != owner:
-        return 'DENY', f"author={(pr.get('user') or {}).get('login')}"
+        return Decision.DENY, f"author={(pr.get('user') or {}).get('login')}"
     if story.get('state') in CLOSED:
-        return 'DENY', 'story_closed'
+        return Decision.DENY, 'story_closed'
     head, armed = pr['head']['sha'], bool(pr.get('auto_merge'))
 
     hold, wait = unknown_values(story) + list(link_holds), []
@@ -197,12 +215,12 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
             continue
         if task.get('head') not in shas:
             hold.append(f"task_commit_not_in_pr:{task['key']}")
-        got = task_statuses.get(task.get('head') or '', {})
+        check_results = task_statuses.get(task.get('head') or '', {})
         review, gate = checks['task_review'], checks['task_filter']
-        if got.get(review) not in ('success', 'failure'):
-            hold.append(f"task_review_missing:{task['key']}:{review}={got.get(review, 'none')}")
-        if got.get(gate) != 'success':
-            hold.append(f"task_review_missing:{task['key']}:{gate}={got.get(gate, 'none')}")
+        if check_results.get(review) not in (CheckResult.SUCCESS, CheckResult.FAILURE):
+            hold.append(f"task_review_missing:{task['key']}:{review}={check_results.get(review, 'none')}")
+        if check_results.get(gate) != CheckResult.SUCCESS:
+            hold.append(f"task_review_missing:{task['key']}:{gate}={check_results.get(gate, 'none')}")
     if not story.get('tasks'):
         hold.append('story_has_no_tasks')
 
@@ -262,11 +280,11 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     # 4. Required checks.
     states = check_states(check_runs, combined_status)
     for ctx in required_contexts(branch, cfg):
-        state = states.get(ctx)
-        if state == 'failure':
+        check_result = states.get(ctx)
+        if check_result == CheckResult.FAILURE:
             hold.append(f'check_failed:{ctx}')
-        elif state != 'success':
-            wait.append(f"check_{state or 'missing'}:{ctx}")
+        elif check_result != CheckResult.SUCCESS:
+            wait.append(f"check_{check_result or 'missing'}:{ctx}")
 
     # 5. Mergeability.
     mstate = pr.get('mergeable_state')
@@ -288,22 +306,22 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
 
     needs_person = bool(reasons) and not approved_by(cfg, reviews, head)
     if hold:
-        return 'HOLD', ' '.join(dict.fromkeys(hold))
+        return Decision.HOLD, ' '.join(dict.fromkeys(hold))
     if wait and not (armed and needs_person):   # armed, it would merge as soon as the wait is over
-        return 'WAIT', ' '.join(dict.fromkeys(wait))
+        return Decision.WAIT, ' '.join(dict.fromkeys(wait))
     if needs_person and not allowed:
-        return 'ESCALATE_SIZE', f'lines={lines} cap={cap}'
+        return Decision.ESCALATE_SIZE, f'lines={lines} cap={cap}'
     if needs_person:
-        return 'WAIT_HUMAN_APPROVAL', f"{head} {' '.join(reasons)}"
+        return Decision.WAIT_HUMAN_APPROVAL, f"{head} {' '.join(reasons)}"
     if by_protection:
-        return 'WAIT_HUMAN_APPROVAL', f'{head} branch_protection'
+        return Decision.WAIT_HUMAN_APPROVAL, f'{head} branch_protection'
     if armed:
         # Armed and every condition holds. 'clean' means GitHub itself would merge now; if the
         # pull request is still open, auto-merge missed its moment (it re-checks only on events).
         if mstate == 'clean':
-            return 'STALLED', f'{head} lines={lines}'
-        return 'WAIT', 'already_armed'
-    return 'ARM', f'{head} lines={lines}'
+            return Decision.STALLED, f'{head} lines={lines}'
+        return Decision.WAIT, 'already_armed'
+    return Decision.ARM, f'{head} lines={lines}'
 
 
 def board_holds(cfg, story):
@@ -364,10 +382,10 @@ def fetch_and_decide(cfg, story_key):
     story = read_story(cfg, story_key)
     errors, _ = problems(cfg, board_on(cfg))
     if errors:
-        return 'DENY', f'configuration_error: {errors[0]}', story_pull(cfg, story_key), None
+        return Decision.DENY, f'configuration_error: {errors[0]}', story_pull(cfg, story_key), None
     gh = GitHubApp(cfg)
     if not story.get('pr'):
-        return 'DENY', 'no_pull_request', None, None
+        return Decision.DENY, 'no_pull_request', None, None
     n = story['pr']
     pr = gh.get(f'pulls/{n}')
     if pr.get('state') != 'open':
@@ -403,7 +421,7 @@ def set_policy_check(cfg, branch, head, decision, detail):
         return
     from shared.github.api import GitHubApp
     body = {'name': name, 'head_sha': head}
-    if decision == 'ARM':
+    if decision == Decision.ARM:
         body.update(status='completed', conclusion='success', output={
             'title': 'No open exception', 'summary': 'Within the size limit and not marked for approval, or '
                                                      'approved by a designated person on this commit.'})
@@ -469,7 +487,7 @@ def note_wait(cfg, story_key, pr, decision, detail):
     from commands.story import record_armed, record_gate_wait
     if pr.get('auto_merge'):
         record_armed(cfg, story_key, pr['head']['sha'])
-    if decision == 'WAIT' and detail != 'already_armed':
+    if decision == Decision.WAIT and detail != 'already_armed':
         record_gate_wait(cfg, story_key)
 
 
@@ -488,9 +506,9 @@ def main():
         with locked(cfg, LOCK_SECONDS):
             act(cfg, args)
     except RecordInUse:
-        print('HOLD record_in_use')
+        print(f'{Decision.HOLD} record_in_use')
         print('hint: nothing was done, auto-merge is as it was: run this command again', file=sys.stderr)
-        sys.exit(EXIT['HOLD'])
+        sys.exit(EXIT[Decision.HOLD])
 
 
 def act(cfg, args):
@@ -507,17 +525,17 @@ def act(cfg, args):
             turn_off(cfg, args.story, pr, f'{decision} {detail}')
         sys.exit(0)
     acting = args.arm or args.rearm
-    if (args.arm and decision == 'ARM') or (acting and decision == 'WAIT_HUMAN_APPROVAL'):
+    if (args.arm and decision == Decision.ARM) or (acting and decision == Decision.WAIT_HUMAN_APPROVAL):
         set_policy_check(cfg, branch, pr['head']['sha'], decision, detail)
     if acting and decision in STOPS:
         turn_off(cfg, args.story, pr)
-    elif (args.arm and decision == 'ARM') or (args.rearm and decision == 'STALLED'):
+    elif (args.arm and decision == Decision.ARM) or (args.rearm and decision == Decision.STALLED):
         if cfg.get('mode') == 'observe':
             print(f"WOULD {'arm' if args.arm else 're-arm'} pr={pr['number']} (mode=observe; ask the user)")
         else:
             if args.rearm:
                 disarm(cfg, args.story, pr['number'])
             arm(cfg, args.story, pr['number'], pr['head']['sha'])
-    elif acting and decision in ('WAIT', 'STALLED'):
+    elif acting and decision in (Decision.WAIT, Decision.STALLED):
         note_wait(cfg, args.story, pr, decision, detail)
     sys.exit(EXIT[decision])

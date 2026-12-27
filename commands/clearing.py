@@ -67,14 +67,13 @@ from contextlib import contextmanager
 
 from shared.team.record import read_team
 from shared.team.roles import TeamRole
-from shared.cao.api import CaoError
+from shared.cao.api import READY, CaoError
 from shared.story.records import now, open_stories
 from commands.team import ROLE_ORDER
 from commands.workplace import load
 
 # What differs between the programs: the command that empties a session.
 CLEAR = {'claude_code': '/clear', 'codex': '/clear'}
-READY = ('idle', 'completed')
 RUNS = ('asked', 'saved', 'clearing')
 QUIET = 3       # seconds without output, before a session counts as ready
 WAIT = 120      # seconds for a session to be empty, and for its answer

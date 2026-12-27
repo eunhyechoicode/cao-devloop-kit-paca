@@ -1,25 +1,28 @@
 """The code takes the value of an enum from the enum, and from the right one: two enums may have the same word.
 
-Looked at are the places whose meaning is known from the text alone, by a name that is in one of the three tables below:
+Looked at are the places whose meaning is known from the text alone, by a name that is in one of the four tables below:
 what is compared with, given to or looped over for one of the FIELDS, the keys and values of one of the TABLES, an
-argument of one of the CALLS.
+argument of one of the CALLS, and what one of the RETURNS gives back.
 
 Not seen, and left to the review, is a word that is compared with a variable of another name or with a part of a list,
-one in a table or a list without a name of its own, one that a function returns, one after an `or`, and one that is
-given to a command as `choices` or `default`: many of these words also mean something else, such as a command. In a
-dictionary that is written out nothing says what has the field, so its `stage` is always taken for a ReviewStage, also
-in `pr_result = {'stage': ...}`.
+one in a table or a list without a name of its own, one after an `or`, one inside a text, and one that is given to a
+command as `choices` or `default`: many of these words also mean something else, such as a command. In a dictionary that
+is written out nothing says what has the field, so its `stage` is always taken for a ReviewStage, also in
+`pr_result = {'stage': ...}`.
 
 Fourteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner, the FAIL
 that `said` is compared with and the conductor in `role`; in commands/story_doc.py the two keys of `outcome`; in
 commands/agent_tools.py the conductor in `places`; in commands/merge_gate.py StopReason.HUMAN_APPROVAL, compared with
-`blocked`; in commands/paca_mcp.py the conductor in board_ids(); in commands/workplace.py the two lanes of lane_of(); in
-services/paca_receiver/handover.py the conductor in `terminal`; in shared/story/flow.py the normal lane of acting() and
-BoardStatus.REFINEMENT, compared with `seen`."""
+`blocked`, and the HOLD of record_in_use; in commands/paca_mcp.py the conductor in board_ids(); in
+services/paca_receiver/handover.py the conductor in `terminal`; in services/pr_watch/github_poll.py the failure that
+`before` is compared with; in shared/story/flow.py the normal lane of acting() and BoardStatus.REFINEMENT, compared with
+`seen`."""
 import ast
 import subprocess
 import unittest
 
+from commands.merge_gate import Decision
+from shared.github.checks import CheckResult
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.paca.statuses import BoardStatus
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
@@ -37,18 +40,23 @@ FIELDS = {
     'STARTS': BoardStatus,
     'stage': ReviewStage, 'STAGES': ReviewStage, 'pr_result.stage': PullRequestStage,
     'verdict': Verdict, 'verify_verdict': Verdict, 'final_verdict': Verdict,
-    'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole}
+    'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole,
+    'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult}
 # The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
 TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
           'STORY_MOVES': (BoardStatus, BoardStatus), 'statuses': (BoardStatus, None), 'reviews': (ReviewStage, None),
           'labels': (ReviewStage, None), 'verdicts': (ReviewStage, Verdict),
           'team': (TeamRole, None), 'members': (TeamRole, None), 'roles': (TeamRole, None),
-          'ROLE_NAMES': (TeamRole, None), 'TOOL_ROLES': (None, TeamRole)}
+          'ROLE_NAMES': (TeamRole, None), 'TOOL_ROLES': (None, TeamRole),
+          'EXIT': (Decision, None), 'states': (None, CheckResult), 'checks': (None, CheckResult),
+          'check_results': (None, CheckResult)}
 # A function -> (the position of the argument, its enum), such as stop(data, reason, ...).
 CALLS = {'stop': (1, StopReason), 'end': (1, StoryEnd), 'StoryLost': (0, StoryEnd), 'StoryStopped': (0, BoardStatus),
          'status_name': (1, BoardStatus), 'last_result': (1, PullRequestStage), 'on_task_commit': (1, ReviewStage),
          'new_task': (3, TaskSource), 'acting': (1, Job), 'name_of': (1, TeamRole), 'accounts': (0, TeamRole),
          'render': (2, TeamRole), 'tools_for': (1, TeamRole), 'section': (1, TeamRole)}
+# A function -> the enum of what it returns, alone or with something else.
+RETURNS = {'decide': Decision, 'fetch_and_decide': Decision, 'lane_of': Lane}
 
 listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py', 'bin/devloop'],
                         cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
@@ -99,6 +107,8 @@ def places(tree):
                 yield from [(keys, key) for key in value.keys] + [(held, one) for one in value.values]
         if isinstance(node, ast.Dict):
             yield from ((FIELDS.get(getattr(key, 'value', None)), value) for key, value in zip(node.keys, node.values))
+        if isinstance(node, ast.FunctionDef):
+            yield from ((RETURNS.get(node.name), part.value) for part in ast.walk(node) if isinstance(part, ast.Return))
         if isinstance(node, ast.arguments):
             yield from ((FIELDS.get(arg.arg), value) for arg, value in zip(node.args[::-1], node.defaults[::-1]))
         if isinstance(node, ast.Call):
@@ -144,10 +154,13 @@ class EnumTest(unittest.TestCase):
                        "statuses['done']", "data['board_status'] = 'done'", "asked, board_status = True, 'done'",
                        "task.get('owner', 'ai')", "STARTS = ('todo', x)", "STORY_MOVES = {x: ('review',)}",
                        "[stage for stage in ('review', x)]", "STATUS_JOB = {x: 'filter'}", "args.lane == 'hard'",
-                       "conf['members']['conductor']", "acting(task, 'filter')", "acting(task, ReviewStage.FILTER)"):
+                       "conf['members']['conductor']", "acting(task, 'filter')", "acting(task, ReviewStage.FILTER)",
+                       "EXIT['HOLD']", "def decide(): return 'DENY', 'paused'", "cur['checks'].get(name) == 'success'",
+                       "decision == Verdict.PASS"):
             self.assertEqual(len(wrong_values(source)), 1, source)
         for source in ("task['status'] == TaskStatus.DONE", "pull['state'] == 'open'", "cmd == 'review'",
-                       "log(data, 'pr')", "{'pr': number}", "m['kind'] == 'human'", "queue.get() == 'done'"):
+                       "log(data, 'pr')", "{'pr': number}", "m['kind'] == 'human'", "queue.get() == 'done'",
+                       "body.update(status='completed', conclusion='success')"):
             self.assertEqual(wrong_values(source), [], source)
 
     def test_two_enums_for_a_field_of_one_name_are_told_apart(self):
