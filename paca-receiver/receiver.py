@@ -137,7 +137,13 @@ def decide_start(cfg, store, secret, headers, read):
         return 400, 'sent_at is no time, or further than max_age_seconds from now', None
     digest = hashlib.sha256(raw).hexdigest()
     with SEEN:
-        seen = store.read('starts.json', {})
+        try:
+            with open(store.path('starts.json')) as fh:
+                seen = json.load(fh)
+        except FileNotFoundError:
+            seen = {}
+        except (OSError, ValueError) as exc:    # not empty: a request in it would be accepted again
+            return 503, f"the request for {body['key']}: starts.json cannot be read: {type(exc).__name__}", None
         if digest in seen:
             return 409, f"this request for {body['key']} was accepted before", None
         seen = {old: at for old, at in seen.items() if fresh(at, seconds, seconds)}

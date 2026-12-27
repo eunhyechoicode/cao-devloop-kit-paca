@@ -138,12 +138,12 @@ def lines(blocks, indent=''):
 
 
 def words(content):
-    """The text of a block in one line. A star stands for a style: a heading in bold is not the plain one. The content
-    of a table is no list, and has no words here."""
+    """The text of a block in one line. A star stands for a style or a link: such a heading is not the plain one. The
+    content of a table is no list, and has no words here."""
     text = ''
     for x in content if isinstance(content, list) else []:
         if x['type'] == 'text':
             text += ('*' if x.get('styles') else '') + x['text']
         else:
-            text += words(x.get('content')) or x['type']
+            text += '*' + (words(x.get('content')) or x['type'])
     return ' '.join(text.split())

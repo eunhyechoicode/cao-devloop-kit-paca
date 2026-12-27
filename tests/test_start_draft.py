@@ -88,7 +88,7 @@ class StartTest(PacaCase):
         self.assertEqual(self.sent(), [])
 
     def test_the_form_is_that_of_story_check_for_the_blocks_that_paca_keeps(self):
-        point, code = block('bulletListItem', 'One.'), block('codeBlock', 'ls')
+        point, code, goal = block('bulletListItem', 'One.'), block('codeBlock', 'ls'), heading('Goal')
         table = {'type': 'table', 'content': {'type': 'tableContent', 'rows': []}}
         link = {'type': 'checkListItem', 'content': [{'type': 'link', 'href': 'x', 'content': point['content']}]}
         for blocks in (story(), story(link), story(after=[heading('Notes'), table, code, point]),
@@ -96,6 +96,7 @@ class StartTest(PacaCase):
                        story(point, after=[block('paragraph', '## Acceptance criteria')])):
             self.assertTrue(start_draft.fits(blocks), blocks)
         for blocks in (story(goal=block('paragraph', '## Goal')), story(goal=heading('Goal', styles=['bold'])),
+                       story(goal=dict(goal, content=[dict(link['content'][0], content=goal['content'])])),
                        story(point, code), story(block('bulletListItem', 'One.', code)), story(point, table),
                        story(block('bulletListItem', 'One.', point)), story(point, block('bulletListItem')),
                        story(point, block('paragraph', '- Two.')), story(block('paragraph', 'It works.')),

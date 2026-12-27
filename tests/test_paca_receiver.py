@@ -194,6 +194,14 @@ class DecideStartTest(unittest.TestCase):
         self.assertEqual(self.kept(), {})
         with mock.patch.object(Store, 'write', side_effect=OSError(28, 'No space left on device')):
             self.assertEqual(self.decide(raw)[::2], (503, None))
+        with mock.patch.object(receiver, 'open', side_effect=PermissionError(13, 'Permission denied'), create=True):
+            self.assertEqual(self.decide(raw)[::2], (503, None))
+        path = Store(self.cfg, 'paca-receiver').path('starts.json')
+        with open(path, 'w') as fh:
+            fh.write('{"half')
+        self.assertEqual(self.decide(raw)[::2], (503, None))
+        with open(path) as fh:
+            self.assertEqual(fh.read(), '{"half')
 
 
 class Stop(BaseException):
