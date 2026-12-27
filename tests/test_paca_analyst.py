@@ -9,10 +9,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
-
-from test_story_flow import S, StoryCase, sha
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_story_flow import S, StoryCase, sha  # noqa: E402
+
 FOLDER = os.path.join(ROOT, 'paca-analyst')
 CHECK = os.path.join(ROOT, 'bin', 'story_check.py')
 

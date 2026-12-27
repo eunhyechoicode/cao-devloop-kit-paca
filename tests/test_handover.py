@@ -6,13 +6,17 @@ import os
 import sys
 import unittest
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import handover  # noqa: E402
-from alerts import Store, utcnow  # noqa: E402
+from shared.clock import utcnow  # noqa: E402
+from shared.store import Store  # noqa: E402
 from cao_api import CaoError  # noqa: E402
 from gh_app import GitHubError  # noqa: E402
 from story_store import Claims  # noqa: E402

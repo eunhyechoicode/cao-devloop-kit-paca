@@ -1,7 +1,6 @@
 """paca-analyst/start_tool.py against a stand-in for the receiver, over TLS on the loopback address."""
 import json
 import os
-import pathlib
 import shutil
 import subprocess
 import sys
@@ -9,10 +8,14 @@ import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'paca-analyst'))
 import start_tool  # noqa: E402
-from test_paca_receiver import START_SECRET, Store, certificate, request_handler, settings, start_draft  # noqa: E402
+from shared.store import Store  # noqa: E402
+from test_paca_receiver import START_SECRET, certificate, request_handler, settings, start_draft  # noqa: E402
 
 
 class StandIn(BaseHTTPRequestHandler):
@@ -29,7 +32,7 @@ class StartToolTest(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
         certificate(self.dir)
-        self.secret, self.cfg = pathlib.Path(self.dir, 'secret'), settings(self.dir)
+        self.secret, self.cfg = Path(self.dir, 'secret'), settings(self.dir)
         self.secret.write_text(START_SECRET + '\n')
         self.secret.chmod(0o600)
         self.server = HTTPServer(('127.0.0.1', 0), StandIn)
@@ -53,8 +56,8 @@ class StartToolTest(unittest.TestCase):
         for _ in range(2):
             self.says('Started: DEV-8 is in Todo. The comment that records the approval is there.')
             (path, headers, raw), = self.server.seen
-            took = start_draft.check_start_request(self.cfg, Store(self.cfg), START_SECRET.encode(), headers,
-                                                   lambda n: raw)
+            took = start_draft.check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
+                                                   headers, lambda n: raw)
             self.assertEqual((path, took), ('/paca/start', (200, 'accepted', 'DEV-8')))
 
     def test_each_answer_in_words(self):
@@ -85,7 +88,7 @@ class StartToolTest(unittest.TestCase):
 
     def test_a_certificate_that_an_authority_signed_is_enough_alone(self):
         own = os.path.join(self.dir, 'own')
-        pathlib.Path(self.dir, 'more').write_text('subjectAltName=IP:127.0.0.1\nauthorityKeyIdentifier=keyid\n')
+        Path(self.dir, 'more').write_text('subjectAltName=IP:127.0.0.1\nauthorityKeyIdentifier=keyid\n')
         for args in ('req -new -newkey rsa:2048 -nodes -subj /CN=receiver -keyout own_key -out asks',
                      'x509 -req -in asks -CA cert_file -CAkey key_file -set_serial 2 -extfile more -out own'):
             subprocess.run(['openssl', *args.split()], cwd=self.dir, check=True, capture_output=True)

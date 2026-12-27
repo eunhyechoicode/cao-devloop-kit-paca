@@ -8,21 +8,28 @@ import itertools
 import json
 import os
 import re
+import sys
 import unittest
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
-from test_handover import Cao, Killed, Passes
-from test_choose import BoardCase, GitHub
-from test_paca_api import uid
-from test_paca_receiver import settings
-from test_story_flow import S, StoryCase, sha
-import clearing
-import handover
-from alerts import utcnow
-from cao_api import Cao as RealCao, CaoError
-from clearing import ROLE_ORDER, Waits, ask, clear, read, safe, use_skip
-from story_store import Claims
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
+sys.path.insert(0, os.path.join(ROOT, 'bin'))
+from test_handover import Cao, Killed, Passes  # noqa: E402
+from test_choose import BoardCase, GitHub  # noqa: E402
+from test_paca_api import uid  # noqa: E402
+from test_paca_receiver import settings  # noqa: E402
+from test_story_flow import S, StoryCase, sha  # noqa: E402
+import clearing  # noqa: E402
+import handover  # noqa: E402
+from cao_api import Cao as RealCao, CaoError  # noqa: E402
+from clearing import ROLE_ORDER, Waits, ask, clear, read, safe, use_skip  # noqa: E402
+from shared.clock import utcnow  # noqa: E402
+from story_store import Claims  # noqa: E402
 
 LAST = ROLE_ORDER[-1]
 

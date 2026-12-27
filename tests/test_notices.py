@@ -2,18 +2,26 @@
 conductor once. The record is made and read by story.py itself, on the board of tests/test_story_flow.py."""
 import itertools
 import json
+import os
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from test_handover import Killed, Passes  # first: it finds the folders of the receiver
-import notices
-import story
-from cao_api import CaoError
-from paca_api import Paca
-from story_store import Claims, Refused
-from test_choose import GitHub
-from test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, activity, member, uid
-from test_story_flow import LEE, S, StoryCase
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
+sys.path.insert(0, os.path.join(ROOT, 'bin'))
+from test_handover import Killed, Passes  # noqa: E402
+import notices  # noqa: E402
+import story  # noqa: E402
+from cao_api import CaoError  # noqa: E402
+from paca_api import Paca  # noqa: E402
+from story_store import Claims, Refused  # noqa: E402
+from test_choose import GitHub  # noqa: E402
+from test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, activity, member, uid  # noqa: E402
+from test_story_flow import LEE, S, StoryCase  # noqa: E402
 
 FROM = 'this message is from the receiver (paca-receiver), not from an agent, so do not reply to it.'
 SECRET = 'The words of a person.'

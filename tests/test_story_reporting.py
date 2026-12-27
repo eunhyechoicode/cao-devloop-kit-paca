@@ -1,10 +1,14 @@
 """After the merge: a person's last check, the Result Summary, and closing the Story only when the
 Story is Done on the board."""
 import os
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from test_story_flow import DANA, DEVELOPER, S, Paca, PacaError, StoryCase, sha, uid
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_story_flow import DANA, DEVELOPER, S, Paca, PacaError, StoryCase, sha, uid  # noqa: E402
 
 REPORT = '''# Build and test
 | step | command | result |

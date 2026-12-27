@@ -22,8 +22,11 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from shared.team.record import team_file  # noqa: E402
 from workplace import CLONE_ROLES, load, render, template_path, cao_token, dotted  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 
@@ -33,10 +36,6 @@ ROLE_ORDER = ('conductor',) + CLONE_ROLES
 def session_name(cfg):
     name = dotted(cfg, 'cao.session') or 'devloop'
     return name if name.startswith('cao-') else f'cao-{name}'
-
-
-def team_file(cfg):
-    return os.path.join(cfg['state_dir'], 'team.json')
 
 
 def cao_cli():

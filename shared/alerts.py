@@ -1,61 +1,15 @@
-#!/usr/bin/env python3
-"""What the kit's background processes share: a small state folder with a log, the saved team, and the
-one way to alert the user directly. Library only.
-"""
+"""The one way to alert the user directly. Library only."""
 import json
 import os
 import subprocess
 import sys
 import urllib.request
-from datetime import datetime, timezone
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# For a time: gh_app, leak_check and workplace are still files of bin/, known by their bare names.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from gh_app import GitHubApp  # noqa: E402
 from leak_check import scan_text  # noqa: E402
 from workplace import board_links, for_github  # noqa: E402
-
-
-def utcnow():
-    return datetime.now(timezone.utc)
-
-
-class Store:
-    """The folder state/<program>/ of one program, with its small JSON records and its log."""
-
-    def __init__(self, cfg, name='watch'):
-        self.name = name
-        self.dir = os.path.join(cfg['state_dir'], name)
-        os.makedirs(self.dir, exist_ok=True)
-
-    def path(self, name):
-        return os.path.join(self.dir, name)
-
-    def read(self, name, default):
-        try:
-            with open(self.path(name)) as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            return default
-
-    def write(self, name, data):
-        tmp = self.path(name) + '.tmp'
-        with open(tmp, 'w') as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, self.path(name))
-
-    def log(self, line):
-        with open(self.path('log.md'), 'a') as fh:
-            fh.write(f"- {utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC {line}\n")
-
-
-def read_team(cfg):
-    try:
-        with open(os.path.join(cfg['state_dir'], 'team.json')) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
 
 
 def notify_user(cfg, store, title, body, dry_run=False, link=''):

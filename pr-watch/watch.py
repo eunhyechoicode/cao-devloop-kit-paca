@@ -29,14 +29,19 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'bin'))
 sys.path.insert(0, HERE)
 from workplace import board_on, load, task_link  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp, GitHubError  # noqa: E402
-from alerts import Store, notify_user, read_team, utcnow  # noqa: E402
+from shared.alerts import notify_user  # noqa: E402
+from shared.clock import utcnow  # noqa: E402
+from shared.store import Store  # noqa: E402
+from shared.team.record import read_team  # noqa: E402
 from flow import CLOSED, closed_as  # noqa: E402
 from merge_gate import EXIT, required_contexts  # noqa: E402
 from story_store import open_stories  # noqa: E402
@@ -349,7 +354,7 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
     cfg = load()
-    store = Store(cfg)
+    store = Store(cfg, 'watch')
     if args.cmd == 'test-notify':
         notify_user(cfg, store, '[devloop] pr-watch test alert',
                     'This is a test of the direct alert channel. Close this issue when you have seen it.')

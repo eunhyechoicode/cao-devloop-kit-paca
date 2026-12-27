@@ -22,7 +22,9 @@ bin/paca_api.py).
 import argparse
 import os
 import sys
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from paca_api import Paca, PacaError, wrong_roles  # noqa: E402
 from request_handler import tls_context  # noqa: E402

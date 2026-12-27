@@ -15,9 +15,12 @@ import threading
 import time
 import unittest
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import board_reader  # noqa: E402
@@ -25,7 +28,8 @@ import receiver  # noqa: E402
 import request_handler  # noqa: E402
 import signed_request  # noqa: E402
 import start_draft  # noqa: E402
-from alerts import Store, utcnow  # noqa: E402
+from shared.clock import utcnow  # noqa: E402
+from shared.store import Store  # noqa: E402
 from board_webhook import check_webhook  # noqa: E402
 from paca_api import PacaError  # noqa: E402
 from workplace import PACA_NAMES  # noqa: E402
