@@ -12,7 +12,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(ROOT, 'pr-watch'))
-import shared.alerts  # noqa: E402 (first: it finds bin/ by itself)
+from shared.alerts import notify_user  # noqa: E402 (first: it finds bin/ by itself)
 import health  # noqa: E402
 import watch  # noqa: E402
 from shared.store import Store  # noqa: E402
@@ -301,13 +301,12 @@ class NotifyTest(unittest.TestCase):
         cfg = {'kit': 'kit', 'owner_login': 'owner', 'watch': {'notify_webhook_env': 'HOOK', 'notify_command': 'say'}}
         for issue, hook, command in itertools.product((True, False), repeat=3):
             with self.subTest(issue=issue, hook=hook, command=command), tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), mock.patch.object(shared.alerts, 'GitHubApp'), \
+                    mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), mock.patch('shared.alerts.GitHubApp'), \
                     mock.patch('urllib.request.urlopen', side_effect=None if hook else OSError('refused')), \
                     mock.patch('subprocess.run', side_effect=[mock.Mock(returncode=int(not ok), stderr='no')
                                                               for ok in (issue, command)]):
                 cfg['state_dir'] = tmp
-                self.assertEqual(shared.alerts.notify_user(cfg, Store(cfg, 'watch'), 't', 'b'),
-                                 issue or hook or command)
+                self.assertEqual(notify_user(cfg, Store(cfg, 'watch'), 't', 'b'), issue or hook or command)
 
     def bodies(self, web, switch, note='Here or new?'):
         """What GitHub, the webhook and the command get of a stopped Story, through a tick of pr-watch."""
@@ -321,7 +320,7 @@ class NotifyTest(unittest.TestCase):
                     got.append(fh.read())
             return mock.Mock(returncode=0)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), \
-                mock.patch.object(shared.alerts, 'GitHubApp'), mock.patch('subprocess.run', side_effect=run), \
+                mock.patch('shared.alerts.GitHubApp'), mock.patch('subprocess.run', side_effect=run), \
                 mock.patch('urllib.request.urlopen', side_effect=lambda req, **_: (
                     got.append(json.loads(req.data)['text']), mock.Mock())[1]), \
                 mock.patch.object(watch, 'GitHubApp', side_effect=watch.GitHubError(0, 'no route')), \

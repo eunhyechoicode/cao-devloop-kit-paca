@@ -1,5 +1,5 @@
-"""The one form of import for shared/, in every Python file of the repository: `from shared.store import Store` or
-`import shared.store`. A file that moves into shared/ needs nothing here: from then on its bare name is unknown, and
+"""The one form of import for shared/, in every Python file of the repository: `from shared.store import Store`, and
+not `import shared.store`. A file that moves into shared/ needs nothing here: from then on its bare name is unknown, and
 what it defines is imported from its new place only."""
 import ast
 import json
@@ -28,7 +28,8 @@ def imports(path):
     """(line, module, names taken from it) of each import in a file, also of one inside a function."""
     for node in ast.walk(TREES[path]):
         if isinstance(node, ast.Import):
-            yield from ((node.lineno, alias.name, []) for alias in node.names)
+            for name in [alias.name for alias in node.names]:    # `import shared.x` is no form that is_known() knows
+                yield node.lineno, f'import {name}' if name.startswith('shared') else name, []
         if isinstance(node, ast.ImportFrom):
             yield node.lineno, '.' * node.level + (node.module or ''), [alias.name for alias in node.names]
         if isinstance(node, ast.Name) and node.id == '__import__':
@@ -36,11 +37,11 @@ def imports(path):
 
 
 def patched(path):
-    """(line, target) of each mock.patch('module.name')."""
+    """(line, target) of each mock.patch('module.name'). A target that is no text is given as one that is not known."""
     for node in ast.walk(TREES[path]):
-        if isinstance(node, ast.Call) and ast.unparse(node.func).endswith('mock.patch') \
-                and isinstance(node.args[0], ast.Constant):
-            yield node.lineno, node.args[0].value
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ('patch', 'mock.patch', 'unittest.mock.patch'):
+            target = node.args[0]
+            yield node.lineno, target.value if isinstance(target, ast.Constant) else f'patch of {ast.unparse(target)}'
 
 
 def is_known(module):
@@ -113,8 +114,12 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(wrong, [])
 
     def test_no_file_is_loaded_as_two_modules(self):
+        """And each name that one file imports from another is there, also when the import is inside a function."""
+        asked = sorted({(module, name) for path in TREES for _, module, names in imports(path) if module in MODULES
+                        for name in names})
         folders = [str(ROOT), *sorted({str(ROOT / path.parent) for path in TREES if path.parts[0] != 'shared'})]
         code = (f'import json, sys\nsys.path[:0] = {folders}\nimport {", ".join(MODULES)}\n'
+                f'for module, name in {asked}:\n    getattr(sys.modules[module], name)\n'
                 'print(json.dumps([[name, module.__file__] for name, module in sys.modules.items()'
                 ' if getattr(module, "__file__", None)]))')
         done = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True)
