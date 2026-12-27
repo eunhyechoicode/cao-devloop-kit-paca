@@ -1,97 +1,15 @@
-"""services/paca_receiver/handover.py: one Story, once, to the conductor that runs, and what the user is told. Paca and
-GitHub are the stand-ins of tests/services/paca_receiver/test_choose.py; CAO's inbox is a list."""
+"""services/paca_receiver/handover.py: one Story, once, to the conductor that runs, and what the user is told. Paca,
+GitHub and CAO are the stand-ins of tests/helpers/."""
 import fcntl
-import json
 import os
 import unittest
-from datetime import timedelta
 from unittest import mock
 
-from services.paca_receiver.handover import read_board_and_hand_over  # noqa: E402
-from shared.clock import utcnow  # noqa: E402
-from shared.store import Store  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
-from tests.services.paca_receiver.test_choose import BoardCase
-from tests.shared.paca.test_paca_api import CONDUCTOR, DANA, STATUS, task, uid
-
-
-class Killed(BaseException):
-    """The receiver is stopped at this point."""
-
-
-class Cao:
-    """`before` and `after` are raised before and after a message is stored; `delivery` is what became of it."""
-
-    def __init__(self):
-        self.messages, self.terminals = [], ['c1']
-        self.before = self.after = self.down = None
-        self.session, self.status = 'detached', 'idle'
-        self.delivery, self.meanwhile = 'queued', lambda: None
-
-    def get(self, path):
-        if self.down:
-            raise self.down
-        return {'session': {'id': path.split('/sessions/')[1], 'status': self.session},
-                'terminals': [{'id': i, 'status': self.status} for i in self.terminals]}
-
-    def deliver(self, terminal, sender, message):
-        if self.before:
-            raise self.before
-        failed = self.delivery in ('failed', 'uncertain')
-        self.messages.insert(0, {'receiver': terminal, 'sender_id': sender, 'message': message,
-                                 'status': 'failed' if failed else 'pending', 'id': len(self.messages) + 1})
-        self.meanwhile()
-        if self.after:
-            raise self.after
-        return not failed, {'success': not failed, 'delivery': self.delivery}
-
-    def inbox(self, terminal, limit, sender_id=None):
-        return [m for m in self.messages if m['receiver'] == terminal and sender_id in (None, m['sender_id'])][:limit]
-
-
-class Passes:
-    """Passes for a test case with a stand-in of Paca (`server`), of GitHub (`gh`) and a `cfg`; test_notices.py uses
-    them too. The clearing before a Story is done already; tests/commands/test_clearing.py has the real one."""
-    take_next_clearing_step = staticmethod(lambda *args: '')
-
-    def setUp(self):
-        super().setUp()
-        self.cfg['paca_receiver'] = {'open_within_seconds': 900}
-        self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'paca-receiver'), Cao(), [], True
-        self.cfg['kit'] = self.cfg['state_dir']
-        self.pause(False)
-        with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
-            json.dump({'session': 'devloop', 'roles': {'conductor': {'id': 'c1'}}}, fh)
-
-    def pause(self, paused):
-        with open(os.path.join(self.cfg['kit'], 'workplace.json'), 'w') as fh:
-            json.dump({'paused': paused}, fh)
-
-    def look(self):
-        """One pass, and what it says that a clearing waits for."""
-        def notify(cfg, store, title, body):
-            self.alerts.append(f'{title}: {body}')
-            return self.taken
-        with mock.patch('services.paca_receiver.handover.GitHubApp', lambda cfg: self.gh), \
-                mock.patch('services.paca_receiver.handover.Cao', lambda cfg: self.cao), \
-                mock.patch('services.paca_receiver.handover.take_next_clearing_step', self.take_next_clearing_step):
-            return read_board_and_hand_over(self.cfg, self.store, notify)
-
-    def handed(self):
-        """The Stories in the conductor's inbox, the first one first."""
-        return [m['message'].splitlines()[0].partition('story=')[2] for m in reversed(self.cao.messages)]
-
-    def claims(self):
-        return [(row['story'], row['state']) for row in Claims(self.cfg).all()]
-
-    def told(self, *words):
-        """The alerts since the last call are these, each with its words."""
-        self.assertEqual(len(self.alerts), len(words), self.alerts)
-        for alert, part in zip(self.alerts, words):
-            self.assertIn(part, alert)
-        self.alerts.clear()
+from tests.helpers.paca import CONDUCTOR, DANA, STATUS, task, uid
+from tests.helpers.receiver import BoardCase, Killed, Passes
 
 
 class HandOverTest(Passes, BoardCase):
@@ -270,8 +188,7 @@ class HandOverTest(Passes, BoardCase):
     def test_a_story_that_is_not_opened_in_time(self):
         self.look()
         for minutes, told in ((14, ()), (16, ('has not opened DEV-8: DEV-8 was handed',)), (30, ())):
-            with mock.patch('services.paca_receiver.handover.utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
-                self.look()
+            self.look_later(minutes)
             self.told(*told)
         self.assertEqual(self.handed(), ['DEV-8'])
 

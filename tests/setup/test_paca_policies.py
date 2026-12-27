@@ -15,9 +15,8 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.merge_gate import board_holds  # noqa: E402
 from commands.paca_mcp import refusal  # noqa: E402
 from commands.workplace import UUID  # noqa: E402
-from tests.shared.paca.test_paca_api import (CONDUCTOR, DANA, DEVELOPER, PROJECT, STATUS, TYPE, StandIn, member, task,
-                                             uid)
-from tests.commands.test_story_flow import S, StoryCase, sha
+from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, PROJECT, STATUS, TYPE, StandIn, member, task, uid
+from tests.helpers.story import S, StoryCase, sha
 
 ANALYST = uid(30)
 CATEGORY = {'Refinement': 'refinement', 'Backlog': 'backlog', 'Todo': 'todo', 'In Progress': 'inprogress',

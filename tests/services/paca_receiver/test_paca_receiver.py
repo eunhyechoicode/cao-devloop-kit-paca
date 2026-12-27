@@ -28,10 +28,11 @@ from shared.store import Store  # noqa: E402
 from services.paca_receiver.board_webhook import check_webhook  # noqa: E402
 from shared.paca.api import PacaError  # noqa: E402
 from commands.workplace import PACA_NAMES  # noqa: E402
-from tests.shared.paca.test_paca_api import CONDUCTOR, DANA, PROJECT, uid
+from tests.helpers.paca import CONDUCTOR, DANA, PROJECT, uid
+from tests.helpers.receiver import SECRET, START_SECRET, certificate, settings
 
-SECRET, TEXT = 'the-shared-secret', 'Please start with the login page.'
-START_SECRET, PACA_KEY = 'the-secret-of-the-start', 'paca-key-of-the-conductor'
+TEXT = 'Please start with the login page.'
+PACA_KEY = 'paca-key-of-the-conductor'
 TASK, COMMENT, ACCOUNT = uid(108), uid(801), uid(901)
 DATA = {'task.created': {'title': 'Log in'},
         'task.updated': {'changes': [{'field': 'assignee_ids', 'old': [], 'new': [CONDUCTOR]}]},
@@ -69,19 +70,6 @@ def asks(raw, secret=START_SECRET):
 
 def start_body(key='DEV-8', **changes):
     return json.dumps(dict({'key': key, 'sent_at': sent()}, **changes)).encode()
-
-
-def certificate(folder):
-    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
-                    '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', os.path.join(folder, 'key_file'),
-                    '-out', os.path.join(folder, 'cert_file')], check=True, capture_output=True)
-
-
-def settings(folder, **changes):
-    return {'state_dir': os.path.join(folder, 'state'), 'paca': {'project_id': PROJECT}, 'paca_receiver': dict({
-        'address': '127.0.0.1', 'port': 0, 'path': '/paca', 'max_body_bytes': 5000, 'max_age_seconds': 300,
-        'read_interval_seconds': 600, 'open_within_seconds': 900,
-        **{name: os.path.join(folder, name) for name in ('cert_file', 'key_file', 'secret_file')}}, **changes)}
 
 
 class CheckWebhookTest(unittest.TestCase):

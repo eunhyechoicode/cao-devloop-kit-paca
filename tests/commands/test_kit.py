@@ -11,7 +11,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.leak_check import scan_text  # noqa: E402
 from commands.workplace import (CLONE_ROLES, PACA_VERSION, _merge, effort_problems, load, paca_problems,  # noqa: E402
                                 problems, receiver_problems, render, template_path)
-from tests.shared.paca.test_paca_api import PacaCase
+from tests.helpers.paca import PacaCase
 
 SHA1, SHA2 = '1' * 40, '2' * 40
 

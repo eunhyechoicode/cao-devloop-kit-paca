@@ -1,4 +1,4 @@
-"""commands/paca_mcp.py between a client and a stand-in for Paca's MCP server, with test_paca_api.py's stand-in for Paca
+"""commands/paca_mcp.py between a client and a stand-in for Paca's MCP server, with tests/helpers/paca.py for Paca
 itself; and what the profiles of the seven roles say of it."""
 import json
 import os
@@ -13,8 +13,7 @@ import unittest
 from shared.kit_folder import KIT_FOLDER
 from commands.paca_mcp import TOOLS  # noqa: E402
 from commands.workplace import PACA_VERSION, load, problems, render, template_path  # noqa: E402
-from tests.shared.paca.test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TYPE, PacaCase,
-                                             uid)
+from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TYPE, PacaCase, uid
 
 ROOT = str(KIT_FOLDER)
 # It lists tools as the real one does, more than the kit wants, answers a call with the key in the text, and keeps what

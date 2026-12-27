@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from tests.commands.test_story_flow import S, StoryCase, sha
+from tests.helpers.story import StoryCase, sha
 
 FOLDER = os.path.join(ROOT, 'agents', 'analyst')
 CHECK = [os.path.join(ROOT, 'bin', 'devloop'), 'story_check']
