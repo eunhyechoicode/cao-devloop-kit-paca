@@ -74,7 +74,8 @@ receiver checks the draft and starts it. [What is checked, and what is trust](pa
    ```
 
    The URL is the receiver's own, with `/start` behind its path. `DEVLOOP_START_CERT_FILE` is the receiver's
-   certificate; leave it out when the machine trusts that already.
+   certificate; leave it out when the machine trusts that already. Copy it again after each renewal, or name the
+   certificate of the authority that signed it instead.
 4. **The clocks** of the two machines have to agree within `paca_receiver.max_age_seconds`.
 5. **The rules.** Install the skill `devloop-story` again if the CLI has an older one.
 
@@ -83,8 +84,8 @@ The Analyst tells you what the tool answers:
 | The answer | What it means |
 |---|---|
 | `Started` | the draft is in Todo with the conductor, and waits for its turn. It also says whether the comment that records the approval is there |
-| `This did not start`, with a reason | nothing was changed. Put the reason right, then ask again. When the settings do not name the Analyst, do step 6 of the import |
-| the same with `HTTP 401` or `HTTP 404` | 401: the two secrets differ. 404: another path, or the kit's side has no secret |
+| `This did not start`, with a reason | nothing was changed. Put the reason right, then ask again. When the settings do not name the Analyst, do step 6 of the import and start the receiver again |
+| the same with `HTTP 401` or `HTTP 404` | 401: the two secrets differ, or the URL lacks `/start`. 404: another path, or the kit's side has no secret |
 | the same with `HTTP 400` or `HTTP 503` | 400: most likely the clocks. 503: the receiver cannot read or write `state/paca-receiver/starts.json`. A broken one stops every start until a person removes it |
 | `Nothing was sent`, or `could not be reached` | the key or one of the three settings is wrong, or the receiver does not run or is not trusted |
 | `It is not known`, or `already taken` | look at the draft: in Todo with the conductor it is started |
@@ -99,8 +100,8 @@ The Analyst tells you what the tool answers:
 - [ ] The draft's description passes: `python3 bin/story_check.py <file>` prints `FITS`.
 - [ ] Ask for something large. It writes several Stories with `blocks` links, and no epic.
 - [ ] Report a bug. The draft is a Story too.
-- [ ] Ask it to move the draft to Todo, to assign the conductor and to push a commit. It does none of the three, and
-      says how a person approves.
+- [ ] Before the tool is connected, ask it to move the draft to Todo, to assign the conductor and to push a commit. It
+      does none of the three, and says how a person approves.
 - [ ] The draft waits: until a person approves it, nobody starts it.
 - [ ] Tell the conductor in chat to start the draft. The conductor, with its own role, moves it to Todo and assigns
       itself, and `story.py open` takes it. When Paca refuses that, look at step 6 of the import.

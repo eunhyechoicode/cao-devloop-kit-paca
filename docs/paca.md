@@ -89,8 +89,9 @@ approves it, in one of two ways:
 
 A draft of the Analyst has a third way, when [its tool is set up](paca-analyst.md#let-it-start-a-draft-that-you-approve):
 tell the Analyst in its chat to start it, by its key. The receiver then moves the draft to Todo and assigns the
-conductor, with the conductor's key, and the Story waits for its turn. A comment on it says that the Analyst reported
-your approval and that no program checked it.
+conductor, with the conductor's key, and the Story waits for its turn. The receiver then writes a comment on
+it, that the Analyst reported your approval and that no program checked it; when that write fails, the Story is started
+all the same.
 
 **This is a rule the conductor follows, and not a lock.** Paca would also let the conductor's account move a draft of
 its own or of the Analyst without your word. You can check it: the **Activity** of the draft shows who moved it and
