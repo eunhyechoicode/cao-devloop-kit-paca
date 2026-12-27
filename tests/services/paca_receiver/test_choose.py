@@ -3,9 +3,8 @@ of tests/shared/paca/test_paca_api.py, and GitHub gives two canned answers."""
 import json
 import os
 import unittest
-from pathlib import Path
 
-ROOT = str(Path(__file__).resolve().parents[3])
+from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.choose import choose_next_story  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402

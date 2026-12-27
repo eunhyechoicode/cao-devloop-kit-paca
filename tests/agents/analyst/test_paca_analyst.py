@@ -9,9 +9,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-ROOT = str(Path(__file__).resolve().parents[3])
+from shared.kit_folder import KIT_FOLDER as ROOT
 from tests.commands.test_story_flow import S, StoryCase, sha
 
 FOLDER = os.path.join(ROOT, 'agents', 'analyst')

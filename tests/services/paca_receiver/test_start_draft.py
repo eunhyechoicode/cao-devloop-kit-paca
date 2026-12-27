@@ -3,10 +3,9 @@ import json
 import os
 import threading
 import unittest
-from pathlib import Path
 from unittest import mock
 
-ROOT = str(Path(__file__).resolve().parents[3])
+from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.start_draft import has_story_format, start  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from tests.shared.paca.test_paca_api import CONDUCTOR, DANA, HELPER, KEY, STATUS, TYPE, PacaCase, task, uid

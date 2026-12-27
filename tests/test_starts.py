@@ -11,7 +11,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from shared.kit_folder import KIT_FOLDER as ROOT
+
 LAUNCHER = ROOT / 'bin' / 'devloop'
 # The arguments of a start, and the words that come after all imports that it reaches. Most commands refuse the word x
 # when all is imported. These here have an import inside a function, which that does not reach, or take x for a file.

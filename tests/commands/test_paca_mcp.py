@@ -9,14 +9,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-ROOT = str(Path(__file__).resolve().parents[2])
+from shared.kit_folder import KIT_FOLDER
 from commands.paca_mcp import TOOLS  # noqa: E402
 from commands.workplace import PACA_VERSION, load, problems, render, template_path  # noqa: E402
 from tests.shared.paca.test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TYPE, PacaCase,
                                              uid)
 
+ROOT = str(KIT_FOLDER)
 # It lists tools as the real one does, more than the kit wants, answers a call with the key in the text, and keeps what
 # reached it.
 SERVER = '''#!%s

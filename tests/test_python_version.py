@@ -2,9 +2,9 @@
 import re
 import subprocess
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from shared.kit_folder import KIT_FOLDER as ROOT
+
 # A number behind the word Python names the version to use. `Python <number> does ...` does not: it tells what that
 # version itself does.
 NAMES_A_VERSION = re.compile(r'(?:python|파이썬)\W{0,6}(?:version|버전)?\W{0,6}\d+\.\d+(?![\d.]* does\b)', re.I)

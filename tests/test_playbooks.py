@@ -4,9 +4,9 @@ import re
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from shared.kit_folder import KIT_FOLDER as ROOT
+
 FILES = ('agents/playbooks/*.md', 'agents/profiles/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'services/**/*.py', 'setup/*.py',
          'workplace.json', 'tests/**/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',

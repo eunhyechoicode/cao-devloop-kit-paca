@@ -6,9 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-ROOT = str(Path(__file__).resolve().parents[2])
+from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.leak_check import scan_text  # noqa: E402
 from commands.workplace import (CLONE_ROLES, PACA_VERSION, _merge, effort_problems, load, paca_problems,  # noqa: E402
                                 problems, receiver_problems, render, template_path)

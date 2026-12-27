@@ -9,7 +9,8 @@ import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from shared.kit_folder import KIT_FOLDER as ROOT
+
 PACKAGES = ('agents', 'commands', 'services', 'setup', 'shared', 'tests')     # the folders with Python files
 LAUNCHER = Path('bin/devloop')          # it is Python too, but nothing can import it
 KIT_LINE = 'sys.path.insert(0, str(Path(__file__).resolve().parents[1]))'     # how it finds the kit's folder
@@ -86,6 +87,11 @@ class ImportTest(unittest.TestCase):
                 if isinstance(node, ast.Attribute) and ast.unparse(node) == 'sys.path']
         self.assertEqual(used, [LAUNCHER])
         self.assertIn(KIT_LINE, [ast.unparse(node) for node in TREES[LAUNCHER].body])
+
+    def test_each_folder_on_the_way_to_a_file_has_an_init(self):
+        """Without one, a package of the same name anywhere else in this Python wins over the kit's folder."""
+        self.assertEqual({folder for path in MODULES.values() for folder in list(path.parents)[:-1]
+                          if folder / '__init__.py' not in TREES}, set())
 
     def test_each_file_of_the_packages_can_be_loaded_first(self):
         """Two files that need each other may load in one order only, and the test below loads all in one order.

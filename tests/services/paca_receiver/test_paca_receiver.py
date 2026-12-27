@@ -15,10 +15,9 @@ import threading
 import time
 import unittest
 from datetime import timedelta
-from pathlib import Path
 from unittest import mock
 
-ROOT = str(Path(__file__).resolve().parents[3])
+from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.board_reader import board_reader_loop, start_board_reader  # noqa: E402
 from services.paca_receiver.receiver import MAX_WAITING_EVENTS, IncomingRequestServer  # noqa: E402
 from services.paca_receiver.request_handler import IncomingRequestHandler  # noqa: E402

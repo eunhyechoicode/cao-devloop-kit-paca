@@ -14,12 +14,12 @@ import threading
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from unittest import mock
 
-ROOT = str(Path(__file__).resolve().parents[2])
+from shared.kit_folder import KIT_FOLDER
 from setup.repackage import FILES, MANIFEST, REDIRECT, RELEASE, OnlyGitHub, is_host, main  # noqa: E402
 
+ROOT = str(KIT_FOLDER)
 HOST = 'receiver.example.com'
 PLUGIN = b'{"id": "demo",  "about": "sends to *",\n "backend": {"allowedOutboundDomains": [ "*" ], "keys": ["*"]}}\n'
 WASM, SQL, PAGE, *_ = FILES

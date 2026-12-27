@@ -15,7 +15,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.workplace import PACA_NAMES  # noqa: E402
 from tests.services.paca_receiver.test_paca_receiver import SECRET, certificate, settings
 from tests.shared.paca.test_paca_api import PROJECT, uid

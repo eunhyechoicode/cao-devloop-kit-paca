@@ -6,10 +6,9 @@ import os
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
-ROOT = str(Path(__file__).resolve().parents[2])
+from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.agent_tools import (END, START, TEXT, USES, do_setup, do_write, findings, needs_import,  # noqa: E402
                                   read, section)
 from commands.leak_check import scan_text  # noqa: E402

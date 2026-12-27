@@ -6,9 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-ROOT = str(Path(__file__).resolve().parents[2])
+from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.check import check  # noqa: E402
 from tests.shared.paca.test_paca_api import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.services.paca_receiver.test_paca_receiver import SECRET, certificate, settings

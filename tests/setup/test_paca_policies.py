@@ -10,9 +10,8 @@ import shutil
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
-ROOT = str(Path(__file__).resolve().parents[2])
+from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.merge_gate import board_holds  # noqa: E402
 from commands.paca_mcp import refusal  # noqa: E402
 from commands.workplace import UUID  # noqa: E402

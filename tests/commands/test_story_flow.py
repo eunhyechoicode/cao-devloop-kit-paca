@@ -8,10 +8,9 @@ import os
 import tempfile
 import threading
 import unittest
-from pathlib import Path
 from unittest import mock
 
-ROOT = str(Path(__file__).resolve().parents[2])
+from shared.kit_folder import KIT_FOLDER
 from commands.merge_gate import board_holds, decide, fetch_and_decide, turn_off  # noqa: E402
 from commands.story import main, record_armed, record_switched_off, story_path, write_story  # noqa: E402
 from shared.paca.api import Paca, PacaError  # noqa: E402
@@ -21,6 +20,7 @@ from tests.shared.paca.test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER,
                                              member, task, uid)
 from tests.services.paca_receiver.test_paca_receiver import settings
 
+ROOT = str(KIT_FOLDER)
 S = 'APPAI-456'
 LEE = uid(41)
 

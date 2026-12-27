@@ -23,8 +23,7 @@ import os
 import re
 import sys
 
-
-KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from shared.kit_folder import KIT_FOLDER
 
 
 def _merge(base, extra):
@@ -62,7 +61,7 @@ def _expand(value, cfg):
 
 
 def load(kit=None):
-    kit = kit or os.environ.get('DEVLOOP_KIT') or KIT
+    kit = kit or os.environ.get('DEVLOOP_KIT') or str(KIT_FOLDER)
     with open(os.path.join(kit, 'workplace.json')) as fh:
         cfg = json.load(fh)
     local = os.path.join(kit, 'workplace.local.json')
@@ -225,7 +224,7 @@ RENAMED = {
 def unknown_keys(cfg):
     """The top-level keys of `cfg` that are not in the shipped workplace.json and that load() does not add. One that
     starts with an underscore is a comment, such as `_about`, and is allowed."""
-    with open(os.path.join(KIT, 'workplace.json')) as fh:
+    with open(os.path.join(KIT_FOLDER, 'workplace.json')) as fh:
         known = {*json.load(fh), 'kit', 'state_dir', 'work_dir'}
     return [key for key in cfg if key not in known and not key.startswith('_')]
 

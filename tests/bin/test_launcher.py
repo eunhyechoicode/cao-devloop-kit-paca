@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.merge_gate import EXIT  # noqa: E402
 
 LAUNCHER = ROOT / 'bin' / 'devloop'

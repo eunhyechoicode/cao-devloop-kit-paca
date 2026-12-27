@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[3]
+from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.team import ROLE_ORDER, do_install, main  # noqa: E402
 from commands.workplace import load  # noqa: E402
 from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile  # noqa: E402
