@@ -19,7 +19,7 @@ from enum import Enum
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from story_store import open_stories  # noqa: E402
-from handover import goes_on, read_board_and_hand_over  # noqa: E402
+from handover import clearing_can_go_on, read_board_and_hand_over  # noqa: E402
 from receiver_log import write_log  # noqa: E402
 
 CHECK_EVERY_SECONDS = 5     # seconds between two looks at the records of this machine
@@ -81,6 +81,6 @@ def why_read_the_board(cfg, next_read_at, ended_stories, events_came, clearing_w
         return ReadReason.BOARD_EVENT
     if time.monotonic() >= next_read_at:
         return ReadReason.INTERVAL
-    if clearing_waits_for and goes_on(cfg, clearing_waits_for):
+    if clearing_waits_for and clearing_can_go_on(cfg, clearing_waits_for):
         return ReadReason.CLEARING_GOES_ON
     return None

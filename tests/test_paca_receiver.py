@@ -281,10 +281,10 @@ class BoardReaderTest(unittest.TestCase):
                 'the board is read: a Story ended'])
 
     def test_a_clearing_that_waits_leads_to_a_read_when_it_can_go_on(self):
-        with mock.patch.object(board_reader, 'goes_on', side_effect=[False, False, True]) as goes_on:
+        with mock.patch.object(board_reader, 'clearing_can_go_on', side_effect=[False, False, True]) as can_go_on:
             reads, why = self.run_reader(lambda: 'answer', lambda: None, lambda: None)
         self.assertEqual((reads, why), ([5, 20, 620], ['the start', 'the clearing goes on', 'the interval']))
-        self.assertEqual(goes_on.call_args[0], (self.cfg, 'answer'))
+        self.assertEqual(can_go_on.call_args[0], (self.cfg, 'answer'))
 
     def test_a_read_that_fails_does_not_end_the_board_reader(self):
         def fail():

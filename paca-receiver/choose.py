@@ -21,10 +21,10 @@ from paca_api import PacaError, check_roles  # noqa: E402
 from story_store import Claims, Refused, record_of, records  # noqa: E402
 from workplace import paca_problems  # noqa: E402
 
-# `story` as bin/paca_api.py gives it, or None; `passed` holds a SkippedStory for each other waiting Story. A `problem`
-# says what could not be read: then there is no story, and nothing is known about the others.
-Choice = namedtuple('Choice', 'story passed problem')
-SkippedStory = namedtuple('SkippedStory', 'key why person')     # person: a person has to act; else the Story only waits
+# `story` as bin/paca_api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.
+# A `problem` says what could not be read: then there is no story, and nothing is known about the others.
+Choice = namedtuple('Choice', 'story skipped_stories problem')
+SkippedStory = namedtuple('SkippedStory', 'key reason needs_person')  # a person has to act; else the Story only waits
 
 
 class GitHubUnreadable(RuntimeError):
@@ -80,13 +80,13 @@ def why_it_may_not_start(cfg, story, members, local_records, active_story_keys):
     """The SkippedStory with the first reason that holds, or None. Its blockers are not looked at yet."""
     record_key = record_of(local_records, story['key'], story['id'])
     if record_key in active_story_keys:
-        return SkippedStory(story['key'], f'it is open here as {record_key}', person=False)
+        return SkippedStory(story['key'], f'it is open here as {record_key}', needs_person=False)
     if record_key:
         reason = f'it already ran here as {record_key}: new work needs a new Story'
-        return SkippedStory(story['key'], reason, person=True)
+        return SkippedStory(story['key'], reason, needs_person=True)
     reason = not_admitted(cfg, story, members, [])
     if reason:
-        return SkippedStory(story['key'], reason, person=True)
+        return SkippedStory(story['key'], reason, needs_person=True)
     return None
 
 
@@ -96,10 +96,10 @@ def why_it_is_blocked(cfg, story, members, blockers, blocked_by, task_keys):
     circular_blocking = find_circular_blocking(blocked_by, story['id'])
     if circular_blocking:
         way = ' waits for '.join(task_keys[task_id] for task_id in circular_blocking)
-        return SkippedStory(story['key'], f'its blockers form a circle: {way}', person=True)
+        return SkippedStory(story['key'], f'its blockers form a circle: {way}', needs_person=True)
     reason = not_admitted(cfg, story, members, blockers[story['id']])
     if reason:      # a blocker that the key may not read never becomes Done here
-        return SkippedStory(story['key'], reason, person=any(not task_keys[b] for b in blocked_by[story['id']]))
+        return SkippedStory(story['key'], reason, needs_person=any(not task_keys[b] for b in blocked_by[story['id']]))
     return None
 
 
@@ -108,15 +108,15 @@ def why_it_is_not_next(story, active_story_keys, next_story, gh):
     GitHub is asked last, so only about a Story that nothing else holds back."""
     if active_story_keys:
         reason = f"{', '.join(active_story_keys)} is open here or was handed over: one Story at a time"
-        return SkippedStory(story['key'], reason, person=False)
+        return SkippedStory(story['key'], reason, needs_person=False)
     if next_story:
-        return SkippedStory(story['key'], f"{next_story['key']} comes first", person=False)
+        return SkippedStory(story['key'], f"{next_story['key']} comes first", needs_person=False)
     try:
         github_work = find_existing_github_work(gh, story['key'])
     except Exception as exc:  # noqa: BLE001 - whatever it is, GitHub was not read
         raise GitHubUnreadable(f'GitHub cannot be read: {type(exc).__name__}: {exc}') from exc
     if github_work:
-        return SkippedStory(story['key'], f'GitHub already has {github_work} for it', person=True)
+        return SkippedStory(story['key'], f'GitHub already has {github_work} for it', needs_person=True)
     return None
 
 

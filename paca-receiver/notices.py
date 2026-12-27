@@ -2,7 +2,7 @@
 Story away, stopped it with the status Refinement and set that back, or did their own task after the merge. Library
 only.
 
-notice() reads the board and writes nothing. What each of these is, is story.py's own rule (find_answer(),
+next_notice() reads the board and writes nothing. What each of these is, is story.py's own rule (find_answer(),
 the_story(), is_set_back() and compare_links()): the conductor runs story.py, which looks again and decides, so a
 notice that turns out wrong costs one command. An answer is a comment by somebody whom Paca lists as a human member of
 the project now. The author is the one in Paca's list of comments; what a webhook says of who acted plays no part. Of
@@ -25,46 +25,46 @@ from story_store import open_stories  # noqa: E402
 from workplace import board_on  # noqa: E402
 
 # `about` tells two notices of one Story apart. All but that of an answer have the time of the last sync in it: a
-# sync records what the board shows, so what differs from the record after the next one is new. `first` is the first
-# line of the message and `rest` what follows the claim. `waits`: it is not told while the kit is paused.
-Notice = namedtuple('Notice', 'about first rest waits')
+# sync records what the board shows, so what differs from the record after the next one is new. `first_line` is
+# that of the message, `rest` what follows the claim. `held_while_paused`: it is not told while the kit is paused.
+Notice = namedtuple('Notice', 'about first_line rest held_while_paused')
 
 
-def done_after_merge(cfg, data, paca, story):
+def tasks_done_after_merge(cfg, record, paca, story):
     """The keys of the tasks for after the merge that a person has set to Done since the last sync. The subtasks are
     read only when the record has such a task open. Not while a person has the Story stopped on the board: the sync
     that ends the stop finds them too."""
-    open_ones = [t['key'] for t in open_human(data) if t.get('after_merge')] if data.get('merged') else []
-    if not open_ones or stopped_on_board(data):
+    open_task_keys = [t['key'] for t in open_human(record) if t.get('after_merge')] if record.get('merged') else []
+    if not open_task_keys or stopped_on_board(record):
         return []
-    changed = compare_links(cfg, data, subtasks(paca, story))['changed']
-    return [key for key in open_ones if changed.get(key, {}).get('status') == 'done']
+    changed = compare_links(cfg, record, subtasks(paca, story))['changed']
+    return [key for key in open_task_keys if changed.get(key, {}).get('status') == 'done']
 
 
-def notice(cfg, data, paca):
+def next_notice(cfg, record, paca):
     """The Notice for an open Story by its record, or None. Raises PacaError when the board cannot be read. There is
     one at a time: a stop, its end, an answer, a person's tasks. Each hides only those behind it, and only until the
     conductor has run its command."""
-    if not board_on(cfg) or not data.get('story_id'):   # opened without a board
+    if not board_on(cfg) or not record.get('story_id'):   # opened without a board
         return None
-    key, asked, synced = data['story'], asking(data), (data.get('links') or {}).get('at')
+    key, asked, synced = record['story'], asking(record), (record.get('links') or {}).get('at')
     try:
-        story = the_story(cfg, data, paca)
-        if is_set_back(cfg, data, story):
+        story = the_story(cfg, record, paca)
+        if is_set_back(cfg, record, story):
             return Notice(f'back {synced}', f'DEVLOOP BACK story={key}',
                           'A person set the status back. Run story.py sync for this Story, which looks at the board '
                           'again and decides', True)      # the team goes on by it, as by an answer
         if asked and asked['person']:   # without a person it is the team's last word, and asks nobody
-            question, answer = find_answer(cfg, data, paca)
+            question, answer = find_answer(cfg, record, paca)
             if answer:
                 return Notice(f'answer {question}', f'DEVLOOP ANSWER story={key}',
                               f'{answer}\nRun story.py resume for this Story, which looks at the board again and '
                               'decides', True)
-        done = done_after_merge(cfg, data, paca, story)
+        done = tasks_done_after_merge(cfg, record, paca, story)
     except StoryLost as lost:
         stopped = isinstance(lost, StoryStopped)
         if stopped and open_stories(cfg).get(key, {}).get('board_status') in (None, 'refinement'):
-            return None     # the team gave the Story up after `data` was read: this is its own Refinement
+            return None     # the team gave the Story up after `record` was read: this is its own Refinement
         return Notice(f'stop {lost.how} {synced}', f'DEVLOOP STOP story={key} why={lost.how}',
                       'Do nothing more for this Story but run story.py sync for it, which looks at the board again and '
                       f"records the {'stop' if stopped else 'end'}", False)

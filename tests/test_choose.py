@@ -57,16 +57,16 @@ class ChooseTest(BoardCase):
         """Checks which Story is chosen, and for each other one who acts and a part of the reason."""
         got = choose_next_story(self.cfg, self.paca, self.gh)
         self.assertEqual((got.story and got.story['key'], got.problem), (chosen, ''), got)
-        self.assertEqual({p.key.replace('-', '_') for p in got.passed}, set(passed), got)
-        for p in got.passed:
+        self.assertEqual({p.key.replace('-', '_') for p in got.skipped_stories}, set(passed), got)
+        for p in got.skipped_stories:
             person, words = passed[p.key.replace('-', '_')]
-            self.assertEqual(p.person, person == 'person', p)
-            self.assertIn(words, p.why)
+            self.assertEqual(p.needs_person, person == 'person', p)
+            self.assertIn(words, p.reason)
         self.assertEqual(self.server.writes, [])
 
     def nothing(self, words):
         got = choose_next_story(self.cfg, self.paca, self.gh)
-        self.assertEqual((got.story, got.passed), (None, []))
+        self.assertEqual((got.story, got.skipped_stories), (None, []))
         self.assertIn(words, got.problem)
 
     def test_the_order_is_blockers_then_importance_then_number(self):
