@@ -17,12 +17,10 @@ import fcntl
 import json
 import os
 import secrets
-import sys
 from contextlib import contextmanager
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shared.clock import utcnow  # noqa: E402
-from flow import CLOSED  # noqa: E402
+from shared.clock import utcnow
+from shared.story.flow import CLOSED
 
 
 class Refused(RuntimeError):

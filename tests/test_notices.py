@@ -18,7 +18,7 @@ import notices  # noqa: E402
 import story  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
-from story_store import Claims, Refused  # noqa: E402
+from shared.story.records import Claims, Refused  # noqa: E402
 from test_choose import GitHub  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, activity, member, uid  # noqa: E402
 from test_story_flow import LEE, S, StoryCase  # noqa: E402

@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from workplace import load  # noqa: E402
-from flow import REVIEW_STAGES, acting  # noqa: E402
+from shared.story.flow import REVIEW_STAGES, acting  # noqa: E402
 from leak_check import scan_text  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

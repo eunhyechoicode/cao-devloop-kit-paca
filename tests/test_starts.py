@@ -28,6 +28,11 @@ STARTS = {
 }
 
 
+def commands():
+    return [path for folder in FOLDERS for path in sorted((ROOT / folder).rglob('*.py'))
+            if "\nif __name__ == '__main__':" in path.read_text(encoding='utf-8')]
+
+
 def output_of(args, **how):
     done = subprocess.run([sys.executable, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, **how)
@@ -48,12 +53,17 @@ class StartTest(unittest.TestCase):
         def start(command):
             args, words = STARTS.get(command.name, (['x'], f'usage: {command.name}'))
             return words, output_of([str(command), *args], cwd=kit, env={'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': ''})
-        commands = [path for folder in FOLDERS for path in sorted((ROOT / folder).rglob('*.py'))
-                    if "\nif __name__ == '__main__':" in path.read_text(encoding='utf-8')]
         with ThreadPoolExecutor() as pool:
-            for command, (words, output) in zip(commands, pool.map(start, commands)):
+            for command, (words, output) in zip(commands(), pool.map(start, commands())):
                 with self.subTest(command.name):
                     self.assertIn(words, output)
+
+    def test_bin_holds_only_what_a_person_or_an_agent_calls(self):
+        """Each file there is a command that is started above, also when another file imports it too. clones.sh is not
+        started: it would ask GitHub and make clones."""
+        files = {path for path in (ROOT / 'bin').iterdir() if path.name not in ('__pycache__', '.DS_Store')}
+        self.assertEqual(files - set(commands()), {ROOT / 'bin' / 'clones.sh'})
+        self.assertEqual([path.name for path in files if not path.read_text(encoding='utf-8').startswith('#!')], [])
 
     def test_each_test_file_runs_alone(self):
         files = sorted(path.name for path in (ROOT / 'tests').glob('test_*.py'))

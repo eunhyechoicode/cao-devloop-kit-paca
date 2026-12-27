@@ -4,9 +4,10 @@ choose_next_story() looks at the board in Paca, at this machine's records and li
 nothing and takes no lock: whoever hands the Story over checks the list again, under its lock (Claims.check).
 
 It looks at the Stories in Backlog and Todo that are assigned to the conductor. Who created or changed one plays no
-part. A Story is chosen when it may start (flow.not_admitted(), the rule of `story.py open`), has no record, branch
-or pull request yet, and no other Story is open here or was handed over. Of several, the one with the highest
-importance is chosen, then the one with the lowest number. In Paca v0.24.0 a higher importance is more important.
+part. A Story is chosen when it may start (not_admitted() in shared/story/flow.py, the rule of `story.py open`), has
+no record, branch or pull request yet, and no other Story is open here or was handed over. Of several, the one with
+the highest importance is chosen, then the one with the lowest number. In Paca v0.24.0 a higher importance is
+more important.
 
 Paca refuses a link that would close a circle of blockers. One that is there all the same is found through any
 unfinished blockers, waiting Stories or not, because no Story in it would ever start.
@@ -16,9 +17,9 @@ import sys
 from collections import namedtuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
-from flow import STARTS, find_shortest_path, not_admitted, unfinished  # noqa: E402
+from shared.story.flow import STARTS, find_shortest_path, not_admitted, unfinished  # noqa: E402
 from shared.paca.api import PacaError, check_roles  # noqa: E402
-from story_store import Claims, Refused, record_of, records  # noqa: E402
+from shared.story.records import Claims, Refused, record_of, records  # noqa: E402
 from workplace import paca_problems  # noqa: E402
 
 # `story` as shared/paca/api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.

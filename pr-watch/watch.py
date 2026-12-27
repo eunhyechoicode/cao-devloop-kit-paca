@@ -42,9 +42,9 @@ from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.store import Store  # noqa: E402
 from shared.team.record import read_team  # noqa: E402
-from flow import CLOSED, closed_as  # noqa: E402
+from shared.story.flow import CLOSED, closed_as  # noqa: E402
 from merge_gate import EXIT, required_contexts  # noqa: E402
-from story_store import open_stories  # noqa: E402
+from shared.story.records import open_stories  # noqa: E402
 import health  # noqa: E402
 import github_poll  # noqa: E402
 

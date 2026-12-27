@@ -71,9 +71,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from approvals import (approved_by, approvers, feedback, has_label, latest_opinions,  # noqa: E402
-                       marked_for_approval)
-from flow import board_on, compare_links, compare_story  # noqa: E402
+from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,  # noqa: E402
+                                     marked_for_approval)
+from shared.story.flow import board_on, compare_links, compare_story  # noqa: E402
 from workplace import load, problems  # noqa: E402
 
 LOCK_SECONDS = 10
@@ -345,7 +345,7 @@ def comparer(gh):
 
 def fetch_and_decide(cfg, story_key):
     """(decision, detail, pull request, branch)."""
-    from approvals import review_facts
+    from shared.github.approvals import review_facts
     from gh_app import GitHubApp  # imported here so decide() stays importable without config
     from story import read_story
     story = read_story(cfg, story_key)

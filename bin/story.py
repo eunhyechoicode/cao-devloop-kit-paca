@@ -115,12 +115,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, HERE)
 import clearing  # noqa: E402
 from workplace import board_on, for_github, load, paca_problems, receiver_problems, require_valid  # noqa: E402
-from flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
-                  TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, classify, closed_as, compare_links,
-                  compare_story, is_human, next_step, not_admitted, on_board, open_before_merge, open_human, relevant,
-                  result_text, stopped_on_board, timing, verify_rows, work_snapshot)
+from shared.story.flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS,  # noqa: E402
+                               TASK_STATUSES, TASK_TO_BOARD, acting, armed_on_head, classify, closed_as,
+                               compare_links, compare_story, is_human, next_step, not_admitted, on_board,
+                               open_before_merge, open_human, relevant, result_text, stopped_on_board, timing,
+                               verify_rows, work_snapshot)
 from shared.paca.api import Paca, PacaError, check_roles  # noqa: E402
-from story_store import Claims, Refused, now  # noqa: E402
+from shared.story.records import Claims, Refused, now  # noqa: E402
 
 
 def stories_dir(cfg):

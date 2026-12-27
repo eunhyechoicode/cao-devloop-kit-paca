@@ -48,7 +48,7 @@ from shared.team.record import read_team  # noqa: E402
 from shared.cao.api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
-from story_store import Claims, now, open_stories  # noqa: E402
+from shared.story.records import Claims, now, open_stories  # noqa: E402
 from workplace import load  # noqa: E402
 from choose import choose_next_story  # noqa: E402
 from notices import Notice, next_notice  # noqa: E402
