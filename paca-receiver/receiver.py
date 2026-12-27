@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""paca-receiver: takes the webhooks of Paca's official plugin paca-plugin-webhook (v0.2.1) over HTTPS.
+"""paca-receiver: takes the webhooks of Paca's official plugin paca-plugin-webhook (v0.2.1) over HTTPS, and signed
+requests to start a draft.
 
   receiver.py     listen until it is stopped (start.sh and systemd run this)
 
-It refuses everything that is not such a webhook, answers at once, and puts each accepted event as a hint in a
+It refuses everything else, answers a webhook at once, and puts each accepted event as a hint in a
 queue. One worker empties it, and it alone reads the board and tells the conductor of the next Story, an answer
 or a stop (handover.py): after a hint, at the start, when a Story on this machine ended (it looks at the records
 every TICK seconds), when the clearing before a Story can take its next step (it looks at that as often), and every
@@ -25,6 +26,14 @@ gives for who acted: a member's id for a comment, an account's id for the other 
 not used, and the plugin's test event, are answered with 200 and make no hint.
 
 When WAITING hints wait, the next one is answered with 503 and is lost; the plugin's delivery log then shows it.
+
+A request to start a draft goes to the webhook's path with /start behind it. That path exists only when
+paca_receiver.start_secret_file names a file (mode 0600) with a secret that is neither the webhook's nor the
+conductor's key. It is a POST of just {"key": "DEV-8", "sent_at": "2026-12-25T10:11:12Z"} with the header
+X-Devloop-Signature: sha256=<the HMAC-SHA256 of the raw body in hex>; sent_at is UTC, with or without decimals, and at
+most max_age_seconds from now, either way. The request itself does the work (start_draft.py), not the worker, which can
+be busy for minutes. The answer is 200 with the JSON of start(), or 409 when this very request was accepted before
+(starts.json holds it until its time has run out). With any other status it has started nothing.
 
 Seen in a trial with Paca v0.24.0: the signature, the keys of the body, the three events that are used, `user` as
 the actor's type also for a service account, and no retry. Not seen there but read in the plugin's source, so
@@ -57,19 +66,18 @@ from paca_api import PacaError, read_private  # noqa: E402
 from story_store import open_stories  # noqa: E402
 from workplace import load, paca_problems, receiver_problems, require_valid  # noqa: E402
 from handover import goes_on, look  # noqa: E402
+from start_draft import start  # noqa: E402
 
 EVENTS = ('task.created', 'task.updated', 'task.comment.added')
 SECONDS = 10     # for one connection, from the handshake to the answer
 WAITING = 100    # hints that may wait for the worker
 TICK = 5         # seconds between two looks at the records of this machine
+SEEN = threading.Lock()   # for starts.json
 
 
-def decide(cfg, secret, path, headers, read):
-    """(status, reason, hint or None) for one POST. The reason is for the log. `read(n)` gives n bytes of the body;
-    it is not called before the size is known to be allowed."""
-    receiver = cfg['paca_receiver']
-    if path != receiver['path']:
-        return 404, 'another path', None
+def signed_body(receiver, secret, header, headers, read):
+    """(0, '', the raw body), or (status, reason, None) when it is refused. `read(n)` gives n bytes of the body; it is
+    not called before the size is known to be allowed."""
     length = headers.get('Content-Length', '')
     if not re.fullmatch(r'[0-9]{1,12}', length):
         return 411, 'no usable Content-Length', None
@@ -77,8 +85,19 @@ def decide(cfg, secret, path, headers, read):
         return 413, 'the body is over max_body_bytes', None
     raw = read(int(length))
     signature = 'sha256=' + hmac.new(secret, raw, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(signature.encode(), headers.get('X-Paca-Signature', '').encode()):
+    if not hmac.compare_digest(signature.encode(), headers.get(header, '').encode()):
         return 401, 'a missing or wrong signature', None
+    return 0, '', raw
+
+
+def decide(cfg, secret, path, headers, read):
+    """(status, reason, hint or None) for one POST. The reason is for the log."""
+    receiver = cfg['paca_receiver']
+    if path != receiver['path']:
+        return 404, 'another path', None
+    status, reason, raw = signed_body(receiver, secret, 'X-Paca-Signature', headers, read)
+    if status:
+        return status, reason, None
     try:
         body = json.loads(raw)
         if body['project_id'] != cfg['paca']['project_id']:
@@ -97,17 +116,56 @@ def decide(cfg, secret, path, headers, read):
     return 200, 'accepted', hint
 
 
+def start_path(receiver):
+    return receiver['path'].rstrip('/') + '/start'
+
+
+def decide_start(cfg, store, secret, headers, read):
+    """(status, reason, the draft's key or None) for one POST to start_path(). With a key it is accepted, just once."""
+    receiver = cfg['paca_receiver']
+    status, reason, raw = signed_body(receiver, secret, 'X-Devloop-Signature', headers, read)
+    if status:
+        return status, reason, None
+    try:
+        body = json.loads(raw)
+        if set(body) != {'key', 'sent_at'} or not re.fullmatch(r'[A-Z0-9]{1,10}-[1-9][0-9]{0,8}', body['key']):
+            raise ValueError
+    except (TypeError, ValueError):
+        return 400, 'signed, but not just a key and a time', None
+    seconds = receiver['max_age_seconds']
+    if not fresh(body['sent_at'], seconds, seconds):
+        return 400, 'sent_at is no time, or further than max_age_seconds from now', None
+    digest = hashlib.sha256(raw).hexdigest()
+    with SEEN:
+        try:
+            with open(store.path('starts.json')) as fh:
+                seen = json.load(fh)
+        except FileNotFoundError:
+            seen = {}
+        except (OSError, ValueError) as exc:    # not empty: a request in it would be accepted again
+            return 503, f"the request for {body['key']}: starts.json cannot be read: {type(exc).__name__}", None
+        if digest in seen:
+            return 409, f"this request for {body['key']} was accepted before", None
+        seen = {old: at for old, at in seen.items() if fresh(at, seconds, seconds)}
+        try:
+            store.write('starts.json', dict(seen, **{digest: body['sent_at']}))
+        except OSError as exc:      # it could come again, so it is not accepted
+            return 503, f"the request for {body['key']} cannot be kept: {exc.strerror}", None
+    return 200, 'accepted', body['key']
+
+
 def plain(value):
     """`value` if it has the form of an id, an alias or an event's name, else None."""
     return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', value) else None
 
 
-def fresh(sent_at, seconds):
+def fresh(sent_at, seconds, ahead=float('inf')):
+    """Is this time at most `seconds` old, and at most `ahead` seconds in the future?"""
     try:   # without the decimals: Python 3.10 does not read nine of them
         sent = datetime.strptime(re.sub(r'\.[0-9]+Z$', 'Z', sent_at), '%Y-%m-%dT%H:%M:%S%z')
     except (TypeError, ValueError):
         return False
-    return (utcnow() - sent).total_seconds() <= seconds
+    return -ahead <= (utcnow() - sent).total_seconds() <= seconds
 
 
 def log(store, line):
@@ -151,6 +209,7 @@ def worker(cfg, store, hints):
 
 class Handler(BaseHTTPRequestHandler):
     def handle(self):
+        self.answer_by = time.monotonic() + SECONDS - 2
         limit = threading.Timer(SECONDS, self.hang_up)
         limit.daemon = True
         limit.start()
@@ -170,6 +229,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
+        if self.server.start_secret and self.path == start_path(self.server.cfg['paca_receiver']):
+            return self.start_draft()
         status, reason, hint = decide(self.server.cfg, self.server.secret, self.path, self.headers, self.rfile.read)
         if hint:
             try:
@@ -178,10 +239,20 @@ class Handler(BaseHTTPRequestHandler):
                 status, reason = 503, f'{WAITING} hints wait already, this one is lost: {json.dumps(hint)}'
         self.answer(status, reason)
 
-    def answer(self, status, reason):
+    def start_draft(self):
+        cfg, store = self.server.cfg, self.server.store
+        status, reason, key = decide_start(cfg, store, self.server.start_secret, self.headers, self.rfile.read)
+        text = ''
+        if key:
+            text = json.dumps(start(cfg, key, 'chat', self.answer_by - time.monotonic(), lambda line: log(store, line)))
+            reason = f'{key} by chat: {text}'
+        self.answer(status, reason, text.encode())
+
+    def answer(self, status, reason, body=b''):
         self.send_response(status)
-        self.send_header('Content-Length', '0')
+        self.send_header('Content-Length', str(len(body)))
         self.end_headers()
+        self.wfile.write(body)
         log(self.server.store, f'{status} {reason}')
 
     def send_error(self, code, message=None, explain=None):
@@ -192,10 +263,22 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def read_secret(receiver):
-    secret = read_private(receiver['secret_file'])
+def read_secret(receiver, name='secret_file'):
+    secret = read_private(receiver[name])
     if not secret:
-        raise PacaError(0, f"{receiver['secret_file']} is empty")
+        raise PacaError(0, f'{receiver[name]} is empty')
+    return secret
+
+
+def read_start_secret(cfg):
+    """None without the setting: then there is no path to start a draft."""
+    receiver = cfg['paca_receiver']
+    if not receiver.get('start_secret_file'):
+        return None
+    secret = read_secret(receiver, 'start_secret_file')
+    if secret in (read_secret(receiver), read_private(cfg['paca']['key_file'])):
+        raise PacaError(0, "paca_receiver.start_secret_file needs a secret of its own, not the webhook's and not the "
+                           "conductor's key")
     return secret
 
 
@@ -212,7 +295,7 @@ class Receiver(ThreadingHTTPServer):
     def __init__(self, cfg, store):
         receiver = cfg['paca_receiver']
         self.cfg, self.store, self.hints = cfg, store, queue.Queue(WAITING)
-        self.secret, context = read_secret(receiver), tls(receiver)
+        self.secret, self.start_secret, context = read_secret(receiver), read_start_secret(cfg), tls(receiver)
         super().__init__((receiver['address'], receiver['port']), Handler)
         self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
         threading.Thread(target=worker, args=(cfg, store, self.hints), daemon=True).start()

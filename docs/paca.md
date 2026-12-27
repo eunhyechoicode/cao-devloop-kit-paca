@@ -17,9 +17,9 @@ has seen.
 | You, a person of the project | ask for Stories, approve drafts, answer questions, do the tasks assigned to you, approve exceptional pull requests on GitHub | — |
 | `conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
 | the other six roles | code, reviews, filters. On the board they are only assignees: they show who has a task now | read or write the board |
-| paca-receiver, a program | [clears the agents' sessions](#the-sessions-are-cleared-before-each-story) before the next Story; tells the conductor of that Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge | change anything on the board |
+| paca-receiver, a program | [clears the agents' sessions](#the-sessions-are-cleared-before-each-story) before the next Story; tells the conductor of that Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge; [starts a draft](#drafts) when the Analyst reports your approval | change anything else on the board |
 | pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |
-| the Analyst, if you have one | talks a vague idea through with you in Paca's chat and writes drafts ([its page](paca-analyst.md)) | start a draft, write code |
+| the Analyst, if you have one | talks a vague idea through with you in Paca's chat and writes drafts ([its page](paca-analyst.md)) | start a draft without your word, write code |
 
 ### What a status means
 
@@ -87,12 +87,27 @@ approves it, in one of two ways:
 - tell the conductor in chat to go on with it, by its key;
 - or move it to **Todo** and assign the conductor, on the board. For a draft that a person wrote this is the only way.
 
+A draft of the Analyst has a third way, when [its tool is set up](paca-analyst.md#let-it-start-a-draft-that-you-approve):
+tell the Analyst in its chat to start it, by its key. The receiver then moves the draft to Todo and assigns the
+conductor, with the conductor's key, and the Story waits for its turn. The receiver then writes a comment on
+it, that the Analyst reported your approval and that no program checked it; when that write fails, the Story is started
+all the same.
+
 **This is a rule the conductor follows, and not a lock.** Paca would also let the conductor's account move a draft of
 its own or of the Analyst without your word. You can check it: the **Activity** of the draft shows who moved it and
 when, once you switch it from Comments to **All activity**. To take the move back, open the menu of that entry and
 choose **Revert** (on both entries, when the status and the assignee have one each): the draft is in Refinement again
 and assigned to nobody. If the team had begun by then, it stops for good, as when you [take a Story
 over](#take-a-story-over).
+
+**In the Analyst's chat, one part is checked and one is trust.**
+
+- **Checked by the program:** which draft can start (a Story in Refinement, assigned to nobody, reported by the Analyst,
+  in the Story format), and to what: Todo, with the conductor.
+- **Trust:** that a person really asked. The chat is private in Paca, so only the Analyst saw it. Whoever holds the
+  tool's secret can start any such draft, and nothing else.
+- "Reported by the Analyst" means its reporter now, and whoever may write the task can change that. What you approve is
+  the draft as it stands when the receiver reads it, so read it before you say yes.
 
 ### The conductor or the Analyst?
 
@@ -240,6 +255,7 @@ refuses to start a Story while one of `paca.members` is anything else.
 |---|---|---|
 | the API key of the conductor's account | a file with mode 0600, named in `paca.key_file` | the kit's scripts, the receiver, and the conductor's board tools |
 | the webhook's signing secret | a file with mode 0600, named in `paca_receiver.secret_file`, and in Paca | the plugin signs with it, the receiver checks it |
+| the secret of the Analyst's tool, if you use it | a file with mode 0600, named in `paca_receiver.start_secret_file`, and a copy on the machine of the Analyst's CLI | the tool signs with it, the receiver checks it |
 
 Make the API key on the account's page, **New key**. Paca shows it once. When it has an expiry date, the team stops on
 that day. The other six accounts need no key. No key belongs in `workplace.local.json`.
@@ -263,6 +279,7 @@ members' ids, the receiver's address, the Analyst's account. The paths are examp
 | `paca.accounts` | the seven accounts' ids, and the Analyst's |
 | `paca.version`, `paca.mcp` | the supported release and its MCP server: [leave them](#the-supported-version) |
 | `paca_receiver` | where the receiver listens, its files and its limits: [the table](paca-webhook-plugin.md#the-receivers-settings) |
+| `paca_receiver.start_secret_file` | the file with the secret of [the Analyst's tool](paca-analyst.md#let-it-start-a-draft-that-you-approve). Empty: the Analyst can start no draft |
 | `paca_receiver.read_interval_seconds` | 600: the receiver reads the board at least this often, also when a webhook got lost |
 | `paca_receiver.open_within_seconds` | 900: an alert comes when the conductor has not opened a Story this long after it got it |
 | `doc_tasks.board_links` | `false` keeps Paca's address out of GitHub, that is out of the task records and the alerts there. `true` puts links in |
@@ -273,7 +290,7 @@ members' ids, the receiver's address, the Analyst's account. The paths are examp
 | | Paca's web address | The receiver's address |
 |---|---|---|
 | Example | `https://paca.example.com` | `https://receiver.example.com:9890/paca` |
-| Who opens it | people, and the conductor's links lead there | only Paca, from its API container. Nothing is to be seen there |
+| Who opens it | people, and the conductor's links lead there | only Paca, from its API container, and the Analyst's tool, if you use it. Nothing is to be seen there |
 | Setting | `paca.web_url`, or `paca.url` when that is empty | the webhook's URL in Paca; `address`, `port` and `path` in `paca_receiver` |
 | https | your choice | **required**, with a certificate for that name that Paca's API container trusts |
 

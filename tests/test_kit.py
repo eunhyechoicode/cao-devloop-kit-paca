@@ -271,6 +271,7 @@ class WorkplaceTest(unittest.TestCase):
         for name, values in (('address', ('secret', '0', '::', 7)), ('port', ('9890', 0, 65536, True)),
                              ('path', ('secret', '/paca?secret', '//secret', 7)), ('cert_file', ('secret', 7)),
                              ('key_file', ('secret', 7)), ('secret_file', ('secret', 7)),
+                             ('start_secret_file', ('secret', 7)),
                              ('max_body_bytes', ('secret', 0, 1.5)), ('max_age_seconds', ('secret', -1)),
                              ('read_interval_seconds', ('secret', 0)), ('open_within_seconds', ('secret', 0))):
             for value in values:
@@ -278,6 +279,8 @@ class WorkplaceTest(unittest.TestCase):
                 self.assertEqual((len(errors), warnings), (1, []), (name, value))
                 self.assertIn(f'paca_receiver.{name} must be ', errors[0])
                 self.assertNotIn('secret', errors[0].replace('secret_file', ''))
+        self.assertEqual(self.receiver(start_secret_file='~/start'), ([], []))      # and without it: the tests above
+        self.assertEqual(workplace.load(self.kit)['paca_receiver']['start_secret_file'], os.path.expanduser('~/start'))
         self.assertEqual(workplace.receiver_problems({'paca_receiver': ['secret']})[0], ['paca_receiver must be an object'])
 
     def test_a_block_that_the_kit_does_not_know_is_named(self):

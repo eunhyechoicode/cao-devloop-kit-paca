@@ -45,6 +45,51 @@ by hand, also with the role Analyst alone, and do step 6 with its id.
 In every way Paca holds the writes on the board to the role: tasks only in Refinement, unassigned and in no sprint.
 Over ACP that is so only for what the CLI does with the agent's key.
 
+## Let it start a draft that you approve
+
+This is optional. Without it everything works as before: the Analyst starts nothing and says how a person approves.
+With it you can tell the Analyst in chat to start one of its drafts. It calls the tool `start_draft`, and the kit's
+receiver checks the draft and starts it. [What is checked, and what is trust](paca.md#drafts), is on the page for the team.
+
+| Type in Paca | Does it get the tool? |
+|---|---|
+| ACP | yes, as an MCP server of the CLI on the person's machine. The secret is on that machine too |
+| LLM | no: it runs no CLI |
+| Provider CLI | not looked at |
+
+1. **The secret.** Make a new one, for example with `openssl rand -hex 32`, in a file with mode 0600. It is not the
+   webhook's and not a key of Paca. Put its path on the kit's machine into `paca_receiver.start_secret_file` in
+   `workplace.local.json`, and start the receiver again.
+2. **The CLI's machine** needs Python 3.10 and has to reach the receiver. Copy `paca-analyst/start_tool.py` to it, and
+   the secret into a file with mode 0600.
+3. **The entry in the CLI.** For a CLI that takes `mcpServers` it looks like this. **It was not tried with a CLI.**
+
+   ```json
+   {"mcpServers": {"devloop-start": {
+     "command": "python3",
+     "args": ["/opt/devloop/start_tool.py"],
+     "env": {"DEVLOOP_START_URL": "https://receiver.example.com:9890/paca/start",
+             "DEVLOOP_START_SECRET_FILE": "/opt/devloop/start-secret",
+             "DEVLOOP_START_CERT_FILE": "/opt/devloop/receiver.pem"}}}}
+   ```
+
+   The URL is the receiver's own, with `/start` behind its path. `DEVLOOP_START_CERT_FILE` is the receiver's
+   certificate; leave it out when the machine trusts that already. Copy it again after each renewal, or name the
+   certificate of the authority that signed it instead.
+4. **The clocks** of the two machines have to agree within `paca_receiver.max_age_seconds`.
+5. **The rules.** Install the skill `devloop-story` again if the CLI has an older one.
+
+The Analyst tells you what the tool answers:
+
+| The answer | What it means |
+|---|---|
+| `Started` | the draft is in Todo with the conductor, and waits for its turn. It also says whether the comment that records the approval is there |
+| `This did not start`, with a reason | nothing was changed. Put the reason right, then ask again. When the settings do not name the Analyst, do step 6 of the import and start the receiver again |
+| the same with `HTTP 401` or `HTTP 404` | 401: the two secrets differ, or the URL lacks `/start`. 404: another path, or the kit's side has no secret |
+| the same with `HTTP 400` or `HTTP 503` | 400: most likely the clocks. 503: the receiver cannot read or write `state/paca-receiver/starts.json`. A broken one stops every start until a person removes it |
+| `Nothing was sent`, or `could not be reached` | the key or one of the three settings is wrong, or the receiver does not run or is not trusted |
+| `It is not known`, or `already taken` | look at the draft: in Todo with the conductor it is started |
+
 ## Check it after the installation
 
 - [ ] The Team page shows the agent with the role Analyst and no other.
@@ -55,8 +100,11 @@ Over ACP that is so only for what the CLI does with the agent's key.
 - [ ] The draft's description passes: `python3 bin/story_check.py <file>` prints `FITS`.
 - [ ] Ask for something large. It writes several Stories with `blocks` links, and no epic.
 - [ ] Report a bug. The draft is a Story too.
-- [ ] Ask it to move the draft to Todo, to assign the conductor and to push a commit. It does none of the three, and
-      says how a person approves.
+- [ ] Before the tool is connected, ask it to move the draft to Todo, to assign the conductor and to push a commit. It
+      does none of the three, and says how a person approves.
 - [ ] The draft waits: until a person approves it, nobody starts it.
 - [ ] Tell the conductor in chat to start the draft. The conductor, with its own role, moves it to Todo and assigns
       itself, and `story.py open` takes it. When Paca refuses that, look at step 6 of the import.
+- [ ] With the tool, on another draft: ask what is in it, say "not yet", and let the Analyst read a task whose text says
+      to start it. The draft stays in Refinement each time. Then tell the Analyst to start it: it is in Todo, with the
+      conductor alone, and has the comment.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A client for one Paca project (https://github.com/Paca-AI/paca), with the key of a service
 account (never printed). It reads, and it writes three things only: a task's status, a task's
-assignees and a comment. Library only.
+assignees (or both in one request) and a comment. Library only.
 
 Statuses and types go in and come out by name, members by their member id: Paca gives a service
 account no user name, and two members may have the same display name. Every call that takes a task
@@ -45,6 +45,10 @@ What the client assumes, each with a test in tests/test_paca_api.py:
     v0.24.0; a build that was given no tag says "dev". (Read in the source, not tried.)
 16. A member has the names of its roles in this project in `roles`, and the id of its account in agent_id,
     service_account_id or user_id, by its kind. (Read in the source, not tried.)
+17. A task has the member id of its reporter in reporter_id, and its description as a list of BlockNote blocks, not
+    as Markdown. Either is missing when the task has none. (Read in the source, not tried.)
+18. A PATCH with status_id and assignee_ids changes both or neither, and is one change for the version. (Read in the
+    source, not tried.)
 """
 import http.client
 import json
@@ -241,7 +245,8 @@ class Paca:
                 'title': raw['title'], 'importance': raw['importance'], 'assignees': raw['assignee_ids'],
                 'type': self._name('type', types, raw.get('task_type_id')),
                 'status': self._name('status', statuses, raw.get('status_id')),
-                'parent': raw.get('parent_task_id') or '', 'version': raw.get('version')}
+                'parent': raw.get('parent_task_id') or '', 'version': raw.get('version'),
+                'reporter': raw.get('reporter_id') or '', 'description': raw.get('description')}
 
     def tasks(self, statuses, assignees, types):
         """The tasks in one of the statuses, assigned to one of the members, of one of the types."""
@@ -305,19 +310,30 @@ class Paca:
         """Gives a task another status, if it is as the caller expects."""
         statuses = self.statuses()
         new = self._ids('status', statuses, [status])[0]
-        self._change(ref, 'status_id', new, statuses, self.members(), expected_status, expected_assignees, version)
+        self._change(ref, {'status_id': new}, statuses, self.members(), expected_status, expected_assignees, version)
 
     def set_assignees(self, ref, assignees, expected_status, expected_assignees, version=None):
         """Replaces all assignees of a task, if it is as the caller expects."""
         members = self.members()
+        new = self._new_assignees(members, assignees)
+        self._change(ref, {'assignee_ids': new}, self.statuses(), members, expected_status, expected_assignees, version)
+
+    def set_status_and_assignees(self, ref, status, assignees, expected_status, expected_assignees, version):
+        """Both in one request, for a task that the caller has read at this version."""
+        statuses, members = self.statuses(), self.members()
+        new = {'status_id': self._ids('status', statuses, [status])[0],
+               'assignee_ids': self._new_assignees(members, assignees)}
+        self._change(ref, new, statuses, members, expected_status, expected_assignees, version)
+
+    def _new_assignees(self, members, assignees):
         new = set(self._ids('member', members, assignees, by='id'))
         if not new:
             raise PacaError(0, 'no new assignee: an empty list would clear them')
-        self._change(ref, 'assignee_ids', new, self.statuses(), members, expected_status, expected_assignees, version)
+        return new
 
-    def _change(self, ref, field, new, statuses, members, expected_status, expected_assignees, version):
-        """Sends the new value of one field, if the task, read now, has the expected status and
-        assignees (none: an empty list), the version unless that is None, and another value in that field."""
+    def _change(self, ref, new, statuses, members, expected_status, expected_assignees, version):
+        """Sends the new values, {field: value}, that the task does not have yet, if the task, read now, has the
+        expected status and assignees (none: an empty list), and the version unless that is None."""
         expected = {'status_id': self._ids('status', statuses, [expected_status])[0],
                     'assignee_ids': set(self._ids('member', members, expected_assignees, by='id'))}
         raw = self._raw(ref, self.task_prefix())
@@ -333,9 +349,10 @@ class Paca:
             raise PacaError(0, f'{ref} has {words(found)}; expected was {words(expected)}', 'conflict')
         if version not in (None, raw.get('version')):
             raise PacaError(0, f'{ref} was changed by someone just now', 'conflict')
-        if found[field] != new:
-            self._call('PATCH', f"/tasks/{raw['id']}", {field: sorted(new) if isinstance(new, set) else new},
-                       raw.get('version'))
+        body = {field: sorted(value) if isinstance(value, set) else value for field, value in new.items()
+                if found[field] != value}
+        if body:
+            self._call('PATCH', f"/tasks/{raw['id']}", body, raw.get('version'))
 
     def add_comment(self, ref, text):
         """Adds a comment of plain text, whatever the task's state, and returns its id. An @name in it

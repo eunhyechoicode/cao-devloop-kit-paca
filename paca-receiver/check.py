@@ -5,7 +5,7 @@
 
 The first word of a line says where to look:
   SETTINGS                the form of `paca` and `paca_receiver`, as bin/workplace.py checks them
-  FILE                    the receiver's certificate, key or secret file, with which it would not start
+  FILE                    the receiver's certificate, key or one of its secret files, with which it would not start
   PACA                    Paca, or a part of the project, cannot be read: nothing is known about that part
   VERSION PREFIX          Paca's release, the project's task prefix
   STATUSES TYPES MEMBERS  a name or a role in the settings that the project does not have; MEMBERS also when the
@@ -43,10 +43,10 @@ def reason(exc, path):
 
 def files(receiver):
     lines, pair = [], []
-    for name in [name for name in ('cert_file', 'key_file', 'secret_file') if name in receiver]:
+    for name in [name for name in ('cert_file', 'key_file', 'secret_file', 'start_secret_file') if name in receiver]:
         try:
-            if name == 'secret_file':
-                read_secret(receiver)
+            if name.endswith('secret_file'):
+                read_secret(receiver, name)
             else:
                 with open(receiver[name], 'rb') as fh:
                     if not fh.read().strip():

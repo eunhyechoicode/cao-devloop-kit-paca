@@ -253,10 +253,11 @@ class PacaCase(unittest.TestCase):
         return [(method, path, body, headers.get('If-Match')) for method, path, body, headers in self.server.writes]
 
     def each_write(self):
-        """The three writes, each to DEV-8 as it was at first and with an empty log."""
+        """The writes, each to DEV-8 as it was at first and with an empty log."""
         expected = 'Todo', [DANA, CONDUCTOR]
         for write in (lambda: self.paca.set_status('DEV-8', 'Review', *expected),
                       lambda: self.paca.set_assignees('DEV-8', [DEVELOPER], *expected),
+                      lambda: self.paca.set_status_and_assignees('DEV-8', 'Review', [DEVELOPER], *expected, 208),
                       lambda: self.paca.add_comment('DEV-8', 'Hello')):
             self.server.tasks[1] = task(8, 'Story', 'Todo', [DANA, CONDUCTOR], 30)
             self.server.activities[8] = []
@@ -275,7 +276,7 @@ class PacaTest(PacaCase):
         self.assertEqual([t['key'] for t in rows], ['DEV-7', 'DEV-8', 'DEV-14'])
         self.assertEqual(rows[1], {'id': uid(108), 'key': 'DEV-8', 'number': 8, 'title': 'Title 8', 'importance': 30,
                                    'assignees': [DANA, CONDUCTOR], 'type': 'Story', 'status': 'Todo',
-                                   'parent': '', 'version': 208})
+                                   'parent': '', 'version': 208, 'reporter': '', 'description': None})
         self.assertEqual([q.get('cursor') for q in self.asked('/tasks')], [None, '2'])
         self.assertEqual([q.get('cursor') for q in self.asked('/task-statuses')], [None, '2', '4'])   # read once
 
@@ -287,6 +288,12 @@ class PacaTest(PacaCase):
         for ref in ('DEV-99', uid(599)):                  # story.py takes a Story for deleted by this
             exc = self.fails(self.paca.task, ref)
             self.assertEqual((exc.status, 'TASK_NOT_FOUND' in str(exc)), (404, True))
+
+    def test_a_task_with_its_reporter_and_its_description(self):
+        blocks = [{'type': 'paragraph', 'content': [{'type': 'text', 'text': 'Why.'}]}]
+        self.server.tasks[1].update(reporter_id=HELPER, description=blocks)
+        found = self.paca.task('DEV-8')
+        self.assertEqual((found['reporter'], found['description']), (HELPER, blocks))
 
     def test_a_task_without_type_and_status(self):
         found = self.paca.task('DEV-16')
@@ -472,6 +479,15 @@ class PacaTest(PacaCase):
             ('PATCH', f'/tasks/{uid(111)}', {'assignee_ids': [HELPER]}, '"211"')])
         self.assertEqual(self.paca.task('DEV-8')['status'], 'Todo')
 
+    def test_a_new_status_and_new_assignees_in_one_request(self):
+        new = 'In Progress', [HELPER, DEVELOPER], 'Todo', [DANA, CONDUCTOR]
+        for args, outcome in (((*new, 207), 'conflict'), (('In Progress', [], *new[2:], 208), '')):
+            self.assertEqual(self.fails(self.paca.set_status_and_assignees, 'DEV-8', *args).outcome, outcome)
+        self.paca.set_status_and_assignees('DEV-8', *new, 208)
+        self.assertEqual(self.sent(), [('PATCH', f'/tasks/{uid(108)}', {
+            'status_id': STATUS['In Progress'], 'assignee_ids': [DEVELOPER, HELPER]}, '"208"')])
+        self.assertEqual(self.paca.task('DEV-8')['version'], 209)
+
     def test_a_comment_is_added_whatever_the_task_is_like(self):
         self.server.meanwhile = lambda: self.server.tasks[2].update(version=999, assignee_ids=[])
         ids = [self.paca.add_comment(ref, 'One line,\nand one for @dana') for ref in ('DEV-9', uid(109))]
@@ -567,7 +583,7 @@ class PacaTest(PacaCase):
         for meanwhile in (change, *(lambda i=i: setattr(self.server, 'instead', i)
                                     for i in (cut, (412, b'<html>'), (412, b'')))):
             self.server.meanwhile = meanwhile
-            for write in itertools.islice(self.each_write(), 2):   # the writes to a task
+            for write in itertools.islice(self.each_write(), 3):   # the writes to a task
                 error = self.fails(write)
                 self.assertEqual((error.status, error.outcome), (412, 'conflict'))
                 self.assertIn('nothing was changed', str(error))

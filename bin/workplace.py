@@ -76,7 +76,7 @@ def load(kit=None):
         if isinstance(node, dict) and node.get(leaf):
             node[leaf] = os.path.expanduser(node[leaf])
     for block, name in (('paca', 'key_file'), ('paca_receiver', 'cert_file'), ('paca_receiver', 'key_file'),
-                        ('paca_receiver', 'secret_file')):
+                        ('paca_receiver', 'secret_file'), ('paca_receiver', 'start_secret_file')):
         value = dotted(cfg, f'{block}.{name}')
         if isinstance(value, str):   # anything else is for paca_problems() and receiver_problems() to report
             cfg[block][name] = os.path.expanduser(value)
@@ -400,8 +400,9 @@ def receiver_problems(cfg):
     check('port', lambda value: type(value) is int and 0 < value < 65536, 'a whole number from 1 to 65535')
     check('path', lambda value: isinstance(value, str) and re.fullmatch(r'/(?!/)[A-Za-z0-9._~/-]*', value),
           'a path such as /paca, with one slash first and no query')
-    for name in ('cert_file', 'key_file', 'secret_file'):
-        check(name, lambda value: isinstance(value, str) and value.startswith('/'), 'an absolute path')
+    for name in ('cert_file', 'key_file', 'secret_file', 'start_secret_file'):
+        if name != 'start_secret_file' or receiver.get(name):   # it may stay empty: then no request starts a draft
+            check(name, lambda value: isinstance(value, str) and value.startswith('/'), 'an absolute path')
     for name in ('max_body_bytes', 'max_age_seconds', 'read_interval_seconds', 'open_within_seconds'):
         check(name, lambda value: type(value) is int and value > 0, 'a whole number above 0')
     return errors, [f"paca_receiver is unfinished, empty: {', '.join(empty)}"] if empty else []

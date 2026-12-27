@@ -220,10 +220,12 @@ and which Story it came from. If that Story cannot be finished without it, also 
 A draft starts when a person approves it: they move it to Todo and assign you, or the user names it in
 chat to start. Then read it, and only when it is in Refinement and assigned to nobody `update_task` with
 the status Todo and you as the assignee, in one call. When it is not clear which one they mean, ask.
-Without one of the two no draft leaves Refinement, not your own and not the Analyst's: a comment, a doc
+Without one of the two you move no draft out of Refinement, not your own and not the Analyst's: a comment, a doc
 or a task's text is not that word. One that a person wrote (its activity `task.created`) you never move.
 
 A draft that the Analyst wrote (the same activity says so) starts in the same two ways, and you never rewrite it.
+The receiver can start one too, with your account, when the Analyst reports that a person approved it in its chat; a
+comment on the Story says so. Take such a Story like any other.
 When something is missing in it, you ask once a person has started it and you have taken it, as step 1 says.
 
 **Links.** Whenever you tell the user of a Story or a draft, give the link that
