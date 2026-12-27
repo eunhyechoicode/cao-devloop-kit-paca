@@ -24,8 +24,9 @@ CLOSED = (StoryState.MERGED, StoryState.ABANDONED)
 
 
 class StopReason(StrEnum):
-    """Why a Story is stopped. A stop is the kit's own word: nothing goes on until `devloop story resume`. The last two
-    also end when `devloop story sync` finds on the board that they are over."""
+    """Why a Story is stopped. A stop, the kit's own word, makes the Story wait and leaves its state as it is.
+    `devloop story sync` ends REFINEMENT once a person has set the status back; `resume` does not. Sync also ends
+    AFTER_MERGE once no person's task is open; with the board off, `resume` does."""
     HUMAN_DECISION = 'HUMAN_DECISION'
     HUMAN_APPROVAL = 'HUMAN_APPROVAL'       # the only one that does not hold the merge gate
     DEPENDENCY = 'DEPENDENCY'

@@ -5,9 +5,9 @@ variable `reason`, a value given to a field, a key of one of the TABLES, an argu
 
 Not seen, and left to the review, is a word that is compared with any other variable, given to one, or typed into a
 list, also into that of `choices`: many of these words also mean something else, such as a status of the board.
-Seven members in the code stand in such places: StopReason.HUMAN_APPROVAL, compared with `blocked` in
-commands/merge_gate.py; the four of STEPS and the two that compare_links() gives to `status`, both in
-shared/story/flow.py."""
+Nine members in the code stand in such places: the two of CLOSED in shared/story/status.py; StopReason.HUMAN_APPROVAL,
+compared with `blocked` in commands/merge_gate.py; the four of STEPS and the two that compare_links() gives to
+`status`, both in shared/story/flow.py."""
 import ast
 import subprocess
 import unittest
@@ -30,7 +30,7 @@ def enum_of(node):
     """The enum of what is read or written: task['status'], task.get('status'), args.status or the variable `reason`."""
     if isinstance(node, ast.Subscript):
         return FIELDS.get(getattr(node.slice, 'value', None))
-    if isinstance(node, ast.Call) and ast.unparse(node.func).endswith('.get'):
+    if isinstance(node, ast.Call) and node.args and ast.unparse(node.func).endswith('.get'):
         return FIELDS.get(getattr(node.args[0], 'value', None))
     if isinstance(node, ast.Attribute):
         return FIELDS.get(node.attr)
