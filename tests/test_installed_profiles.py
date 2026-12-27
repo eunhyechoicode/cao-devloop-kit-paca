@@ -19,7 +19,7 @@ from commands.workplace import load  # noqa: E402
 from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile  # noqa: E402
 
 FOLDERS = 'agents|bin|commands|docs|services|setup|shared|tests'
-KIT = '/srv/a KIT/kit'
+KIT = '/srv/a kit'
 
 
 class FilesNamedTest(unittest.TestCase):
@@ -46,6 +46,8 @@ class FilesNamedTest(unittest.TestCase):
                 ('KIT/a/<KEY>.md KIT/a/{{NAME}}.md KIT/$NAME KIT/[name].md KIT/a/*.md KIT/a/* KIT/a/**', []),
                 (f'{KIT}-2/a.md /other{KIT}/a.md MYKIT/a.md work/KIT/a.md', [])):
             self.assertEqual(files_named(text, KIT), names, text)
+        for kit in ('/srv/My KIT/kit', '/devloop'):     # the folder has KIT/ in it, or is the end of another path
+            self.assertEqual(files_named(f'`{kit}` KIT/bin/devloop {kit}/bin/devloop', kit), ['bin/devloop'] * 2, kit)
 
 
 class InstalledProfilesTest(unittest.TestCase):

@@ -16,8 +16,9 @@ def installed_profile(name):
 
 def files_named(text, kit):
     """The files of the kit that a text names as KIT/<file> or with the kit's whole folder, relative to that folder."""
-    paths = re.findall(rf'(?<![\w/.-])KIT/([^{END}]+?)(?=[.!?]*(?:\*\*|[{END}]|$))', text.replace(kit, 'KIT'))
-    return [path for path in paths if not NOT_CHECKED.match(path)]
+    # A folder that stands alone is matched too, with no path: so nothing inside its name is read as a path.
+    paths = re.findall(rf'(?<![\w/.-])(?:KIT|{re.escape(kit)})(?:/([^{END}]+?)(?=[.!?]*(?:\*\*|[{END}]|$)))?', text)
+    return [path for path in paths if path and not NOT_CHECKED.match(path)]
 
 
 def file_that_is_gone(cfg, roles):
