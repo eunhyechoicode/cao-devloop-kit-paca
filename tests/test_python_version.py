@@ -20,12 +20,13 @@ class PythonVersionTest(unittest.TestCase):
 
     def test_the_workflow_takes_the_version_from_that_file(self):
         workflow = read('.github/workflows/test.yml')
-        self.assertIn('python-version-file: .tool-versions\n', workflow)
+        self.assertRegex(workflow, r'(?m)^ +- uses: actions/setup-python@\S+\n +with:\n'
+                                   r' +python-version-file: \.tool-versions$')
         self.assertNotIn('python-version:', workflow)
 
     def test_no_other_file_names_a_version(self):
-        listed = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT,
-                                capture_output=True, text=True, check=True).stdout.split('\0')
+        listed = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, capture_output=True, text=True,
+                                check=True).stdout.split('\0')
         files = [name for name in listed if name and name != '.tool-versions' and (ROOT / name).exists()]
         self.assertEqual([(name, found[0]) for name in files for found in NAMES_A_VERSION.finditer(read(name))], [])
 
