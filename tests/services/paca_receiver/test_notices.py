@@ -12,7 +12,7 @@ from commands.story import write_story  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from shared.story.records import Claims, Refused  # noqa: E402
-from tests.services.paca_receiver.test_choose import GitHub
+from tests.helpers.github import GitHub
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, activity, member, uid
 from tests.commands.test_story_flow import LEE, S, StoryCase
 

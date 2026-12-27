@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 from tests.services.paca_receiver.test_handover import Cao, Killed, Passes
-from tests.services.paca_receiver.test_choose import BoardCase, GitHub
+from tests.services.paca_receiver.test_choose import BoardCase
+from tests.helpers.github import GitHub
 from tests.helpers.paca import uid
 from tests.services.paca_receiver.test_paca_receiver import settings
 from tests.commands.test_story_flow import S, StoryCase, sha
