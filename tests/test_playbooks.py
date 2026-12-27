@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ('agents/playbooks/*.md', 'agents/profiles/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'services/**/*.py', 'setup/*.py',
-         'workplace.json', 'tests/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',
+         'workplace.json', 'tests/**/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',
          'setup/paca_policies/README.md')
 EXAMPLES = ('test_playbooks.py', 'test_installed_profiles.py')     # they have old forms on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
@@ -27,9 +27,10 @@ OLD_STOPS = {'README.md': 2, 'docs/guide-ko.md': 2}     # before the update each
 
 
 def is_old(name):
-    """commands/<name>.py says what the file of a command does, and so do the files of services/ and setup/. Any other
-    name of a file that the launcher starts is old, and so is a start with python. Python may start other files."""
-    if re.fullmatch(r'(?:commands|services|setup)/[\w/]+\.py', name):
+    """commands/<name>.py says what the file of a command does, and so do the files of services/ and setup/, and of
+    these folders in tests/. Any other name of a file that the launcher starts is old, and so is a start with python.
+    Python may start other files."""
+    if re.fullmatch(r'(?:tests/)?(?:commands|services|setup)/[\w/]+\.py', name):
         return not (ROOT / name).exists()
     return bool(re.search(r'\b(?:services|setup)/', name)) or re.search(r'(<?[\w-]+>?)\.py$', name)[1] in COMMANDS
 
