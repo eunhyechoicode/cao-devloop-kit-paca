@@ -10,7 +10,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@KIT@
-ExecStart=/usr/bin/env python3 @KIT@/bin/devloop pr_watch run
+ExecStart=/usr/bin/env python3 "@KIT@/bin/devloop" pr_watch run
 Restart=on-failure
 RestartSec=30
 # Optional direct-alert webhook (Slack-compatible JSON {"text": ...}):

@@ -10,7 +10,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@KIT@
-ExecStart=/usr/bin/env python3 @KIT@/bin/devloop paca_receiver
+ExecStart=/usr/bin/env python3 "@KIT@/bin/devloop" paca_receiver
 Restart=on-failure
 RestartSec=30
 

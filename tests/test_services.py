@@ -55,8 +55,8 @@ class ServicesTest(unittest.TestCase):
     def start(self, name):
         """The program as its unit starts it."""
         [unit] = (self.kit / 'services' / name).glob('*.service')
-        words = shlex.split(re.search(r'(?m)^ExecStart=(.*)$', unit.read_text())[1])
-        program = subprocess.Popen([word.replace('@KIT@', str(self.kit)) for word in words], cwd='/', env=self.env,
+        text = unit.read_text().replace('@KIT@', str(self.kit))     # as the sed line at its head does
+        program = subprocess.Popen(shlex.split(re.search(r'(?m)^ExecStart=(.*)$', text)[1]), cwd='/', env=self.env,
                                    text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(program.communicate)
         self.addCleanup(program.kill)
