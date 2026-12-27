@@ -20,11 +20,11 @@ Repository permissions (everything else stays *No access*):
 
 | Permission | Access | Used for | Without it |
 |---|---|---|---|
-| Checks | Read and write | the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs | `verdict.py pr` / `final` fail with 403 |
-| Commit statuses | Read and write | `devloop/review`, `devloop/review-filter` on each task commit | `verdict.py task` fails with 403 |
+| Checks | Read and write | the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs | `bin/devloop verdict pr` / `final` fail with 403 |
+| Commit statuses | Read and write | `devloop/review`, `devloop/review-filter` on each task commit | `bin/devloop verdict task` fails with 403 |
 | Contents | **Read and write** | only so GitHub *counts* the App's approval (see below); the kit never pushes as the App | the approval shows on the pull request, but GitHub still says `REVIEW_REQUIRED` and the merge stays blocked |
 | Issues | Read and write | the review record comment, direct alerts to you | no review record, no alerts to you |
-| Pull requests | Read and write | the acceptance review (approve / request changes), reading pull requests | `verdict.py final` fails with 403 |
+| Pull requests | Read and write | the acceptance review (approve / request changes), reading pull requests | `bin/devloop verdict final` fails with 403 |
 | Metadata | Read-only | required by GitHub for every App | — |
 
 Account permissions: none. Webhook: off. Events: none (pr-watch polls).
@@ -70,13 +70,13 @@ accepts them. In this case that is you.
 1. App owner: the App's settings page → **Permissions & events** → change → **Save changes**.
 2. Installer (you again): accept the request, either from the email or from profile picture →
    **Settings** → **Applications** → **Installed GitHub Apps** → **Configure** next to the App.
-3. Check: `python3 bin/gh_app.py whoami` lists the installation's current permissions.
+3. Check: `bin/devloop gh_app whoami` lists the installation's current permissions.
 
 Removing a permission applies at once.
 
 After the change, an open pull request that was already armed can stay open even though it is
 now mergeable. Auto-merge is re-checked only on events in the pull request. pr-watch reports
-`armed_not_merging` after one interval, and `merge_gate.py --story KEY --rearm` merges it.
+`armed_not_merging` after one interval, and `bin/devloop merge_gate --story KEY --rearm` merges it.
 
 ## 4. Tell the kit
 
@@ -94,7 +94,7 @@ install -m 600 ~/Downloads/<app>.private-key.pem ~/.config/devloop/github-app.pr
 Check it:
 
 ```sh
-python3 bin/gh_app.py whoami     # repo, bot login, installation, token expiry, permissions
+bin/devloop gh_app whoami     # repo, bot login, installation, token expiry, permissions
 ```
 
 The kit signs a short-lived JWT with `openssl`, exchanges it for an installation token (one hour),
@@ -171,13 +171,13 @@ that commit again until the user has said so.
 
 | You see | Cause | Fix |
 |---|---|---|
-| `gh_app.py whoami` fails with 401 | wrong App ID, or a key from another App | check `app_id`, generate a new key |
+| `bin/devloop gh_app whoami` fails with 401 | wrong App ID, or a key from another App | check `app_id`, generate a new key |
 | 404 for the installation | the App is not installed on this repository | step 2 |
 | 403 "Resource not accessible by integration" | a permission is missing | step 3 for the row in the table above |
 | approval shown, `reviewDecision` = `REVIEW_REQUIRED` | Contents is read-only | Contents → Read and write, then accept (step 3) |
 | permission changed, nothing changed | the new permissions were not accepted | step 3, item 2 |
-| approved, all checks green, armed, still open | auto-merge missed the change | `merge_gate.py --story KEY --rearm` (pr-watch asks the conductor to) |
-| `devloop/merge-policy` never appears | the merge gate has not reached `ARM` or `WAIT_HUMAN_APPROVAL` on this head | run `merge_gate.py --story KEY --arm` and read its answer |
+| approved, all checks green, armed, still open | auto-merge missed the change | `bin/devloop merge_gate --story KEY --rearm` (pr-watch asks the conductor to) |
+| `devloop/merge-policy` never appears | the merge gate has not reached `ARM` or `WAIT_HUMAN_APPROVAL` on this head | run `bin/devloop merge_gate --story KEY --arm` and read its answer |
 | a required check never appears | the check name differs from the protection context | use the exact names: `codex/build-test`, `fable/final-review`, your CI job |
 
 Check what GitHub thinks of the approval:

@@ -60,13 +60,13 @@ flowchart LR
 | Every role keeps the change **as small as the task**: the developer builds nothing the task does not use; code nothing uses is a blocker; a request for more than the task needs is no finding; the filter drops it | options, layers and abstractions nobody asked for, and fix rounds spent on them |
 | The branch is **measured** after every task | a pull request that is too large when it is finished, and tests left out to save lines |
 | The conductor's **acceptance review** names, for each criterion of the Story, the code that does it and the test that would fail without it | a pull request whose tasks all passed and that still does not do what the person asked |
-| `story.py stats` after the merge | tuning by feeling |
+| `bin/devloop story stats` after the merge | tuning by feeling |
 
 ## What was measured
 
 Two Stories on the [test repository](https://github.com/jedikim/cao-devloop-testbed), 2026-12-17, before these
 rules, by the earlier team of four: one developer, and two reviews of every task (review 1 by Sonnet
-5.5, review 2 by Codex). Minutes from `story.py stats`.
+5.5, review 2 by Codex). Minutes from `bin/devloop story stats`.
 
 | | [#9](https://github.com/jedikim/cao-devloop-testbed/pull/9): prices, job log, workers | [#10](https://github.com/jedikim/cao-devloop-testbed/pull/10): orders, refunds, CSV |
 |---|---|---|
@@ -95,7 +95,7 @@ Stories with the table above.
 
 ## Tuning
 
-Look at `story.py stats --story KEY` for a few Stories before you change anything, and change one thing at
+Look at `bin/devloop story stats --story KEY` for a few Stories before you change anything, and change one thing at
 a time.
 
 | You see | Try |

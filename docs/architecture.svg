@@ -64,7 +64,7 @@
   <text x="508" y="260" class="l">REVIEW · VERIFY · ADVICE ⇄ verdict</text>
   <text x="612" y="222" class="l">FILTER ⇄ verdict</text>
 
-  <!-- Paca: the conductor writes with bin/story.py and its board tools (bin/paca_mcp.py) -->
+  <!-- Paca: the conductor writes with commands/story.py and its board tools (commands/paca_mcp.py) -->
   <rect x="30" y="62" width="222" height="72" rx="10" fill="#f6f8fa" stroke="#8c959f" class="box"/>
   <text x="141" y="84" text-anchor="middle" class="t">Paca board</text>
   <text x="141" y="103" text-anchor="middle" class="s">a Story and its subtasks</text>
@@ -120,5 +120,5 @@
   <text x="40" y="646" class="s">The team is launched once and only reused: nothing in the kit creates, restarts or deletes an agent.</text>
   <text x="40" y="666" class="s">Every Task and Bug runs in one lane, chosen by the conductor: developed, reviewed and filtered on one commit.</text>
   <text x="40" y="686" class="s">Every pull request is built and tested by Codex, checked against the Story's acceptance criteria by the conductor,</text>
-  <text x="40" y="706" class="s">gated by merge_gate.py, and merged by GitHub only when its own protection agrees. A person approves only the exceptions.</text>
+  <text x="40" y="706" class="s">gated by devloop merge_gate, and merged by GitHub only when its own protection agrees. A person approves only the exceptions.</text>
 </svg>

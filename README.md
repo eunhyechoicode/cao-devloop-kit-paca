@@ -61,9 +61,9 @@ is hard. A normal task that needed two fixes has its later reviews and filters d
 
 Models and reasoning effort are set per role in [`workplace.json`](workplace.json) (`team.<role>.model`,
 `team.<role>.effort`). CAO starts each CLI with `--model` and reports whether it was honored
-(`bin/team.py status`). The effort goes into the role's profile: Claude Code gets `--effort`, Codex
+(`bin/devloop team status`). The effort goes into the role's profile: Claude Code gets `--effort`, Codex
 `model_reasoning_effort`; a role without `effort` runs at its model's default. A change takes effect
-for an agent launched after `team.py install`. The team is launched once
+for an agent launched after `bin/devloop team install`. The team is launched once
 and then only reused: nothing in the kit creates, restarts or deletes an agent.
 
 ## The loop
@@ -89,7 +89,7 @@ flowchart TD
     FP --> T
     V -- PASS --> FR{acceptance review<br/>conductor · Fable 5.2<br/>each criterion: code and test}
     FR -- REQUEST_CHANGES --> FP
-    FR -- APPROVE --> G{merge_gate.py}
+    FR -- APPROVE --> G{devloop merge_gate}
     G -- ARM --> AM[GitHub auto-merge<br/>squash, pinned to the head]
     G -- WAIT / HOLD --> C1
     G -- "too large, or marked by an approver" --> HA[a person approves<br/>this commit on GitHub]
@@ -111,7 +111,7 @@ sequenceDiagram
     participant X as the lane's reviewer<br/>GPT-6.3-Astra
     participant R as the lane's filter<br/>Sonnet 5.5 · Opus 5.5
     participant G as GitHub
-    Note over C: reads the code, writes the approach,<br/>story.py task … --status implementing → to=<role>
+    Note over C: reads the code, writes the approach,<br/>devloop story task … --status implementing → to=<role>
     C->>D: TASK DEV-13 story=DEV-12 branch=story/DEV-12-... + goal, acceptance, APPROACH
     D->>G: push commits "DEV-13: ..."
     D->>C: DONE DEV-13 base=… head=…
@@ -121,7 +121,7 @@ sequenceDiagram
     C->>R: FILTER DEV-13 … base=… head=… review=… (+ the report)
     R->>G: status devloop/review-filter (App)
     R->>C: FILTER DEV-13 PASS|FAIL head=… report=…
-    Note over C: story.py refuses "done" unless the review is<br/>recorded and the filter passed on that exact head
+    Note over C: commands/story.py refuses "done" unless the review is<br/>recorded and the filter passed on that exact head
 ```
 
 The conductor reads the code before each task and writes an approach of five to ten lines: how this
@@ -144,7 +144,7 @@ sequenceDiagram
     participant W as pr-watch
     C->>D: OPEN_PR story=DEV-12 branch=…
     D->>G: gh pr create (your account)
-    D->>G: story_doc.py write · "What changed" · commit "DEV-12: task records"
+    D->>G: devloop story_doc write · "What changed" · commit "DEV-12: task records"
     D->>C: PR_OPENED pr=N head=…
     C->>G: review record comment (App)
     C->>X: VERIFY pr=N … head=… (board: Review)
@@ -152,13 +152,13 @@ sequenceDiagram
     X->>G: check run codex/build-test (App)
     X->>C: VERIFY pr=N PASS head=…
     C->>G: acceptance review: APPROVE + check run fable/final-review (App)
-    C->>G: merge_gate.py --arm → gh pr merge --auto --squash --match-head-commit
+    C->>G: devloop merge_gate --arm → gh pr merge --auto --squash --match-head-commit
     G-->>G: branch protection: CI test, codex/build-test,<br/>fable/final-review, 1 approval
     W->>G: reads every 5 min
     W->>C: DEVLOOP WATCH … GITHUB merged
     C->>C: Result Summary, a comment on the Story
     C->>G: the same comment on the pull request (App)
-    C->>C: Done on the board · story.py close
+    C->>C: Done on the board · devloop story close
 ```
 
 ## pr-watch: GitHub and agent health every 5 minutes
@@ -204,7 +204,7 @@ A finding is sent once, then again every 30 minutes while it lasts. Wakes are wr
 
 ## The merge gate
 
-`bin/merge_gate.py --story KEY` fetches everything fresh and prints one decision. `--arm` turns on
+`bin/devloop merge_gate --story KEY` fetches everything fresh and prints one decision. `--arm` turns on
 GitHub's own auto-merge only on `ARM`, and turns it off when a condition no longer holds; GitHub
 merges once its branch protection agrees. `--disarm` turns it off when the Story stops. `--rearm`
 turns it off and on again only on `STALLED`.
@@ -255,7 +255,7 @@ Details: [docs/doc-tasks.md](docs/doc-tasks.md).
 ## Search tools in AGENTS.md (optional)
 
 Agents use a tool only when the file they read at the start says that it is there.
-`bin/agent_tools.py` writes a marked section into the repository's `AGENTS.md` (and `@AGENTS.md`
+`commands/agent_tools.py` writes a marked section into the repository's `AGENTS.md` (and `@AGENTS.md`
 into `CLAUDE.md`), with the moment to use each one, for [semble](https://github.com/MinishLab/semble) and
 [ChunkHound](https://github.com/chunkhound/chunkhound), and a git-ignored file of the conductor's own for
 [AgentsView](https://github.com/kenn-io/agentsview). Each role is told only about the tools it has.
@@ -276,16 +276,16 @@ cp workplace.local.example.json workplace.local.json      # only once: a second 
 
 Fill in your repository, App, CAO and clone paths, and do the steps 1 to 6 of
 [docs/paca.md](docs/paca.md#set-up): they fill in the Paca settings and end with
-`bin/workplace.py check`. Then:
+`bin/devloop workplace check`. Then:
 
 ```sh
 python3 -m unittest discover -s tests                     # unit tests, no network
-python3 bin/gh_app.py whoami                              # the App can act on the repository
+bin/devloop gh_app whoami                                 # the App can act on the repository
 bin/clones.sh                                             # one clone per working agent
 ```
 
 Then the steps 7 and 8 there: the receiver with Paca's plugin, the team, and pr-watch.
-`python3 bin/team.py status` shows the status and the model of each agent.
+`bin/devloop team status` shows the status and the model of each agent.
 
 Start with one small Story: open the conductor's window (`tmux attach -t cao-devloop`, window 0, or the
 CAO web UI) and ask for it, for example:
@@ -298,6 +298,25 @@ Tell me here when it is merged, or as soon as you need me.
 A Story in Todo or Backlog that a person assigns to the conductor, and to no person, starts without a
 word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story).
 
+### After an update of the kit
+
+The commands moved from `bin/` to `commands/`, and their old paths are gone. What was started before the update still
+uses them: the conductor's installed profile for its board tools, and a running pr-watch for the merge gate and for
+`gh_app`. So update between two Stories, when the last one is closed, and do these steps in the kit's folder. Nobody
+edits a file by hand.
+
+1. Stop the two programs: `pr-watch/start.sh stop` and `paca-receiver/start.sh stop`. With the units of `systemd/` it is
+   `systemctl --user stop devloop-watch devloop-paca-receiver`.
+2. Update the kit's folder, then install the profiles again: `bin/devloop team install`. If you use the
+   [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
+   section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
+3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` changes nothing while it runs. What
+   only the conductor's session knows is gone then. Start the team again: `bin/devloop team up`.
+4. Start the two programs again: `pr-watch/start.sh` and `paca-receiver/start.sh`, or
+   `systemctl --user start devloop-watch devloop-paca-receiver`.
+
+The next change of the folders needs the same steps. If you update only after it, one restart is enough for both.
+
 ## Files
 
 | Path | What |
@@ -305,20 +324,22 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 | `workplace.json` / `workplace.local.json` | every setting: repository, models per role, Paca's address, names and ids, checks, limits, who may approve |
 | `agents/*.md.tmpl` | the CAO agent profiles, one for each job; both lanes of a job share one (model, effort, tools, MCP servers) |
 | `playbooks/*.md` | what each agent does, with exact message formats |
-| `bin/team.py` | render, install, launch once, status |
-| `bin/story.py` | the conductor's record of each Story: takes it once, keeps each task's lane and says who gets it next, refuses "done" unless the head was reviewed and passed the filter, says what is next, writes the status and the assignees on the board, stops and resumes, writes the result |
-| `bin/clearing.py` | the clearing of the seven sessions before the next Story: whether it is safe, the conductor's answer and notes, "do not clear now", the last clearing |
+| `bin/` | `devloop`, the one file that starts every command, and `clones.sh` until it moves |
+| `commands/` | what a person or an agent calls, each through `bin/devloop`; the files are named below |
+| `commands/team.py` | render, install, launch once, status |
+| `commands/story.py` | the conductor's record of each Story: takes it once, keeps each task's lane and says who gets it next, refuses "done" unless the head was reviewed and passed the filter, says what is next, writes the status and the assignees on the board, stops and resumes, writes the result |
+| `commands/clearing.py` | the clearing of the seven sessions before the next Story: whether it is safe, the conductor's answer and notes, "do not clear now", the last clearing |
 | `shared/story/flow.py` | the rules behind it: the order of steps, the Story's subtasks on the board, the Result Summary |
-| `bin/story_check.py` | whether a Story's text has the form that the conductor can take unchanged |
+| `commands/story_check.py` | whether a Story's text has the form that the conductor can take unchanged |
 | `shared/paca/api.py` | the scripts' client for Paca: reads the project, writes a status, assignees or a comment |
-| `bin/paca_mcp.py` | runs Paca's MCP server for the conductor and refuses what the kit's rules do not allow |
-| `bin/workplace.py` | reads the settings; `check` finds contradictions and leftovers of older versions, `link` prints a Story's address in Paca |
-| `bin/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |
-| `bin/gh_app.py` | GitHub App calls (statuses, checks, reviews, comments, issues); `shared/github/api.py` holds the client behind it, with the App's auth |
-| `bin/merge_gate.py` | the merge decision; `shared/github/approvals.py` holds what counts as a person's approval |
-| `bin/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
-| `bin/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
-| `bin/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
+| `commands/paca_mcp.py` | runs Paca's MCP server for the conductor and refuses what the kit's rules do not allow |
+| `commands/workplace.py` | reads the settings; `check` finds contradictions and leftovers of older versions, `link` prints a Story's address in Paca |
+| `commands/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |
+| `commands/gh_app.py` | GitHub App calls (statuses, checks, reviews, comments, issues); `shared/github/api.py` holds the client behind it, with the App's auth |
+| `commands/merge_gate.py` | the merge decision; `shared/github/approvals.py` holds what counts as a person's approval |
+| `commands/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
+| `commands/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
+| `commands/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
 | `shared/` | code that several commands and programs import: `store.py` (the records and the log of one program in `state/`), `clock.py` (the time now), `team/record.py` (reads the record of the running team), `alerts.py` (alerts the user), `private_file.py` (reads a file that only its owner may read), `paca/key.py` (reads the key for Paca), `paca/roles.py` (checks that each member named in `paca.members` is a service account of the project), `cao/api.py` (the client for CAO), `story/records.py` (which Stories this machine works on), and `story/flow.py`, `paca/api.py`, `github/api.py` and `github/approvals.py`, which are named above |
 | `paca-receiver/` | `receiver.py` is the server and puts the parts together; `request_handler.py` answers each request; `board_webhook.py` checks a webhook of Paca; `start_draft.py` checks a request to start a draft, and starts it; `signed_request.py` has what these two checks share; `board_reader.py` says when the board is read; `handover.py` has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `receiver_log.py` writes the log; `check.py` compares Paca with the settings; `repackage.py` prepares the webhook plugin |
 | `paca-policies/` | the two roles of the team's accounts in Paca |
@@ -347,7 +368,7 @@ its board.
   [what the team's roles cannot limit](paca-policies/README.md#what-the-conductor-may-change).
 - **Replies need the `discovery` grant.** A worker's reply to the conductor is a `send_message`
   to a sibling, which CAO allows only with `discovery` in the sender's `allowedTools` and a shared
-  `group` (`team.py up` sets the group). The profiles include it. Without it, CAO refuses the
+  `group` (`bin/devloop team up` sets the group). The profiles include it. Without it, CAO refuses the
   reply and, when the worker goes idle, forwards its last output to the conductor instead
   (`[CAO auto-forward]`); the playbooks treat that as the reply, so the loop still works.
 - **The App's approval counts only with write access.** GitHub counts an approving review only
@@ -359,10 +380,10 @@ its board.
   the App write access, the pull request turns mergeable but stays open. pr-watch reports
   `armed_not_merging` after one interval; the gate says `STALLED` and `--rearm` turns auto-merge
   off and on, which merges it at once.
-- **Codex folder trust (Codex CLI 0.177).** When `team.py up` adds a Codex reviewer to the
+- **Codex folder trust (Codex CLI 0.177).** When `bin/devloop team up` adds a Codex reviewer to the
   session, Codex shows "Trust this folder?" for the new clone, CAO does not answer it on this path,
   and reports the terminal as `idle`. Answer it once in the Codex window (or trust the folder in
-  `~/.codex/config.toml` before `team.py up`); the decision is saved.
+  `~/.codex/config.toml` before `bin/devloop team up`); the decision is saved.
 
 ## License
 

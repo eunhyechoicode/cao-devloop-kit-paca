@@ -37,7 +37,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 
 ## Merge gate
 
-| super-agent `bin/automerge_gate.py` | cao-devloop-kit `bin/merge_gate.py` |
+| super-agent `bin/automerge_gate.py` | cao-devloop-kit `commands/merge_gate.py` |
 |---|---|
 | `ARM`, `UPDATE_BRANCH`, `WAIT`, `HOLD_FINDINGS`, `ESCALATE_SIZE`, `DENY` | `ARM`, `WAIT`, `WAIT_HUMAN_APPROVAL`, `HOLD`, `STALLED`, `ESCALATE_SIZE`, `DENY` (no `UPDATE_BRANCH`: the base protection is not strict, and a real conflict is a `HOLD` the developer fixes with a merge commit) |
 | own pull request, base, open, not draft, size ≤ 1500 lines, not in `never_prs` | the same scope checks; `paused` and `mode: observe` in `workplace.json` |

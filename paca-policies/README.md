@@ -1,6 +1,6 @@
 # The Paca roles of the kit's accounts
 
-Paca limits an account by its roles. `bin/paca_mcp.py` stops the conductor's mistakes, not intent; these two roles are
+Paca limits an account by its roles. `commands/paca_mcp.py` stops the conductor's mistakes, not intent; these two roles are
 the limit. The files here are templates, because a condition in Paca takes only literal ids.
 
 | File | Role for | Allows |
@@ -19,7 +19,7 @@ take a workspace role from them.
 1. Fill `paca.project_id` and `paca.accounts` in `workplace.local.json`. An account's id is in the address of its page
    under Administration, Service accounts. It is **not** the id in `paca.members`, which is the account's place in this
    one project. `analyst` is the account that writes drafts for the team; leave it empty when there is none.
-2. Run `python3 bin/workplace.py policies`. It writes both files into `state/paca-policies/` and sends nothing.
+2. Run `bin/devloop workplace policies`. It writes both files into `state/paca-policies/` and sends nothing.
 3. On the project's Roles page create two roles, open **Advanced (JSON)** in each, paste one file and save. Do not edit
    one of Paca's own roles.
 4. On the project's Team page give the first role to the conductor's account and the second to the other six. Take
@@ -32,7 +32,7 @@ When an id changes, repeat step 2 and paste the files into the same two roles.
 Paca looks at a change twice, at the task as it was and as it becomes. Both have to be one of these:
 
 - **An unassigned draft** in Refinement whose reporter is the conductor or the Analyst.
-- **A task that is assigned to the conductor**, also in Refinement: `story.py` leaves a Story there when the team gives
+- **A task that is assigned to the conductor**, also in Refinement: `commands/story.py` leaves a Story there when the team gives
   it up.
 - **A task outside Refinement with an account of the team among its assignees.** A person may be a second one.
 - **A task outside Refinement that is assigned to nobody**: a subtask that the team has not started.
@@ -46,7 +46,7 @@ What the conditions of Paca cannot say:
 - They do not know a task's parent. A person may add a subtask to a Story and assign nobody, so every unassigned task
   outside Refinement counts as the team's. Assign your own to yourself.
 - They do not know the field. Who may change a task may change its title too, and `docs:write` also deletes docs.
-  `bin/paca_mcp.py` refuses both to the conductor.
+  `commands/paca_mcp.py` refuses both to the conductor.
 - They see a task as it is now. A draft counts as a person's while a person is its reporter, and work while the person
   is a member of the project: give it to another person before you remove a member.
 - They know only the kit's accounts. The team takes a subtask that is assigned to another agent or to the Analyst, or a

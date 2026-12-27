@@ -27,8 +27,8 @@ doc-tasks/
 
 | Part | Written by | From |
 |---|---|---|
-| Keys, commits, verdicts, rounds, findings, reports, team | `bin/story_doc.py` | the conductor's Story record (`state/stories/`) and the review reports (`state/reports/`) |
-| Why, acceptance criteria | the conductor, with `--why` and `--criterion` of `story.py open`, or of `describe` when they were agreed later | the Story on the board |
+| Keys, commits, verdicts, rounds, findings, reports, team | `commands/story_doc.py` | the conductor's Story record (`state/stories/`) and the review reports (`state/reports/`) |
+| Why, acceptance criteria | the conductor, with `--why` and `--criterion` of `bin/devloop story open`, or of `describe` when they were agreed later | the Story on the board |
 | What changed (per task) | the developer, 2-5 lines | its own commits |
 
 Everything but "What changed" is generated, so the record matches what actually happened and
@@ -39,9 +39,9 @@ costs no model tokens. The developer's text sits between two markers and survive
 ```
 all tasks done
   → developer: gh pr create                       (pull request N)
-  → developer: story_doc.py write --story S --pr N --into .
+  → developer: bin/devloop story_doc write --story S --pr N --into .
   → developer: writes "What changed" in each task page
-  → developer: story_doc.py check (must print OK)
+  → developer: bin/devloop story_doc check (must print OK)
   → developer: commit "<STORY>: task records", push, reply PR_OPENED with that head
   → the build and test (`VERIFY`) and the conductor's acceptance review cover the records with the code
   → merge: the records land in the base branch with the code
@@ -55,13 +55,13 @@ the last write, so they are on the pull request and not in the pages. The Story 
 
 ## Enforcement
 
-- `story_doc.py check` fails while a page is missing, a "What changed" is still the placeholder,
+- `bin/devloop story_doc check` fails while a page is missing, a "What changed" is still the placeholder,
   or a page would publish a local path, a private address, a token or an e-mail address.
-- `story_doc.py write` refuses to write a page that would leak (exit 2).
+- `bin/devloop story_doc write` refuses to write a page that would leak (exit 2).
 - The merge gate holds with `HOLD doc_tasks_missing:<pages>` until the pull request adds the
   Story page and every task page, and with `HOLD unreviewed_changes` when a commit after the last
   task review touches anything but `doc-tasks/`.
-- `story.py verify` refuses while the pages are older than the tasks.
+- `bin/devloop story verify` refuses while the pages are older than the tasks.
 - The conductor's acceptance review reads the pages like code: a wrong "What changed" is a finding.
 
 ## Settings

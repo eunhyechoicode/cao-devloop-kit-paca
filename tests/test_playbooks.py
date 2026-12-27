@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ('playbooks/*.md', 'agents/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'pr-watch/*.py', 'paca-receiver/*.py', 'workplace.json',
-         'tests/*.py')
+         'tests/*.py', 'README.md', 'docs/*.md', 'paca-policies/README.md')
 EXAMPLES = ('test_playbooks.py', 'test_launcher.py')     # they have an old form on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
          for files in FILES for path in sorted(ROOT.glob(files)) if path.name not in EXAMPLES}
@@ -19,11 +19,11 @@ COMMANDS = [line.split()[0] for line in subprocess.run([sys.executable, ROOT / '
 
 
 def is_old(name):
-    """commands/<name>.py says what the file of a command does. Any other name of that file is old, and so is each start
-    with python. The file of a program has its own name."""
+    """commands/<name>.py says what the file of a command does. Any other name of that file is old, also with python
+    before it. A file that is no command has its own name, and python may start it."""
     if re.fullmatch(r'commands/\w+\.py', name):
         return not (ROOT / name).exists()
-    return ' ' in name or Path(name).stem in COMMANDS
+    return Path(name).stem in COMMANDS
 
 
 def old_forms(text):
@@ -47,8 +47,8 @@ class PlaybooksTest(unittest.TestCase):
         self.assertEqual(old_forms('KIT/bin/story.py open, `story.py block`, commands/none.py, commands/story.py, '
                                    'KIT/bin/devloop story open, bin/clones.sh, python3 commands/story.py'),
                          ['KIT/bin/story.py', 'story.py', 'commands/none.py', 'python3 commands/story.py'])
-        self.assertEqual(old_forms('paca-receiver/receiver.py, start_tool.py, python3 pr-watch/watch.py'),
-                         ['python3 pr-watch/watch.py'])
+        self.assertEqual(old_forms('paca-receiver/receiver.py, start_tool.py, python3 pr-watch/watch.py, '
+                                   'python3 paca-analyst/build.py skill, bin/automerge_gate.py'), [])
         self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop  story-check`'),
                          ['story', 'story-check'])
 
