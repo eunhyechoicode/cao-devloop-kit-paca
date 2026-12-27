@@ -72,11 +72,11 @@ class StartToolTest(unittest.TestCase):
         for args in ({}, [], 'DEV-8', {'key': 'DEV-8', 'way': 'x'}, {'key': 'dev-8'}, {'key': 'DEV-8\n'}, {'key': 8}):
             self.says('Nothing was sent: the tool takes the key', args, sent=0)
         for name, value, words in (
-                ('CERT_FILE', '', 'reached (SSLCertVerificationError)'),
+                ('CERT_FILE', '', 'reached (SSLCertVerificationError)'), ('CERT_FILE', str(self.secret), 'not set up'),
                 ('URL', self.url.replace('127.0.0.1', '127.1'), 'reached (SSLCertVerificationError)'),   # no name of it
                 ('URL', 'https://127.0.0.1:1/', 'reached (ConnectionRefusedError)'), ('URL', '', 'not set up'),
                 ('URL', self.url.replace('https', 'http'), 'not set up'), ('SECRET_FILE', '', 'not set up'),
-                ('SECRET_FILE', os.devnull, 'not set up'), ('CERT_FILE', str(self.secret), 'not set up')):
+                ('SECRET_FILE', tempfile.mkstemp(dir=self.dir)[1], 'not set up')):      # empty, with mode 0600
             self.says(words, sent=0, **{f'DEVLOOP_START_{name}': value})
         self.secret.chmod(0o640)
         self.says('not set up', sent=0)
