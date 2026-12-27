@@ -12,8 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDERS = ('bin', 'paca-receiver', 'pr-watch')
-# The arguments of a start, and the words that come after its last import. Most commands refuse the word x when all is
-# imported. These here have an import inside a function, which that does not reach, or take x for a file.
+# The arguments of a start, and the words that come after all imports that it reaches. Most commands refuse the word x
+# when all is imported. These here have an import inside a function, which that does not reach, or take x for a file.
+# merge_gate.py has more of them, which it reaches only with an answer of GitHub: test_imports.py asks for their names.
 STARTS = {
     'leak_check.py': (['x'], 'HIT unreadable x'),
     'merge_gate.py': (['--story', 'K-1'], 'github_app.app_id'),

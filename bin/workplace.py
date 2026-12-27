@@ -22,6 +22,9 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -273,7 +276,7 @@ def tool_problems(cfg):
 
 
 UUID = r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
-PACA_VERSION = 'v0.24.0'   # the one release that bin/paca_api.py is written for
+PACA_VERSION = 'v0.24.0'   # the one release that shared/paca/api.py is written for
 # A setting of `paca` -> the form of its value, and that form in words.
 PACA_FORMS = {
     'url': (r'https?://(\[[^\s/?#@]+\]|[^\s/?#@:]+)(:[0-9]+)?(/[^\s?#@]*)?',

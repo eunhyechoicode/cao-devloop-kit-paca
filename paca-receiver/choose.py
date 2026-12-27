@@ -17,11 +17,11 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from flow import STARTS, find_shortest_path, not_admitted, unfinished  # noqa: E402
-from paca_api import PacaError, check_roles  # noqa: E402
+from shared.paca.api import PacaError, check_roles  # noqa: E402
 from story_store import Claims, Refused, record_of, records  # noqa: E402
 from workplace import paca_problems  # noqa: E402
 
-# `story` as bin/paca_api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.
+# `story` as shared/paca/api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.
 # A `problem` says what could not be read: then there is no story, and nothing is known about the others.
 Choice = namedtuple('Choice', 'story skipped_stories problem')
 SkippedStory = namedtuple('SkippedStory', 'key reason needs_person')  # a person has to act; else the Story only waits

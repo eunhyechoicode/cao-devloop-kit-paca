@@ -4,11 +4,15 @@
 Used by team.py and pr-watch. Library only.
 """
 import json
+import os
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from workplace import cao_token, dotted
+# For a time: workplace is still a file of bin/, known by its bare name.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bin'))
+from workplace import cao_token, dotted  # noqa: E402
 
 
 class CaoError(RuntimeError):

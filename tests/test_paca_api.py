@@ -1,4 +1,4 @@
-"""bin/paca_api.py against a local stand-in for Paca: it answers as the source of the pinned release
+"""shared/paca/api.py against a local stand-in for Paca: it answers as the source of the pinned release
 says, two items to a page. No real server was asked, so these tests also hold the assumptions that
 the module lists."""
 import contextlib
@@ -16,10 +16,12 @@ import unittest.mock
 import urllib.parse
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
-from paca_api import Paca, PacaError  # noqa: E402
+from shared.paca.api import Paca, PacaError  # noqa: E402
 from workplace import PACA_NAMES  # noqa: E402
 
 KEY = 'paca-key-3f9a7c'
@@ -613,7 +615,7 @@ class PacaTest(PacaCase):
                              (lambda paca: paca.answer(504, b'{"succ', {'Content-Length': '90'}), 504)):
             self.server.lose = lose
             for write in self.each_write():
-                with unittest.mock.patch('paca_api.TIMEOUT', 0.5):
+                with unittest.mock.patch('shared.paca.api.TIMEOUT', 0.5):
                     error = self.fails(write)
                 self.assertEqual((error.status, error.outcome, len(self.sent())), (status, 'unknown', 1))
                 self.assertIn('the outcome of this write is unknown', str(error))

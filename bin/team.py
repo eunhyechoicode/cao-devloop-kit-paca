@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shared.team.record import team_file  # noqa: E402
 from workplace import CLONE_ROLES, load, render, template_path, cao_token, dotted  # noqa: E402
-from cao_api import Cao, CaoError  # noqa: E402
+from shared.cao.api import Cao, CaoError  # noqa: E402
 
 ROLE_ORDER = ('conductor',) + CLONE_ROLES
 

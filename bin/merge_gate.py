@@ -298,7 +298,7 @@ def board_holds(cfg, story):
     Whether a person's subtask for after the merge is done is not looked at. Nothing is written, to neither."""
     if not board_on(cfg):
         return []
-    from paca_api import PacaError
+    from shared.paca.api import PacaError
     from story import StoryLost, read_links
     try:
         linked, shown = read_links(cfg, story)

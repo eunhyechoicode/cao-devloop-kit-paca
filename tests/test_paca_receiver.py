@@ -31,7 +31,7 @@ import start_draft  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.store import Store  # noqa: E402
 from board_webhook import check_webhook  # noqa: E402
-from paca_api import PacaError  # noqa: E402
+from shared.paca.api import PacaError  # noqa: E402
 from workplace import PACA_NAMES  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, PROJECT, uid  # noqa: E402
 

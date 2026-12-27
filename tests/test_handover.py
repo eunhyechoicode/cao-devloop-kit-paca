@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import handover  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.store import Store  # noqa: E402
-from cao_api import CaoError  # noqa: E402
+from shared.cao.api import CaoError  # noqa: E402
 from gh_app import GitHubError  # noqa: E402
 from story_store import Claims  # noqa: E402
 from test_choose import BoardCase  # noqa: E402

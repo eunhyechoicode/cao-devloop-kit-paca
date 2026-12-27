@@ -7,9 +7,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import agent_tools  # noqa: E402
 import workplace  # noqa: E402

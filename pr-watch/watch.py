@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'bin'))
 sys.path.insert(0, HERE)
 from workplace import board_on, load, task_link  # noqa: E402
-from cao_api import Cao, CaoError  # noqa: E402
+from shared.cao.api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp, GitHubError  # noqa: E402
 from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
