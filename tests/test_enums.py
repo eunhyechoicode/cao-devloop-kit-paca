@@ -87,7 +87,8 @@ class EnumTest(unittest.TestCase):
                        "def new_task(key, status='todo'): pass", "task['status'] == StoryState.MERGED"):
             self.assertEqual(len(wrong_values(source)), 1, source)
         for source in ("task['status'] == TaskStatus.DONE", "pull['state'] == 'open'", "cmd == 'review'",
-                       "log(data, 'pr')", "{'pr': number}", "statuses['done']", "data['board_status'] = 'done'"):
+                       "log(data, 'pr')", "{'pr': number}", "statuses['done']", "data['board_status'] = 'done'",
+                       "queue.get() == 'done'"):
             self.assertEqual(wrong_values(source), [], source)
 
 
