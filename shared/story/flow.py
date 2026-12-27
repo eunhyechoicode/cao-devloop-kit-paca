@@ -20,11 +20,13 @@ result belongs to.
 from datetime import datetime
 
 from commands.workplace import board_on, lane_role
-from shared.story.status import CLOSED, StopReason, TaskStatus
+from shared.paca.statuses import BoardStatus
+from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, TaskOwner, TaskStatus,
+                                 Verdict)
 
-REVIEW_STAGES = ('review', 'filter')
-TASK_TO_BOARD = {TaskStatus.TODO: 'todo', TaskStatus.IMPLEMENTING: 'in_progress', TaskStatus.FIXING: 'in_progress',
-                 TaskStatus.REVIEW: 'review', TaskStatus.FILTER: 'review', TaskStatus.DONE: 'done'}
+TASK_TO_BOARD = {TaskStatus.TODO: BoardStatus.TODO, TaskStatus.IMPLEMENTING: BoardStatus.IN_PROGRESS,
+                 TaskStatus.FIXING: BoardStatus.IN_PROGRESS, TaskStatus.REVIEW: BoardStatus.REVIEW,
+                 TaskStatus.FILTER: BoardStatus.REVIEW, TaskStatus.DONE: BoardStatus.DONE}
 # The job that has the task at each status; the lane says which of the two agents does it.
 STATUS_JOB = {TaskStatus.TODO: 'developer', TaskStatus.IMPLEMENTING: 'developer', TaskStatus.FIXING: 'developer',
               TaskStatus.REVIEW: 'reviewer', TaskStatus.FILTER: 'filter'}
@@ -32,11 +34,12 @@ STATUS_JOB = {TaskStatus.TODO: 'developer', TaskStatus.IMPLEMENTING: 'developer'
 # lane. The fixes stay with the developer who wrote the task.
 HARDER_AFTER_FIXES = 2
 REPORT_STEPS = ('field', 'comment')
-STARTS = ('backlog', 'todo')      # where a Story may start
+STARTS = (BoardStatus.BACKLOG, BoardStatus.TODO)      # where a Story may start
 
 # How a Story moves: from its status on the board, compare_story tells whether it is only behind.
-STORY_MOVES = {'backlog': ('in_progress',), 'todo': ('in_progress',), 'in_progress': ('review',),
-               'review': ('in_progress', 'done')}
+STORY_MOVES = {BoardStatus.BACKLOG: (BoardStatus.IN_PROGRESS,), BoardStatus.TODO: (BoardStatus.IN_PROGRESS,),
+               BoardStatus.IN_PROGRESS: (BoardStatus.REVIEW,),
+               BoardStatus.REVIEW: (BoardStatus.IN_PROGRESS, BoardStatus.DONE)}
 
 
 def find_shortest_path(moves, start, end):
@@ -60,7 +63,7 @@ def status_key(cfg, name):
 
 def unfinished(cfg, blockers):
     """The blockers that are not Done. One that the key may not read has no status, so it is one of them."""
-    return [b for b in blockers if b['status'] != cfg['paca']['statuses']['done']]
+    return [b for b in blockers if b['status'] != cfg['paca']['statuses'][BoardStatus.DONE]]
 
 
 def not_admitted(cfg, story, members, blockers):
@@ -70,7 +73,7 @@ def not_admitted(cfg, story, members, blockers):
     team = [m['id'] for m in members if m['kind'] != 'human']
     # Someone who left the project is still an assignee, and nothing says any more what they were.
     people = [names.get(a, f'{a} (no member any more)') for a in story['assignees'] if a not in team]
-    start, done = [conf['statuses'][k] for k in STARTS], conf['statuses']['done']
+    start, done = [conf['statuses'][k] for k in STARTS], conf['statuses'][BoardStatus.DONE]
     waits_for = [b['key'] or f"{b['id']} (the key may not read it)" for b in unfinished(cfg, blockers)]
     if story['type'] != conf['types']['story']:
         return f"type={story['type'] or 'none'}, only a {conf['types']['story']} starts a run"
@@ -92,7 +95,7 @@ def stopped_on_board(data):
 
 
 def is_human(task):
-    return task.get('owner') == 'human'
+    return task.get('owner') == TaskOwner.HUMAN
 
 
 def open_before_merge(data):
@@ -142,7 +145,7 @@ def acting(task, job):
 def verdicts(task):
     """`review=FAIL filter=PASS `: what was said about the task's present commit."""
     seen = task.get('reviews') or {}
-    return ''.join(f"{stage}={seen[stage]['verdict']} " for stage in REVIEW_STAGES
+    return ''.join(f"{stage}={seen[stage]['verdict']} " for stage in ReviewStage
                    if seen.get(stage) and seen[stage].get('head') == task.get('head'))
 
 
@@ -158,8 +161,8 @@ def next_step(cfg, data):
 
 def closed_as(data):
     """`merged` or `abandoned`; when the Story was taken from the team, also how, and what was found."""
-    end = data.get('ended') or {'how': 'given_up'}
-    return data['state'] + ('' if end['how'] == 'given_up' else f" {end['how']}: {end['found']}")
+    end = data.get('ended') or {'how': StoryEnd.GIVEN_UP}
+    return data['state'] + ('' if end['how'] == StoryEnd.GIVEN_UP else f" {end['how']}: {end['found']}")
 
 
 def _next(cfg, data):
@@ -208,17 +211,17 @@ def _next(cfg, data):
     n, head = data['pr'], data.get('pr_head')
     if (cfg.get('doc_tasks') or {}).get('enabled') and data.get('docs_for') != work_snapshot(data):
         return 'REFRESH_DOCS', f'pr={n}'
-    verify = last_result(data, 'verify', head)
+    verify_verdict = last_result(data, PullRequestStage.VERIFY, head)
     if data.get('verify_sent') == head and head:
         return 'VERIFY_SENT', f'pr={n} head={head}'
-    if verify == 'FAIL':
+    if verify_verdict == Verdict.FAIL:
         return 'FIX_NEEDED', f'from=verify pr={n} head={head}'
-    if verify != 'PASS':
+    if verify_verdict != Verdict.PASS:
         return 'VERIFY', f"pr={n} head={head or 'the pull request head'}"
-    final = last_result(data, 'final', head)
-    if final == 'FAIL':
+    final_verdict = last_result(data, PullRequestStage.FINAL, head)
+    if final_verdict == Verdict.FAIL:
         return 'FIX_NEEDED', f'from=final pr={n} head={head}'
-    if final != 'PASS':
+    if final_verdict != Verdict.PASS:
         return 'FINAL_REVIEW', f'pr={n} head={head}'
     if armed_on_head(data):
         return 'ARMED', f'pr={n} head={head} run devloop story merged; NOT_MERGED means wait for pr-watch'
@@ -239,7 +242,8 @@ def classify(cfg, item):
     the team's, also when nobody is assigned. A role is a member of the settings who is still there."""
     person = any(kind in ('human', None) for kind in item['assignees'].values())
     role = any(kind and member in cfg['paca']['members'].values() for member, kind in item['assignees'].items())
-    return 'human' if person else 'ai', 'is assigned to a person and to a role at once' if person and role else None
+    owner = TaskOwner.HUMAN if person else TaskOwner.AI
+    return owner, 'is assigned to a person and to a role at once' if person and role else None
 
 
 def on_board(item):
@@ -259,7 +263,7 @@ def compare_links(cfg, data, linked):
     taken     {key: on_board()} of the team's tasks that a person took after they were started: a problem too
     problems  lines that stop the loop until someone settles them
     """
-    done_name = cfg['paca']['statuses']['done']
+    done_name = cfg['paca']['statuses'][BoardStatus.DONE]
     recorded = {t['key']: t for t in data.get('tasks', [])}
     out = {'new': [], 'late': [], 'changed': {}, 'seen': {}, 'taken': {}, 'problems': []}
     seen = set()
@@ -277,31 +281,31 @@ def compare_links(cfg, data, linked):
         if why:
             out['problems'].append(f'ASSIGNEE_CONFLICT {key} {why}')
             continue
-        if owner == 'ai' and not item['status']:
+        if owner == TaskOwner.AI and not item['status']:
             out['problems'].append(f'NO_STATUS {key} has no status on the board')
             continue
-        if owner == 'ai' and board_done and (not task or task['status'] != TaskStatus.DONE):
+        if owner == TaskOwner.AI and board_done and (not task or task['status'] != TaskStatus.DONE):
             out['problems'].append(f'DONE_WITHOUT_REVIEW {key} is Done on the board without its reviews')
             continue
-        if owner == 'ai' and (not task or task['status'] == TaskStatus.TODO or not task.get('board')):
+        if owner == TaskOwner.AI and (not task or task['status'] == TaskStatus.TODO or not task.get('board')):
             out['seen'][key] = on_board(item)
         if not task:
             out['new'].append({'key': key, 'type': item['type'], 'summary': item['title'], 'owner': owner,
                                'status': TaskStatus.DONE if board_done else TaskStatus.TODO})
             continue
-        if task.get('owner', 'ai') != owner:
+        if task.get('owner', TaskOwner.AI) != owner:
             if task['status'] != TaskStatus.TODO or data.get('merged'):
                 out['problems'].append(f'OWNER_CHANGED {key} is already {task["status"]} as '
-                                       f"{task.get('owner', 'ai')}")
-                if owner == 'human':
+                                       f"{task.get('owner', TaskOwner.AI)}")
+                if owner == TaskOwner.HUMAN:
                     out['taken'][key] = on_board(item)
                 continue
             # The mark goes too: with it, a task of the team would never be built.
             out['changed'].setdefault(key, {}).update(owner=owner, after_merge=False)
-        if owner == 'human':
-            status = TaskStatus.DONE if board_done else TaskStatus.TODO
-            if task['status'] != status:
-                out['changed'].setdefault(key, {})['status'] = status
+        if owner == TaskOwner.HUMAN:
+            task_status = TaskStatus.DONE if board_done else TaskStatus.TODO
+            if task['status'] != task_status:
+                out['changed'].setdefault(key, {})['status'] = task_status
         elif task['status'] == TaskStatus.DONE and not board_done:
             out['problems'].append(f'NOT_DONE_ON_BOARD {key} passed its reviews but the board says '
                                    f"{item.get('status')}")
@@ -314,7 +318,7 @@ def compare_links(cfg, data, linked):
 def compare_story(cfg, data, shown):
     """The Story's status on the board against the record: (problem line or None, statuses to go through)."""
     due, seen, names = data.get('board_status'), status_key(cfg, shown), cfg['paca']['statuses']
-    if not due or seen == due or seen == 'refinement' and stopped_on_board(data):
+    if not due or seen == due or seen == BoardStatus.REFINEMENT and stopped_on_board(data):
         return None, []
     says = f"{data['story']} is {shown or 'without a status'} on the board, the record says {names[due]}"
     path = find_shortest_path(STORY_MOVES, seen, due)
@@ -339,7 +343,7 @@ def timing(data):
             continue
         row = {'key': task['key'], 'summary': task['summary'], **dict.fromkeys(STEPS, 0.0),
                'failed': [e['stage'] for e in history if e['event'] == 'review' and e.get('task') == task['key']
-                          and e['verdict'] == 'FAIL']}
+                          and e['verdict'] == Verdict.FAIL]}
         moves = [(when, e['status']) for when, e in zip(at, history)
                  if e['event'] == 'task' and e.get('task') == task['key']]
         for (start, status), (end, _) in zip(moves, moves[1:]):
@@ -365,8 +369,8 @@ def verify_rows(report):
 def result_text(cfg, data, tests):
     """Result Summary: what the person who handed over the Story gets back on the board."""
     merged = data['merged']
-    verified = next((r['head'] for r in reversed(data.get('pr_results', []))
-                     if r['stage'] == 'verify' and r['verdict'] == 'PASS'), None)
+    verified = next((pr_result['head'] for pr_result in reversed(data.get('pr_results', []))
+                     if pr_result['stage'] == PullRequestStage.VERIFY and pr_result['verdict'] == Verdict.PASS), None)
     lines = [data['summary'], '',
              f"Pull request: https://github.com/{cfg['repo']}/pull/{data['pr']} (merged)",
              f"Verified commit: {verified or 'none recorded'}"]

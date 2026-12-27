@@ -18,6 +18,7 @@ from collections import namedtuple
 
 from shared.story.flow import compare_links, open_human, stopped_on_board  # noqa: E402
 from commands.story import StoryLost, StoryStopped, asking, find_answer, is_set_back, subtasks, the_story  # noqa: E402
+from shared.paca.statuses import BoardStatus
 from shared.story.records import open_stories  # noqa: E402
 from shared.story.status import TaskStatus
 from commands.workplace import board_on  # noqa: E402
@@ -61,7 +62,7 @@ def next_notice(cfg, record, paca):
         done = tasks_done_after_merge(cfg, record, paca, story)
     except StoryLost as lost:
         stopped = isinstance(lost, StoryStopped)
-        if stopped and open_stories(cfg).get(key, {}).get('board_status') in (None, 'refinement'):
+        if stopped and open_stories(cfg).get(key, {}).get('board_status') in (None, BoardStatus.REFINEMENT):
             return None     # the team gave the Story up after `record` was read: this is its own Refinement
         return Notice(f'stop {lost.how} {synced}', f'DEVLOOP STOP story={key} why={lost.how}',
                       'Do nothing more for this Story but run devloop story sync for it, which looks at the board '

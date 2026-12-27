@@ -36,6 +36,7 @@ from shared.github.api import GitHubApp, GitHubError
 from shared.alerts import notify_user
 from shared.clock import utcnow
 from shared.store import Store
+from shared.paca.statuses import BoardStatus
 from shared.team.record import read_team
 from shared.story.flow import closed_as
 from shared.story.status import CLOSED, StoryState
@@ -142,7 +143,8 @@ def open_story_note(cfg):
         return ''
     note = f" {', '.join(keys)} is open."
     if board_on(cfg):
-        note += (f" If it cannot go on, set it to {cfg['paca']['statuses']['refinement']} in Paca, with a comment that "
+        refinement = cfg['paca']['statuses'][BoardStatus.REFINEMENT]
+        note += (f' If it cannot go on, set it to {refinement} in Paca, with a comment that '
                  'says AGENT_FAILURE and which status it had. Set that status again before the conductor goes on.')
     return note
 

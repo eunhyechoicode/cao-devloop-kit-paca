@@ -599,6 +599,23 @@ class StatusTest(StoryCase):
             with self.subTest(command[0]):
                 self.assertIn(f'invalid choice: {says}\n', self.st(*command, code=2))
 
+    def test_a_near_miss_of_an_owner_a_source_a_stage_or_a_verdict_is_too(self):
+        add, report = ('add-task', '--task', 'APPAI-457', '--summary', 's'), ('--head', sha(1), '--report', 'r')
+        review = ('review', '--task', 'APPAI-457', *report)
+        for command, says in (
+                ((*add, '--owner', 'humn'), "'humn', maybe you meant 'human'? (choose from 'ai', 'human')"),
+                ((*add, '--source', 'manul'), "'manul', maybe you meant 'manual'? (choose from 'agent', 'manual')"),
+                ((*review, '--verdict', 'PASS', '--stage', 'revew'),
+                 "'revew', maybe you meant 'review'? (choose from 'review', 'filter')"),
+                ((*review, '--stage', 'review', '--verdict', 'PAS'),
+                 "'PAS', maybe you meant 'PASS'? (choose from 'PASS', 'FAIL')"),
+                (('pr-result', *report, '--verdict', 'PASS', '--stage', 'verfy'),
+                 "'verfy', maybe you meant 'verify'? (choose from 'verify', 'final')"),
+                (('pr-result', *report, '--stage', 'verify', '--verdict', 'PAS'),
+                 "'PAS', maybe you meant 'PASS'? (choose from 'PASS', 'FAIL', 'ENV_FAIL')")):
+            with self.subTest(command[-2:]):
+                self.assertIn(f'invalid choice: {says}\n', self.st(*command, code=2))
+
 
 class StopTest(StoryCase):
     def test_each_step_comes_back_to_where_it_stopped(self):

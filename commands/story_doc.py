@@ -36,16 +36,17 @@ import sys
 
 from commands.workplace import board_links, for_github, load, task_link
 from shared.story.flow import acting
+from shared.story.status import PullRequestStage, ReviewStage, TaskOwner, TaskSource, Verdict
 
 START = '<!-- what-changed:start -->'
 END = '<!-- what-changed:end -->'
 PLACEHOLDER = '_To be written by the developer: what changed and why, in a few lines._'
-STAGES = (('review', 'Review'), ('filter', 'Filter'))
+STAGES = ((ReviewStage.REVIEW, 'Review'), (ReviewStage.FILTER, 'Filter'))
 
 
 def cleared(verdicts):
     """A commit's reviews let the task go on: the filter passed it."""
-    return verdicts.get('filter') == 'PASS'
+    return verdicts.get(ReviewStage.FILTER) == Verdict.PASS
 FINDING = re.compile(r'^\s*-\s*\[(\w+)\]\s*(.+)$')
 
 
@@ -182,7 +183,7 @@ def sentence(text):
 
 
 def is_human(task):
-    return task.get('owner') == 'human'
+    return task.get('owner') == TaskOwner.HUMAN
 
 
 def human_task_page(cfg, story, task):
@@ -206,7 +207,7 @@ def human_task_page(cfg, story, task):
 
 
 def kind(task):
-    return f"{task.get('type', 'Task')}{', added by a person' if task.get('source') == 'manual' else ''}"
+    return f"{task.get('type', 'Task')}{', added by a person' if task.get('source') == TaskSource.MANUAL else ''}"
 
 
 def owner_cell(task):
@@ -224,8 +225,9 @@ def task_page(cfg, story, task, kept):
     commits = (f"[`{base[:7]}...{head[:7]}`]({gh_url(cfg, f'compare/{base}...{head}')})"
                if base and head else commit_link(cfg, head))
     seen = task.get('reviews') or {}
-    labels = {s: who(cfg, seen.get(s, {}).get('by') or acting(task, 'reviewer' if s == 'review' else s))
-              for s, _ in STAGES}
+    labels = {stage: who(cfg, seen.get(stage, {}).get('by')
+                         or acting(task, 'reviewer' if stage == ReviewStage.REVIEW else 'filter'))
+              for stage, _ in STAGES}
     passed = cleared({s: seen[s].get('verdict') for s, _ in STAGES if seen.get(s, {}).get('head') == head})
     result = f"{task.get('status')}" + (f", the reviews passed on `{head[:7]}`" if passed and head else '')
     lines = [
@@ -242,8 +244,8 @@ def task_page(cfg, story, task, kept):
         f'| Commits | {commits} |',
         f"| Lane | {task.get('lane') or '—'} |",
         f"| Developer | {who(cfg, acting(task, 'developer')) or '—'} |",
-        f"| Review | {labels['review'] or '—'} |",
-        f"| Filter | {labels['filter'] or '—'} |",
+        f"| Review | {labels[ReviewStage.REVIEW] or '—'} |",
+        f"| Filter | {labels[ReviewStage.FILTER] or '—'} |",
         '',
         '## What changed',
         '',
@@ -257,8 +259,8 @@ def task_page(cfg, story, task, kept):
     if rounds:
         lines += ['| Round | Commit | Review | Filter |', '|---|---|---|---|']
         for i, (sha, verdicts) in enumerate(rounds, 1):
-            lines.append(f"| {i} | {commit_link(cfg, sha)} | {verdicts.get('review', '—')} | "
-                         f"{verdicts.get('filter', '—')} |")
+            lines.append(f"| {i} | {commit_link(cfg, sha)} | {verdicts.get(ReviewStage.REVIEW, '—')} | "
+                         f"{verdicts.get(ReviewStage.FILTER, '—')} |")
     else:
         lines.append('No review was recorded.')
     lines += ['', '## Review reports', '']
@@ -287,27 +289,28 @@ def story_findings(cfg, story):
             later_pass = next((h for h, v in rounds[i + 1:] if cleared(v)), None)
             # A failed filter's list is what went to the developer, and it repeats the review's
             # blockers that held. Otherwise the review's own findings are what there is to tell.
-            stage = 'filter' if verdicts.get('filter') == 'FAIL' else 'review'
+            stage = ReviewStage.FILTER if verdicts.get(ReviewStage.FILTER) == Verdict.FAIL else ReviewStage.REVIEW
             verdict = verdicts.get(stage)
             text = read(report_path(cfg, story['story'], f"{task['key']}-{stage}", sha)) if verdict else ''
             for severity, finding in findings(text):
-                if verdict == 'PASS':
+                if verdict == Verdict.PASS:
                     outcome = 'noted; did not block'
-                elif stage == 'review' and verdicts.get('filter') == 'PASS':
+                elif stage == ReviewStage.REVIEW and verdicts.get(ReviewStage.FILTER) == Verdict.PASS:
                     outcome = 'not kept by the filter; its report says why'
                 else:
                     outcome = f'fixed; the reviews passed on `{later_pass[:7]}`' if later_pass else 'open'
                 rows.append((f"[{task['key']}]({task['key']}.md)", f'{dict(STAGES)[stage]} on `{sha[:7]}`',
                              severity, problem_part(finding), outcome))
     number = story.get('pr')
-    for res in story.get('pr_results', []):
-        stage = res.get('stage')
-        name = 'Build and test' if stage == 'verify' else 'Acceptance review'
-        text = read(report_path(cfg, story['story'], f'pr{number}-{stage}', res.get('head') or ''))
+    for pr_result in story.get('pr_results', []):
+        name = 'Build and test' if pr_result.get('stage') == PullRequestStage.VERIFY else 'Acceptance review'
+        text = read(report_path(cfg, story['story'], f"pr{number}-{pr_result.get('stage')}",
+                                pr_result.get('head') or ''))
         for severity, finding in findings(text):
-            outcome = {'PASS': 'noted; did not block', 'ENV_FAIL': 'the build machine failed; run again'}.get(
-                res.get('verdict'), 'sent back for a fix')
-            rows.append(('pull request', f"{name} on `{(res.get('head') or '')[:7]}`", severity,
+            outcome = {Verdict.PASS: 'noted; did not block',
+                       Verdict.ENV_FAIL: 'the build machine failed; run again'}.get(
+                pr_result.get('verdict'), 'sent back for a fix')
+            rows.append(('pull request', f"{name} on `{(pr_result.get('head') or '')[:7]}`", severity,
                          problem_part(finding), outcome))
     return rows
 
@@ -348,7 +351,8 @@ def story_page(cfg, story, pr_number):
             continue
         lines.append(f"| [{task['key']}]({task['key']}.md) | {kind(task)} | {cell(task.get('summary'))} | "
                      f"{owner_cell(task)} | {commit_link(cfg, task.get('head'))} | {task.get('rounds', 0)} | "
-                     f"{reviews.get('review', {}).get('verdict', '—')} | {reviews.get('filter', {}).get('verdict', '—')} |")
+                     f"{reviews.get(ReviewStage.REVIEW, {}).get('verdict', '—')} | "
+                     f"{reviews.get(ReviewStage.FILTER, {}).get('verdict', '—')} |")
     lines += ['', '## Found in review', '']
     rows = story_findings(cfg, story)
     if rows:
@@ -360,9 +364,9 @@ def story_page(cfg, story, pr_number):
     results = story.get('pr_results') or []
     if results:
         lines += ['| Step | Commit | Result |', '|---|---|---|']
-        for res in results:
-            name = 'Build and test' if res.get('stage') == 'verify' else 'Acceptance review'
-            lines.append(f"| {name} | {commit_link(cfg, res.get('head'))} | {res.get('verdict')} |")
+        for pr_result in results:
+            name = 'Build and test' if pr_result.get('stage') == PullRequestStage.VERIFY else 'Acceptance review'
+            lines.append(f"| {name} | {commit_link(cfg, pr_result.get('head'))} | {pr_result.get('verdict')} |")
         lines += ['', 'Anything after these results, and the merge, is on the pull request and on the board.']
     else:
         lines.append('The build and test, the acceptance review and the merge happen on the pull request '

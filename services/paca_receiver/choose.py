@@ -17,6 +17,7 @@ from collections import namedtuple
 from shared.story.flow import STARTS, find_shortest_path, not_admitted, unfinished  # noqa: E402
 from shared.paca.api import PacaError  # noqa: E402
 from shared.paca.roles import check_roles  # noqa: E402
+from shared.paca.statuses import BoardStatus
 from shared.story.records import Claims, Refused, record_of, records  # noqa: E402
 from commands.workplace import paca_problems  # noqa: E402
 
@@ -54,7 +55,7 @@ def choose_from_waiting_stories(cfg, paca, gh):
         else:
             startable_stories.append(story)
 
-    blockers = paca.blockers_through([s['id'] for s in startable_stories], cfg['paca']['statuses']['done'])
+    blockers = paca.blockers_through([s['id'] for s in startable_stories], cfg['paca']['statuses'][BoardStatus.DONE])
     task_keys = {t['id']: t['key'] for tasks in (startable_stories, *blockers.values()) for t in tasks}
     blocked_by = {task_id: [b['id'] for b in unfinished(cfg, tasks)] for task_id, tasks in blockers.items()}
     for story in startable_stories:

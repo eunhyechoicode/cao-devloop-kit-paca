@@ -24,6 +24,7 @@ import re
 import sys
 
 from shared.kit_folder import KIT_FOLDER
+from shared.paca.statuses import BoardStatus
 
 
 def _merge(base, extra):
@@ -284,7 +285,7 @@ PACA_FORMS = {
     'version': (re.escape(PACA_VERSION), f'{PACA_VERSION}, the one supported release'),
 }
 PACA_NAMES = {
-    'statuses': ('refinement', 'backlog', 'todo', 'in_progress', 'review', 'done'),
+    'statuses': tuple(BoardStatus),
     'types': ('story', 'task', 'bug'),
     'members': ('conductor',) + CLONE_ROLES,
 }

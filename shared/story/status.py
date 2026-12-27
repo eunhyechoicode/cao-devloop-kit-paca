@@ -1,4 +1,4 @@
-"""The fixed words of a Story's record: the status of a task, the state of the Story and the reasons for a stop."""
+"""The fixed words of a Story's record. The board's statuses in the kit's words are in shared/paca/statuses.py."""
 from enum import StrEnum
 
 
@@ -21,6 +21,43 @@ class StoryState(StrEnum):
 
 
 CLOSED = (StoryState.MERGED, StoryState.ABANDONED)
+
+
+class StoryEnd(StrEnum):
+    """How a Story ended without a merge."""
+    GIVEN_UP = 'given_up'           # the team gave it up
+    TAKEN_OVER = 'taken_over'       # a person took the conductor off it
+    DELETED = 'deleted'             # Paca has it no more
+
+
+class ReviewStage(StrEnum):
+    """The two stages in which a commit of a task is reviewed, in their order."""
+    REVIEW = 'review'
+    FILTER = 'filter'               # it weighs the blockers of the first; only its verdict decides
+
+
+class PullRequestStage(StrEnum):
+    """The two stages in which the pull request is reviewed, in their order."""
+    VERIFY = 'verify'               # the build and the tests
+    FINAL = 'final'                 # the conductor's acceptance review
+
+
+class Verdict(StrEnum):
+    PASS = 'PASS'
+    FAIL = 'FAIL'
+    ENV_FAIL = 'ENV_FAIL'           # only for PullRequestStage.VERIFY: the build machine failed, not the code
+
+
+class TaskOwner(StrEnum):
+    """Who does a task."""
+    AI = 'ai'                       # the team
+    HUMAN = 'human'                 # a person; Paca has the same word for a kind of member
+
+
+class TaskSource(StrEnum):
+    """Who added a task to the Story."""
+    AGENT = 'agent'                 # the team, with `devloop story add-task`
+    MANUAL = 'manual'               # a person, on the board
 
 
 class StopReason(StrEnum):

@@ -76,7 +76,7 @@ from datetime import datetime
 from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,
                                      marked_for_approval)
 from shared.story.flow import compare_links, compare_story
-from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
+from shared.story.status import CLOSED, StopReason, StoryState, TaskOwner, TaskStatus
 from commands.workplace import board_on, load, problems
 
 LOCK_SECONDS = 10
@@ -125,7 +125,7 @@ def unreviewed_ranges(compare, base_branch, tasks, commits, head):
     changed from a to b and their common ancestor. Works back from the head, so a later task whose
     base reaches further back also covers what an earlier one left out."""
     place = {c.get('sha'): i for i, c in enumerate(commits)}
-    done = [t for t in tasks if t.get('owner') != 'human' and t.get('status') == TaskStatus.DONE
+    done = [t for t in tasks if t.get('owner') != TaskOwner.HUMAN and t.get('status') == TaskStatus.DONE
             and t.get('base') and t.get('head') in place]
     out, start = [], head
     for task in sorted(done, key=lambda t: place[t['head']], reverse=True):
@@ -187,7 +187,7 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     # have failed on it: the filter weighed its blockers and passed.
     shas = {c.get('sha') for c in commits}
     for task in story.get('tasks', []):
-        if task.get('owner') == 'human':
+        if task.get('owner') == TaskOwner.HUMAN:
             # A person's task: before the merge it must be done; after-merge ones wait.
             if not task.get('after_merge') and task.get('status') != TaskStatus.DONE:
                 hold.append(f"human_task_open:{task['key']}")

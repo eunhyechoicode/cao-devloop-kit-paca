@@ -36,6 +36,7 @@ import threading
 
 from shared.paca.api import Paca, PacaError
 from shared.paca.key import read_key
+from shared.paca.statuses import BoardStatus
 from commands.workplace import board_on, load, require_valid
 
 PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
@@ -51,17 +52,18 @@ TOOLS = ('list_tasks', 'get_task', 'get_task_by_number', 'search_tasks', 'list_t
 FORMS = {
     'create_task': (
         # a draft, or a subtask for the team
-        {'title': (), 'description?': (), 'typeId?': (), 'parentTaskId?': (), 'statusId': ('todo', 'refinement')},
+        {'title': (), 'description?': (), 'typeId?': (), 'parentTaskId?': (),
+         'statusId': (BoardStatus.TODO, BoardStatus.REFINEMENT)},
         # a Story that the conductor starts
-        {'title': (), 'description?': (), 'typeId': ('story',), 'parentTaskId?': (), 'statusId': ('todo',),
-         'assigneeId': ('conductor',)},
+        {'title': (), 'description?': (), 'typeId': ('story',), 'parentTaskId?': (),
+         'statusId': (BoardStatus.TODO,), 'assigneeId': ('conductor',)},
         # a person's subtask
-        {'title': (), 'description?': (), 'typeId?': (), 'parentTaskId': (), 'statusId': ('todo',),
-         'assigneeId': ('person',)}),
+        {'title': (), 'description?': (), 'typeId?': (), 'parentTaskId': (),
+         'statusId': (BoardStatus.TODO,), 'assigneeId': ('person',)}),
     'update_task': (
         {'taskId': (), 'description': ()},
         # a draft that the user approved
-        {'taskId': (), 'statusId': ('todo',), 'assigneeId': ('conductor',)}),
+        {'taskId': (), 'statusId': (BoardStatus.TODO,), 'assigneeId': ('conductor',)}),
     'create_task_link': ({'taskId': (), 'targetTaskId': (), 'linkType': ('blocks', 'relates_to')},),
 }
 
@@ -70,7 +72,8 @@ def board_ids(cfg):
     """{a word of FORMS: the ids it stands for}, as the board has them now."""
     paca, conf = Paca(cfg), cfg['paca']
     statuses, members = paca.statuses(), paca.members()
-    return {**{word: paca._ids('status', statuses, [conf['statuses'][word]]) for word in ('todo', 'refinement')},
+    return {**{board_status: paca._ids('status', statuses, [conf['statuses'][board_status]])
+               for board_status in (BoardStatus.TODO, BoardStatus.REFINEMENT)},
             'story': paca._ids('type', paca.types(), [conf['types']['story']]),
             'conductor': paca._ids('member', members, [conf['members']['conductor']], by='id'),
             'person': [m['id'] for m in members if m['kind'] == 'human']}
