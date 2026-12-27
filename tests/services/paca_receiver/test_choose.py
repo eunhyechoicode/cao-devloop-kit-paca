@@ -1,5 +1,5 @@
 """services/paca_receiver/choose.py: which Story goes to the conductor, and why the others do not. Paca is the stand-in
-of tests/shared/paca/test_paca_api.py, and GitHub gives two canned answers."""
+of tests/helpers/paca.py, and GitHub gives two canned answers."""
 import json
 import os
 import unittest
@@ -8,7 +8,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.choose import choose_next_story  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
-from tests.shared.paca.test_paca_api import CONDUCTOR, DANA, HELPER, STATUS, PacaCase, task, uid
+from tests.helpers.paca import CONDUCTOR, DANA, HELPER, STATUS, PacaCase, task, uid
 
 
 class GitHub:

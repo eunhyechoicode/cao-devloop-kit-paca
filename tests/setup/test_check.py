@@ -1,4 +1,4 @@
-"""setup/check.py against the stand-in for Paca of test_paca_api.py."""
+"""setup/check.py against the stand-in for Paca of tests/helpers/paca.py."""
 import json
 import os
 import shutil
@@ -9,7 +9,7 @@ import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.check import check  # noqa: E402
-from tests.shared.paca.test_paca_api import DANA, HELPER, KEY, PacaCase, member, uid
+from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.services.paca_receiver.test_paca_receiver import SECRET, certificate, settings
 from commands.workplace import PACA_NAMES, account_problems, load, problems  # noqa: E402
 

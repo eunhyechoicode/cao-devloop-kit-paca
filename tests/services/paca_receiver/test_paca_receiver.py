@@ -28,7 +28,7 @@ from shared.store import Store  # noqa: E402
 from services.paca_receiver.board_webhook import check_webhook  # noqa: E402
 from shared.paca.api import PacaError  # noqa: E402
 from commands.workplace import PACA_NAMES  # noqa: E402
-from tests.shared.paca.test_paca_api import CONDUCTOR, DANA, PROJECT, uid
+from tests.helpers.paca import CONDUCTOR, DANA, PROJECT, uid
 
 SECRET, TEXT = 'the-shared-secret', 'Please start with the login page.'
 START_SECRET, PACA_KEY = 'the-secret-of-the-start', 'paca-key-of-the-conductor'

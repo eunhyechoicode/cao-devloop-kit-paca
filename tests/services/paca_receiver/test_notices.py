@@ -13,7 +13,7 @@ from shared.cao.api import CaoError  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from shared.story.records import Claims, Refused  # noqa: E402
 from tests.services.paca_receiver.test_choose import GitHub
-from tests.shared.paca.test_paca_api import CONDUCTOR, DANA, DEVELOPER, HELPER, activity, member, uid
+from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, activity, member, uid
 from tests.commands.test_story_flow import LEE, S, StoryCase
 
 FROM = 'this message is from the receiver (paca-receiver), not from an agent, so do not reply to it.'

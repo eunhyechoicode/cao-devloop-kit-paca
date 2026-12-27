@@ -16,8 +16,7 @@ from commands.story import main, record_armed, record_switched_off, story_path, 
 from shared.paca.api import Paca, PacaError  # noqa: E402
 from commands.workplace import load  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
-from tests.shared.paca.test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, activity,
-                                             member, task, uid)
+from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, activity, member, task, uid
 from tests.services.paca_receiver.test_paca_receiver import settings
 
 ROOT = str(KIT_FOLDER)

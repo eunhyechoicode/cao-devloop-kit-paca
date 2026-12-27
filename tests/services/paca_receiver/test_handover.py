@@ -14,7 +14,7 @@ from shared.cao.api import CaoError  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
 from tests.services.paca_receiver.test_choose import BoardCase
-from tests.shared.paca.test_paca_api import CONDUCTOR, DANA, STATUS, task, uid
+from tests.helpers.paca import CONDUCTOR, DANA, STATUS, task, uid
 
 
 class Killed(BaseException):

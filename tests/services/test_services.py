@@ -18,7 +18,7 @@ from pathlib import Path
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.workplace import PACA_NAMES  # noqa: E402
 from tests.services.paca_receiver.test_paca_receiver import SECRET, certificate, settings
-from tests.shared.paca.test_paca_api import PROJECT, uid
+from tests.helpers.paca import PROJECT, uid
 # The folder in services/: the folder in state/, what the log says after each start, why a second one ends, and the
 # setting and the default of the name of its session.
 PROGRAMS = {
