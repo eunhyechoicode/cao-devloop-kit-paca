@@ -8,7 +8,7 @@ from unittest import mock
 
 from commands.merge_gate import board_holds, comparer, decide, gh_pr, main, unreviewed_ranges  # noqa: E402
 from commands.story import RecordInUse, locked, record_armed  # noqa: E402
-from tests.commands.test_story_flow import S, StoryCase, sha
+from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA
 
 HEAD = 'a' * 40

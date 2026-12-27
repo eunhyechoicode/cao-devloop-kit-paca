@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from shared.paca.api import Paca, PacaError  # noqa: E402
-from tests.commands.test_story_flow import S, StoryCase, sha
+from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA, DEVELOPER, uid
 
 REPORT = '''# Build and test

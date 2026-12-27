@@ -17,7 +17,7 @@ from tests.helpers.cao import Cao
 from tests.helpers.receiver import BoardCase, Killed, Passes, settings
 from tests.helpers.github import GitHub
 from tests.helpers.paca import uid
-from tests.commands.test_story_flow import S, StoryCase, sha
+from tests.helpers.story import S, StoryCase, sha
 from commands.clearing import QUESTION, Waits, ask, clear, main, read, safe, state, use_skip  # noqa: E402
 from commands.team import ROLE_ORDER  # noqa: E402
 from services.paca_receiver.handover import clearing_can_go_on, take_next_clearing_step  # noqa: E402
