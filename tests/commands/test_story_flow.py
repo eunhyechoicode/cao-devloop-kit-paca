@@ -586,6 +586,19 @@ class StatusTest(StoryCase):
         self.st('verify', '--head', sha(20))
         self.assertIn('STALE', self.result('verify', 'PASS', sha(19), code=1))
 
+    def test_a_near_miss_of_an_argument_is_answered_with_the_plain_word(self):
+        for command, says in (
+                (('task', '--task', 'APPAI-457', '--status', 'doing'),
+                 "'doing', maybe you meant 'done'? (choose from 'todo', 'implementing', 'review', 'filter', 'fixing', "
+                 "'done')"),
+                (('block', '--note', 'wait', '--reason', 'HUMAN_DECISIO'),
+                 "'HUMAN_DECISIO', maybe you meant 'HUMAN_DECISION'? (choose from 'HUMAN_DECISION', 'HUMAN_APPROVAL', "
+                 "'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE', 'RETRY_LIMIT')"),
+                (('close', '--result', 'merge'),
+                 "'merge', maybe you meant 'merged'? (choose from 'merged', 'abandoned')")):
+            with self.subTest(command[0]):
+                self.assertIn(f'invalid choice: {says}\n', self.st(*command, code=2))
+
 
 class StopTest(StoryCase):
     def test_each_step_comes_back_to_where_it_stopped(self):

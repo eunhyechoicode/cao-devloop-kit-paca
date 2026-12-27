@@ -838,7 +838,7 @@ def parser():
     cmd('planned')
     cmd('drop-task', '--task', '--note')
     t = cmd('task', '--task')
-    t.add_argument('--status', required=True, choices=TaskStatus)
+    t.add_argument('--status', required=True, choices=[status.value for status in TaskStatus])
     t.add_argument('--head')
     t.add_argument('--base')
     t.add_argument('--lane', choices=LANES)
@@ -854,7 +854,7 @@ def parser():
     cmd('ack', '--note').add_argument('--comment-id')
     b = cmd('block', '--note')
     b.add_argument('--reason', required=True, choices=[
-        reason for reason in StopReason if reason not in (StopReason.AFTER_MERGE, StopReason.REFINEMENT)])
+        reason.value for reason in StopReason if reason not in (StopReason.AFTER_MERGE, StopReason.REFINEMENT)])
     b.add_argument('--ask')
     rs = cmd('resume', '--note')
     rs.add_argument('--more-rounds', type=int, default=0)
@@ -864,7 +864,7 @@ def parser():
     cmd('merged')
     cmd('result').add_argument('--tests')
     cmd('reported').add_argument('--step', required=True, choices=REPORT_STEPS)
-    cmd('close').add_argument('--result', required=True, choices=CLOSED)
+    cmd('close').add_argument('--result', required=True, choices=[state.value for state in CLOSED])
     for name in ('show', 'next', 'human', 'stats'):
         cmd(name)
     sub.add_parser('list')
