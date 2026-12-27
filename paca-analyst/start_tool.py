@@ -8,7 +8,7 @@ that the CLI's entry for this server sets, the files with absolute paths:
   DEVLOOP_START_SECRET_FILE  a file (mode 0600) with the secret of paca_receiver.start_secret_file
   DEVLOOP_START_CERT_FILE    the receiver's own certificate; only when this machine does not trust it already
 
-No answer has the secret or the address in it, and none asks for another try. receiver.py describes the request.
+No answer has the secret or the address in it, and none asks for another try. start_draft.py describes the request.
 """
 import hashlib
 import hmac

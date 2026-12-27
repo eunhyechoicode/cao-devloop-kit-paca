@@ -21,8 +21,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import receiver  # noqa: E402
+import signed_request  # noqa: E402
 import start_draft  # noqa: E402
 from alerts import Store, utcnow  # noqa: E402
+from board_webhook import check_webhook  # noqa: E402
 from paca_api import PacaError  # noqa: E402
 from workplace import PACA_NAMES  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, PROJECT, uid  # noqa: E402
@@ -81,24 +83,24 @@ def settings(folder, **changes):
         **{name: os.path.join(folder, name) for name in ('cert_file', 'key_file', 'secret_file')}}, **changes)}
 
 
-class DecideTest(unittest.TestCase):
+class CheckWebhookTest(unittest.TestCase):
     def decide(self, raw, headers=None, path='/paca', read=None):
-        return receiver.decide(settings('/srv'), SECRET.encode(), path, signed(raw) if headers is None else headers,
-                               read or (lambda n: raw[:n]))
+        return check_webhook(settings('/srv'), SECRET.encode(), path, signed(raw) if headers is None else headers,
+                             read or (lambda n: raw[:n]))
 
     def refused(self, status, word, *args, **more):
         got = self.decide(*args, **more)
         self.assertEqual((got[0], got[2]), (status, None), got)
         self.assertIn(word, got[1])
 
-    def test_the_three_events_become_hints_without_a_persons_text(self):
-        hint = {'task_id': TASK, 'task_alias': 'DEV-8', 'actor_id': ACCOUNT, 'actor': ACCOUNT}
+    def test_the_three_events_become_board_events_without_a_persons_text(self):
+        board_event = {'task_id': TASK, 'task_alias': 'DEV-8', 'actor_id': ACCOUNT, 'actor': ACCOUNT}
         for event in ('task.created', 'task.updated'):
-            self.assertEqual(self.decide(body(event)), (200, 'accepted', dict(hint, event=event)))
+            self.assertEqual(self.decide(body(event)), (200, 'accepted', dict(board_event, event=event)))
         self.assertEqual(self.decide(body('task.comment.added'))[2], dict(
-            hint, event='task.comment.added', actor_id=DANA, actor=DANA, comment_id=COMMENT))
+            board_event, event='task.comment.added', actor_id=DANA, actor=DANA, comment_id=COMMENT))
 
-    def test_a_text_in_the_place_of_an_id_does_not_get_into_the_hint(self):
+    def test_a_text_in_the_place_of_an_id_does_not_get_into_the_board_event(self):
         for text in (TEXT, {'text': TEXT}, 'a' * 101, 4711, '', None):
             raw = body('task.comment.added', data={'comment_id': text}, task_id=text, task_alias=text, actor_id=text,
                        actor={'id': text})
@@ -132,7 +134,7 @@ class DecideTest(unittest.TestCase):
             headers = dict(signed(raw), **{'X-Paca-Signature': value})
             self.refused(401, 'signature', raw, {k: v for k, v in headers.items() if v is not None})
         self.refused(401, 'signature', b'{no json', signed(b'{no json', 'other'))
-        with mock.patch.object(receiver.hmac, 'compare_digest', return_value=False) as compare:   # in constant time
+        with mock.patch.object(signed_request.hmac, 'compare_digest', return_value=False) as compare:  # in constant time
             self.refused(401, 'signature', raw)
         compare.assert_called_once()
 
@@ -152,7 +154,7 @@ class DecideTest(unittest.TestCase):
             self.assertEqual(self.decide(body('task.created', sent_at=value))[0], 200, value)
 
 
-class DecideStartTest(unittest.TestCase):
+class CheckStartRequestTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
@@ -160,8 +162,8 @@ class DecideStartTest(unittest.TestCase):
 
     def decide(self, raw, headers=None, read=None):
         """Each time with a store of its own, as after a restart."""
-        return receiver.decide_start(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
-                                     asks(raw) if headers is None else headers, read or (lambda n: raw[:n]))
+        return start_draft.check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
+                                               asks(raw) if headers is None else headers, read or (lambda n: raw[:n]))
 
     def kept(self):
         return Store(self.cfg, 'paca-receiver').read('starts.json', {})
@@ -174,9 +176,9 @@ class DecideStartTest(unittest.TestCase):
             self.assertEqual(self.decide(raw)[::2], (409, None))
         self.assertEqual(self.decide(start_body('DEV-9'))[::2], (200, 'DEV-9'))
         for raw, later, status in ((first, 295, 409), (first, 302, 400), (ahead, 585, 409)):
-            with mock.patch.object(receiver, 'utcnow', lambda: utcnow() + timedelta(seconds=later)):
+            with mock.patch.object(signed_request, 'utcnow', lambda: utcnow() + timedelta(seconds=later)):
                 self.assertEqual((self.decide(raw)[0], len(self.kept())), (status, 3), later)
-        with mock.patch.object(receiver, 'utcnow', lambda: utcnow() + timedelta(seconds=400)):
+        with mock.patch.object(signed_request, 'utcnow', lambda: utcnow() + timedelta(seconds=400)):
             self.assertEqual(self.decide(start_body(sent_at=sent(-400)))[0], 200)
         self.assertEqual(len(self.kept()), 2)       # the two whose time had run out are gone
 
@@ -194,7 +196,7 @@ class DecideStartTest(unittest.TestCase):
         self.assertEqual(self.kept(), {})
         with mock.patch.object(Store, 'write', side_effect=OSError(28, 'No space left on device')):
             self.assertEqual(self.decide(raw)[::2], (503, None))
-        with mock.patch.object(receiver, 'open', side_effect=PermissionError(13, 'Permission denied'), create=True):
+        with mock.patch.object(start_draft, 'open', side_effect=PermissionError(13, 'Permission denied'), create=True):
             self.assertEqual(self.decide(raw)[::2], (503, None))
         path = Store(self.cfg, 'paca-receiver').path('starts.json')
         with open(path, 'w') as fh:

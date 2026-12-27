@@ -25,7 +25,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from paca_api import Paca, PacaError, wrong_roles  # noqa: E402
-from receiver import read_secret, tls  # noqa: E402
+from receiver import tls  # noqa: E402
+from signed_request import read_secret  # noqa: E402
 from workplace import PACA_NAMES, PACA_VERSION, dotted, load, paca_problems, receiver_problems  # noqa: E402
 
 
