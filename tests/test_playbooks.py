@@ -8,26 +8,31 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ('playbooks/*.md', 'agents/*.tmpl',
-         'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'pr-watch/*.py', 'paca-receiver/*.py', 'workplace.json',
-         'tests/*.py', 'README.md', 'docs/*.md', 'docs/*.svg', 'paca-policies/README.md')
+         'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'services/**/*.py', 'setup/*.py',
+         'workplace.json', 'tests/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg', 'paca-policies/README.md')
 EXAMPLES = ('test_playbooks.py',)     # it has old forms on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
          for files in FILES for path in sorted(ROOT.glob(files)) if path.name not in EXAMPLES}
-# The launcher's list, which test_launcher.py compares with the files of commands/.
-COMMANDS = [line.split()[0] for line in subprocess.run([sys.executable, ROOT / 'bin' / 'devloop'], capture_output=True,
-                                                       text=True).stdout.splitlines()]
+# The launcher's list, {name: group}, which test_launcher.py compares with the files.
+COMMANDS = dict(line.split()[:2] for line in subprocess.run([sys.executable, ROOT / 'bin' / 'devloop'],
+                                                            capture_output=True, text=True).stdout.splitlines())
+# The folders that are gone. state/paca-receiver/ and ~/.config/systemd/ are others; before an update the old start.sh
+# stops what it started; tick_supervisor.sh is of the other project.
+OLD_PLACE = r'(?<!state/)(?<!\.config/)\b(?:paca-receiver|pr-watch|systemd)/(?!start\.sh stop|tick_)[\w.-]*'
+OLD_STOPS = {'README.md': 2, 'docs/guide-ko.md': 2}     # before the update each of the two programs is stopped once
 
 
 def is_old(name):
-    """commands/<name>.py says what the file of a command does. Any other name of that file is old, also with python
-    before it. A file that is no command has its own name, and python may start it."""
-    if re.fullmatch(r'commands/\w+\.py', name):
+    """commands/<name>.py says what the file of a command does, and so do the files of services/ and setup/. Any other
+    name of a file that the launcher starts is old, and so is a start with python. Python may start other files."""
+    if re.fullmatch(r'(?:commands|services|setup)/[\w/]+\.py', name):
         return not (ROOT / name).exists()
-    return re.search(r'(<?[\w-]+>?)\.py$', name)[1] in COMMANDS
+    return bool(re.search(r'\b(?:services|setup)/', name)) or re.search(r'(<?[\w-]+>?)\.py$', name)[1] in COMMANDS
 
 
 def old_forms(text):
-    return [name for name in re.findall(r'(?:\bpython[\d.]* +)?[\w./<>-]+\.py\b', text) if is_old(name)]
+    return (re.findall(OLD_PLACE, text)
+            + [name for name in re.findall(r'(?:\bpython[\d.]* +)?[\w./<>-]+\.py\b', text) if is_old(name)])
 
 
 def commands_named(text):
@@ -38,6 +43,9 @@ def commands_named(text):
 class PlaybooksTest(unittest.TestCase):
     def test_no_command_is_called_by_its_file(self):
         self.assertEqual([(place, name) for place, text in TEXTS.items() for name in old_forms(text)], [])
+        stops = {place: len(re.findall(r'(?:paca-receiver|pr-watch)/start\.sh stop', text))
+                 for place, text in TEXTS.items()}
+        self.assertEqual({place: count for place, count in stops.items() if count}, OLD_STOPS)
 
     def test_each_command_that_is_named_exists(self):
         self.assertEqual([(place, name) for place, text in TEXTS.items() for name in commands_named(text)
@@ -47,7 +55,12 @@ class PlaybooksTest(unittest.TestCase):
         self.assertEqual(old_forms('KIT/bin/story.py open, `story.py block`, commands/none.py, commands/story.py, '
                                    'KIT/bin/devloop story open, bin/clones.sh, python3 commands/story.py'),
                          ['KIT/bin/story.py', 'story.py', 'commands/none.py', 'python3 commands/story.py'])
-        self.assertEqual(old_forms('paca-receiver/receiver.py, start_tool.py, python3 pr-watch/watch.py, '
+        self.assertEqual(old_forms('paca-receiver/receiver.py, `systemd/`, KIT/pr-watch/start.sh, '
+                                   'python3 services/pr_watch/watch.py, check.py, services/none.py'),
+                         ['paca-receiver/receiver.py', 'systemd/', 'pr-watch/start.sh',
+                          'python3 services/pr_watch/watch.py', 'check.py', 'services/none.py'])
+        self.assertEqual(old_forms('services/pr_watch/watch.py, setup/check.py, start_tool.py, pr-watch/start.sh stop, '
+                                   'state/paca-receiver/log.md, ~/.config/systemd/user/, devloop-paca-receiver, '
                                    'python3 paca-analyst/build.py skill, bin/automerge_gate.py'), [])
         self.assertEqual(old_forms('python3 story.py, <br/>story.py'), ['python3 story.py', '<br/>story.py'])
         self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop  story-check`'),

@@ -1,12 +1,9 @@
-import os
 import sys
 import unittest
 from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.join(ROOT, 'pr-watch'))
-from github_poll import diff  # noqa: E402
+from services.pr_watch.github_poll import diff  # noqa: E402
 
 H1, H2 = 'a' * 40, 'b' * 40
 REQ = ['test', 'codex/build-test', 'fable/final-review']

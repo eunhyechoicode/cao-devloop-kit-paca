@@ -2,7 +2,7 @@
 """paca-receiver: takes the webhooks of Paca's official plugin paca-plugin-webhook (v0.2.1) over HTTPS, and signed
 requests to start a draft.
 
-  receiver.py     listen until it is stopped (start.sh and systemd run this)
+  devloop paca_receiver     listen until it is stopped (start.sh and systemd run this)
 
 The server gives each connection to request_handler.py, which has a webhook checked by board_webhook.py and a request to
 start a draft by start_draft.py. The board reader (board_reader.py) runs beside the server and has handover.py read the
@@ -15,17 +15,15 @@ import argparse
 import queue
 import sys
 from http.server import ThreadingHTTPServer
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from shared.store import Store  # noqa: E402
-from shared.paca.api import PacaError  # noqa: E402
-from commands.workplace import load, paca_problems, receiver_problems, require_valid  # noqa: E402
-from board_reader import start_board_reader  # noqa: E402
-from receiver_log import write_log  # noqa: E402
-from request_handler import IncomingRequestHandler, tls_context  # noqa: E402
-from signed_request import read_secret  # noqa: E402
-from start_draft import read_start_secret, start_path  # noqa: E402
+from shared.store import Store
+from shared.paca.api import PacaError
+from commands.workplace import load, paca_problems, receiver_problems, require_valid
+from services.paca_receiver.board_reader import start_board_reader
+from services.paca_receiver.receiver_log import write_log
+from services.paca_receiver.request_handler import IncomingRequestHandler, tls_context
+from services.paca_receiver.signed_request import read_secret
+from services.paca_receiver.start_draft import read_start_secret, start_path
 
 MAX_WAITING_EVENTS = 100    # board events that may wait for the board reader
 
@@ -63,7 +61,3 @@ def main():
     start_board_reader(cfg, store, board_events)    # takes events out
     write_log(store, 'paca-receiver started')
     server.serve_forever()
-
-
-if __name__ == '__main__':
-    main()

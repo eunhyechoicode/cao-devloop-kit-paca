@@ -9,12 +9,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.path.join(ROOT, 'pr-watch'))
 from shared.alerts import notify_user  # noqa: E402
-import health  # noqa: E402
-import watch  # noqa: E402
+from services.pr_watch.health import evaluate as evaluate_health  # noqa: E402
+from services.pr_watch.watch import armed_stories, open_story_note, stopped_stories, tick, watched_prs  # noqa: E402
+from shared.cao.api import CaoError  # noqa: E402
+from shared.github.api import GitHubError  # noqa: E402
 from shared.store import Store  # noqa: E402
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
@@ -37,7 +37,7 @@ def msg(sender, minutes, status='delivered', text='TASK K-2 story=K-1 branch=sto
 def evaluate(terminals=None, inbox_to=None, inbox_from=None, last_action=None, snaps=None, now=NOW):
     terms = {tid: term() for tid in ROLES.values()}
     terms.update(terminals or {})
-    return health.evaluate(ROLES, terms, inbox_to or {}, inbox_from or {}, last_action, snaps or {}, now, LIMITS)
+    return evaluate_health(ROLES, terms, inbox_to or {}, inbox_from or {}, last_action, snaps or {}, now, LIMITS)
 
 
 def kinds(findings):
@@ -132,24 +132,24 @@ class StoppedStoryTest(unittest.TestCase):
 
     def test_one_alert_for_each_stop(self):
         alerts = {}
-        keys, new = watch.stopped_stories({}, self.stories(), alerts)
+        keys, new = stopped_stories({}, self.stories(), alerts)
         self.assertEqual(keys, ['story:K-1:2026-12-18T00:06:00+00:00'])
         self.assertEqual([(k, title) for k, title, _ in new], [(keys[0], '[devloop] K-1 stopped: HUMAN_DECISION')])
         self.assertIn('One task is left: here or a new Story?', new[0][2])
         alerts[keys[0]] = {'last_sent': '2026-12-18T00:10:00+00:00'}
-        self.assertEqual(watch.stopped_stories({}, self.stories(), alerts), (keys, []))       # hours later: nothing new
-        again, new = watch.stopped_stories({}, self.stories(at='2026-12-18T05:00:00+00:00'), alerts)
+        self.assertEqual(stopped_stories({}, self.stories(), alerts), (keys, []))       # hours later: nothing new
+        again, new = stopped_stories({}, self.stories(at='2026-12-18T05:00:00+00:00'), alerts)
         self.assertEqual([k for k, _, _ in new], again)                                   # it stopped a second time
         self.assertNotEqual(again, keys)
 
     def test_the_pull_request_is_named(self):
         stories = self.stories()
         stories['K-1']['blocked'].update(reason='HUMAN_APPROVAL', step='pr', pr=7)
-        self.assertIn('Pull request #7.', watch.stopped_stories({}, stories, {})[1][0][2])
+        self.assertIn('Pull request #7.', stopped_stories({}, stories, {})[1][0][2])
 
     def test_the_alert_names_paca_and_has_the_link_beside_the_text(self):
         def alert(**paca):
-            [(_, _, body, *link)] = watch.stopped_stories({'paca': dict({'enabled': True}, **paca)}, self.stories(), {})[1]
+            [(_, _, body, *link)] = stopped_stories({'paca': dict({'enabled': True}, **paca)}, self.stories(), {})[1]
             return body.partition(' until ')[2], link
         self.assertEqual(alert(web_url='https://board.example.org'),
                          ('a person answers the conductor. In Paca: K-1', ['https://board.example.org/K-1']))
@@ -159,11 +159,12 @@ class StoppedStoryTest(unittest.TestCase):
 class OpenStoryNoteTest(unittest.TestCase):
     def test_what_a_person_does_on_the_board_when_the_conductor_cannot(self):
         paca = {'enabled': True, 'statuses': {'refinement': 'To refine'}}
-        with mock.patch.object(watch, 'open_stories', return_value={'K-1': {}, 'K-2': {'blocked': {'at': 'x'}}}):
-            note = watch.open_story_note({'paca': paca})
+        with mock.patch('services.pr_watch.watch.open_stories',
+                        return_value={'K-1': {}, 'K-2': {'blocked': {'at': 'x'}}}):
+            note = open_story_note({'paca': paca})
             self.assertTrue(note.startswith(' K-1 is open. If it cannot go on, set it to To refine in Paca'), note)
             self.assertIn('AGENT_FAILURE', note)
-            self.assertEqual(watch.open_story_note({'paca': dict(paca, enabled=False)}), ' K-1 is open.')
+            self.assertEqual(open_story_note({'paca': dict(paca, enabled=False)}), ' K-1 is open.')
 
 
 class ArmedStoryTest(unittest.TestCase):
@@ -177,7 +178,7 @@ class ArmedStoryTest(unittest.TestCase):
         self.store, self.alerts, self.counters, self.now = Store(self.cfg, 'watch'), {}, {}, NOW
         self.asked, self.answer = [], (0, 'WAIT already_armed\n', '')
         self.write('K-1', armed={'head': 'h'})
-        gate = mock.patch.object(watch.subprocess, 'run', side_effect=self.gate)
+        gate = mock.patch('subprocess.run', side_effect=self.gate)
         gate.start()
         self.addCleanup(gate.stop)
 
@@ -195,7 +196,7 @@ class ArmedStoryTest(unittest.TestCase):
     def look(self, minutes=5, **flags):
         """One look, so many minutes after the last: [(wake line, title, body)] of what is told now."""
         self.now += timedelta(minutes=minutes)
-        keys, new = watch.armed_stories(self.cfg, self.store, self.alerts, self.counters, self.now, 1800, **flags)
+        keys, new = armed_stories(self.cfg, self.store, self.alerts, self.counters, self.now, 1800, **flags)
         told = {key: {'last_sent': self.now.isoformat()} for key, *_ in new}
         self.alerts = {key: told.get(key) or self.alerts[key] for key in keys}
         return [rest for _, *rest in new]
@@ -258,17 +259,18 @@ class ArmedStoryTest(unittest.TestCase):
     def tick(self, github=TimeoutError('timed out'), cao_read=TimeoutError('timed out'), deliver=((True, None),), took=True):
         """One tick without CAO's status and GitHub: (the wakes given to CAO, the titles of the user's alerts)."""
         team = {'session': 's', 'roles': {'conductor': {'id': 'c0'}}}
-        with mock.patch.object(watch, 'read_team', return_value=team), mock.patch.object(watch, 'Cao') as cao, \
-                mock.patch.object(watch, 'notify_user', return_value=took) as notify, \
-                mock.patch.object(watch, 'GitHubApp', side_effect=github):
+        with mock.patch('services.pr_watch.watch.read_team', return_value=team), \
+                mock.patch('services.pr_watch.watch.Cao') as cao, \
+                mock.patch('services.pr_watch.watch.notify_user', return_value=took) as notify, \
+                mock.patch('services.pr_watch.watch.GitHubApp', side_effect=github):
             cao.return_value.session_terminals.side_effect = cao_read
             cao.return_value.deliver.side_effect = deliver
-            watch.tick(self.cfg, self.store)
+            tick(self.cfg, self.store)
         return [c.args[2] for c in cao.return_value.deliver.call_args_list], [c.args[2] for c in notify.call_args_list]
 
     def test_the_tick_tells_the_conductor_and_the_user_also_without_github(self):
         self.answer = (1, '', 'TimeoutError: The read operation timed out')
-        for github, cao in ((watch.GitHubError(0, 'no route'), watch.CaoError(0, 'refused')), (TimeoutError(), TimeoutError())):
+        for github, cao in ((GitHubError(0, 'no route'), CaoError(0, 'refused')), (TimeoutError(), TimeoutError())):
             with self.subTest(cao):
                 self.store.write('alerts.json', {})
                 self.store.write('counters.json', {'github_errors': 0, 'cao_errors': 0})
@@ -293,7 +295,7 @@ class ArmedStoryTest(unittest.TestCase):
         self.write('K-3', state='tasks', pr=None)
         gh = mock.Mock()
         gh.get.return_value = [{'number': n, 'user': {'login': 'owner'}, 'head': {'ref': f'story/K-{n}'}} for n in (8, 9)]
-        self.assertEqual(watch.watched_prs(self.cfg, gh), [7, 9])
+        self.assertEqual(watched_prs(self.cfg, gh), [7, 9])
 
 
 class NotifyTest(unittest.TestCase):
@@ -324,13 +326,13 @@ class NotifyTest(unittest.TestCase):
                 mock.patch('shared.alerts.GitHubApp'), mock.patch('subprocess.run', side_effect=run), \
                 mock.patch('urllib.request.urlopen', side_effect=lambda req, **_: (
                     got.append(json.loads(req.data)['text']), mock.Mock())[1]), \
-                mock.patch.object(watch, 'GitHubApp', side_effect=watch.GitHubError(0, 'no route')), \
-                mock.patch.object(watch, 'open_stories', return_value={'K-1': {'blocked': {
+                mock.patch('services.pr_watch.watch.GitHubApp', side_effect=GitHubError(0, 'no route')), \
+                mock.patch('services.pr_watch.watch.open_stories', return_value={'K-1': {'blocked': {
                     'reason': 'HUMAN_DECISION', 'note': note, 'at': 'x', 'step': 'tasks', 'pr': None}}}):
             cfg = {'kit': 'kit', 'state_dir': tmp, 'owner_login': 'owner', 'base_branch': 'main',
                    'watch': {'notify_webhook_env': 'HOOK', 'notify_command': 'say'},
                    'paca': {'enabled': True, 'web_url': web}, 'doc_tasks': {'board_links': switch}}
-            watch.tick(cfg, Store(cfg, 'watch'))
+            tick(cfg, Store(cfg, 'watch'))
         self.assertEqual(len(got), 3)
         for text in got:
             self.assertIn('In Paca: K-1', text)

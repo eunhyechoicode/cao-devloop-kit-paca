@@ -1,5 +1,5 @@
 # paca-receiver as a systemd user service. Fill in paca_receiver in workplace.local.json first, then:
-#   cp systemd/devloop-paca-receiver.service ~/.config/systemd/user/
+#   cp services/paca_receiver/devloop-paca-receiver.service ~/.config/systemd/user/
 #   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-paca-receiver.service
 #   systemctl --user daemon-reload && systemctl --user enable --now devloop-paca-receiver
 #   loginctl enable-linger "$USER"     # keep it running after you log out
@@ -10,7 +10,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@KIT@
-ExecStart=/usr/bin/env python3 @KIT@/paca-receiver/receiver.py
+ExecStart=/usr/bin/env python3 "@KIT@/bin/devloop" paca_receiver
 Restart=on-failure
 RestartSec=30
 

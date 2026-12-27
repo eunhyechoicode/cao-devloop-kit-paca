@@ -1,5 +1,5 @@
-"""paca-receiver/handover.py: one Story, once, to the conductor that runs, and what the user is told. Paca and GitHub
-are the stand-ins of tests/test_choose.py; CAO's inbox is a list."""
+"""services/paca_receiver/handover.py: one Story, once, to the conductor that runs, and what the user is told. Paca and
+GitHub are the stand-ins of tests/test_choose.py; CAO's inbox is a list."""
 import fcntl
 import json
 import os
@@ -9,11 +9,9 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-import handover  # noqa: E402
+from services.paca_receiver.handover import read_board_and_hand_over  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.store import Store  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
@@ -80,10 +78,10 @@ class Passes:
         def notify(cfg, store, title, body):
             self.alerts.append(f'{title}: {body}')
             return self.taken
-        with mock.patch.object(handover, 'GitHubApp', lambda cfg: self.gh), \
-                mock.patch.object(handover, 'Cao', lambda cfg: self.cao), \
-                mock.patch.object(handover, 'take_next_clearing_step', self.take_next_clearing_step):
-            return handover.read_board_and_hand_over(self.cfg, self.store, notify)
+        with mock.patch('services.paca_receiver.handover.GitHubApp', lambda cfg: self.gh), \
+                mock.patch('services.paca_receiver.handover.Cao', lambda cfg: self.cao), \
+                mock.patch('services.paca_receiver.handover.take_next_clearing_step', self.take_next_clearing_step):
+            return read_board_and_hand_over(self.cfg, self.store, notify)
 
     def handed(self):
         """The Stories in the conductor's inbox, the first one first."""
@@ -276,7 +274,7 @@ class HandOverTest(Passes, BoardCase):
     def test_a_story_that_is_not_opened_in_time(self):
         self.look()
         for minutes, told in ((14, ()), (16, ('has not opened DEV-8: DEV-8 was handed',)), (30, ())):
-            with mock.patch.object(handover, 'utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
+            with mock.patch('services.paca_receiver.handover.utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
                 self.look()
             self.told(*told)
         self.assertEqual(self.handed(), ['DEV-8'])

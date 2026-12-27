@@ -163,7 +163,7 @@ sequenceDiagram
 
 ## pr-watch: GitHub and agent health every 5 minutes
 
-`pr-watch/watch.py` watches GitHub and the agents. It costs no model tokens and never touches
+`services/pr_watch/watch.py` watches GitHub and the agents. It costs no model tokens and never touches
 an agent: it wakes the conductor, or tells you. On GitHub it only writes alerts, and has the merge gate
 turn auto-merge off when a condition no longer holds.
 
@@ -222,7 +222,7 @@ turns it off and on again only on `STALLED`.
 ## The board: ask, and get the result back
 
 People and the team share one project in Paca. A person asks the conductor in chat, and it writes the
-Story; or a person assigns a Story to the conductor on the board. `paca-receiver/` gets Paca's webhooks,
+Story; or a person assigns a Story to the conductor on the board. `services/paca_receiver/` gets Paca's webhooks,
 reads the board and hands the conductor one Story at a time. It also tells the conductor when a person
 answered a question or took a Story over. The Story's status and the assignees of its subtasks show where
 the work is; a subtask assigned to a person is theirs. At the end the Result Summary (pull request,
@@ -300,22 +300,32 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 
 ### After an update of the kit
 
-The commands moved from `bin/` to `commands/`, and their old paths are gone. What was started before the update still
-uses them: the conductor's installed profile for its board tools, and a running pr-watch for the merge gate and for
-`gh_app`. So update between two Stories, when the last one is closed, and do these steps in the kit's folder. Nobody
-edits a file by hand.
+The commands moved from `bin/` to `commands/`, and pr-watch and the receiver to `services/`. The old paths are gone.
+What was started or installed before the update still uses them: the conductor's installed profile for its board tools,
+a running pr-watch for the merge gate and for `gh_app`, and an installed unit for its program. So update between two
+Stories, when the last one is closed, and do these steps in the kit's folder. Nobody edits a file by hand.
 
-1. Stop the two programs: `pr-watch/start.sh stop` and `paca-receiver/start.sh stop`. With the units of `systemd/` it is
-   `systemctl --user stop devloop-watch devloop-paca-receiver`.
+1. Stop the two programs before the update: `pr-watch/start.sh stop` and `paca-receiver/start.sh stop`. With the units
+   it is `systemctl --user stop devloop-watch devloop-paca-receiver`. If the folder is updated already,
+   `services/pr_watch/start.sh stop` and `services/paca_receiver/start.sh stop` stop them too: their sessions have the
+   same names as before.
 2. Update the kit's folder, then install the profiles again: `bin/devloop team install`. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
 3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` changes nothing while it runs. What
    only the conductor's session knows is gone then. Start the team again: `bin/devloop team up`.
-4. Start the two programs again: `pr-watch/start.sh` and `paca-receiver/start.sh`, or
-   `systemctl --user start devloop-watch devloop-paca-receiver`.
+4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. An installed unit
+   is a copy with the old path: with the units, install them again and start them.
 
-The next change of the folders needs the same steps. If you update only after it, one restart is enough for both.
+   ```sh
+   cp services/*/*.service ~/.config/systemd/user/
+   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
+   # only when your old copy of devloop-watch.service had EnvironmentFile switched on:
+   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-watch.service
+   systemctl --user daemon-reload && systemctl --user start devloop-watch devloop-paca-receiver
+   ```
+
+These steps are for both moves together, of the commands and of the programs: one restart is enough.
 
 ## Files
 
@@ -324,7 +334,7 @@ The next change of the folders needs the same steps. If you update only after it
 | `workplace.json` / `workplace.local.json` | every setting: repository, models per role, Paca's address, names and ids, checks, limits, who may approve |
 | `agents/*.md.tmpl` | the CAO agent profiles, one for each job; both lanes of a job share one (model, effort, tools, MCP servers) |
 | `playbooks/*.md` | what each agent does, with exact message formats |
-| `bin/` | `devloop`, the one file that starts every command, and `clones.sh` until it moves |
+| `bin/` | `devloop`, the one file that starts every command and program, and `clones.sh` until it moves |
 | `commands/` | what a person or an agent calls, each through `bin/devloop`; the files are named below |
 | `commands/team.py` | render, install, launch once, status |
 | `commands/story.py` | the conductor's record of each Story: takes it once, keeps each task's lane and says who gets it next, refuses "done" unless the head was reviewed and passed the filter, says what is next, writes the status and the assignees on the board, stops and resumes, writes the result |
@@ -341,10 +351,12 @@ The next change of the folders needs the same steps. If you update only after it
 | `commands/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
 | `commands/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
 | `shared/` | code that several commands and programs import: `store.py` (the records and the log of one program in `state/`), `clock.py` (the time now), `team/record.py` (reads the record of the running team), `alerts.py` (alerts the user), `private_file.py` (reads a file that only its owner may read), `paca/key.py` (reads the key for Paca), `paca/roles.py` (checks that each member named in `paca.members` is a service account of the project), `cao/api.py` (the client for CAO), `story/records.py` (which Stories this machine works on), and `story/flow.py`, `paca/api.py`, `github/api.py` and `github/approvals.py`, which are named above |
-| `paca-receiver/` | `receiver.py` is the server and puts the parts together; `request_handler.py` answers each request; `board_webhook.py` checks a webhook of Paca; `start_draft.py` checks a request to start a draft, and starts it; `signed_request.py` has what these two checks share; `board_reader.py` says when the board is read; `handover.py` has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `receiver_log.py` writes the log; `check.py` compares Paca with the settings; `repackage.py` prepares the webhook plugin |
+| `services/` | the two programs that run all the time, each with its `start.sh` and its systemd unit; they are the next two rows |
+| `services/paca_receiver/` | `receiver.py` is the server and puts the parts together; `request_handler.py` answers each request; `board_webhook.py` checks a webhook of Paca; `start_draft.py` checks a request to start a draft, and starts it; `signed_request.py` has what these two checks share; `board_reader.py` says when the board is read; `handover.py` has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `receiver_log.py` writes the log |
+| `services/pr_watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
+| `setup/` | what a person runs to set the kit up: `setup/check.py` compares Paca with the settings, `setup/repackage.py` prepares the webhook plugin |
 | `paca-policies/` | the two roles of the team's accounts in Paca |
 | `paca-analyst/` | the Analyst for Paca, and the Story format |
-| `pr-watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
 | `tests/` | unit tests for every rule, with stand-ins for Paca, CAO and GitHub |
 | `docs/` | the architecture drawing, GitHub App setup, the work with Paca, task records, the search tools, who looks at what, the comparison with the super-agent example, the test runs, a guide in Korean for the people on the board ([guide-ko.md](docs/guide-ko.md)) |
 

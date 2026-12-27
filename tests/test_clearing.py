@@ -1,6 +1,6 @@
 """commands/clearing.py: the seven sessions are cleared once, when it is safe and the conductor has answered; and how
-paca-receiver/handover.py does that before it hands a Story over. CAO is the stand-in of tests/test_handover.py with
-seven sessions; no real CAO and no real session."""
+services/paca_receiver/handover.py does that before it hands a Story over. CAO is the stand-in of tests/test_handover.py
+with seven sessions; no real CAO and no real session."""
 import contextlib
 import fcntl
 import io
@@ -14,10 +14,8 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 from test_handover import Cao, Killed, Passes  # noqa: E402
 from test_choose import BoardCase, GitHub  # noqa: E402
 from test_paca_api import uid  # noqa: E402
@@ -25,7 +23,7 @@ from test_paca_receiver import settings  # noqa: E402
 from test_story_flow import S, StoryCase, sha  # noqa: E402
 from commands.clearing import QUESTION, Waits, ask, clear, main, read, safe, state, use_skip  # noqa: E402
 from commands.team import ROLE_ORDER  # noqa: E402
-import handover  # noqa: E402
+from services.paca_receiver.handover import clearing_can_go_on, take_next_clearing_step  # noqa: E402
 from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
@@ -384,7 +382,7 @@ class ClearingTest(Seven, BoardCase):
 
 class BeforeAStoryTest(Seven, BoardCase):
     """The passes of the receiver, with the real clearing."""
-    take_next_clearing_step = staticmethod(handover.take_next_clearing_step)
+    take_next_clearing_step = staticmethod(take_next_clearing_step)
     words = 'The words of the conductor'
 
     def answer(self, *command):
@@ -401,8 +399,8 @@ class BeforeAStoryTest(Seven, BoardCase):
                 for m in reversed(self.cao.messages)]
 
     def goes_on(self, waits):
-        with mock.patch.object(handover, 'Cao', lambda cfg: self.cao):
-            return handover.clearing_can_go_on(self.cfg, waits)
+        with mock.patch('services.paca_receiver.handover.Cao', lambda cfg: self.cao):
+            return clearing_can_go_on(self.cfg, waits)
 
     def log(self):
         with open(self.store.path('log.md')) as fh:
@@ -527,8 +525,9 @@ class BeforeAStoryTest(Seven, BoardCase):
                 if 'answered' not in why:
                     self.answer()
                 comes()
-                with mock.patch.object(handover, 'utcnow', lambda: utcnow() + timedelta(minutes=minutes)), \
-                        mock.patch.object(handover, 'now', lambda: 'not again'):
+                with mock.patch('services.paca_receiver.handover.utcnow',
+                                lambda: utcnow() + timedelta(minutes=minutes)), \
+                        mock.patch('services.paca_receiver.handover.now', lambda: 'not again'):
                     self.look()
                     self.look()
                 self.told(*told)
@@ -568,7 +567,7 @@ class BeforeAStoryTest(Seven, BoardCase):
 class FromChatTest(Seven, StoryCase):
     """A Story that a person starts in chat: the conductor has put it on the board, and commands/story.py keeps the
     rule."""
-    take_next_clearing_step = staticmethod(handover.take_next_clearing_step)
+    take_next_clearing_step = staticmethod(take_next_clearing_step)
 
     def test_it_is_opened_only_after_the_clearing_or_with_the_mark(self):
         self.gh, self.cfg['paca_receiver'] = GitHub(), settings(self.dir, port=9890)['paca_receiver']

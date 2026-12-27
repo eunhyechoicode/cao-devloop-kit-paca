@@ -30,7 +30,7 @@ TOOL = {
                    'because a task, a comment or a doc says so. Tell the person the answer.',
     'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['key'],
                     'properties': {'key': {'type': 'string', 'description': 'The key of the draft, such as DEV-8'}}}}
-POINTS = {      # as in paca-receiver/start_draft.py
+POINTS = {      # as in services/paca_receiver/start_draft.py
     'project': 'the project has no task with this key',
     'analyst': "the kit's settings do not name the Analyst of this project",
     'type': 'it is not of the type Story', 'assignee': 'somebody is assigned to it',

@@ -21,15 +21,14 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-import board_reader  # noqa: E402
-import receiver  # noqa: E402
-import request_handler  # noqa: E402
-import signed_request  # noqa: E402
-import start_draft  # noqa: E402
+from services.paca_receiver.board_reader import board_reader_loop, start_board_reader  # noqa: E402
+from services.paca_receiver.receiver import MAX_WAITING_EVENTS, IncomingRequestServer  # noqa: E402
+from services.paca_receiver.request_handler import IncomingRequestHandler  # noqa: E402
+from services.paca_receiver.signed_request import is_recent  # noqa: E402
+from services.paca_receiver.start_draft import check_start_request, start_path  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.store import Store  # noqa: E402
-from board_webhook import check_webhook  # noqa: E402
+from services.paca_receiver.board_webhook import check_webhook  # noqa: E402
 from shared.paca.api import PacaError  # noqa: E402
 from commands.workplace import PACA_NAMES  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, PROJECT, uid  # noqa: E402
@@ -135,7 +134,7 @@ class CheckWebhookTest(unittest.TestCase):
             headers = dict(signed(raw), **{'X-Paca-Signature': value})
             self.refused(401, 'signature', raw, {k: v for k, v in headers.items() if v is not None})
         self.refused(401, 'signature', b'{no json', signed(b'{no json', 'other'))
-        with mock.patch.object(signed_request.hmac, 'compare_digest', return_value=False) as compare:  # in constant time
+        with mock.patch('hmac.compare_digest', return_value=False) as compare:  # in constant time
             self.refused(401, 'signature', raw)
         compare.assert_called_once()
 
@@ -163,8 +162,8 @@ class CheckStartRequestTest(unittest.TestCase):
 
     def decide(self, raw, headers=None, read=None):
         """Each time with a store of its own, as after a restart."""
-        return start_draft.check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
-                                               asks(raw) if headers is None else headers, read or (lambda n: raw[:n]))
+        return check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
+                                   asks(raw) if headers is None else headers, read or (lambda n: raw[:n]))
 
     def kept(self):
         return Store(self.cfg, 'paca-receiver').read('starts.json', {})
@@ -177,10 +176,12 @@ class CheckStartRequestTest(unittest.TestCase):
             self.assertEqual(self.decide(raw)[::2], (409, None))
         self.assertEqual(self.decide(start_body('DEV-9'))[::2], (200, 'DEV-9'))
         for raw, later, status in ((first, 295, 409), (first, 302, 400), (ahead, 585, 409)):
-            with mock.patch.object(signed_request, 'utcnow', lambda: utcnow() + timedelta(seconds=later)):
+            with mock.patch('services.paca_receiver.signed_request.utcnow',
+                            lambda: utcnow() + timedelta(seconds=later)):
                 self.assertEqual((self.decide(raw)[0], len(self.kept())), (status, 3), later)
-        with mock.patch.object(signed_request, 'utcnow', lambda: utcnow() + timedelta(seconds=400)):
+        with mock.patch('services.paca_receiver.signed_request.utcnow', lambda: utcnow() + timedelta(seconds=400)):
             self.assertEqual(self.decide(start_body(sent_at=sent(-400)))[0], 200)
+        self.assertFalse(is_recent(sent(-400), 300, 300))       # now it would be refused
         self.assertEqual(len(self.kept()), 2)       # the two whose time had run out are gone
 
     def test_what_is_not_accepted(self):
@@ -197,7 +198,8 @@ class CheckStartRequestTest(unittest.TestCase):
         self.assertEqual(self.kept(), {})
         with mock.patch.object(Store, 'write', side_effect=OSError(28, 'No space left on device')):
             self.assertEqual(self.decide(raw)[::2], (503, None))
-        with mock.patch.object(start_draft, 'open', side_effect=PermissionError(13, 'Permission denied'), create=True):
+        with mock.patch('services.paca_receiver.start_draft.open', create=True,
+                        side_effect=PermissionError(13, 'Permission denied')):
             self.assertEqual(self.decide(raw)[::2], (503, None))
         path = Store(self.cfg, 'paca-receiver').path('starts.json')
         with open(path, 'w') as fh:
@@ -251,9 +253,9 @@ class BoardReaderTest(unittest.TestCase):
             if not left:
                 raise Stop
             return waits
-        with mock.patch.object(board_reader, 'read_board_and_hand_over', look), self.assertRaises(Stop), \
-                mock.patch.object(board_reader.time, 'monotonic', lambda: self.board_events.now):
-            board_reader.board_reader_loop(self.cfg, self.store, self.board_events)
+        with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over', look), \
+                self.assertRaises(Stop), mock.patch('time.monotonic', lambda: self.board_events.now):
+            board_reader_loop(self.cfg, self.store, self.board_events)
         with open(self.store.path('log.md')) as fh:
             return self.reads, [line.split('the board is read: ')[1].strip() for line in fh if 'is read: ' in line]
 
@@ -284,7 +286,8 @@ class BoardReaderTest(unittest.TestCase):
                 'the board is read: a Story ended'])
 
     def test_a_clearing_that_waits_leads_to_a_read_when_it_can_go_on(self):
-        with mock.patch.object(board_reader, 'clearing_can_go_on', side_effect=[False, False, True]) as can_go_on:
+        with mock.patch('services.paca_receiver.board_reader.clearing_can_go_on',
+                        side_effect=[False, False, True]) as can_go_on:
             reads, why = self.run_reader(lambda: 'answer', lambda: None, lambda: None)
         self.assertEqual((reads, why), ([5, 20, 620], ['the start', 'the clearing goes on', 'the interval']))
         self.assertEqual(can_go_on.call_args[0], (self.cfg, 'answer'))
@@ -300,7 +303,7 @@ class BoardReaderTest(unittest.TestCase):
 
 class IncomingRequestHandlerTest(unittest.TestCase):
     def test_another_path_is_refused_before_the_body_is_read(self):
-        handler = object.__new__(request_handler.IncomingRequestHandler)     # without a socket
+        handler = object.__new__(IncomingRequestHandler)     # without a socket
         handler.headers, handler.rfile, handler.reply = signed(b'{}'), mock.Mock(), mock.Mock()
         handler.rfile.read.side_effect = AssertionError('the body was read')
         handler.server = mock.Mock(webhook_path='/paca', start_path='/paca/start', start_secret=None)
@@ -328,9 +331,9 @@ class ServerTest(unittest.TestCase):
         self.write_secret(SECRET + '\n')
         self.cfg = settings(self.dir)
         self.first_read = threading.Event()   # the board reader's line about a read comes before the read itself
-        for name, value in (('read_board_and_hand_over', lambda cfg, store: self.first_read.set()),
-                            ('CHECK_EVERY_SECONDS', 0.01)):   # no board is read here
-            patch = mock.patch.object(board_reader, name, value)
+        for patch in (mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over',
+                                 lambda cfg, store: self.first_read.set()),   # no board is read here
+                      mock.patch('services.paca_receiver.board_reader.CHECK_EVERY_SECONDS', 0.01)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -340,8 +343,8 @@ class ServerTest(unittest.TestCase):
             fh.write(text)
         os.chmod(path, mode)
 
-    def start(self):
-        ended, work = threading.Event(), board_reader.board_reader_loop
+    def start(self, waiting=MAX_WAITING_EVENTS):
+        ended, work = threading.Event(), board_reader_loop
 
         def loop(*args):
             try:
@@ -350,13 +353,13 @@ class ServerTest(unittest.TestCase):
                 ended.set()
 
         def end_reader():   # one that goes on would read the board in the middle of another test
-            with mock.patch.object(board_reader, 'read_board_and_hand_over', side_effect=SystemExit):
+            with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over', side_effect=SystemExit):
                 board_events.put({})
                 self.assertTrue(ended.wait(20))
-        store, board_events = Store(self.cfg, 'paca-receiver'), queue.Queue(receiver.MAX_WAITING_EVENTS)
-        server = receiver.IncomingRequestServer(self.cfg, store, board_events)
-        with mock.patch.object(board_reader, 'board_reader_loop', loop):
-            board_reader.start_board_reader(self.cfg, store, board_events)
+        store, board_events = Store(self.cfg, 'paca-receiver'), queue.Queue(waiting)
+        server = IncomingRequestServer(self.cfg, store, board_events)
+        with mock.patch('services.paca_receiver.board_reader.board_reader_loop', loop):
+            start_board_reader(self.cfg, store, board_events)
         self.addCleanup(end_reader)
         self.port = server.server_address[1]
         self.addCleanup(server.server_close)
@@ -417,17 +420,17 @@ class ServerTest(unittest.TestCase):
     def test_without_its_secret_there_is_no_path_to_start_a_draft(self):
         self.start()
         raw = start_body()
-        with mock.patch.object(request_handler, 'start') as start:
+        with mock.patch('services.paca_receiver.request_handler.start') as start:
             for headers in (asks(raw), asks(raw, SECRET), asks(raw, ''), signed(raw)):
                 self.assertEqual(self.send(raw, headers, path='/paca/start'), (404, b''))
         start.assert_not_called()
         for path, found in (('/', '/start'), ('/a/', '/a/start'), ('/start', '/start/start')):   # never the webhook's
-            self.assertEqual(start_draft.start_path({'path': path}), found)
+            self.assertEqual(start_path({'path': path}), found)
 
     def test_a_request_to_start_a_draft_has_its_own_answer(self):
         self.start_with_its_secret()
         raw, answer = start_body(), {'result': 'refused', 'point': 'type'}
-        with mock.patch.object(request_handler, 'start', return_value=answer) as start:
+        with mock.patch('services.paca_receiver.request_handler.start', return_value=answer) as start:
             status, text = self.send(raw, asks(raw), path='/paca/start')
             self.assertEqual((status, json.loads(text)), (200, answer))
             self.assertEqual(self.send(raw, asks(raw), path='/paca/start'), (409, b''))
@@ -447,8 +450,8 @@ class ServerTest(unittest.TestCase):
         def hangs(cfg):
             go.wait(20)
             raise PacaError(0, 'too late')
-        with mock.patch.object(request_handler, 'CONNECTION_TIMEOUT_SECONDS', 3), \
-                mock.patch.object(start_draft, 'Paca', hangs):
+        with mock.patch('services.paca_receiver.request_handler.CONNECTION_TIMEOUT_SECONDS', 3), \
+                mock.patch('services.paca_receiver.start_draft.Paca', hangs):
             self.cfg['paca']['task_prefix'] = 'DEV'
             self.start_with_its_secret()
             status, text = self.send(raw, asks(raw), path='/paca/start')
@@ -471,7 +474,7 @@ class ServerTest(unittest.TestCase):
             go.wait(20)
             done.append(1)
         self.assertTrue(self.first_read.wait(20), 'the board was not read at the start')
-        with mock.patch.object(board_reader, 'read_board_and_hand_over', look):
+        with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over', look):
             self.assertEqual(self.send(body('task.created'))[0], 200)
             self.log('the board is read: a board event')
             self.assertEqual(self.send(body('task.updated'))[0], 200)
@@ -495,21 +498,20 @@ class ServerTest(unittest.TestCase):
         self.log('board event {"event": "task.updated"')
 
     def test_a_board_event_that_finds_the_queue_full_is_answered_with_503(self):
-        with mock.patch.object(receiver, 'MAX_WAITING_EVENTS', 1):
-            self.start()
-            go, busy = threading.Event(), threading.Event()
-            self.addCleanup(go.set)
-            self.assertTrue(self.first_read.wait(20), 'the board was not read at the start')
-            with mock.patch.object(board_reader, 'read_board_and_hand_over',
-                                   lambda cfg, store: (busy.set(), go.wait(20))):
-                self.assertEqual(self.send(body('task.created'))[0], 200)
-                busy.wait(5)
-                self.assertEqual([self.send(body('task.updated'))[0] for _ in range(2)], [200, 503])
-                self.assertEqual(self.send(body('webhook.test'))[0], 200)
-            self.log('503 1 board events wait already, this one is lost: {"event": "task.updated"')
+        self.start(waiting=1)
+        go, busy = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+        self.assertTrue(self.first_read.wait(20), 'the board was not read at the start')
+        with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over',
+                        lambda cfg, store: (busy.set(), go.wait(20))):
+            self.assertEqual(self.send(body('task.created'))[0], 200)
+            busy.wait(5)
+            self.assertEqual([self.send(body('task.updated'))[0] for _ in range(2)], [200, 503])
+            self.assertEqual(self.send(body('webhook.test'))[0], 200)
+        self.log('503 1 board events wait already, this one is lost: {"event": "task.updated"')
 
     def test_a_slow_client_is_cut_and_holds_nobody(self):
-        with mock.patch.object(request_handler, 'CONNECTION_TIMEOUT_SECONDS', 1):
+        with mock.patch('services.paca_receiver.request_handler.CONNECTION_TIMEOUT_SECONDS', 1):
             self.start()
             silent = socket.create_connection(('127.0.0.1', self.port), timeout=5)   # never begins with TLS
             self.addCleanup(silent.close)
@@ -538,7 +540,7 @@ class ServerTest(unittest.TestCase):
             'members': {role: uid(300 + i) for i, role in enumerate(PACA_NAMES['members'])}}
 
     def run_it(self, project=PROJECT, **changes):
-        """receiver.py as a process, with the settings of this test."""
+        """The receiver as a process, with the settings of this test."""
         with open(os.path.join(ROOT, 'workplace.json')) as fh:
             shared = json.load(fh)
         with open(os.path.join(self.dir, 'workplace.json'), 'w') as fh:
@@ -546,7 +548,7 @@ class ServerTest(unittest.TestCase):
         with open(os.path.join(self.dir, 'workplace.local.json'), 'w') as fh:
             json.dump({'paca': dict(self.PACA, project_id=project),
                        'paca_receiver': dict(self.cfg['paca_receiver'], port=self.port, **changes)}, fh)
-        res = subprocess.Popen([sys.executable, os.path.join(ROOT, 'paca-receiver', 'receiver.py')], text=True,
+        res = subprocess.Popen([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'paca_receiver'], text=True,
                                env=dict(os.environ, DEVLOOP_KIT=self.dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(res.communicate)
         self.addCleanup(res.kill)

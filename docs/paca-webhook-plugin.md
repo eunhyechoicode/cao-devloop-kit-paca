@@ -2,7 +2,7 @@
 
 Paca tells the kit about new Stories, changes and comments through its own plugin
 [paca-plugin-webhook](https://github.com/Paca-AI/paca-plugin-webhook), which sends them to
-`paca-receiver/`. The kit has no plugin and installs none: a person does these steps once, as an
+`services/paca_receiver/`. The kit has no plugin and installs none: a person does these steps once, as an
 administrator of Paca. They are for Paca v0.24.0 and the plugin v0.2.1.
 
 **Tried** means: done by hand in a trial on a real server. **Read** means: taken from the source of
@@ -19,14 +19,14 @@ In the examples the receiver runs on `receiver.example.com`, port 9890, path `/p
 2. **The receiver.** Make a certificate for that name (as a `subjectAltName`), signed by an authority of
    your own if you have no public one. Make a secret, for example with `openssl rand -hex 32`, in a
    file with mode 0600. Fill in `paca` and `paca_receiver` in `workplace.local.json` ([below](#the-receivers-settings))
-   and run `paca-receiver/check.py`: it lists what does not fit in them, in the Paca project and in these
-   files. Then start it: `paca-receiver/start.sh`, or the unit in `systemd/`.
+   and run `bin/devloop check`: it lists what does not fit in them, in the Paca project and in these
+   files. Then start it: `services/paca_receiver/start.sh`, or the unit beside it.
 
 3. **The plugin's files.** The published plugin may send to every host (`*`), and Paca lets such a plugin
    reach no private address (tried). This writes a copy that may send to the receiver only:
 
    ```sh
-   paca-receiver/repackage.py --host receiver.example.com --to ~/paca-webhook
+   bin/devloop repackage --host receiver.example.com --to ~/paca-webhook
    ```
 
    It checks each file against the published checksum and changes that one entry of `plugin.json`.
@@ -72,7 +72,7 @@ In the examples the receiver runs on `receiver.example.com`, port 9890, path `/p
    - Events: exactly **Task created**, **Task updated** and **Comment added** (`task.created`,
      `task.updated`, `task.comment.added`). The receiver uses no other.
 
-6. **Try it.** Send the plugin's test event. Its delivery log shows 200, and `paca-receiver/start.sh status`
+6. **Try it.** Send the plugin's test event. Its delivery log shows 200, and `services/paca_receiver/start.sh status`
    shows the line. The test starts nothing.
 
 ## When a delivery fails

@@ -1,5 +1,5 @@
-"""The one form of import for shared/ and commands/, in every Python file of the repository: `from shared.store import
-Store`, and not `import shared.store`. A file that moves there needs nothing here: from then on its bare name is
+"""The one form of import for the folders of PACKAGES, in every Python file of the repository: `from shared.store
+import Store`, and not `import shared.store`. A file that moves there needs nothing here: from then on its bare name is
 unknown, and what it defines is imported from its new place only."""
 import ast
 import json
@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ('shared', 'commands')       # the folders that are imported with their name
+PACKAGES = ('shared', 'commands', 'services', 'setup')  # the folders that are imported with their name
 LAUNCHER = Path('bin/devloop')          # it is Python too, but nothing can import it
 # How a file that is started finds the kit's folder. The number says how many folders the file is below it.
 KIT_LINE = 'sys.path.insert(0, str(Path(__file__).resolve().parents[{}]))'
@@ -78,11 +78,14 @@ def search_path_lines(path):
 class ImportTest(unittest.TestCase):
     def test_each_module_is_imported_by_its_one_name(self):
         """Not by the old name of a file that moved, not as `from shared import x`, not by a loader. Only the launcher
-        has one, for the command that is called."""
+        has one, for what is called, and its table has these names too."""
         wrong = [f'{path}:{line} {module}' for path in TREES for line, module, _ in imports(path)
                  if not is_known(module) and (path, module) != (LAUNCHER, 'importlib')]
         self.assertEqual([ast.unparse(node) for node in ast.walk(TREES[LAUNCHER]) if isinstance(node, ast.Call)
-                          and ast.unparse(node.func).endswith('import_module')], ["import_module(f'commands.{name}')"])
+                          and ast.unparse(node.func).endswith('import_module')], ['import_module(STARTS[name][0])'])
+        starts, = [ast.literal_eval(node.value) for node in TREES[LAUNCHER].body if isinstance(node, ast.Assign)
+                   and ast.unparse(node.targets[0]) == 'STARTS']
+        wrong += [f'{LAUNCHER} {module}' for module, _ in starts.values() if module not in MODULES]
         for path in TREES:
             for line, target in patched(path):
                 parts = target.split('.')

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lists everything in which a Paca project, the settings and the receiver's files do not fit. It only reads.
 
-  check.py     a line for each thing, then how many; exit status 1 if there is one, else 0
+  devloop check     a line for each thing, then how many; exit status 1 if there is one, else 0
 
 The first word of a line says where to look:
   SETTINGS                the form of `paca` and `paca_receiver`, as commands/workplace.py checks them
@@ -21,14 +21,12 @@ shared/paca/api.py).
 """
 import argparse
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from shared.paca.api import Paca, PacaError  # noqa: E402
-from shared.paca.roles import wrong_roles  # noqa: E402
-from request_handler import tls_context  # noqa: E402
-from signed_request import read_secret  # noqa: E402
-from commands.workplace import PACA_NAMES, PACA_VERSION, dotted, load, paca_problems, receiver_problems  # noqa: E402
+from shared.paca.api import Paca, PacaError
+from shared.paca.roles import wrong_roles
+from services.paca_receiver.request_handler import tls_context
+from services.paca_receiver.signed_request import read_secret
+from commands.workplace import PACA_NAMES, PACA_VERSION, dotted, load, paca_problems, receiver_problems
 
 
 def text_settings(cfg, path):
@@ -133,7 +131,3 @@ def main():
         print(' '.join(line.split()))   # an answer that is quoted may have several lines
     print(f'FOUND {len(lines)}' if lines else 'OK nothing found: the settings, the project and the files fit')
     sys.exit(1 if lines else 0)
-
-
-if __name__ == '__main__':
-    main()
