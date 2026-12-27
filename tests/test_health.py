@@ -316,6 +316,7 @@ class NotifyTest(unittest.TestCase):
             if cmd == 'say':
                 got.append(kwargs['input'])
             else:
+                self.assertEqual(cmd[1:4], [os.path.join('kit', 'bin', 'devloop'), 'gh_app', 'issue'])
                 with open(cmd[-1]) as fh:
                     got.append(fh.read())
             return mock.Mock(returncode=0)

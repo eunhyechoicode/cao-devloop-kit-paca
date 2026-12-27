@@ -72,6 +72,7 @@ class LauncherTest(unittest.TestCase):
         for code in {*EXIT.values(), 2, 4, 10, 11, 12}:
             with self.subTest(code):
                 self.assertEqual(self.start('story', end=f'sys.exit({code})')[::2], (code, ''))
+        self.assertEqual(self.start('story', end='5')[::2], (5, ''))       # a code that main() gives back
         self.assertEqual(self.start('story', end='sys.exit("REFUSED x\\nhint: y")')[::2], (1, 'REFUSED x\nhint: y\n'))
         for end, code, last in (('1 / 0', 1, 'ZeroDivisionError: division by zero'),
                                 ('signal.default_int_handler(2, None)', -signal.SIGINT, 'KeyboardInterrupt')):

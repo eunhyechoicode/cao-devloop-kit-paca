@@ -23,7 +23,7 @@ STARTS = {
     'story': (['merged', '--story', 'K-1'], 'github_app.app_id'),
     'story_doc': (['check', '--story', 'K-1', '--into', '.'], 'MISSING doc-tasks/K-1-s/README.md'),
     'verdict': (['task', '--stage', 'review', '--task', 'K-2', '--story', 'K-1', '--head', 'a' * 40, '--report',
-                 'report.md', '--verdict', 'PASS'], 'NO_TASK K-2 in K-1'),
+                 'report.md', '--verdict', 'PASS'], 'github_app.app_id'),    # gh_app says it, which this starts
     'workplace': (['render', str(ROOT / 'agents' / 'devloop_conductor.md.tmpl'), 'out.md', '--role', 'conductor'],
                   'RENDERED out.md'),
 }
@@ -50,7 +50,7 @@ class StartTest(unittest.TestCase):
         os.makedirs(os.path.join(kit, 'state', 'stories'))
         os.mkdir(os.path.join(kit, '.git'))
         for name, text in (('report.md', 'A report.'), ('state/stories/K-1.json', json.dumps(
-                {'story': 'K-1', 'story_id': 'x', 'summary': 's', 'state': 'pr', 'pr': 7, 'tasks': []}))):
+                {'story': 'K-1', 'story_id': 'x', 'summary': 's', 'state': 'pr', 'pr': 7, 'tasks': [{'key': 'K-2'}]}))):
             Path(kit, name).write_text(text)
 
         def start(program):
@@ -60,9 +60,12 @@ class StartTest(unittest.TestCase):
             for program, (words, output) in zip(programs(), pool.map(start, programs())):
                 with self.subTest(program):
                     self.assertIn(words, output)
+        with self.subTest('clones.sh'):     # the settings name no clone, so it makes none and asks GitHub nothing
+            done = subprocess.run([ROOT / 'bin' / 'clones.sh'], cwd=kit, capture_output=True, text=True, env={
+                'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': os.environ['PATH'], 'DEVLOOP_GIT_EMAIL': 'x'})
+            self.assertEqual((done.returncode, done.stdout.count(' is empty\n'), done.stderr), (0, 7, ''))
 
     def test_bin_holds_only_the_launcher_and_the_script_for_the_clones(self):
-        """clones.sh is not started here: it would ask GitHub and make clones."""
         self.assertEqual({path.name for path in (ROOT / 'bin').iterdir()} - {'__pycache__', '.DS_Store'},
                          {'devloop', 'clones.sh'})
 
