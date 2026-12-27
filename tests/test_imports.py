@@ -87,12 +87,17 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(wrong, [])
 
     def test_a_name_of_shared_is_imported_from_the_file_that_defines_it(self):
-        """Not from another file that only imports it too, as the old place of the name may do."""
+        """Not from another file that only imports it too, as the old place of the name may do. A patch of the name in
+        such a file reaches only that file's own code, so only a test that imports the file may have one."""
         only_imported = {(module, name): place for module, path in MODULES.items() for _, place, names in imports(path)
                          if place.startswith('shared.') for name in names}
         self.assertEqual([f'{path}:{line} {name} is in {only_imported[module, name]}, not in {module}'
                           for path in TREES for line, module, names in imports(path) for name in names
                           if (module, name) in only_imported], [])
+        self.assertEqual([f'{path}:{line} the patch of {target} does not reach {only_imported[module, name]}'
+                          for path in TREES for line, target in patched(path)
+                          for module, _, name in [target.rpartition('.')] if (module, name) in only_imported
+                          and module not in [used for _, used, _ in imports(path)]], [])
 
     def test_the_search_path_has_the_kit_and_never_shared(self):
         """A file that is started puts the kit's folder there itself, before what it imports reaches shared/. A file
@@ -113,6 +118,14 @@ class ImportTest(unittest.TestCase):
             if reached and is_started(path) and not (kit_lines and kit_lines[0] < min(reached)):
                 wrong.append(f'{path}:{min(reached)} reaches shared/ and has no line before it: {form}')
         self.assertEqual(wrong, [])
+
+    def test_each_file_of_shared_can_be_loaded_first(self):
+        """Two files that need each other may load in one order only, and the test below loads all in one order."""
+        for module in [module for module in MODULES if module.startswith('shared.')]:
+            with self.subTest(module):
+                done = subprocess.run([sys.executable, '-c', f'import {module}'], cwd=ROOT, capture_output=True,
+                                      text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_no_file_is_loaded_as_two_modules(self):
         """And each name that one file imports from another is there, also when the import is inside a function."""

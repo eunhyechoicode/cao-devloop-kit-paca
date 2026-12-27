@@ -5,10 +5,10 @@ import subprocess
 import sys
 import urllib.request
 
-# For a time: gh_app, leak_check and workplace are still files of bin/, known by their bare names.
+# For a time: leak_check and workplace are still files of bin/, known by their bare names.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
-from gh_app import GitHubApp  # noqa: E402
 from leak_check import scan_text  # noqa: E402
+from shared.github.api import GitHubApp  # noqa: E402
 from workplace import board_links, for_github  # noqa: E402
 
 

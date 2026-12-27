@@ -38,7 +38,8 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
-from shared.paca.api import Paca, PacaError, read_private  # noqa: E402
+from shared.paca.api import Paca, PacaError  # noqa: E402
+from shared.private_file import read_private  # noqa: E402
 from signed_request import check_signed_body, is_recent, read_secret  # noqa: E402
 from story_check import check  # noqa: E402
 

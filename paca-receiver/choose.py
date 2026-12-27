@@ -18,7 +18,8 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.story.flow import STARTS, find_shortest_path, not_admitted, unfinished  # noqa: E402
-from shared.paca.api import PacaError, check_roles  # noqa: E402
+from shared.paca.api import PacaError  # noqa: E402
+from shared.paca.roles import check_roles  # noqa: E402
 from shared.story.records import Claims, Refused, record_of, records  # noqa: E402
 from workplace import paca_problems  # noqa: E402
 

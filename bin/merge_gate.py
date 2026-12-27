@@ -318,7 +318,7 @@ def board_holds(cfg, story):
 
 def story_pull(cfg, story_key):
     """The Story's pull request as GitHub shows it now, or None when it has none."""
-    from gh_app import GitHubApp
+    from shared.github.api import GitHubApp
     from story import read_story
     n = read_story(cfg, story_key).get('pr')
     return GitHubApp(cfg).get(f'pulls/{n}') if n else None
@@ -326,7 +326,7 @@ def story_pull(cfg, story_key):
 
 def comparer(gh):
     """compare(a, b) for unreviewed_ranges()."""
-    from gh_app import GitHubError
+    from shared.github.api import GitHubError
 
     def compare(a, b):
         try:
@@ -346,7 +346,7 @@ def comparer(gh):
 def fetch_and_decide(cfg, story_key):
     """(decision, detail, pull request, branch)."""
     from shared.github.approvals import review_facts
-    from gh_app import GitHubApp  # imported here so decide() stays importable without config
+    from shared.github.api import GitHubApp  # imported here so decide() stays importable without config
     from story import read_story
     story = read_story(cfg, story_key)
     errors, _ = problems(cfg, board_on(cfg))
@@ -388,7 +388,7 @@ def set_policy_check(cfg, branch, head, decision, detail):
     name = cfg.get('checks', {}).get('policy')
     if not name or name not in protected_contexts(branch):
         return
-    from gh_app import GitHubApp
+    from shared.github.api import GitHubApp
     body = {'name': name, 'head_sha': head}
     if decision == 'ARM':
         body.update(status='completed', conclusion='success', output={

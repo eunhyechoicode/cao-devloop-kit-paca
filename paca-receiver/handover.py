@@ -46,7 +46,7 @@ from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.team.record import read_team  # noqa: E402
 from shared.cao.api import Cao, CaoError  # noqa: E402
-from gh_app import GitHubApp  # noqa: E402
+from shared.github.api import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from shared.story.records import Claims, now, open_stories  # noqa: E402
 from workplace import load  # noqa: E402
