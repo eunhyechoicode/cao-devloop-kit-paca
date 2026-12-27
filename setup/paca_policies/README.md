@@ -64,4 +64,4 @@ Read in the source of Paca v0.24.0 and not tried. No Paca server has seen these 
   that exists.
 - The project's status Refinement has the category `refinement` and Todo has `todo`, as in a new project, and no other
   status of the kit has `refinement`.
-- The test, `tests/test_paca_policies.py`, judges the filled files with this reading of the source, not with Paca.
+- The test, `tests/setup/test_paca_policies.py`, judges the filled files with this reading of the source, not with Paca.

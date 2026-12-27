@@ -2,11 +2,13 @@
 
 ## Check your work
 
-Run this from the repository root before every commit; every test must pass:
+Run this from the repository root, which is the kit's folder, before every commit; every test must pass:
 
 ```sh
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests -t .
 ```
+
+One test file alone, from the same folder: `python3 -m unittest tests.shared.paca.test_paca_api`.
 
 This is the project's check. The `test` job in `.github/workflows/test.yml` runs the same command
 for pull requests and for pushes to `main`. There is no npm and no build step.
@@ -41,7 +43,12 @@ A reviewer checks new names against these rules.
 | `docs/` | the documents |
 | `tests/` | the tests, in the same shape as the code |
 
-- **Not there yet:** the shape of `tests/`. Its files still stand in one folder.
+- **A new test goes to the path of what it tests**, under `tests/`: `tests/commands/`, `tests/services/paca_receiver/`,
+  `tests/shared/paca/`, `tests/setup/`, `tests/agents/analyst/`, `tests/bin/`. It goes to `tests/` itself when it tests
+  the kit as a whole. **A new folder of `tests/` needs an empty `__init__.py`**: without it unittest passes over the
+  tests in it without a word; `tests/test_starts.py` fails then.
+- **Not there yet:** helpers that several test files use still stand in test files, such as `PacaCase` in
+  `tests/shared/paca/test_paca_api.py`. They move later.
 - **Imports go in one direction:** `commands/`, `services/` and `setup/` import from `shared/`, and `shared/` from
   none of them. Not everywhere yet: `shared/` still imports `workplace` and `leak_check` from `commands/`. The
   refactoring of the big files ends that, and the test for the direction comes with it.
@@ -51,6 +58,7 @@ A reviewer checks new names against these rules.
 - **Imports have one form:** `from commands.story import read_story` and `from shared.store import Store`, with the
   kit's own folder on Python's search path and never `commands/` or `shared/` itself. With two forms Python loads a file
   twice, and an exception or a lock exists two times.
-- **Only `bin/devloop` and the tests have a line that changes the search path.** The tests lose theirs later.
+- **Only `bin/devloop` has a line that changes the search path.** For the tests their command puts the kit's
+  folder there.
 
 A reviewer checks where new files stand against these rules.
