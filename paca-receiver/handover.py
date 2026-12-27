@@ -48,7 +48,7 @@ from gh_app import GitHubApp  # noqa: E402
 from paca_api import Paca  # noqa: E402
 from story_store import Claims, now, open_stories  # noqa: E402
 from workplace import load  # noqa: E402
-from choose import choose  # noqa: E402
+from choose import choose_next_story  # noqa: E402
 from notices import Notice, notice  # noqa: E402
 
 SENDER = 'devloop-receiver'
@@ -113,7 +113,7 @@ def one_pass(cfg, store, paca, gh, cao, alerts):
     tell(cfg, store, claims, paca, cao, alerts)
     if paused(cfg, store):
         return alerts.keep('')
-    choice = choose(cfg, paca, gh)
+    choice = choose_next_story(cfg, paca, gh)
     if choice.problem:
         raise Failed(choice.problem)
     for story in choice.passed:

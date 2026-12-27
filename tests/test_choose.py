@@ -8,7 +8,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
-from choose import choose  # noqa: E402
+from choose import choose_next_story  # noqa: E402
 from gh_app import GitHubError  # noqa: E402
 from story_store import Claims  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, HELPER, STATUS, PacaCase, task, uid  # noqa: E402
@@ -55,7 +55,7 @@ class BoardCase(PacaCase):
 class ChooseTest(BoardCase):
     def choose(self, chosen, **passed):
         """Checks which Story is chosen, and for each other one who acts and a part of the reason."""
-        got = choose(self.cfg, self.paca, self.gh)
+        got = choose_next_story(self.cfg, self.paca, self.gh)
         self.assertEqual((got.story and got.story['key'], got.problem), (chosen, ''), got)
         self.assertEqual({p.key.replace('-', '_') for p in got.passed}, set(passed), got)
         for p in got.passed:
@@ -65,7 +65,7 @@ class ChooseTest(BoardCase):
         self.assertEqual(self.server.writes, [])
 
     def nothing(self, words):
-        got = choose(self.cfg, self.paca, self.gh)
+        got = choose_next_story(self.cfg, self.paca, self.gh)
         self.assertEqual((got.story, got.passed), (None, []))
         self.assertIn(words, got.problem)
 
