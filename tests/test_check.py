@@ -149,6 +149,11 @@ class CheckTest(PacaCase):
         for text, mode, words in ((SECRET, 0o640, 'mode 0600'), (SECRET, 0o604, 'mode 0600'), (' \n', 0o600, 'is empty')):
             self.write('secret_file', text, mode)
             self.assertIn(words, self.found(secret)[0])
+        self.write('secret_file', SECRET)
+        self.receiver['start_secret_file'] = os.path.join(self.dir, 'start')
+        self.assertIn('cannot read', self.found('FILE paca_receiver.start_secret_file: ')[0])
+        self.write('start', 'its own')
+        self.found()
         os.remove(os.path.join(self.dir, 'secret_file'))
         self.write('key_file', '\n')
         self.assertIn('is empty', self.found('FILE paca_receiver.key_file: ', secret + 'paca 0: cannot read')[0])

@@ -21,11 +21,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import receiver  # noqa: E402
+import start_draft  # noqa: E402
 from alerts import Store, utcnow  # noqa: E402
+from paca_api import PacaError  # noqa: E402
 from workplace import PACA_NAMES  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, PROJECT, uid  # noqa: E402
 
 SECRET, TEXT = 'the-shared-secret', 'Please start with the login page.'
+START_SECRET, PACA_KEY = 'the-secret-of-the-start', 'paca-key-of-the-conductor'
 TASK, COMMENT, ACCOUNT = uid(108), uid(801), uid(901)
 DATA = {'task.created': {'title': 'Log in'},
         'task.updated': {'changes': [{'field': 'assignee_ids', 'old': [], 'new': [CONDUCTOR]}]},
@@ -53,6 +56,16 @@ def body(event, /, **changes):
 def signed(raw, secret=SECRET):
     return {'Content-Type': 'application/json', 'Content-Length': str(len(raw)),
             'X-Paca-Signature': 'sha256=' + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()}
+
+
+def asks(raw, secret=START_SECRET):
+    """The headers of a request to start a draft."""
+    headers = signed(raw, secret)
+    return dict(headers, **{'X-Devloop-Signature': headers.pop('X-Paca-Signature')})
+
+
+def start_body(key='DEV-8', **changes):
+    return json.dumps(dict({'key': key, 'sent_at': sent()}, **changes)).encode()
 
 
 def certificate(folder):
@@ -137,6 +150,50 @@ class DecideTest(unittest.TestCase):
             self.refused(400, 'sent_at', body('task.created', sent_at=value))
         for value in (sent(290), sent(decimals=''), sent(decimals='.5')):
             self.assertEqual(self.decide(body('task.created', sent_at=value))[0], 200, value)
+
+
+class DecideStartTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.cfg = settings(self.dir)
+
+    def decide(self, raw, headers=None, read=None):
+        """Each time with a store of its own, as after a restart."""
+        return receiver.decide_start(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
+                                     asks(raw) if headers is None else headers, read or (lambda n: raw[:n]))
+
+    def kept(self):
+        return Store(self.cfg, 'paca-receiver').read('starts.json', {})
+
+    def test_a_request_is_accepted_once_until_its_time_has_run_out(self):
+        first, ahead = start_body(), start_body(sent_at=sent(-290))
+        for raw in (first, ahead):
+            self.assertEqual(self.decide(raw), (200, 'accepted', 'DEV-8'))
+        for raw in (first, ahead):
+            self.assertEqual(self.decide(raw)[::2], (409, None))
+        self.assertEqual(self.decide(start_body('DEV-9'))[::2], (200, 'DEV-9'))
+        for raw, later, status in ((first, 295, 409), (first, 302, 400), (ahead, 585, 409)):
+            with mock.patch.object(receiver, 'utcnow', lambda: utcnow() + timedelta(seconds=later)):
+                self.assertEqual((self.decide(raw)[0], len(self.kept())), (status, 3), later)
+        with mock.patch.object(receiver, 'utcnow', lambda: utcnow() + timedelta(seconds=400)):
+            self.assertEqual(self.decide(start_body(sent_at=sent(-400)))[0], 200)
+        self.assertEqual(len(self.kept()), 2)       # the two whose time had run out are gone
+
+    def test_what_is_not_accepted(self):
+        raw = start_body()
+        for headers in (asks(raw, SECRET), asks(raw, PACA_KEY), asks(raw + b' '), signed(raw, START_SECRET)):
+            self.assertEqual(self.decide(raw, headers)[::2], (401, None))
+        self.assertEqual(self.decide(b'{no json', asks(b'', SECRET))[0], 401)
+        read = mock.Mock(side_effect=AssertionError('the body was read'))
+        self.assertEqual(self.decide(raw, dict(asks(raw), **{'Content-Length': '5001'}), read)[0], 413)
+        for bad in (b'{no json', b'null', b'["key", "sent_at"]', b'{"key": "DEV-8"}', start_body(way='chat'),
+                    *(start_body(key) for key in (uid(108), 'DEV-0', 'dev-8', 'DEV-8\n', 'DEV-8/links', '', 8, None)),
+                    *(start_body(sent_at=at) for at in (None, 'now', 1766657472, sent(302), sent(-303)))):
+            self.assertEqual(self.decide(bad)[::2], (400, None), bad)
+        self.assertEqual(self.kept(), {})
+        with mock.patch.object(Store, 'write', side_effect=OSError(28, 'No space left on device')):
+            self.assertEqual(self.decide(raw)[::2], (503, None))
 
 
 class Stop(BaseException):
@@ -246,8 +303,8 @@ class ServerTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def write_secret(self, text, mode=0o600):
-        path = os.path.join(self.dir, 'secret_file')
+    def write_secret(self, text, mode=0o600, name='secret_file'):
+        path = os.path.join(self.dir, name)
         with open(path, 'w', encoding='utf-8') as fh:
             fh.write(text)
         os.chmod(path, mode)
@@ -277,10 +334,10 @@ class ServerTest(unittest.TestCase):
         trust = ssl.create_default_context(cafile=os.path.join(self.dir, 'cert_file'))
         return http.client.HTTPSConnection('127.0.0.1', self.port, timeout=5, context=trust)
 
-    def send(self, raw, headers=None, method='POST'):
+    def send(self, raw, headers=None, method='POST', path='/paca'):
         conn = self.connection()
         self.addCleanup(conn.close)
-        conn.request(method, '/paca', raw, signed(raw) if headers is None else headers)
+        conn.request(method, path, raw, signed(raw) if headers is None else headers)
         res = conn.getresponse()
         return res.status, res.read()
 
@@ -310,6 +367,52 @@ class ServerTest(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertEqual(os.listdir(self.cfg['state_dir']), ['paca-receiver'])
         self.assertEqual(os.listdir(os.path.join(self.cfg['state_dir'], 'paca-receiver')), ['log.md'])
+
+    def start_with_its_secret(self):
+        self.write_secret(START_SECRET + '\n', name='start_secret_file')
+        self.write_secret(PACA_KEY, name='paca.key')
+        self.cfg['paca']['key_file'] = os.path.join(self.dir, 'paca.key')
+        self.cfg['paca_receiver']['start_secret_file'] = os.path.join(self.dir, 'start_secret_file')
+        self.start()
+
+    def test_without_its_secret_there_is_no_path_to_start_a_draft(self):
+        self.start()
+        raw = start_body()
+        with mock.patch.object(receiver, 'start') as start:
+            for headers in (asks(raw), asks(raw, SECRET), asks(raw, ''), signed(raw)):
+                self.assertEqual(self.send(raw, headers, path='/paca/start'), (404, b''))
+        start.assert_not_called()
+        for path, found in (('/', '/start'), ('/a/', '/a/start'), ('/start', '/start/start')):   # never the webhook's
+            self.assertEqual(receiver.start_path({'path': path}), found)
+
+    def test_a_request_to_start_a_draft_has_its_own_answer(self):
+        self.start_with_its_secret()
+        raw, answer = start_body(), {'result': 'refused', 'point': 'type'}
+        with mock.patch.object(receiver, 'start', return_value=answer) as start:
+            status, text = self.send(raw, asks(raw), path='/paca/start')
+            self.assertEqual((status, json.loads(text)), (200, answer))
+            self.assertEqual(self.send(raw, asks(raw), path='/paca/start'), (409, b''))
+            self.assertEqual(self.send(raw, asks(raw, SECRET), path='/paca/start'), (401, b''))
+            self.assertEqual(self.send(raw, signed(raw, START_SECRET)), (401, b''))     # not good for a webhook
+            self.assertEqual(self.send(body('task.created')), (200, b''))
+        self.assertEqual([call.args[:3] for call in start.mock_calls], [(self.cfg, 'DEV-8', 'chat')])
+        text = self.log('200 DEV-8 by chat: {"result": "refused", "point": "type"}', '409 this request for DEV-8 was')
+        for secret in (START_SECRET, SECRET, PACA_KEY, asks(raw)['X-Devloop-Signature'][7:]):
+            self.assertNotIn(secret, text)
+
+    def test_the_answer_to_a_start_comes_before_the_connection_is_cut(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+        raw = start_body()
+
+        def hangs(cfg):
+            go.wait(20)
+            raise PacaError(0, 'too late')
+        with mock.patch.object(receiver, 'SECONDS', 3), mock.patch.object(start_draft, 'Paca', hangs):
+            self.cfg['paca']['task_prefix'] = 'DEV'
+            self.start_with_its_secret()
+            status, text = self.send(raw, asks(raw), path='/paca/start')
+        self.assertEqual((status, json.loads(text)), (200, {'result': 'refused', 'point': 'time'}))
 
     def test_the_secret_is_any_text_without_the_space_around_it(self):
         for secret in ('one two three', 'schl\xfcssel'):
@@ -425,6 +528,14 @@ class ServerTest(unittest.TestCase):
                 self.fail(f'it started, without: {words}')
             self.assertEqual(res.returncode, 1)
         self.write_secret(SECRET)
+        self.write_secret(PACA_KEY, name='paca.key')
+        self.PACA = dict(self.PACA, key_file=os.path.join(self.dir, 'paca.key'))
+        for name, text, words in (('secret_file', SECRET, 'of its own'), ('start', PACA_KEY, 'of its own'),
+                                  ('start', '', 'is empty')):
+            self.write_secret(text, name=name)
+            res = self.run_it(start_secret_file=os.path.join(self.dir, name))
+            self.assertIn(words, res.communicate(timeout=10)[1])
+        self.PACA = dict(self.PACA, key_file='/nowhere')
         self.run_it()
         self.log('paca-receiver started')
         self.assertEqual(self.send(body('task.created'))[0], 200)

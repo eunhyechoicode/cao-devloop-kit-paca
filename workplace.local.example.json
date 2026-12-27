@@ -39,7 +39,8 @@
     "address": "",
     "cert_file": "~/.config/devloop/receiver.cert.pem",
     "key_file": "~/.config/devloop/receiver.key.pem",
-    "secret_file": "~/.config/devloop/receiver.secret"
+    "secret_file": "~/.config/devloop/receiver.secret",
+    "start_secret_file": ""
   },
   "doc_tasks": { "board_links": false },
   "merge_policy": { "approvers": ["a-colleague"] },

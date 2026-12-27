@@ -61,6 +61,7 @@
     "cert_file": "",
     "key_file": "",
     "secret_file": "",
+    "start_secret_file": "",
     "max_body_bytes": 1048576,
     "max_age_seconds": 300,
     "read_interval_seconds": 600,
