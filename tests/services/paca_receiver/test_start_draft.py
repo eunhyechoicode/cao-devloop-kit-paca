@@ -1,14 +1,22 @@
-"""services/paca_receiver/start_draft.py against the stand-in for Paca of tests/helpers/paca.py."""
+"""services/paca_receiver/start_draft.py: which requests it takes, and the start itself against the stand-in for Paca of
+tests/helpers/paca.py."""
 import json
 import os
+import shutil
+import tempfile
 import threading
 import unittest
+from datetime import timedelta
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from services.paca_receiver.start_draft import has_story_format, start  # noqa: E402
+from services.paca_receiver.signed_request import is_recent
+from services.paca_receiver.start_draft import check_start_request, has_story_format, start
+from shared.clock import utcnow
 from shared.paca.api import Paca  # noqa: E402
+from shared.store import Store
 from tests.helpers.paca import CONDUCTOR, DANA, HELPER, KEY, STATUS, TYPE, PacaCase, task, uid
+from tests.helpers.receiver import PACA_KEY, SECRET, START_SECRET, asks, sent, settings, signed, start_body
 
 RAW = 'what Paca says of the error'
 
@@ -163,6 +171,61 @@ class StartTest(PacaCase):
                     self.assertTrue(self.ended.acquire(timeout=20))
             self.assertIn(at_last, self.lines[0])
             self.assertEqual(len(self.sent()), writes)
+
+
+class CheckStartRequestTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.cfg = settings(self.dir)
+
+    def decide(self, raw, headers=None, read=None):
+        """Each time with a store of its own, as after a restart."""
+        return check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
+                                   asks(raw) if headers is None else headers, read or (lambda n: raw[:n]))
+
+    def kept(self):
+        return Store(self.cfg, 'paca-receiver').read('starts.json', {})
+
+    def test_a_request_is_accepted_once_until_its_time_has_run_out(self):
+        first, ahead = start_body(), start_body(sent_at=sent(-290))
+        for raw in (first, ahead):
+            self.assertEqual(self.decide(raw), (200, 'accepted', 'DEV-8'))
+        for raw in (first, ahead):
+            self.assertEqual(self.decide(raw)[::2], (409, None))
+        self.assertEqual(self.decide(start_body('DEV-9'))[::2], (200, 'DEV-9'))
+        for raw, later, status in ((first, 295, 409), (first, 302, 400), (ahead, 585, 409)):
+            with mock.patch('services.paca_receiver.signed_request.utcnow',
+                            lambda: utcnow() + timedelta(seconds=later)):
+                self.assertEqual((self.decide(raw)[0], len(self.kept())), (status, 3), later)
+        with mock.patch('services.paca_receiver.signed_request.utcnow', lambda: utcnow() + timedelta(seconds=400)):
+            self.assertEqual(self.decide(start_body(sent_at=sent(-400)))[0], 200)
+        self.assertFalse(is_recent(sent(-400), 300, 300))       # now it would be refused
+        self.assertEqual(len(self.kept()), 2)       # the two whose time had run out are gone
+
+    def test_what_is_not_accepted(self):
+        raw = start_body()
+        for headers in (asks(raw, SECRET), asks(raw, PACA_KEY), asks(raw + b' '), signed(raw, START_SECRET)):
+            self.assertEqual(self.decide(raw, headers)[::2], (401, None))
+        self.assertEqual(self.decide(b'{no json', asks(b'', SECRET))[0], 401)
+        read = mock.Mock(side_effect=AssertionError('the body was read'))
+        self.assertEqual(self.decide(raw, dict(asks(raw), **{'Content-Length': '5001'}), read)[0], 413)
+        for bad in (b'{no json', b'null', b'["key", "sent_at"]', b'{"key": "DEV-8"}', start_body(way='chat'),
+                    *(start_body(key) for key in (uid(108), 'DEV-0', 'dev-8', 'DEV-8\n', 'DEV-8/links', '', 8, None)),
+                    *(start_body(sent_at=at) for at in (None, 'now', 1766657472, sent(302), sent(-303)))):
+            self.assertEqual(self.decide(bad)[::2], (400, None), bad)
+        self.assertEqual(self.kept(), {})
+        with mock.patch.object(Store, 'write', side_effect=OSError(28, 'No space left on device')):
+            self.assertEqual(self.decide(raw)[::2], (503, None))
+        with mock.patch('services.paca_receiver.start_draft.open', create=True,
+                        side_effect=PermissionError(13, 'Permission denied')):
+            self.assertEqual(self.decide(raw)[::2], (503, None))
+        path = Store(self.cfg, 'paca-receiver').path('starts.json')
+        with open(path, 'w') as fh:
+            fh.write('{"half')
+        self.assertEqual(self.decide(raw)[::2], (503, None))
+        with open(path) as fh:
+            self.assertEqual(fh.read(), '{"half')
 
 
 if __name__ == '__main__':

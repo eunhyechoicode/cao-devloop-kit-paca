@@ -1,4 +1,7 @@
-"""Stands in for the receiver that runs: its passes over the board, its settings, its certificate and its secrets."""
+"""Stands in for the receiver that runs: its passes over the board, its settings, its certificate and its secrets,
+and the requests that it gets."""
+import hashlib
+import hmac
 import json
 import os
 import subprocess
@@ -12,10 +15,49 @@ from shared.store import Store
 from shared.story.records import Claims
 from tests.helpers.cao import Cao
 from tests.helpers.github import GitHub
-from tests.helpers.paca import CONDUCTOR, PROJECT, PacaCase, task, uid
+from tests.helpers.paca import CONDUCTOR, DANA, PROJECT, PacaCase, task, uid
 
 SECRET = 'the-shared-secret'
 START_SECRET = 'the-secret-of-the-start'
+TEXT = 'Please start with the login page.'
+PACA_KEY = 'paca-key-of-the-conductor'
+TASK, COMMENT, ACCOUNT = uid(108), uid(801), uid(901)
+DATA = {'task.created': {'title': 'Log in'},
+        'task.updated': {'changes': [{'field': 'assignee_ids', 'old': [], 'new': [CONDUCTOR]}]},
+        'task.comment.added': {'comment_id': COMMENT, 'text': TEXT},
+        'webhook.test': {'message': 'This is a test event from Paca webhooks.'}}
+
+
+def sent(seconds_ago=0, decimals='.123456789'):
+    return (utcnow() - timedelta(seconds=seconds_ago)).strftime('%Y-%m-%dT%H:%M:%S') + decimals + 'Z'
+
+
+def body(event, /, **changes):
+    """A body as the plugin sent it in the trial with Paca v0.24.0. A service account is a `user` there; actor.id is
+    a member's id for a comment and an account's id for the rest. The test event is as the plugin's source has it."""
+    actor = DANA if event.startswith('task.comment') else ACCOUNT
+    out = {'event': event, 'webhook_id': uid(701), 'text': '[Demo] Conductor did something to task DEV-8 "Log in"',
+           'task_id': TASK, 'task_alias': 'DEV-8', 'project_id': PROJECT, 'actor_id': actor,
+           'actor': {'id': actor, 'name': 'Conductor', 'type': 'user'}, 'occurred_at': sent(1), 'sent_at': sent(),
+           'data': dict(DATA.get(event, {}), project_name='Demo', url='https://paca.example.org/tasks/8')}
+    if event == 'webhook.test':
+        out.update(task_id=None, task_alias='', actor_id=None, actor={'name': 'Someone'}, occurred_at=None)
+    return json.dumps({k: v for k, v in dict(out, **changes).items() if v != 'left out'}).encode()
+
+
+def signed(raw, secret=SECRET):
+    return {'Content-Type': 'application/json', 'Content-Length': str(len(raw)),
+            'X-Paca-Signature': 'sha256=' + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()}
+
+
+def asks(raw, secret=START_SECRET):
+    """The headers of a request to start a draft."""
+    headers = signed(raw, secret)
+    return dict(headers, **{'X-Devloop-Signature': headers.pop('X-Paca-Signature')})
+
+
+def start_body(key='DEV-8', **changes):
+    return json.dumps(dict({'key': key, 'sent_at': sent()}, **changes)).encode()
 
 
 def certificate(folder):
