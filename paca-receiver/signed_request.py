@@ -38,7 +38,7 @@ def id_or_none(value):
 
 def is_recent(sent_at, seconds, ahead=float('inf')):
     """Is this time at most `seconds` old, and at most `ahead` seconds in the future?"""
-    try:   # without the decimals: Python 3.10 does not read nine of them
+    try:   # without the decimals: there may be nine of them, and this format reads none
         sent = datetime.strptime(re.sub(r'\.[0-9]+Z$', 'Z', sent_at), '%Y-%m-%dT%H:%M:%S%z')
     except (TypeError, ValueError):
         return False

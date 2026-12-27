@@ -2,8 +2,9 @@
 """The Analyst's one tool of the kit, start_draft: it tells the kit's receiver that a person approved a draft, and says
 what came of it. An MCP server over stdio, one JSON object a line, for the CLI that the Analyst runs in.
 
-It needs Python 3.10 and nothing of the kit: copy this file to the CLI's machine. Its settings are in the environment
-that the CLI's entry for this server sets, the files with absolute paths:
+Copy this file to the CLI's machine: it needs no other file of the kit. The Python it needs is the one that the file
+.tool-versions in the kit's repository names. Its settings are in the environment that the CLI's entry for this server
+sets, the files with absolute paths:
   DEVLOOP_START_URL          the receiver's path for a start, such as https://receiver.example.com:9890/paca/start
   DEVLOOP_START_SECRET_FILE  a file (mode 0600) with the secret of paca_receiver.start_secret_file
   DEVLOOP_START_CERT_FILE    the receiver's own certificate; only when this machine does not trust it already

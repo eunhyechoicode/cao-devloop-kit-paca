@@ -266,7 +266,7 @@ runs it once per Story and makes the repair a Task. Off by default:
 ## Setup
 
 Requirements: a CAO server (2.6+ from `main`) with Claude Code and Codex CLI, `gh` signed in as the
-repository owner, Python 3.10+ (standard library only), `openssl`, `tmux`, a GitHub App
+repository owner, the Python that `.tool-versions` names (standard library only), `openssl`, `tmux`, a GitHub App
 ([docs/github-app.md](docs/github-app.md)), a Paca v0.24.0 server, and `npx` for Paca's MCP server.
 
 ```sh
