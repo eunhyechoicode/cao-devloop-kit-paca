@@ -1,0 +1,37 @@
+"""Whether an installed profile names a file of the kit that is gone, as one does that was installed before an update of
+the kit moved the file: an agent that starts with it finds no playbook or no tools. Read only. Library only."""
+import os
+import re
+
+END = r'''\s`"',;:|()\]>}#'''       # what ends a path in Markdown and in the lines of an MCP server
+# What the kit writes while it runs, and what is no file: a placeholder, a glob, a folder.
+NOT_CHECKED = re.compile(r'state(/|$)|.*([<{\[$*?]|/$)')
+
+
+def installed_profile(name):
+    """Where `cao install` puts a profile and CAO reads it. Its home is found as CAO finds it."""
+    home = os.environ.get('CAO_HOME_DIR', '').strip() or '~/.aws/cli-agent-orchestrator'
+    return os.path.join(os.path.expanduser(home), 'agent-store', f'{name}.md')
+
+
+def files_named(text, kit):
+    """The files of the kit that a text names as KIT/<file> or with the kit's whole folder, relative to that folder."""
+    # A folder that stands alone is matched too, with no path: so nothing inside its name is read as a path.
+    paths = re.findall(rf'(?<![\w/.-])(?:KIT|{re.escape(kit)})(?:/([^{END}]+?)(?=[.!?]*(?:\*\*|[{END}]|$)))?', text)
+    return [path for path in paths if path and not NOT_CHECKED.match(path)]
+
+
+def file_that_is_gone(cfg, roles):
+    """'' when each file that the installed profiles of these roles name is there, else one line about the first that is
+    not. The text of a profile has the command and the arguments of its MCP servers too."""
+    for role in roles:
+        try:
+            with open(installed_profile(cfg['team'][role]['profile']), encoding='utf-8') as fh:
+                text = fh.read()
+        except FileNotFoundError:
+            continue        # it is not installed, which CAO says when the agent is to start
+        for path in files_named(text, cfg['kit']):
+            if not os.path.exists(os.path.join(cfg['kit'], path)):
+                return (f'the installed profile of {role} names {path}, which is not in the kit: '
+                        'run bin/devloop team install')
+    return ''

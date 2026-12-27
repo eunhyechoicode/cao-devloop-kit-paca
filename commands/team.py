@@ -2,7 +2,7 @@
 """The fixed team: seven agents in one CAO session, launched once and then only reused. The
 conductor, and a developer, a reviewer and a filter for each of the two lanes (normal, hard).
 
-  devloop team render    fill agents/*.md.tmpl into work/profiles/ (one per role)
+  devloop team render    fill agents/profiles/*.md.tmpl into work/profiles/ (one per role)
   devloop team install   render, then `cao install` each profile (affects NEW terminals only)
   devloop team up        launch the missing team ONCE; if the full team already runs, change nothing
   devloop team up --add-missing
@@ -12,7 +12,8 @@ conductor, and a developer, a reviewer and a filter for each of the two lanes (n
 
 This kit never deletes, replaces or re-creates an agent on its own. `up` refuses to touch a
 session that is partly there unless you pass --add-missing, and nothing else in the kit creates
-terminals: no assign, no handoff, no workflows, no flows.
+terminals: no assign, no handoff, no workflows, no flows. It also stops, before anything else, when an
+installed profile names a file of the kit that is gone: `install` puts that right.
 """
 import argparse
 import json
@@ -23,6 +24,7 @@ import sys
 import time
 import urllib.parse
 
+from shared.team.installed_profiles import file_that_is_gone
 from shared.team.record import team_file
 from commands.workplace import CLONE_ROLES, load, render, template_path, cao_token, dotted
 from shared.cao.api import Cao, CaoError
@@ -116,6 +118,9 @@ def wait_for(cfg, cao, profile, seconds=180):
 
 
 def do_up(cfg, add_missing):
+    problem = file_that_is_gone(cfg, ROLE_ORDER)
+    if problem:
+        sys.exit(f'OLD_PROFILE {problem}')
     cao = Cao(cfg)
     sess = session_name(cfg)
     have = current(cfg, cao)

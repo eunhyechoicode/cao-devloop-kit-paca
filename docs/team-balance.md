@@ -2,7 +2,7 @@
 
 Agents that all check everything find the same things twice and the rest too late. This page says
 what each one is for, how the two lanes and the search tools fit in, what was measured, and how to
-tune it. The rules themselves are in [`playbooks/`](../playbooks).
+tune it. The rules themselves are in [`agents/playbooks/`](../agents/playbooks).
 
 ## One question each
 
@@ -109,7 +109,7 @@ a time.
 | the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.filter.effort` |
 | `filter` takes long or misses what the report names | `team.filter.effort` one level up |
 | developers depart from the approach often | the conductor reads too little before it writes: `clones.conductor`, and section 4, step 1 of its playbook |
-| changes larger than their task, new options or layers | the "Keep it small" rules in `agents/devloop_developer.md.tmpl`; the acceptance points of the split |
+| changes larger than their task, new options or layers | the "Keep it small" rules in `agents/profiles/devloop_developer.md.tmpl`; the acceptance points of the split |
 | pull requests near the limit | smaller Stories, before a higher `limits.max_changed_lines`: past it, a person looks |
 | the code has outgrown reading | `agent_tools.chunkhound.enabled`, and `MAP` questions |
 

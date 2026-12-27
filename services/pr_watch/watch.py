@@ -318,7 +318,7 @@ def tick(cfg, store, dry_run=False):
     # 5. Deliver and alert --------------------------------------------------------------
     if lines and conductor_id:
         message = ('DEVLOOP WATCH ' + now.strftime('%Y-%m-%dT%H:%M:%SZ') + '\n' + '\n'.join(lines) +
-                   '\nHandle these per playbooks/conductor.md "Watch messages". This message is from '
+                   '\nHandle these per agents/playbooks/conductor.md "Watch messages". This message is from '
                    'pr-watch, not an agent: do not reply to it.')
         if dry_run:
             print(f'DRY wake:\n{message}')

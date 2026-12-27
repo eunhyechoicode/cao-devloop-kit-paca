@@ -1,5 +1,5 @@
-"""The Analyst's set-up in paca-analyst/ and commands/story_check.py. No Paca server has seen the bundle: the judge here
-is this repository's reading of Paca v0.24.0's source (services/api/internal/domain/configbundle/parse.go and
+"""The Analyst's set-up in agents/analyst/ and commands/story_check.py. No Paca server has seen the bundle: the judge
+here is this repository's reading of Paca v0.24.0's source (services/api/internal/domain/configbundle/parse.go and
 validate.go, domain/agent/validate.go). It knows only the fields that the bundle uses and refuses every other."""
 import copy
 import json
@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_story_flow import S, StoryCase, sha  # noqa: E402
 
-FOLDER = os.path.join(ROOT, 'paca-analyst')
+FOLDER = os.path.join(ROOT, 'agents', 'analyst')
 CHECK = [os.path.join(ROOT, 'bin', 'devloop'), 'story_check']
 
 
@@ -113,7 +113,7 @@ class Bundle(unittest.TestCase):
                     out.write(read(name))
             self.assertEqual(run([os.path.join(tmp, 'build.py')]), (0, '', ''))
             with open(os.path.join(tmp, 'analyst.json'), encoding='utf-8') as fh:
-                self.assertEqual(fh.read(), self.text, 'run paca-analyst/build.py')
+                self.assertEqual(fh.read(), self.text, 'run agents/analyst/build.py')
 
     def test_provider_and_model_are_left_to_the_installation(self):
         self.assertEqual((self.spec['llm_provider'], self.spec['llm_model']), ('choose-at-installation',) * 2)

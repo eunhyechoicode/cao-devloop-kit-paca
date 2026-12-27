@@ -230,7 +230,7 @@ verified commit, tests) is a comment on the Story, and the Story is Done.
 
 - Working with the team, the set-up, the settings, what to do when it stops: [docs/paca.md](docs/paca.md)
 - Paca's webhook plugin and the receiver: [docs/paca-webhook-plugin.md](docs/paca-webhook-plugin.md)
-- What the team's accounts may do in Paca: [paca-policies/README.md](paca-policies/README.md)
+- What the team's accounts may do in Paca: [setup/paca_policies/README.md](setup/paca_policies/README.md)
 - An agent in Paca that writes drafts with people (optional): [docs/paca-analyst.md](docs/paca-analyst.md)
 
 ## The sessions are cleared before each Story
@@ -281,7 +281,7 @@ Fill in your repository, App, CAO and clone paths, and do the steps 1 to 6 of
 ```sh
 python3 -m unittest discover -s tests                     # unit tests, no network
 bin/devloop gh_app whoami                                 # the App can act on the repository
-bin/clones.sh                                             # one clone per working agent
+setup/clones.sh                                           # one clone per working agent
 ```
 
 Then the steps 7 and 8 there: the receiver with Paca's plugin, the team, and pr-watch.
@@ -300,22 +300,27 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 
 ### After an update of the kit
 
-The commands moved from `bin/` to `commands/`, and pr-watch and the receiver to `services/`. The old paths are gone.
-What was started or installed before the update still uses them: the conductor's installed profile for its board tools,
-a running pr-watch for the merge gate and for `gh_app`, and an installed unit for its program. So update between two
-Stories, when the last one is closed, and do these steps in the kit's folder. Nobody edits a file by hand.
+The commands moved from `bin/` to `commands/`, pr-watch and the receiver to `services/`, the profiles' templates, the
+playbooks and the Analyst to folders of `agents/`, and `clones.sh` and the policies to `setup/`. The old paths are gone.
+What was started or installed before its move still uses them: each installed profile for its playbook, the
+conductor's for its board tools too, a running pr-watch for the merge gate and for `gh_app`, and an installed unit for
+its program. So update between two Stories, when the last one is closed, and do these steps in the kit's folder. Nobody
+edits a file of the kit by hand.
 
 1. Stop the two programs before the update: `pr-watch/start.sh stop` and `paca-receiver/start.sh stop`. With the units
-   it is `systemctl --user stop devloop-watch devloop-paca-receiver`. If the folder is updated already,
-   `services/pr_watch/start.sh stop` and `services/paca_receiver/start.sh stop` stop them too: their sessions have the
-   same names as before.
+   it is `systemctl --user stop devloop-watch devloop-paca-receiver`. A kit that has `services/`
+   already, before or after this update, uses `services/pr_watch/start.sh stop` and
+   `services/paca_receiver/start.sh stop` instead: the sessions have the same names.
 2. Update the kit's folder, then install the profiles again: `bin/devloop team install`. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
 3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` changes nothing while it runs. What
-   only the conductor's session knows is gone then. Start the team again: `bin/devloop team up`.
-4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. An installed unit
-   is a copy with the old path: with the units, install them again and start them.
+   only the conductor's session knows is gone then. Start the team again: `bin/devloop team up`. An agent that runs
+   keeps the text of its old profile until then.
+4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. With the units,
+   look first: `grep ExecStart ~/.config/systemd/user/devloop-*.service`. When both lines name `bin/devloop`, only start
+   them: `systemctl --user start devloop-watch devloop-paca-receiver`. When not, the copies have the old path: install
+   them again and start them.
 
    ```sh
    cp services/*/*.service ~/.config/systemd/user/
@@ -325,16 +330,35 @@ Stories, when the last one is closed, and do these steps in the kit's folder. No
    systemctl --user daemon-reload && systemctl --user start devloop-watch devloop-paca-receiver
    ```
 
-These steps are for both moves together, of the commands and of the programs: one restart is enough.
+These steps are for all the moves together: one restart is enough.
+
+**If step 2 is forgotten**, `bin/devloop team up` starts nothing and prints the line below. While the old team
+still runs, the clearing before a Story stops too: the user gets an alert with the same words after `<KEY> waits, and no session is cleared:`.
+
+```
+OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install
+```
+
+Close the team's session first, then do the steps 2 and 3. With the session open, the Story would go on after the
+install with agents that still have the old text: the check reads the installed files, not what a running agent knows.
+
+**What stays as it is**, because it is a copy or stands outside the kit's files:
+
+- the clones, and the filled policies in `state/paca-policies/`: neither `setup/clones.sh` nor
+  `bin/devloop workplace policies` has to run again;
+- the units, when they name `bin/devloop` already: `grep ExecStart ~/.config/systemd/user/devloop-*.service`;
+- the Analyst in Paca and the copy of its tool on the CLI's machine. Only an entry in that CLI that points into this
+  checkout needs the new path, `agents/analyst/start_tool.py`.
 
 ## Files
 
 | Path | What |
 |---|---|
 | `workplace.json` / `workplace.local.json` | every setting: repository, models per role, Paca's address, names and ids, checks, limits, who may approve |
-| `agents/*.md.tmpl` | the CAO agent profiles, one for each job; both lanes of a job share one (model, effort, tools, MCP servers) |
-| `playbooks/*.md` | what each agent does, with exact message formats |
-| `bin/` | `devloop`, the one file that starts every command and program, and `clones.sh` until it moves |
+| `agents/profiles/*.md.tmpl` | the CAO agent profiles, one for each job; both lanes of a job share one (model, effort, tools, MCP servers) |
+| `agents/playbooks/*.md` | what each agent does, with exact message formats |
+| `agents/analyst/` | the Analyst for Paca, and the Story format |
+| `bin/` | `devloop`, the one file that starts every command and program |
 | `commands/` | what a person or an agent calls, each through `bin/devloop`; the files are named below |
 | `commands/team.py` | render, install, launch once, status |
 | `commands/story.py` | the conductor's record of each Story: takes it once, keeps each task's lane and says who gets it next, refuses "done" unless the head was reviewed and passed the filter, says what is next, writes the status and the assignees on the board, stops and resumes, writes the result |
@@ -354,9 +378,8 @@ These steps are for both moves together, of the commands and of the programs: on
 | `services/` | the two programs that run all the time, each with its `start.sh` and its systemd unit; they are the next two rows |
 | `services/paca_receiver/` | `receiver.py` is the server and puts the parts together; `request_handler.py` answers each request; `board_webhook.py` checks a webhook of Paca; `start_draft.py` checks a request to start a draft, and starts it; `signed_request.py` has what these two checks share; `board_reader.py` says when the board is read; `handover.py` has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `receiver_log.py` writes the log |
 | `services/pr_watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
-| `setup/` | what a person runs to set the kit up: `setup/check.py` compares Paca with the settings, `setup/repackage.py` prepares the webhook plugin |
-| `paca-policies/` | the two roles of the team's accounts in Paca |
-| `paca-analyst/` | the Analyst for Paca, and the Story format |
+| `setup/` | what a person runs to set the kit up: `setup/check.py` compares Paca with the settings, `setup/repackage.py` prepares the webhook plugin, `setup/clones.sh` makes the clones |
+| `setup/paca_policies/` | the two roles of the team's accounts in Paca |
 | `tests/` | unit tests for every rule, with stand-ins for Paca, CAO and GitHub |
 | `docs/` | the architecture drawing, GitHub App setup, the work with Paca, task records, the search tools, who looks at what, the comparison with the super-agent example, the test runs, a guide in Korean for the people on the board ([guide-ko.md](docs/guide-ko.md)) |
 
@@ -377,7 +400,7 @@ its board.
 ## Known issues
 
 - **Paca:** [what was never tried on a real server](docs/paca.md#never-tried-on-a-real-paca), and
-  [what the team's roles cannot limit](paca-policies/README.md#what-the-conductor-may-change).
+  [what the team's roles cannot limit](setup/paca_policies/README.md#what-the-conductor-may-change).
 - **Replies need the `discovery` grant.** A worker's reply to the conductor is a `send_message`
   to a sibling, which CAO allows only with `discovery` in the sender's `allowedTools` and a shared
   `group` (`bin/devloop team up` sets the group). The profiles include it. Without it, CAO refuses the

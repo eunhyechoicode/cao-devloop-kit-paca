@@ -86,7 +86,7 @@ Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, �
 
 - `Acceptance criteria`에는 목록만 씁니다. 한 항목에는 확인할 수 있는 결과를 하나씩 적습니다.
 - Story 하나는 PR 하나가 됩니다. 일이 크면 Story를 여러 개로 나눕니다.
-- 꼭 필요한 것이 빠졌으면 지휘자가 질문합니다. 자세한 형식은 [story-format.md](../paca-analyst/story-format.md)에 있습니다.
+- 꼭 필요한 것이 빠졌으면 지휘자가 질문합니다. 자세한 형식은 [story-format.md](../agents/analyst/story-format.md)에 있습니다.
 
 ### 차례
 
@@ -311,21 +311,25 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 
 ## 키트를 업데이트할 때
 
-명령 파일이 `bin/`에서 `commands/`로, `pr-watch`와 `paca-receiver`가 `services/`로 옮겨졌고, 예전 경로는 없어졌습니다.
-그런데 업데이트하기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
-지휘자의 설치된 프로필은 보드 도구를, 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
-그래서 앞 Story가 완전히 끝나고 다음 Story가 시작되기 전에, 키트 폴더에서 아래 순서대로 합니다. 파일을 손으로 고칠 일은 없습니다.
+명령 파일이 `bin/`에서 `commands/`로, `pr-watch`와 `paca-receiver`가 `services/`로 옮겨졌습니다.
+프로필의 틀, 에이전트의 지침서(playbook), 분석가는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
+그런데 옮겨지기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
+설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
+그래서 앞 Story가 완전히 끝나고 다음 Story가 시작되기 전에, 키트 폴더에서 아래 순서대로 합니다. 키트의 파일을 손으로 고칠 일은 없습니다.
 
 1. 업데이트하기 전에 두 프로그램을 멈춥니다: `pr-watch/start.sh stop`, `paca-receiver/start.sh stop`.
    유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
-   폴더를 이미 업데이트했다면 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로도 멈춥니다. 세션 이름이 전과 같기 때문입니다.
+   `services/`가 이미 있는 키트라면, 업데이트하기 전이든 후든 그 대신 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로 멈춥니다. 세션 이름은 같습니다.
 2. 키트 폴더를 업데이트한 뒤 프로필을 다시 설치합니다: `bin/devloop team install`.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.
 3. CAO에서 팀의 세션을 닫습니다. 키트는 세션을 끝내지 않고, 세션이 있는 동안 `bin/devloop team up`은 아무것도 바꾸지 않습니다.
    지휘자의 세션에만 있던 내용은 이때 사라집니다. 그다음 팀을 다시 시작합니다: `bin/devloop team up`.
+   돌고 있는 에이전트는 그때까지 예전 프로필의 내용을 그대로 씁니다.
 4. 두 프로그램을 다시 시작합니다: `services/pr_watch/start.sh`, `services/paca_receiver/start.sh`.
-   설치된 유닛은 예전 경로가 적힌 복사본입니다. 유닛으로 돌린다면 다시 설치하고 시작합니다.
+   유닛으로 돌린다면 먼저 `grep ExecStart ~/.config/systemd/user/devloop-*.service`로 확인합니다.
+   두 줄 모두 `bin/devloop`을 부르면 시작만 합니다: `systemctl --user start devloop-watch devloop-paca-receiver`.
+   그렇지 않으면 예전 경로가 적힌 복사본이므로, 다시 설치하고 시작합니다.
 
    ```sh
    cp services/*/*.service ~/.config/systemd/user/
@@ -335,7 +339,23 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    systemctl --user daemon-reload && systemctl --user start devloop-watch devloop-paca-receiver
    ```
 
-이 순서는 명령과 프로그램이 옮겨진 두 번의 변경에 모두 맞습니다. 한 번만 다시 시작하면 됩니다.
+이 순서는 지금까지 파일이 옮겨진 모든 변경에 맞습니다. 한 번만 다시 시작하면 됩니다.
+
+**2번을 잊었다면** `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄을 보여 줍니다.
+예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다.
+
+```
+OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install
+```
+
+이때는 팀의 세션을 먼저 닫고 2번과 3번을 합니다. 세션을 열어 둔 채 프로필만 설치하면, 예전 내용을 가진 에이전트들이 Story를 이어서 진행합니다.
+이 검사는 설치된 파일만 읽고, 돌고 있는 에이전트가 아는 내용은 보지 못합니다.
+
+**그대로 두는 것**도 있습니다. 복사본이거나 키트의 파일 밖에 있는 것입니다.
+
+- 클론과 `state/paca-policies/`에 채워 둔 권한 정책: `setup/clones.sh`도 `bin/devloop workplace policies`도 다시 실행하지 않습니다.
+- 이미 `bin/devloop`을 부르는 유닛: `grep ExecStart ~/.config/systemd/user/devloop-*.service`로 확인합니다.
+- Paca에 있는 분석가와, CLI가 있는 컴퓨터에 복사해 둔 분석가의 도구: 그 CLI의 설정이 이 키트 폴더 안을 가리킬 때만 새 경로 `agents/analyst/start_tool.py`로 바꿉니다.
 
 ## 자세한 내용이 있는 곳
 
@@ -346,7 +366,7 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 | 키트 전체, 에이전트의 모델, 설치 순서, 파일 목록 | [README](../README.md) |
 | Paca 쪽 [설치](paca.md#set-up), [설정](paca.md#the-settings), [https](paca.md#https-on-a-private-network), [저장해 둘 보기](paca.md#two-views-worth-saving) | [paca.md](paca.md) |
 | Paca의 웹훅 플러그인과 `paca-receiver` | [paca-webhook-plugin.md](paca-webhook-plugin.md) |
-| 팀의 계정이 Paca에서 할 수 있는 일 | [paca-policies/README.md](../paca-policies/README.md) |
+| 팀의 계정이 Paca에서 할 수 있는 일 | [setup/paca_policies/README.md](../setup/paca_policies/README.md) |
 | 분석가를 두는 방법 | [paca-analyst.md](paca-analyst.md) |
 | GitHub App과 브랜치 보호 | [github-app.md](github-app.md) |
 | 레포에 남는 작업 기록 | [doc-tasks.md](doc-tasks.md) |

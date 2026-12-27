@@ -1,4 +1,4 @@
-"""paca-analyst/start_tool.py against a stand-in for the receiver, over TLS on the loopback address."""
+"""agents/analyst/start_tool.py against a stand-in for the receiver, over TLS on the loopback address."""
 import json
 import os
 import shutil
@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'paca-analyst'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'agents' / 'analyst'))
 import start_tool  # noqa: E402
 from shared.store import Store  # noqa: E402
 from services.paca_receiver.request_handler import tls_context  # noqa: E402

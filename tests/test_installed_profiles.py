@@ -1,0 +1,128 @@
+"""shared/team/installed_profiles.py: the files that a profile names are there, and `devloop team up` stops when one is
+gone. The kit is a copy in a folder with a space, and `cao` a stand-in with a home of its own: no real CAO is asked."""
+import contextlib
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from commands.team import ROLE_ORDER, do_install, main  # noqa: E402
+from commands.workplace import load  # noqa: E402
+from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile  # noqa: E402
+
+FOLDERS = 'agents|bin|commands|docs|services|setup|shared|tests'
+KIT = '/srv/a kit'
+
+
+class FilesNamedTest(unittest.TestCase):
+    def test_each_file_that_the_profiles_and_the_playbooks_name_is_there(self):
+        """A path without KIT/ is one of the kit when it begins with a folder of the kit: a clone, the board, GitHub and
+        the examples of a report have others."""
+        found = set()
+        for text in [*ROOT.glob('agents/profiles/*'), *ROOT.glob('agents/playbooks/*')]:
+            whole = re.sub(rf'(?<![\w/.-])(?=(?:{FOLDERS})/)', 'KIT/', text.read_text(encoding='utf-8'))
+            names = files_named(whole, str(ROOT))
+            self.assertEqual([name for name in names if not (ROOT / name).exists()], [], text.name)
+            found.update(names)
+        self.assertLessEqual({'bin/devloop', 'agents/playbooks/filter.md', 'agents/analyst/story-format.md',
+                              'commands/story.py', 'docs/github-app.md'}, found)
+
+    def test_what_is_a_file_of_the_kit(self):
+        for text, names in (
+                (f'    command: {KIT}/bin/paca_mcp.py\n    args: []', ['bin/paca_mcp.py']),
+                (f'    command: python3\n    args: [{KIT}/bin/a.py, "{KIT}/b.json"]', ['bin/a.py', 'b.json']),
+                ('**Read `KIT/playbooks/conductor.md` now**', ['playbooks/conductor.md']),
+                ('(KIT/a.md), **KIT/b.md**: [c](KIT/c.md#d). KIT/bin/e. Or KIT/f.md?',
+                 ['a.md', 'b.md', 'c.md', 'bin/e', 'f.md']),
+                (f'Kit: `{KIT}` (`KIT`), {KIT}/, KIT/ KIT/docs/ KIT/state KIT/state/team.json', []),
+                ('KIT/a/<KEY>.md KIT/a/{{NAME}}.md KIT/$NAME KIT/[name].md KIT/a/*.md KIT/a/* KIT/a/**', []),
+                (f'{KIT}-2/a.md /other{KIT}/a.md MYKIT/a.md work/KIT/a.md', [])):
+            self.assertEqual(files_named(text, KIT), names, text)
+        for kit in ('/srv/My KIT/kit', '/devloop'):     # the folder has KIT/ in it, or is the end of another path
+            self.assertEqual(files_named(f'`{kit}` KIT/bin/devloop {kit}/bin/devloop', kit), ['bin/devloop'] * 2, kit)
+
+
+class InstalledProfilesTest(unittest.TestCase):
+    def setUp(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        self.kit, self.calls, self.store = tmp / 'a kit', tmp / 'calls', tmp / 'agent-store'
+        for folder in ('agents', 'bin'):
+            shutil.copytree(ROOT / folder, self.kit / folder)
+        shutil.copy(ROOT / 'workplace.json', self.kit)
+        self.store.mkdir()
+        (tmp / 'cao').write_text('#!/bin/sh\necho "$1" >> "$CAO_HOME_DIR/calls"\n'
+                                 'cp "$2" "$CAO_HOME_DIR/agent-store/"\n')
+        (tmp / 'cao').chmod(0o755)
+        # HOME too, and the tests write to self.store: also code that is wrong must not reach this machine's profiles.
+        patch = mock.patch.dict(os.environ, {'CAO_HOME_DIR': str(tmp), 'HOME': str(tmp), 'DEVLOOP_KIT': str(self.kit),
+                                             'PATH': f"{tmp}:{os.environ['PATH']}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def install(self, board):
+        (self.kit / 'workplace.local.json').write_text(json.dumps({'paca': {'enabled': board}}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            do_install(load())
+
+    def gone(self, role, name):
+        return f'the installed profile of {role} names {name}, which is not in the kit: run bin/devloop team install'
+
+    def test_the_home_of_cao(self):
+        self.assertEqual(installed_profile('x'), str(self.store / 'x.md'))
+        with mock.patch.dict(os.environ, {'CAO_HOME_DIR': ' ', 'HOME': '/srv/dana'}):
+            self.assertEqual(installed_profile('x'), '/srv/dana/.aws/cli-agent-orchestrator/agent-store/x.md')
+
+    def test_all_seven_are_read_and_pass_after_an_install(self):
+        self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), '')     # none is installed
+        for board in (True, False):
+            self.install(board)
+            self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), '')
+        for role in ROLE_ORDER:
+            profile = self.store / f'devloop_{role}.md'
+            fresh = profile.read_text()
+            profile.write_text(f'{fresh}\nSee KIT/docs/gone.md.')
+            self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), self.gone(role, 'docs/gone.md'))
+            profile.write_text(fresh)
+
+    def test_a_conductor_from_before_the_launcher_is_found_with_the_board_off_too(self):
+        self.install(True)
+        profile = self.store / 'devloop_conductor.md'
+        fresh = profile.read_text()
+        old = fresh.replace('/bin/devloop\n    args: [paca_mcp]', '/bin/paca_mcp.py\n    args: []')
+        self.assertNotEqual(old, fresh)
+        profile.write_text(old)
+        (self.kit / 'workplace.local.json').write_text('{}')
+        self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), self.gone('conductor', 'bin/paca_mcp.py'))
+
+    def test_team_up_stops_before_anything_else(self):
+        self.install(False)
+        profile = self.store / 'devloop_conductor.md'
+        profile.write_text(profile.read_text().replace('KIT/agents/playbooks/', 'KIT/playbooks/'))
+        self.calls.unlink()
+        running = [{'id': spec['profile'], 'agent_profile': spec['profile']} for spec in load()['team'].values()]
+        with mock.patch('commands.team.Cao') as cao:
+            for more in ([], ['--add-missing']):
+                with mock.patch.object(sys, 'argv', ['devloop team', 'up', *more]), \
+                        self.assertRaises(SystemExit) as end:
+                    main()
+                self.assertEqual(end.exception.code, f"OLD_PROFILE {self.gone('conductor', 'playbooks/conductor.md')}")
+            self.assertEqual((cao.mock_calls, self.calls.exists(), (self.kit / 'state').exists()), ([], False, False))
+            self.install(False)
+            cao.return_value.session_terminals.return_value = running
+            with mock.patch.object(sys, 'argv', ['devloop team', 'up']), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                main()
+            self.assertTrue(out.getvalue().startswith('UP_ALREADY '))
+
+
+if __name__ == '__main__':
+    unittest.main()

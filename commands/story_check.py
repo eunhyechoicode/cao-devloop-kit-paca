@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whether the text of a Story has the form that paca-analyst/story-format.md describes.
+"""Whether the text of a Story has the form that agents/analyst/story-format.md describes.
 
   devloop story_check [FILE]     the description as Markdown; without FILE it is read from standard input
 

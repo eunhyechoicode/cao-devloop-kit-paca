@@ -5,14 +5,14 @@ code and writes drafts in Refinement that the conductor can take unchanged. It r
 
 This page is for the person who installs Paca v0.24.0. **All of it is read in Paca's source and not tried.**
 
-The set-up is in `paca-analyst/`. The file for the import is `analyst.json`; `build.py` makes it from the texts beside
+The set-up is in `agents/analyst/`. The file for the import is `analyst.json`; `build.py` makes it from the texts beside
 it.
 
 ## Import it
 
 An administrator of the project does this once.
 
-1. **Choose the provider and the model.** Copy `paca-analyst/analyst.json` into `state/` and replace
+1. **Choose the provider and the model.** Copy `agents/analyst/analyst.json` into `state/` and replace
    `choose-at-installation` in `llm_provider` and in `llm_model` with names from Paca's own list, which is
    `services/agent-runner/data/llm_models.json` in its source. The kit decides neither. While the placeholder stands,
    Paca refuses the import. Only when it cannot reach its list does it just warn (`could not verify llm_model`): do
@@ -22,7 +22,7 @@ An administrator of the project does this once.
 4. Press **Preview**, read what it says, then **Apply**.
 5. Enter the provider's API key on the agent's page. No key is in the file.
 6. Put the id from the address of the agent's page into `paca.accounts.analyst` in `workplace.local.json`, and do what
-   [the page on the roles](../paca-policies/README.md#put-them-into-paca) says for an id that changes. Without it the
+   [the page on the roles](../setup/paca_policies/README.md#put-them-into-paca) says for an id that changes. Without it the
    conductor may not start the Analyst's drafts.
 
 ## Ways to run it
@@ -36,7 +36,7 @@ by hand, also with the role Analyst alone, and do step 6 with its id.
 | Provider CLI | an environment of the project in Paca, with the CLI signed in there | Claude Code: from its Skills tab, see below. Codex, Cursor and Gemini CLI: no way was found, so they get **neither** | its role, as long as the environment holds no other git login |
 | ACP | Paca's bridge on a person's machine, with a CLI signed in there and Paca's MCP server in it, set up with the agent's own key | Paca passes no skill on: install the skill in that CLI | trust: the CLI runs with that person's own logins, git and GitHub included |
 
-`python3 paca-analyst/build.py skill` prints the skill:
+`python3 agents/analyst/build.py skill` prints the skill:
 
 - **Claude Code in an environment:** add it in the agent's Skills tab under the name `devloop-story`.
 - **ACP:** install Paca's own skills in the CLI as the agent's page shows, and put this one beside them, for Claude Code
@@ -61,7 +61,7 @@ receiver checks the draft and starts it. [What is checked, and what is trust](pa
    webhook's and not a key of Paca. Put its path on the kit's machine into `paca_receiver.start_secret_file` in
    `workplace.local.json`, and start the receiver again.
 2. **The CLI's machine** needs the Python that the kit's [.tool-versions](../.tool-versions) names, and has to reach the
-   receiver. Copy `paca-analyst/start_tool.py` to it, and the secret into a file with mode 0600.
+   receiver. Copy `agents/analyst/start_tool.py` to it, and the secret into a file with mode 0600.
 3. **The entry in the CLI.** For a CLI that takes `mcpServers` it looks like this. **It was not tried with a CLI.**
 
    ```json

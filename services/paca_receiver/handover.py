@@ -18,7 +18,8 @@ anew and handed over. The question goes the way of a notice. What a clearing wai
 read_board_and_hand_over() returns, and clearing_can_go_on() sees on this machine alone when the next pass is
 worth it. A clearing that failed, or that the conductor
 refused, is not tried again for this Story: the user's mark (`devloop clearing skip`) lets the Story go. When there is
-no Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later. The log has a
+no Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later. None of these
+steps is taken while an installed profile names a file of the kit that is gone (installed_profiles.py). The log has a
 line for each session at the end; a stop right after the last step loses these, and state/clearing.json has them still.
 
 The user is told of a cause once, and again only when it was gone meanwhile (state/paca-receiver/alerts.json).
@@ -42,11 +43,13 @@ from commands.clearing import (RUNS, Waits, ask as ask_conductor, clear as clear
                                drop as drop_clearing, read as read_clearing, safe as safe_to_clear, use_skip)
 from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
+from shared.team.installed_profiles import file_that_is_gone
 from shared.team.record import read_team  # noqa: E402
 from shared.cao.api import Cao, CaoError  # noqa: E402
 from shared.github.api import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from shared.story.records import Claims, now, open_stories  # noqa: E402
+from commands.team import ROLE_ORDER
 from commands.workplace import load  # noqa: E402
 from services.paca_receiver.choose import choose_next_story
 from services.paca_receiver.notices import Notice, next_notice
@@ -133,7 +136,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
     alerts.keep_all_with_prefix('clearing:')
     terminal = find_conductor_terminal(cfg, store, cao, alerts, key)
     if not terminal:
-        return
+        return alerts.keep_all_with_prefix('profile:')      # nobody looked at the profiles
     clearing_waits_for = take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key)
     if clearing_waits_for:
         return clearing_waits_for
@@ -151,7 +154,13 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
 
 def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
     """Takes the next step of the clearing before this Story. '' when the Story may be handed over now, else what that
-    waits for: the conductor's 'answer', a 'safe' moment, or the user's 'mark'."""
+    waits for: the user's 'install' of the profiles, the conductor's 'answer', a 'safe' moment, or the user's 'mark'."""
+    problem = file_that_is_gone(cfg, ROLE_ORDER)
+    if problem:
+        store.log(f'{key} waits: {problem}')
+        alerts.tell_user_once(f'profile:{problem}', f'{key} was not started: an installed profile is old',
+                              f'{key} waits, and no session is cleared: {problem}.')
+        return 'install'
     clearing_file = read_clearing(cfg)
     last_clearing = clearing_file.get('clearing') or {}
     if 'skip' in clearing_file:
@@ -207,6 +216,8 @@ def report_waiting_story(cfg, store, alerts, key, reason):
 
 def clearing_can_go_on(cfg, waits_for):
     """Is there a next step for a clearing that read_board_and_hand_over() said waits? Asks neither Paca nor GitHub."""
+    if waits_for == 'install':
+        return not file_that_is_gone(cfg, ROLE_ORDER)
     clearing_file = read_clearing(cfg)
     if 'skip' in clearing_file or waits_for == 'answer' and clearing_file.get('clearing', {}).get('state') != 'asked':
         return True

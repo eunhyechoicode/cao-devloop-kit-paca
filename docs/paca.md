@@ -40,7 +40,7 @@ A Story that waits for you keeps its status. You see it by its assignees: you st
 - **In chat:** tell the conductor what you want. It writes the Story, which then waits for its turn like any other.
 - **On the board:** create a task of the type **Story**, in Todo or Backlog, and assign it to the conductor and to no
   person. When another Story has to be done first, [link the two](#the-queue) before you assign the conductor. Paca's
-  default type is Task, which never starts. The [Story format](../paca-analyst/story-format.md) says what the text
+  default type is Task, which never starts. The [Story format](../agents/analyst/story-format.md) says what the text
   needs.
 
 You need no second step. When a Story that is assigned to the conductor cannot start, for example because a person
@@ -222,7 +222,7 @@ accounts' ids come in step 2.
 2. **Seven service accounts.** Administration, Service Accounts, **New service account**: one for each role. An
    account's id is in the address of its page and goes into `paca.accounts`.
 3. **One key**, for the conductor's account ([below](#the-keys)).
-4. **The two roles.** Do what [the page on the roles](../paca-policies/README.md#put-them-into-paca) says: it fills two
+4. **The two roles.** Do what [the page on the roles](../setup/paca_policies/README.md#put-them-into-paca) says: it fills two
    policies with your ids, and you paste them into Paca. What they cannot limit is on that page too. The accounts join
    the project on its Team page, **Service account**, each with its role.
 5. **The members' ids.** An account has another id as a member of the project, and that one goes into `paca.members`.
@@ -238,7 +238,7 @@ accounts' ids come in step 2.
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `bin/devloop check` also compares the settings with the project: the statuses, the types, the members and the
    release.
-8. **The team and pr-watch:** `bin/clones.sh`, which makes the roles' clones, then `bin/devloop team install`, then
+8. **The team and pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`, then
    `bin/devloop team up`, then `services/pr_watch/start.sh` (or the unit beside it). Without pr-watch no alert
    comes when a Story stops.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
@@ -416,7 +416,7 @@ kit first. What to compare with the new release before that:
 
 - the numbered assumptions at the head of `shared/paca/api.py`, and those in `commands/paca_mcp.py` (the names and the fields of
   the MCP server's tools) and in `services/paca_receiver/board_webhook.py` (the form of a webhook);
-- the assumptions on [the page on the roles](../paca-policies/README.md#assumptions);
+- the assumptions on [the page on the roles](../setup/paca_policies/README.md#assumptions);
 - the steps on [the plugin's page](paca-webhook-plugin.md), [the Analyst's page](paca-analyst.md) and this one.
 
 ## Never tried on a real Paca

@@ -23,8 +23,8 @@ STARTS = {
     'story_doc': (['check', '--story', 'K-1', '--into', '.'], 'MISSING doc-tasks/K-1-s/README.md'),
     'verdict': (['task', '--stage', 'review', '--task', 'K-2', '--story', 'K-1', '--head', 'a' * 40, '--report',
                  'report.md', '--verdict', 'PASS'], 'github_app.app_id'),    # gh_app says it, which this starts
-    'workplace': (['render', str(ROOT / 'agents' / 'devloop_conductor.md.tmpl'), 'out.md', '--role', 'conductor'],
-                  'RENDERED out.md'),
+    'workplace': (['render', str(ROOT / 'agents' / 'profiles' / 'devloop_conductor.md.tmpl'), 'out.md', '--role',
+                   'conductor'], 'RENDERED out.md'),
 }
 
 
@@ -62,13 +62,12 @@ class StartTest(unittest.TestCase):
         self.assertIn('NO_TASK K-3 in K-1', output_of([LAUNCHER, 'verdict', *args], cwd=kit, env={
             'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': ''}))
         with self.subTest('clones.sh'):     # the settings name no clone, so it makes none and asks GitHub nothing
-            done = subprocess.run([ROOT / 'bin' / 'clones.sh'], cwd=kit, capture_output=True, text=True, env={
+            done = subprocess.run([ROOT / 'setup' / 'clones.sh'], cwd=kit, capture_output=True, text=True, env={
                 'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': os.environ['PATH'], 'DEVLOOP_GIT_EMAIL': 'x'})
             self.assertEqual((done.returncode, done.stdout.count(' is empty\n'), done.stderr), (0, 7, ''))
 
-    def test_bin_holds_only_the_launcher_and_the_script_for_the_clones(self):
-        self.assertEqual({path.name for path in (ROOT / 'bin').iterdir()} - {'__pycache__', '.DS_Store'},
-                         {'devloop', 'clones.sh'})
+    def test_bin_holds_only_the_launcher(self):
+        self.assertEqual({path.name for path in (ROOT / 'bin').iterdir()} - {'__pycache__', '.DS_Store'}, {'devloop'})
 
     def test_each_test_file_runs_alone(self):
         files = sorted(path.name for path in (ROOT / 'tests').glob('test_*.py'))

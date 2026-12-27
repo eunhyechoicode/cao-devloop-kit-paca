@@ -7,18 +7,22 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ('playbooks/*.md', 'agents/*.tmpl',
+FILES = ('agents/playbooks/*.md', 'agents/profiles/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'services/**/*.py', 'setup/*.py',
-         'workplace.json', 'tests/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg', 'paca-policies/README.md')
-EXAMPLES = ('test_playbooks.py',)     # it has old forms on purpose
+         'workplace.json', 'tests/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',
+         'setup/paca_policies/README.md')
+EXAMPLES = ('test_playbooks.py', 'test_installed_profiles.py')     # they have old forms on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
          for files in FILES for path in sorted(ROOT.glob(files)) if path.name not in EXAMPLES}
 # The launcher's list, {name: group}, which test_launcher.py compares with the files.
 COMMANDS = dict(line.split()[:2] for line in subprocess.run([sys.executable, ROOT / 'bin' / 'devloop'],
                                                             capture_output=True, text=True).stdout.splitlines())
-# The folders that are gone. state/paca-receiver/ and ~/.config/systemd/ are others; before an update the old start.sh
-# stops what it started; tick_supervisor.sh is of the other project.
-OLD_PLACE = r'(?<!state/)(?<!\.config/)\b(?:paca-receiver|pr-watch|systemd)/(?!start\.sh stop|tick_)[\w.-]*'
+# The places that are gone. state/paca-receiver/, state/paca-policies/ and ~/.config/systemd/ are others; before an
+# update the old start.sh stops what it started; tick_supervisor.sh is of the other project. The playbooks stand in
+# agents/ now, and the templates of the profiles one folder deeper than before.
+OLD_PLACE = (r'(?<!state/)(?<!\.config/)\b(?:paca-receiver|paca-policies|paca-analyst|pr-watch|systemd)/'
+             r'(?!start\.sh stop|tick_)[\w.-]*'
+             r'|(?<!agents/)\bplaybooks/[\w.*-]*|\bbin/clones\.sh|\bagents/[^/\s]+\.md\.tmpl')
 OLD_STOPS = {'README.md': 2, 'docs/guide-ko.md': 2}     # before the update each of the two programs is stopped once
 
 
@@ -53,15 +57,21 @@ class PlaybooksTest(unittest.TestCase):
 
     def test_what_is_an_old_form_and_what_names_a_command(self):
         self.assertEqual(old_forms('KIT/bin/story.py open, `story.py block`, commands/none.py, commands/story.py, '
-                                   'KIT/bin/devloop story open, bin/clones.sh, python3 commands/story.py'),
+                                   'KIT/bin/devloop story open, setup/clones.sh, python3 commands/story.py'),
                          ['KIT/bin/story.py', 'story.py', 'commands/none.py', 'python3 commands/story.py'])
         self.assertEqual(old_forms('paca-receiver/receiver.py, `systemd/`, KIT/pr-watch/start.sh, '
                                    'python3 services/pr_watch/watch.py, check.py, services/none.py'),
                          ['paca-receiver/receiver.py', 'systemd/', 'pr-watch/start.sh',
                           'python3 services/pr_watch/watch.py', 'check.py', 'services/none.py'])
+        self.assertEqual(old_forms('KIT/playbooks/filter.md, `playbooks/*.md`, python3 paca-analyst/build.py skill, '
+                                   '[a](../paca-policies/README.md#b), bin/clones.sh, agents/<name>.md.tmpl'),
+                         ['playbooks/filter.md', 'playbooks/*.md', 'paca-analyst/build.py', 'paca-policies/README.md',
+                          'bin/clones.sh', 'agents/<name>.md.tmpl'])
         self.assertEqual(old_forms('services/pr_watch/watch.py, setup/check.py, start_tool.py, pr-watch/start.sh stop, '
                                    'state/paca-receiver/log.md, ~/.config/systemd/user/, devloop-paca-receiver, '
-                                   'python3 paca-analyst/build.py skill, bin/automerge_gate.py'), [])
+                                   'python3 agents/analyst/build.py skill, bin/automerge_gate.py'), [])
+        self.assertEqual(old_forms('KIT/agents/playbooks/filter.md, agents/profiles/*.md.tmpl, setup/paca_policies/, '
+                                   'state/paca-policies/, docs/paca-analyst.md, the skill `paca-analyst`'), [])
         self.assertEqual(old_forms('python3 story.py, <br/>story.py'), ['python3 story.py', '<br/>story.py'])
         self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop  story-check`'),
                          ['story', 'story-check'])

@@ -9,7 +9,7 @@
   devloop workplace render <tmpl> <out> --role <role>
                                          fill a {{TOKEN}} profile template for one team role
   devloop workplace policies             fill the policies of the kit's Paca roles with the ids of paca.accounts,
-                                         into state/paca-policies (see paca-policies/README.md)
+                                         into state/paca-policies (see setup/paca_policies/README.md)
 
 Every other script imports load() from here, so the kit has exactly one config reader.
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name
@@ -157,7 +157,7 @@ def paca_tokens(cfg):
 
 
 def policy_tokens(cfg):
-    """What the templates in paca-policies/ name: the project, and accounts as the members of a JSON list."""
+    """What the templates in setup/paca_policies/ name: the project, and accounts as the members of a JSON list."""
     ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in ACCOUNTS}
 
     def accounts(*roles):
@@ -193,7 +193,7 @@ def tokens_for(cfg, role):
 def template_path(cfg, role):
     """The profile template of a role. Two roles of one kind share it: `template` names it."""
     spec = cfg['team'][role]
-    return os.path.join(cfg['kit'], 'agents', f"{spec.get('template') or spec['profile']}.md.tmpl")
+    return os.path.join(cfg['kit'], 'agents', 'profiles', f"{spec.get('template') or spec['profile']}.md.tmpl")
 
 
 def render(cfg, template_path, role):
@@ -472,7 +472,7 @@ def require_valid(cfg, board=True):
 
 
 def write_policies(cfg):
-    """Fill the templates in paca-policies/. Nothing is sent to Paca: a person puts the files there."""
+    """Fill the templates in setup/paca_policies/. Nothing is sent to Paca: a person puts the files there."""
     require_valid(cfg)
     needed = ['project_id'] + [f'accounts.{role}' for role in PACA_NAMES['members']]
     empty = [f'paca.{name}' for name in needed if not dotted(cfg, f'paca.{name}')]
@@ -481,7 +481,7 @@ def write_policies(cfg):
     out = os.path.join(cfg['state_dir'], 'paca-policies')
     os.makedirs(out, exist_ok=True)
     for name in ('conductor.json', 'team.json'):
-        text = render(cfg, os.path.join(cfg['kit'], 'paca-policies', f'{name}.tmpl'), 'conductor')
+        text = render(cfg, os.path.join(cfg['kit'], 'setup', 'paca_policies', f'{name}.tmpl'), 'conductor')
         with open(os.path.join(out, name), 'w') as fh:
             fh.write(text)
         print(f'WROTE {os.path.join(out, name)}')

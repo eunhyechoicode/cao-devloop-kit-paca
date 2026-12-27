@@ -32,7 +32,7 @@ A reviewer checks new names against these rules.
 
 | Folder | What stands there |
 |---|---|
-| `bin/` | `devloop`, the one file that starts every command and program, and `clones.sh` until it moves |
+| `bin/` | `devloop`, the one file that starts every command and program |
 | `commands/` | the commands that a person or an agent calls, each through `bin/devloop` |
 | `services/` | programs that run all the time, each with its `start.sh` and its systemd unit |
 | `shared/` | code that two or more programs or commands import; nobody calls it |
@@ -41,8 +41,7 @@ A reviewer checks new names against these rules.
 | `docs/` | the documents |
 | `tests/` | the tests, in the same shape as the code |
 
-- **Not there yet:** the policies stand in `paca-policies/`, not in `setup/`. `agents/` has only the profiles: the
-  playbooks stand in `playbooks/`, the Analyst in `paca-analyst/`.
+- **Not there yet:** the shape of `tests/`. Its files still stand in one folder.
 - **Imports go in one direction:** `commands/`, `services/` and `setup/` import from `shared/`, and `shared/` from
   none of them. Not everywhere yet: `shared/` still imports `workplace` and `leak_check` from `commands/`. The
   refactoring of the big files ends that, and the test for the direction comes with it.
