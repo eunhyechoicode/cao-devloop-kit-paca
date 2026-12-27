@@ -29,6 +29,7 @@ import re
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -53,6 +54,8 @@ def fetch(name):
         with urllib.request.build_opener(OnlyGitHub).open(RELEASE + name, timeout=60) as answer:
             return answer.read()
     except (OSError, http.client.HTTPException) as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()   # left open, Python warns about it
         sys.exit(f'FAILED {name} of the release {VERSION} cannot be read: {exc}')
 
 
