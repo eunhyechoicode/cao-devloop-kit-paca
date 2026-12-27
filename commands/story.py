@@ -629,8 +629,8 @@ def keep(cfg, data, key, word):
         sys.exit(f"REFUSED {data['story']} is not stopped over a change of {key}\n"
                  'hint: run devloop story sync, or devloop story resume without --keep: they name what is in the way')
     item, paca, names = data if whole else find_task(data, key), Paca(cfg), cfg['paca']['statuses']
-    # `step` is a status of the board for the Story and a TaskStatus for a task, so it is compared with the plain word.
     board, step = item['board'], data['blocked']['resume'] if whole else item['status']
+    done = step == 'done' if whole else item['status'] == TaskStatus.DONE       # the Story's is a status of the board
     due = {'assignees': [cfg['paca']['members']['conductor']]} if 'asked' in board else {}
     with reading(key):
         try:
@@ -640,7 +640,7 @@ def keep(cfg, data, key, word):
             found, why, no = exc.found, str(exc), None
         kinds, sent = {m['id']: m['kind'] for m in paca.members()}, board.get('sent') or {}
         left = sent['value'] if sent.get('field') == 'assignees' else board['seen']['assignees']
-        takes = found and step != 'done' and [kinds.get(a) for a in found['assignees']] == ['human']
+        takes = found and not done and [kinds.get(a) for a in found['assignees']] == ['human']
         if not found:
             no = f'{why}; undo that, or run devloop story drop-task when a person says that it goes'
         elif found['assignees'] not in (left, board['seen']['assignees'] if whole else left) and not takes:
@@ -651,11 +651,11 @@ def keep(cfg, data, key, word):
             no = 'it has no status; give it one'
         elif whole and found['status'] == names['refinement']:
             no = 'a Story in Refinement is stopped; devloop story sync ends that when a person has set the status back'
-        elif found['status'] == names['done'] and step != 'done':
+        elif found['status'] == names['done'] and not done:
             no = (f"Done comes from {'the merge' if whole else 'the review and the filter of its commit'}; give it "
                   'another status' + ('' if whole else ', and Done again when it is their task in the record' if takes
                                       else ', or take it off the Story when nobody wants it'))
-        elif step == 'done' and found['status'] != names['done']:
+        elif done and found['status'] != names['done']:
             no = (f"its work is done, and the board has to say so; set it to {board['seen']['status']!r} again and run "
                   'devloop story resume without --keep')
     if no:
