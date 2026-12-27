@@ -418,7 +418,7 @@ class BoardHoldTest(StoryCase):
                 mock.patch.object(merge_gate, 'problems', return_value=([], [])), \
                 mock.patch.object(merge_gate, 'unreviewed_ranges', return_value=[]), \
                 mock.patch.object(merge_gate, 'LOCK_SECONDS', 0.2), mock.patch('gh_app.GitHubApp', app), \
-                mock.patch('approvals.review_facts', return_value=('APPROVED', True)), \
+                mock.patch('shared.github.approvals.review_facts', return_value=('APPROVED', True)), \
                 mock.patch.object(merge_gate, 'gh_pr', side_effect=gh_pr) as gh, \
                 mock.patch.object(sys, 'argv', ['merge_gate.py', '--story', S, *flags]), \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), \

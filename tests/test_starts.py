@@ -12,8 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDERS = ('bin', 'paca-receiver', 'pr-watch')
-# The arguments of a start, and the words that come after its last import. Most commands refuse the word x when all is
-# imported. These here have an import inside a function, which that does not reach, or take x for a file.
+# The arguments of a start, and the words that come after all imports that it reaches. Most commands refuse the word x
+# when all is imported. These here have an import inside a function, which that does not reach, or take x for a file.
+# merge_gate.py has more of them, which it reaches only with an answer of GitHub: test_imports.py asks for their names.
 STARTS = {
     'leak_check.py': (['x'], 'HIT unreadable x'),
     'merge_gate.py': (['--story', 'K-1'], 'github_app.app_id'),
@@ -25,6 +26,11 @@ STARTS = {
     'workplace.py': (['render', str(ROOT / 'agents' / 'devloop_conductor.md.tmpl'), 'out.md', '--role', 'conductor'],
                      'RENDERED out.md'),
 }
+
+
+def commands():
+    return [path for folder in FOLDERS for path in sorted((ROOT / folder).rglob('*.py'))
+            if "\nif __name__ == '__main__':" in path.read_text(encoding='utf-8')]
 
 
 def output_of(args, **how):
@@ -47,12 +53,17 @@ class StartTest(unittest.TestCase):
         def start(command):
             args, words = STARTS.get(command.name, (['x'], f'usage: {command.name}'))
             return words, output_of([str(command), *args], cwd=kit, env={'DEVLOOP_KIT': kit, 'HOME': kit, 'PATH': ''})
-        commands = [path for folder in FOLDERS for path in sorted((ROOT / folder).rglob('*.py'))
-                    if "\nif __name__ == '__main__':" in path.read_text(encoding='utf-8')]
         with ThreadPoolExecutor() as pool:
-            for command, (words, output) in zip(commands, pool.map(start, commands)):
+            for command, (words, output) in zip(commands(), pool.map(start, commands())):
                 with self.subTest(command.name):
                     self.assertIn(words, output)
+
+    def test_bin_holds_only_what_a_person_or_an_agent_calls(self):
+        """Each file there is a command that is started above, also when another file imports it too. clones.sh is not
+        started: it would ask GitHub and make clones."""
+        files = {path for path in (ROOT / 'bin').iterdir() if path.name not in ('__pycache__', '.DS_Store')}
+        self.assertEqual(files - set(commands()), {ROOT / 'bin' / 'clones.sh'})
+        self.assertEqual([path.name for path in files if not path.read_text(encoding='utf-8').startswith('#!')], [])
 
     def test_each_test_file_runs_alone(self):
         files = sorted(path.name for path in (ROOT / 'tests').glob('test_*.py'))

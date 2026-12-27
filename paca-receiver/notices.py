@@ -9,7 +9,7 @@ the project now. The author is the one in Paca's list of comments; what a webhoo
 a comment only the id is told.
 
 Assumed, because the trial did not show it:
-- A Story that was deleted is answered with TASK_NOT_FOUND (14 in bin/paca_api.py). The receiver does not use the
+- A Story that was deleted is answered with TASK_NOT_FOUND (14 in shared/paca/api.py). The receiver does not use the
   plugin's event task.deleted, so such a stop is told after the next board event or at the interval.
 - Paca sends an event when a person is added to or taken off a Story, or comments on it. If it does not, or if the
   event gets lost, the interval finds the answer.
@@ -19,9 +19,9 @@ import sys
 from collections import namedtuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
-from flow import compare_links, open_human, stopped_on_board  # noqa: E402
+from shared.story.flow import compare_links, open_human, stopped_on_board  # noqa: E402
 from story import StoryLost, StoryStopped, asking, find_answer, is_set_back, subtasks, the_story  # noqa: E402
-from story_store import open_stories  # noqa: E402
+from shared.story.records import open_stories  # noqa: E402
 from workplace import board_on  # noqa: E402
 
 # `about` tells two notices of one Story apart. All but that of an answer have the time of the last sync in it: a

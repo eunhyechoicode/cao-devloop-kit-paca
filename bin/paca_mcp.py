@@ -33,9 +33,11 @@ import signal
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
-from paca_api import Paca, PacaError, read_key
-from workplace import board_on, load, require_valid
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from shared.paca.api import Paca, PacaError, read_key  # noqa: E402
+from workplace import board_on, load, require_valid  # noqa: E402
 
 PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
           'NODE_EXTRA_CA_CERTS')

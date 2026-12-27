@@ -41,8 +41,10 @@ A reviewer checks new names against these rules.
 | `tests/` | the tests, in the same shape as the code |
 
 - **Not there yet:** `services/` and `setup/`. Until they come, the programs stand in `paca-receiver/` and `pr-watch/`,
-  their units in `systemd/`, and the policies in `paca-policies/`. `shared/` has begun. `agents/` has only the profiles:
-  the playbooks stand in `playbooks/`, the Analyst in `paca-analyst/`.
+  their units in `systemd/`, and the policies in `paca-policies/`. `agents/` has only the profiles: the playbooks
+  stand in `playbooks/`, the Analyst in `paca-analyst/`.
+- **Begun:** `bin/` holds only commands, and what was only imported there is in `shared/`. Some commands are still
+  imported too; a later change splits `gh_app.py`, `workplace.py` and `leak_check.py`.
 - **Folder names have `_`**, so that Python can import them.
 - **An enum stands beside the thing it describes**, in `shared/` only when two or more files outside use it. There is no
   `enums.py`.

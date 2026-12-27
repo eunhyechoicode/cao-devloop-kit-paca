@@ -39,7 +39,8 @@ def imports(path):
 def patched(path):
     """(line, target) of each mock.patch('module.name'). A target that is no text is given as one that is not known."""
     for node in ast.walk(TREES[path]):
-        if isinstance(node, ast.Call) and ast.unparse(node.func) in ('patch', 'mock.patch', 'unittest.mock.patch'):
+        called = ast.unparse(node.func) if isinstance(node, ast.Call) else ''
+        if called == 'patch' or called.endswith('mock.patch'):      # Cao has a method patch, which is none
             target = node.args[0]
             yield node.lineno, target.value if isinstance(target, ast.Constant) else f'patch of {ast.unparse(target)}'
 

@@ -177,7 +177,7 @@ class FilledTest(PolicyCase):
 
 
 class WriteTest(PolicyCase):
-    """The scripts' own writes, through bin/paca_api.py: a refused one would stop the Story."""
+    """The scripts' own writes, through shared/paca/api.py: a refused one would stop the Story."""
 
     def subtask(self, key, reporter, **fields):
         self.add(key, **fields)

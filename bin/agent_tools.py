@@ -22,7 +22,9 @@ import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from leak_check import scan_text  # noqa: E402
 from workplace import CLONE_ROLES, agent_tools_on, load, tool_problems  # noqa: E402

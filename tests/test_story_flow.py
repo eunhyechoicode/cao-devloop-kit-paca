@@ -18,9 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 import merge_gate  # noqa: E402
 import story as story_cli  # noqa: E402
-from paca_api import Paca, PacaError  # noqa: E402
+from shared.paca.api import Paca, PacaError  # noqa: E402
 from workplace import load  # noqa: E402
-from story_store import Claims  # noqa: E402
+from shared.story.records import Claims  # noqa: E402
 from test_paca_api import (CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, PacaCase, activity,  # noqa: E402
                            member, task, uid)
 from test_paca_receiver import settings  # noqa: E402

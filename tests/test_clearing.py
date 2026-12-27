@@ -26,10 +26,10 @@ from test_paca_receiver import settings  # noqa: E402
 from test_story_flow import S, StoryCase, sha  # noqa: E402
 import clearing  # noqa: E402
 import handover  # noqa: E402
-from cao_api import Cao as RealCao, CaoError  # noqa: E402
+from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
 from clearing import ROLE_ORDER, Waits, ask, clear, read, safe, use_skip  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
-from story_store import Claims  # noqa: E402
+from shared.story.records import Claims  # noqa: E402
 
 LAST = ROLE_ORDER[-1]
 

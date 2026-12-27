@@ -26,7 +26,7 @@ Events (each names the PR and head):
   armed_not_merging auto-merge is on and GitHub has reported the PR mergeable for a whole interval,
                     yet it is still open -> conductor runs the merge gate with --rearm
 """
-from approvals import approved_by, feedback, latest_opinions, login_of, marked_for_approval, review_facts
+from shared.github.approvals import approved_by, feedback, latest_opinions, login_of, marked_for_approval, review_facts
 
 GREEN = {'success', 'neutral', 'skipped'}
 

@@ -308,18 +308,18 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 | `bin/team.py` | render, install, launch once, status |
 | `bin/story.py` | the conductor's record of each Story: takes it once, keeps each task's lane and says who gets it next, refuses "done" unless the head was reviewed and passed the filter, says what is next, writes the status and the assignees on the board, stops and resumes, writes the result |
 | `bin/clearing.py` | the clearing of the seven sessions before the next Story: whether it is safe, the conductor's answer and notes, "do not clear now", the last clearing |
-| `bin/flow.py` | the rules behind it: the order of steps, the Story's subtasks on the board, the Result Summary |
+| `shared/story/flow.py` | the rules behind it: the order of steps, the Story's subtasks on the board, the Result Summary |
 | `bin/story_check.py` | whether a Story's text has the form that the conductor can take unchanged |
-| `bin/paca_api.py` | the scripts' client for Paca: reads the project, writes a status, assignees or a comment |
+| `shared/paca/api.py` | the scripts' client for Paca: reads the project, writes a status, assignees or a comment |
 | `bin/paca_mcp.py` | runs Paca's MCP server for the conductor and refuses what the kit's rules do not allow |
 | `bin/workplace.py` | reads the settings; `check` finds contradictions and leftovers of older versions, `link` prints a Story's address in Paca |
 | `bin/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |
 | `bin/gh_app.py` | GitHub App auth and calls (statuses, checks, reviews, comments, issues) |
-| `bin/merge_gate.py` | the merge decision; `bin/approvals.py` holds what counts as a person's approval |
+| `bin/merge_gate.py` | the merge decision; `shared/github/approvals.py` holds what counts as a person's approval |
 | `bin/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
 | `bin/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
 | `bin/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
-| `shared/` | code that several commands and programs import: `store.py` (the records and the log of one program in `state/`), `clock.py` (the time now), `team/record.py` (reads the record of the running team), `alerts.py` (alerts the user) |
+| `shared/` | code that several commands and programs import: `store.py` (the records and the log of one program in `state/`), `clock.py` (the time now), `team/record.py` (reads the record of the running team), `alerts.py` (alerts the user), `cao/api.py` (the client for CAO), `story/records.py` (which Stories this machine works on), and `story/flow.py`, `paca/api.py` and `github/approvals.py`, which are named above |
 | `paca-receiver/` | `receiver.py` is the server and puts the parts together; `request_handler.py` answers each request; `board_webhook.py` checks a webhook of Paca; `start_draft.py` checks a request to start a draft, and starts it; `signed_request.py` has what these two checks share; `board_reader.py` says when the board is read; `handover.py` has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `receiver_log.py` writes the log; `check.py` compares Paca with the settings; `repackage.py` prepares the webhook plugin |
 | `paca-policies/` | the two roles of the team's accounts in Paca |
 | `paca-analyst/` | the Analyst for Paca, and the Story format |

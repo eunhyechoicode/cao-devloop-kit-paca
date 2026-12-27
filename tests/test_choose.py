@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 from choose import choose_next_story  # noqa: E402
 from gh_app import GitHubError  # noqa: E402
-from story_store import Claims  # noqa: E402
+from shared.story.records import Claims  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, HELPER, STATUS, PacaCase, task, uid  # noqa: E402
 
 

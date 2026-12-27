@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.store import Store  # noqa: E402
-from paca_api import PacaError  # noqa: E402
+from shared.paca.api import PacaError  # noqa: E402
 from workplace import load, paca_problems, receiver_problems, require_valid  # noqa: E402
 from board_reader import start_board_reader  # noqa: E402
 from receiver_log import write_log  # noqa: E402

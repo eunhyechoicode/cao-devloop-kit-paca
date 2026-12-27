@@ -17,7 +17,7 @@ An empty setting has only its SETTINGS line. No line repeats a setting's value: 
 place. The settings name no custom field of Paca, so none is compared.
 
 Assumed, because the trial did not show it: how Paca tells its version, and a member's roles and account (15 and 16 in
-bin/paca_api.py).
+shared/paca/api.py).
 """
 import argparse
 import os
@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
-from paca_api import Paca, PacaError, wrong_roles  # noqa: E402
+from shared.paca.api import Paca, PacaError, wrong_roles  # noqa: E402
 from request_handler import tls_context  # noqa: E402
 from signed_request import read_secret  # noqa: E402
 from workplace import PACA_NAMES, PACA_VERSION, dotted, load, paca_problems, receiver_problems  # noqa: E402
