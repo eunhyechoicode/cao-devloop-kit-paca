@@ -12,13 +12,13 @@ TEXTS = {path.name: path.read_text(encoding='utf-8')
 
 def old_forms(text):
     """Each Python file that is named, but for commands/<name>.py: that says what the file of a command does."""
-    return [name for name in re.findall(r'[\w./<>-]+\.py\b', text)
+    return [name for name in re.findall(r'(?:\bpython[\d.]* +)?[\w./<>-]+\.py\b', text)
             if not (re.fullmatch(r'commands/\w+\.py', name) and (ROOT / name).exists())]
 
 
 def commands_named(text):
     """The word after each devloop, but not in the title of a profile: `# devloop reviewer` names the role."""
-    return re.findall(r'(?m)(?<!^# )(?<!^description: )\bdevloop (\w+)', text)
+    return re.findall(r'(?m)(?<!^# )(?<!^description: )\bdevloop +([\w-]+)', text)
 
 
 class PlaybooksTest(unittest.TestCase):
@@ -34,10 +34,10 @@ class PlaybooksTest(unittest.TestCase):
 
     def test_what_is_an_old_form_and_what_names_a_command(self):
         self.assertEqual(old_forms('KIT/bin/story.py open, `story.py block`, commands/none.py, commands/story.py, '
-                                   'KIT/bin/devloop story open, bin/clones.sh'),
-                         ['KIT/bin/story.py', 'story.py', 'commands/none.py'])
-        self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop none`'),
-                         ['story', 'none'])
+                                   'KIT/bin/devloop story open, bin/clones.sh, python3 commands/story.py'),
+                         ['KIT/bin/story.py', 'story.py', 'commands/none.py', 'python3 commands/story.py'])
+        self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop  story-check`'),
+                         ['story', 'story-check'])
 
 
 if __name__ == '__main__':
