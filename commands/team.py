@@ -2,13 +2,13 @@
 """The fixed team: seven agents in one CAO session, launched once and then only reused. The
 conductor, and a developer, a reviewer and a filter for each of the two lanes (normal, hard).
 
-  team.py render      fill agents/*.md.tmpl into work/profiles/ (one per role)
-  team.py install     render, then `cao install` each profile (affects NEW terminals only)
-  team.py up          launch the missing team ONCE; if the full team already runs, change nothing
-  team.py up --add-missing
-                      the session exists but a role is gone: add only that role (asks nothing else)
-  team.py status      role, terminal id, status, model, last activity
-  team.py ids         the saved role -> terminal id map (state/team.json)
+  devloop team render    fill agents/*.md.tmpl into work/profiles/ (one per role)
+  devloop team install   render, then `cao install` each profile (affects NEW terminals only)
+  devloop team up        launch the missing team ONCE; if the full team already runs, change nothing
+  devloop team up --add-missing
+                         the session exists but a role is gone: add only that role (asks nothing else)
+  devloop team status    role, terminal id, status, model, last activity
+  devloop team ids       the saved role -> terminal id map (state/team.json)
 
 This kit never deletes, replaces or re-creates an agent on its own. `up` refuses to touch a
 session that is partly there unless you pass --add-missing, and nothing else in the kit creates
@@ -127,7 +127,7 @@ def do_up(cfg, add_missing):
     if have and not add_missing:
         sys.exit(f"PARTIAL {sess}: missing {', '.join(missing)}\n"
                  'hint: nothing was changed. Find out why the agent is gone first; then run '
-                 '`team.py up --add-missing` to add only the missing role.')
+                 '`devloop team up --add-missing` to add only the missing role.')
     for role in missing:
         spec = cfg['team'][role]
         workdir = spec['workdir']

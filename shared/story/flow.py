@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The rules of one Story's run, without any I/O: which status of the board goes with which internal
 step, what comes next, how the Story's subtasks on the board compare with the record, and the
-text of the final report. story.py, merge_gate.py and the tests use it. Library only.
+text of the final report. commands/story.py, commands/merge_gate.py and the tests use it. Library only.
 
 Internal steps and the statuses of the board are kept apart on purpose. A task is `implementing`,
 `review`, `filter`, `fixing` or `done` here; the board only ever shows Todo, In Progress, Review and
@@ -143,7 +143,8 @@ def next_step(cfg, data):
     that starts again in the middle of a Story goes on from the right place."""
     word, detail = _next(cfg, data)
     if data.get('armed') and not data.get('merged') and word not in ('ARMED', 'SYNC_FIRST'):
-        return 'DISARM', f"run merge_gate.py --story {data['story']} --disarm, then: {word} {detail}".rstrip()
+        return 'DISARM', (f"run KIT/bin/devloop merge_gate --story {data['story']} --disarm, then: "
+                          f'{word} {detail}').rstrip()
     return word, detail
 
 
@@ -170,7 +171,7 @@ def _next(cfg, data):
     board = board_on(cfg)
     if data.get('merged'):
         if board and (data.get('links') or {}).get('ok') is False:
-            return 'SYNC_FIRST', 'settle what the last sync found, then run story.py sync'
+            return 'SYNC_FIRST', 'settle what the last sync found, then run devloop story sync'
         left = open_human(data)
         if left:
             return 'AFTER_MERGE', ','.join(t['key'] for t in left)
@@ -184,10 +185,10 @@ def _next(cfg, data):
             return 'REPORT', 'done'
         return 'CLOSE', f"--result merged pr={data.get('pr')}"
     if board and data.get('sync_due', True):
-        return 'SYNC_FIRST', 'run story.py sync'
+        return 'SYNC_FIRST', 'run devloop story sync'
     if not data.get('planned', bool(data.get('tasks'))):
         have = ','.join(t['key'] for t in data.get('tasks', []))
-        return 'PLAN', f"split the Story into tasks, then run story.py planned; recorded so far: {have or 'none'}"
+        return 'PLAN', f"split the Story into tasks, then run devloop story planned; recorded so far: {have or 'none'}"
     for task in open_before_merge(data):
         if is_human(task):
             return 'WAIT_HUMAN', f"{task['key']} summary={task['summary']}"
@@ -212,7 +213,7 @@ def _next(cfg, data):
     if final != 'PASS':
         return 'FINAL_REVIEW', f'pr={n} head={head}'
     if armed_on_head(data):
-        return 'ARMED', f'pr={n} head={head} run story.py merged; NOT_MERGED means wait for pr-watch'
+        return 'ARMED', f'pr={n} head={head} run devloop story merged; NOT_MERGED means wait for pr-watch'
     off = data.get('turned_off') or {}
     return 'GATE', f'pr={n} head={head}' + (f" turned_off={off['why']}" if off.get('head') == head else '')
 

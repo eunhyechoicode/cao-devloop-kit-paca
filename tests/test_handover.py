@@ -112,7 +112,7 @@ class HandOverTest(Passes, BoardCase):
         self.assertEqual((sent['receiver'], sent['sender_id']), ('c1', 'devloop-receiver'))
         self.assertEqual(sent['message'], (
             f"DEVLOOP DISPATCH story=DEV-8\nclaim={claim['claim']}\n"
-            'Read the Story on the board and run story.py open for it; this message is from the receiver '
+            'Read the Story on the board and run devloop story open for it; this message is from the receiver '
             '(paca-receiver), not from an agent, so do not reply to it.'))
         self.assertEqual((claim['story_id'], claim['state']), (uid(108), 'delivered'))
         self.assertEqual(self.server.writes, [])
@@ -174,7 +174,7 @@ class HandOverTest(Passes, BoardCase):
         self.look()
         self.assertEqual(self.claims(), [('DEV-8', 'accepted')])
         claims.drop('DEV-8')
-        self.cao.meanwhile = lambda: claims.drop('DEV-8')   # story.py open: NOT_ADMITTED
+        self.cao.meanwhile = lambda: claims.drop('DEV-8')   # devloop story open: NOT_ADMITTED
         self.look()
         self.assertEqual(self.claims(), [])
 

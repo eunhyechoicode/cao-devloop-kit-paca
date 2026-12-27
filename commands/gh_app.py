@@ -6,16 +6,18 @@ the App: GitHub never lets an author approve their own pull request, so the App 
 identity that makes approvals, check runs and commit statuses mean something without a second
 user account. No dependencies: the App JWT is signed with the `openssl` CLI.
 
-  gh_app.py whoami
-  gh_app.py status   --sha SHA --context CTX --state success|failure|pending|error --description TEXT [--target-url URL]
-  gh_app.py check    --sha SHA --name NAME --conclusion success|failure|neutral --title TEXT --summary-file FILE [--details-url URL]
-  gh_app.py check    --sha SHA --name NAME --in-progress --title TEXT
-  gh_app.py review   --pr N --event APPROVE|REQUEST_CHANGES|COMMENT --body-file FILE --commit SHA
-  gh_app.py comment  --pr N --body-file FILE
-  gh_app.py issue    --title TEXT --body-file FILE          (reuses an open issue with the same title)
-  gh_app.py get      PATH [--paginate]                       (read-only; prints JSON)
+  devloop gh_app whoami
+  devloop gh_app status   --sha SHA --context CTX --state success|failure|pending|error --description TEXT
+                          [--target-url URL]
+  devloop gh_app check    --sha SHA --name NAME --conclusion success|failure|neutral --title TEXT
+                          --summary-file FILE [--details-url URL]
+  devloop gh_app check    --sha SHA --name NAME --in-progress --title TEXT
+  devloop gh_app review   --pr N --event APPROVE|REQUEST_CHANGES|COMMENT --body-file FILE --commit SHA
+  devloop gh_app comment  --pr N --body-file FILE
+  devloop gh_app issue    --title TEXT --body-file FILE          (reuses an open issue with the same title)
+  devloop gh_app get      PATH [--paginate]                       (read-only; prints JSON)
 
-Every body is leak-checked before it is sent (bin/leak_check.py); a hit refuses the call.
+Every body is leak-checked before it is sent (commands/leak_check.py); a hit refuses the call.
 The installation token is cached in state/gh-app-token.json (mode 0600) and never printed.
 """
 import argparse

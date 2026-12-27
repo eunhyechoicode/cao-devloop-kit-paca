@@ -1,4 +1,4 @@
-"""The roles in paca-policies/, filled by `workplace.py policies`, against what the kit writes to the board.
+"""The roles in paca-policies/, filled by `devloop workplace policies`, against what the kit writes to the board.
 
 The judge here is this repository's reading of Paca v0.24.0's source (services/api/internal: platform/authz/iam/eval.go,
 match.go and authorizer.go, transport/http/middleware/authz_attrs.go, transport/http/router/router.go). It is not Paca,
@@ -279,8 +279,8 @@ class RoleTest(PolicyCase):
             (14, 'Story', 'Refinement', [DEVELOPER], DANA))]
 
     def ask(self, name, args):
-        """(what bin/paca_mcp.py says of the conductor's call, whether its role allows the request that Paca's MCP server
-        makes of it), and never the role of the other six."""
+        """(what commands/paca_mcp.py says of the conductor's call, whether its role allows the request that Paca's MCP
+        server makes of it), and never the role of the other six."""
         body = {field: args[arg] for arg, field in (
             ('title', 'title'), ('description', 'description'), ('typeId', 'task_type_id'), ('statusId', 'status_id'),
             ('parentTaskId', 'parent_task_id'), ('targetTaskId', 'target_task_id')) if arg in args}
@@ -294,7 +294,7 @@ class RoleTest(PolicyCase):
         return refusal({'name': name, 'arguments': args}, self.cfg), self.may('conductor', method, path, body)
 
     def writes_to(self, number):
-        """The forms of bin/paca_mcp.py that write to a task that is there."""
+        """The forms of commands/paca_mcp.py that write to a task that is there."""
         ref = {'taskId': uid(100 + number)}
         return [('update_task', dict(ref, description='text')),
                 ('update_task', dict(ref, statusId=STATUS['Todo'], assigneeId=CONDUCTOR)),
@@ -326,7 +326,7 @@ class RoleTest(PolicyCase):
                 ('POST', '/tasks', dict(new, reporter_id=DANA, status_id=STATUS['Refinement'], assignee_ids=[CONDUCTOR])),
                 ('POST', '/tasks', dict(new, status_id=STATUS['Done'])),                   # new, and not in Todo
                 ('POST', '/tasks', dict(new, status_id=STATUS['In Progress'], assignee_ids=[DEVELOPER])),
-                ('POST', '/tasks', dict(new, assignee_ids=[DEVELOPER])),                   # story.py gives out the work
+                ('POST', '/tasks', dict(new, assignee_ids=[DEVELOPER])),         # commands/story.py gives out the work
                 ('POST', '/tasks', dict(new, assignee_ids=[ANALYST])),
                 ('POST', '/tasks', {'title': 't'}),                                        # Paca's own default status
                 ('PATCH', f'/tasks/{draft}', {'assignee_ids': [DANA]}),                    # a draft for a person

@@ -2,7 +2,7 @@
 """pr-watch: the kit's only poll. Zero model tokens. Every interval (5 min by default) it
 
   1. has the merge gate decide again for every Story whose auto-merge is on, also when the Story has ended;
-     the gate turns it off when it must not stay on (merge_gate.py --guard),
+     the gate turns it off when it must not stay on (`devloop merge_gate --guard`),
   2. reads every team agent's status, output counter and inbox from the CAO server,
   3. reads GitHub for the Story pull requests (read-only, as the App),
   4. wakes the conductor with one message when something real happened, and
@@ -243,7 +243,7 @@ def tick(cfg, store, dry_run=False):
     # 2. Agent health -------------------------------------------------------------------
     conductor_id = None
     if not team or not team.get('roles'):
-        store.log('no state/team.json yet: run bin/team.py up')
+        store.log('no state/team.json yet: run bin/devloop team up')
     else:
         roles = {r: v['id'] for r, v in team['roles'].items()}
         conductor_id = roles.get('conductor')

@@ -1,4 +1,4 @@
-"""bin/clearing.py: the seven sessions are cleared once, when it is safe and the conductor has answered; and how
+"""commands/clearing.py: the seven sessions are cleared once, when it is safe and the conductor has answered; and how
 paca-receiver/handover.py does that before it hands a Story over. CAO is the stand-in of tests/test_handover.py with
 seven sessions; no real CAO and no real session."""
 import contextlib
@@ -412,8 +412,9 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.assertEqual((self.look(), self.look()), ('answer', 'answer'))
         [message], number = self.cao.messages, read(self.cfg)['clearing']['id']
         self.assertRegex(message['message'], rf'^DEVLOOP SAVE clearing={number}\nclaim=[0-9a-f]{{8}}\n')
-        for part in ('draft Story in Refinement without an assignee', 'clearing.py note TEXT', f'\nSAVED {number}\n',
-                     f'clearing.py saved {number}, with --stories', f'clearing.py not-saved {number} --why TEXT'):
+        for part in ('draft Story in Refinement without an assignee', 'KIT/bin/devloop clearing note TEXT',
+                     f'\nSAVED {number}\n', f'KIT/bin/devloop clearing saved {number}, with --stories',
+                     f'KIT/bin/devloop clearing not-saved {number} --why TEXT'):
             self.assertIn(part, message['message'])
         self.assertFalse(self.goes_on('answer'))
         self.answer()
@@ -565,7 +566,8 @@ class BeforeAStoryTest(Seven, BoardCase):
 
 
 class FromChatTest(Seven, StoryCase):
-    """A Story that a person starts in chat: the conductor has put it on the board, and story.py keeps the rule."""
+    """A Story that a person starts in chat: the conductor has put it on the board, and commands/story.py keeps the
+    rule."""
     take_next_clearing_step = staticmethod(handover.take_next_clearing_step)
 
     def test_it_is_opened_only_after_the_clearing_or_with_the_mark(self):

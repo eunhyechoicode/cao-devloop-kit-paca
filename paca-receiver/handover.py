@@ -12,13 +12,13 @@ The message is there: it was delivered. It is not: the claim is dropped, and the
 was delivered is never sent again; when the conductor does not open it in time, the user is told. A notice goes the
 same way. It is kept until the board or the record no longer shows what it is about: after that it would be new.
 
-Before that Story the team's seven sessions are cleared (bin/clearing.py), one step in each pass: the conductor is
+Before that Story the team's seven sessions are cleared (commands/clearing.py), one step in each pass: the conductor is
 asked to save what only its session knows, the sessions are cleared after its answer, and then the Story is chosen
 anew and handed over. The question goes the way of a notice. What a clearing waits for is what
 read_board_and_hand_over() returns, and clearing_can_go_on() sees on this machine alone when the next pass is
 worth it. A clearing that failed, or that the conductor
-refused, is not tried again for this Story: the user's mark (clearing.py skip) lets the Story go. When there is no
-Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later. The log has a
+refused, is not tried again for this Story: the user's mark (`devloop clearing skip`) lets the Story go. When there is
+no Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later. The log has a
 line for each session at the end; a stop right after the last step loses these, and state/clearing.json has them still.
 
 The user is told of a cause once, and again only when it was gone meanwhile (state/paca-receiver/alerts.json).
@@ -55,10 +55,10 @@ SENDER = 'devloop-receiver'
 FAILURES = 3      # passes that failed in a row, before the user is told
 SAVE = ('The sessions of the whole team, yours too, are cleared before the next Story starts. Save now what only this '
         'session knows: planning that is not on the board as a draft Story in Refinement without an assignee, and each '
-        'standing instruction of the user with clearing.py note TEXT. Then run clearing.py saved {0}, with --stories '
-        'and the keys of those drafts, and with --notes when you wrote notes. End that turn with this line of your '
-        'own, and nothing after it:\nSAVED {0}\nWhen something cannot be saved, run clearing.py not-saved {0} --why '
-        'TEXT instead: then nothing is cleared, and the user is told why')
+        'standing instruction of the user with KIT/bin/devloop clearing note TEXT. Then run KIT/bin/devloop clearing '
+        'saved {0}, with --stories and the keys of those drafts, and with --notes when you wrote notes. End that turn '
+        'with this line of your own, and nothing after it:\nSAVED {0}\nWhen something cannot be saved, run '
+        'KIT/bin/devloop clearing not-saved {0} --why TEXT instead: then nothing is cleared, and the user is told why')
 
 
 class PassFailed(RuntimeError):
@@ -138,7 +138,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
     if clearing_waits_for:
         return clearing_waits_for
     with claims.locked():
-        claims.check(key, story_id)   # story.py open may have run since the list was read: then this pass ends here
+        claims.check(key, story_id)   # `devloop story open` may have run since the list was read: then the pass ends
         if is_paused(cfg, store):     # and so may the pause have begun
             return
         claim = claims.put(key, story_id, 'sending')
@@ -146,7 +146,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
     if skip_mark:
         store.log(f"{key} goes without a clearing: the mark of {skip_mark['by']}, set at {skip_mark['at']}")
     send_to_conductor(store, claims, claim, terminal, cao, f'DEVLOOP DISPATCH story={key}',
-                      'Read the Story on the board and run story.py open for it')
+                      'Read the Story on the board and run devloop story open for it')
 
 
 def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
@@ -188,8 +188,8 @@ def report_failed_clearing(store, alerts, failed):
     store.log(f"{key} waits: clearing {failed['id']} failed")      # not why: that may be the conductor's words
     alerts.tell_user_once(f"clearing:{failed['id']}", f'{key} was not started: the sessions were not all cleared',
                           f"{failed['cleared']} sessions were cleared before {key}. It stopped at {failed['role']}: "
-                          f"{failed['why']}. Look at that session. clearing.py skip --by WHO starts the next Story "
-                          'without another clearing.')
+                          f"{failed['why']}. Look at that session. devloop clearing skip --by WHO starts the next "
+                          'Story without another clearing.')
 
 
 def report_waiting_story(cfg, store, alerts, key, reason):
@@ -202,7 +202,7 @@ def report_waiting_story(cfg, store, alerts, key, reason):
     if is_overdue(cfg, wait['since']):
         alerts.tell_user_once(f"clearing:{key}:{wait['since']}", f'{key} still waits for the clearing of the sessions',
                               f"{key} has waited since {wait['since']}. Now: {reason}. Look at that session, or run "
-                              f'clearing.py skip --by WHO to start {key} without a clearing.')
+                              f'devloop clearing skip --by WHO to start {key} without a clearing.')
 
 
 def clearing_can_go_on(cfg, waits_for):

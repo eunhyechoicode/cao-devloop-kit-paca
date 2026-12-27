@@ -2,17 +2,17 @@
 """The clearing of the team's seven sessions just before the next Story starts: how far it is, whether it is safe,
 what the conductor answered, and the clearing itself.
 
-  clearing.py saved ID [--stories KEY ...] [--notes]
+  devloop clearing saved ID [--stories KEY ...] [--notes]
                                      the conductor: what is worth keeping is on the board as these draft Stories
                                      and, with --notes, in the notes
-  clearing.py not-saved ID --why TEXT
+  devloop clearing not-saved ID --why TEXT
                                      the conductor: it could not be saved. This clearing ends, nothing is cleared
-  clearing.py note TEXT              keep a standing instruction of the user (state/notes.md); a plan for later
+  devloop clearing note TEXT         keep a standing instruction of the user (state/notes.md); a plan for later
                                      work is a draft Story on the board instead
-  clearing.py notes                  print them, to be read again after a clearing. They are the user's words: the file
+  devloop clearing notes             print them, to be read again after a clearing. They are the user's words: the file
                                      is for its owner alone (0600), and nothing else prints, logs or sends them
-  clearing.py skip --by WHO          do not clear before the next Story; it holds for that one only
-  clearing.py status                 that mark, and the last clearing
+  devloop clearing skip --by WHO     do not clear before the next Story; it holds for that one only
+  devloop clearing status            that mark, and the last clearing
 
 For whoever hands a Story over: read() shows the last clearing and the mark; ask() starts one and clear() goes on
 with it, and both raise Waits when it is not safe now; use_skip() uses the mark up when the Story is handed over;

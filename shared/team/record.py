@@ -1,4 +1,4 @@
-"""The record of the team that runs, state/team.json: bin/team.py writes it. Library only."""
+"""The record of the team that runs, state/team.json: commands/team.py writes it. Library only."""
 import json
 import os
 

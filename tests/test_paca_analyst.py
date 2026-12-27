@@ -1,6 +1,6 @@
-"""The Analyst's set-up in paca-analyst/ and bin/story_check.py. No Paca server has seen the bundle: the judge here is this
-repository's reading of Paca v0.24.0's source (services/api/internal/domain/configbundle/parse.go and validate.go,
-domain/agent/validate.go). It knows only the fields that the bundle uses and refuses every other."""
+"""The Analyst's set-up in paca-analyst/ and commands/story_check.py. No Paca server has seen the bundle: the judge here
+is this repository's reading of Paca v0.24.0's source (services/api/internal/domain/configbundle/parse.go and
+validate.go, domain/agent/validate.go). It knows only the fields that the bundle uses and refuses every other."""
 import copy
 import json
 import os

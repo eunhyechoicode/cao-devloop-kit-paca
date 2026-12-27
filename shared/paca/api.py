@@ -12,7 +12,7 @@ caller has read the task before; it is refused when the task is not like that. F
 without a version this holds only for the moment of the read. The client sends no write twice and
 undoes nothing: a caller that needs two writes handles the case that only the first one went through.
 
-Written from the source of the one supported Paca release (PACA_VERSION in bin/workplace.py). A trial
+Written from the source of the one supported Paca release (PACA_VERSION in commands/workplace.py). A trial
 by hand on a real server of that release did the reads and the three writes, and confirmed 5 and the
 empty status filter of 3. It did not try the version check (11) or a list of more than one page (2).
 What the client assumes, each with a test in tests/test_paca_api.py:

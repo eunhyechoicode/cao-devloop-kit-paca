@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which Stories this machine works on, for story.py, pr-watch and whatever hands Stories over: the records in
+"""Which Stories this machine works on, for commands/story.py, pr-watch and whatever hands Stories over: the records in
 state/stories/, and in state/claims.json the list of the Stories that were handed over or opened. Library only.
 
 A Story is opened once. The list knows it by its key and its id on the board. One that was opened with the board
