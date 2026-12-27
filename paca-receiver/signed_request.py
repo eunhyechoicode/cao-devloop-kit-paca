@@ -12,7 +12,8 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from shared.clock import utcnow  # noqa: E402
-from shared.paca.api import PacaError, read_private  # noqa: E402
+from shared.paca.api import PacaError  # noqa: E402
+from shared.private_file import read_private  # noqa: E402
 
 
 def check_signed_body(receiver, secret, signature_header, headers, read):

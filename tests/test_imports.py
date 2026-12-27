@@ -114,6 +114,14 @@ class ImportTest(unittest.TestCase):
                 wrong.append(f'{path}:{min(reached)} reaches shared/ and has no line before it: {form}')
         self.assertEqual(wrong, [])
 
+    def test_each_file_of_shared_can_be_loaded_first(self):
+        """Two files that need each other may load in one order only, and the test below loads all in one order."""
+        for module in [module for module in MODULES if module.startswith('shared.')]:
+            with self.subTest(module):
+                done = subprocess.run([sys.executable, '-c', f'import {module}'], cwd=ROOT, capture_output=True,
+                                      text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_no_file_is_loaded_as_two_modules(self):
         """And each name that one file imports from another is there, also when the import is inside a function."""
         asked = sorted({(module, name) for path in TREES for _, module, names in imports(path) if module in MODULES

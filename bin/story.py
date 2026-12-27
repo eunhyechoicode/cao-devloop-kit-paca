@@ -120,7 +120,8 @@ from shared.story.flow import (CLOSED, LANES, REASONS, REPORT_STEPS, REVIEW_STAG
                                compare_links, compare_story, is_human, next_step, not_admitted, on_board,
                                open_before_merge, open_human, relevant, result_text, stopped_on_board, timing,
                                verify_rows, work_snapshot)
-from shared.paca.api import Paca, PacaError, check_roles  # noqa: E402
+from shared.paca.api import Paca, PacaError  # noqa: E402
+from shared.paca.roles import check_roles  # noqa: E402
 from shared.story.records import Claims, Refused, now  # noqa: E402
 
 

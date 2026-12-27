@@ -83,40 +83,6 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None   # never carry the key to another address
 
 
-def read_private(path):
-    """The bytes of a file that nobody but its owner can read, without the space around them."""
-    try:
-        with open(path, 'rb') as fh:
-            if os.fstat(fh.fileno()).st_mode & 0o077:
-                raise PacaError(0, f'{path} is open to group or others; it needs mode 0600')
-            return fh.read().strip()
-    except OSError as exc:
-        raise PacaError(0, f'cannot read {path}: {exc.strerror}') from None
-
-
-def read_key(path):
-    key = read_private(path).decode('ascii', 'replace')
-    # Anything else would end up in the text of http.client's own error.
-    if not re.fullmatch(r'[!-~]+', key):
-        raise PacaError(0, f'{path} does not hold one key')
-    return key
-
-
-def wrong_roles(roles, members):
-    """A line for each role in `roles` (paca.members of the settings) whose member is no service account
-    among the project's `members`."""
-    kinds = {m['id']: m['kind'] for m in members}
-    return [f'paca.members.{role} has to be a service account of the project; it is '
-            + (f'of the kind {kinds[member]}' if member in kinds else 'no member of it')
-            for role, member in roles.items() if kinds.get(member) != 'service_account']
-
-
-def check_roles(roles, members):
-    """Raises an error with the first of wrong_roles()."""
-    for line in wrong_roles(roles, members):
-        raise PacaError(0, line)
-
-
 class Paca:
     def __init__(self, cfg):
         self.paca = cfg['paca']
@@ -130,6 +96,7 @@ class Paca:
 
     def _call(self, method, path, body=None, version=None, base=None, **params):
         """The `data` of Paca's answer. With a version, the request holds only for that one."""
+        from shared.paca.key import read_key    # not at the top: key.py needs PacaError, which this file defines
         key = self._key = self._key or read_key(self.paca['key_file'])
         url = (base or self.base) + path + ('?' + urllib.parse.urlencode(params) if params else '')
         headers = {'Accept': 'application/json', 'X-API-Key': key}
