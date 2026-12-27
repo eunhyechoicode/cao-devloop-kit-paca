@@ -8,10 +8,10 @@ Run this from the repository root, which is the kit's folder, before every commi
 python3 -m unittest discover -s tests -t .
 ```
 
-One test file alone, from the same folder: `python3 -m unittest tests.shared.paca.test_paca_api`.
-
 This is the project's check. The `test` job in `.github/workflows/test.yml` runs the same command
 for pull requests and for pushes to `main`. There is no npm and no build step.
+
+One test file alone, from the same folder: `python3 -m unittest tests.shared.paca.test_paca_api`.
 
 ## Rules
 

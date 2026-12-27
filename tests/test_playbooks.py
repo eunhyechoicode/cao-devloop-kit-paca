@@ -41,7 +41,10 @@ def is_old(name):
 
 def old_forms(text):
     return (re.findall(OLD_PLACE, text)
-            + [name for name in re.findall(r'(?:\bpython[\d.]* +)?[\w./<>-]+\.py\b', text) if is_old(name)])
+            + [name for name in re.findall(r'(?:\bpython[\d.]* +)?[\w./<>-]+\.py\b', text) if is_old(name)]
+            # A test file named as a module, as python3 -m unittest takes it.
+            + [name for name in re.findall(r'\btests(?:\.\w+)*?\.test_\w+', text)
+               if not (ROOT / f"{name.replace('.', '/')}.py").exists()])
 
 
 def commands_named(text):
@@ -81,6 +84,8 @@ class PlaybooksTest(unittest.TestCase):
                          ['discover -s tests', 'tests/test_kit.py', '../tests/test_check.py'])
         self.assertEqual(old_forms('python3 -m unittest discover -s tests -t ., tests/commands/test_kit.py, '
                                    'tests/test_starts.py, test_check.py'), [])
+        self.assertEqual(old_forms('tests.test_paca_api, tests.setup.test_none.NoneTest.test_x, tests.test_starts, '
+                                   'tests.shared.paca.test_paca_api'), ['tests.test_paca_api', 'tests.setup.test_none'])
         self.assertEqual(old_forms('python3 story.py, <br/>story.py'), ['python3 story.py', '<br/>story.py'])
         self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop  story-check`'),
                          ['story', 'story-check'])
