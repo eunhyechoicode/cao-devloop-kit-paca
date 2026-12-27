@@ -313,13 +313,13 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 
 명령 파일이 `bin/`에서 `commands/`로, `pr-watch`와 `paca-receiver`가 `services/`로 옮겨졌습니다.
 프로필의 틀, 에이전트의 지침서(playbook), 분석가는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
-그런데 업데이트하기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
+그런데 옮겨지기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
 설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
 그래서 앞 Story가 완전히 끝나고 다음 Story가 시작되기 전에, 키트 폴더에서 아래 순서대로 합니다. 키트의 파일을 손으로 고칠 일은 없습니다.
 
 1. 업데이트하기 전에 두 프로그램을 멈춥니다: `pr-watch/start.sh stop`, `paca-receiver/start.sh stop`.
    유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
-   폴더를 이미 업데이트했다면 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로도 멈춥니다. 세션 이름이 전과 같기 때문입니다.
+   `services/`가 이미 있는 키트라면, 업데이트하기 전이든 후든 그 대신 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로 멈춥니다. 세션 이름은 같습니다.
 2. 키트 폴더를 업데이트한 뒤 프로필을 다시 설치합니다: `bin/devloop team install`.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.
@@ -327,7 +327,9 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    지휘자의 세션에만 있던 내용은 이때 사라집니다. 그다음 팀을 다시 시작합니다: `bin/devloop team up`.
    돌고 있는 에이전트는 그때까지 예전 프로필의 내용을 그대로 씁니다.
 4. 두 프로그램을 다시 시작합니다: `services/pr_watch/start.sh`, `services/paca_receiver/start.sh`.
-   설치된 유닛은 예전 경로가 적힌 복사본입니다. 유닛으로 돌린다면 다시 설치하고 시작합니다.
+   유닛으로 돌린다면 먼저 `grep ExecStart ~/.config/systemd/user/devloop-*.service`로 확인합니다.
+   두 줄 모두 `bin/devloop`을 부르면 시작만 합니다: `systemctl --user start devloop-watch devloop-paca-receiver`.
+   그렇지 않으면 예전 경로가 적힌 복사본이므로, 다시 설치하고 시작합니다.
 
    ```sh
    cp services/*/*.service ~/.config/systemd/user/
@@ -340,7 +342,7 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 이 순서는 지금까지 파일이 옮겨진 모든 변경에 맞습니다. 한 번만 다시 시작하면 됩니다.
 
 **2번을 잊었다면** `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄을 보여 줍니다.
-Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다.
+예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다.
 
 ```
 OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install

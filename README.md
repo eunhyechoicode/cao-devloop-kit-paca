@@ -302,23 +302,25 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 
 The commands moved from `bin/` to `commands/`, pr-watch and the receiver to `services/`, the profiles' templates, the
 playbooks and the Analyst to folders of `agents/`, and `clones.sh` and the policies to `setup/`. The old paths are gone.
-What was started or installed before the update still uses them: each installed profile for its playbook, the
+What was started or installed before its move still uses them: each installed profile for its playbook, the
 conductor's for its board tools too, a running pr-watch for the merge gate and for `gh_app`, and an installed unit for
 its program. So update between two Stories, when the last one is closed, and do these steps in the kit's folder. Nobody
 edits a file of the kit by hand.
 
 1. Stop the two programs before the update: `pr-watch/start.sh stop` and `paca-receiver/start.sh stop`. With the units
-   it is `systemctl --user stop devloop-watch devloop-paca-receiver`. If the folder is updated already,
-   `services/pr_watch/start.sh stop` and `services/paca_receiver/start.sh stop` stop them too: their sessions have the
-   same names as before.
+   it is `systemctl --user stop devloop-watch devloop-paca-receiver`. A kit that has `services/`
+   already, before or after this update, uses `services/pr_watch/start.sh stop` and
+   `services/paca_receiver/start.sh stop` instead: the sessions have the same names.
 2. Update the kit's folder, then install the profiles again: `bin/devloop team install`. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
 3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` changes nothing while it runs. What
    only the conductor's session knows is gone then. Start the team again: `bin/devloop team up`. An agent that runs
    keeps the text of its old profile until then.
-4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. An installed unit
-   is a copy with the old path: with the units, install them again and start them.
+4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. With the units,
+   look first: `grep ExecStart ~/.config/systemd/user/devloop-*.service`. When both lines name `bin/devloop`, only start
+   them: `systemctl --user start devloop-watch devloop-paca-receiver`. When not, the copies have the old path: install
+   them again and start them.
 
    ```sh
    cp services/*/*.service ~/.config/systemd/user/
@@ -330,8 +332,8 @@ edits a file of the kit by hand.
 
 These steps are for all the moves together: one restart is enough.
 
-**If step 2 is forgotten**, `bin/devloop team up` starts nothing and prints the line below. The clearing before a Story
-stops too: the user gets an alert with the same words after `<KEY> waits, and no session is cleared:`.
+**If step 2 is forgotten**, `bin/devloop team up` starts nothing and prints the line below. While the old team
+still runs, the clearing before a Story stops too: the user gets an alert with the same words after `<KEY> waits, and no session is cleared:`.
 
 ```
 OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install
