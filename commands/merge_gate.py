@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """May this Story's pull request be armed for auto-merge right now? Code decides, not a prompt.
 
-  merge_gate.py --story KEY            fetch everything fresh, print one decision line
-  merge_gate.py --story KEY --arm      on ARM, arm GitHub squash auto-merge pinned to the head; on HOLD,
+  devloop merge_gate --story KEY       fetch everything fresh, print one decision line
+  devloop merge_gate --story KEY --arm
+                                       on ARM, arm GitHub squash auto-merge pinned to the head; on HOLD,
                                        WAIT_HUMAN_APPROVAL, ESCALATE_SIZE or DENY, turn it off if it was on
-  merge_gate.py --story KEY --rearm    on STALLED, turn auto-merge off and on again, pinned to the head;
+  devloop merge_gate --story KEY --rearm
+                                       on STALLED, turn auto-merge off and on again, pinned to the head;
                                        off, as with --arm, when a condition no longer holds
-  merge_gate.py --story KEY --disarm   turn auto-merge off and decide nothing (the Story stops, or new
+  devloop merge_gate --story KEY --disarm
+                                       turn auto-merge off and decide nothing (the Story stops, or new
                                        commits go to an armed pull request)
-  merge_gate.py --story KEY --guard    for pr-watch: turn auto-merge off as with --arm, record why, and do nothing
+  devloop merge_gate --story KEY --guard
+                                       for pr-watch: turn auto-merge off as with --arm, record why, and do nothing
                                        else. Exits 0 once it has looked, whatever it decided
 
-No story.py command works on the record while the gate does. When one has it for longer than LOCK_SECONDS, the
+No `devloop story` command works on the record while the gate does. When one has it for longer than LOCK_SECONDS, the
 gate says HOLD record_in_use and exits 5: nothing was done, also not by --disarm, and auto-merge is as it was.
 Run the command again.
 
@@ -48,7 +52,7 @@ ARM needs all of these on the pull request's current head:
   - every required check (branch protection, or workplace checks) is present and green;
   - GitHub does not report a conflict;
   - with doc_tasks enabled, the pull request adds the Story's task records
-    (doc-tasks/<STORY>-<slug>/README.md and one page per task; see story_doc.py).
+    (doc-tasks/<STORY>-<slug>/README.md and one page per task; see commands/story_doc.py).
 
 Exceptions: more than max_changed_lines, or an approver set the label human-approval. Then a
 person in merge_policy.approvers has to approve this exact head on GitHub; a new commit or a
@@ -399,7 +403,7 @@ def set_policy_check(cfg, branch, head, decision, detail):
 
 
 def gh_pr(cfg, what, *args):
-    try:     # story.py waits while the gate runs
+    try:     # `devloop story` waits while the gate runs
         out = subprocess.run(['gh', 'pr', *args, '-R', cfg['repo']], capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
         sys.exit(f'FAILED {what}: gh gave no answer')
@@ -431,7 +435,7 @@ def turn_off(cfg, story_key, pr, why=None):
     the gate had switched it on, the record learns that. True when something was switched off."""
     from commands.story import read_story, record_armed, record_switched_off
     if not pr or pr.get('merged'):
-        if why and pr and read_story(cfg, story_key)['state'] == 'abandoned':   # no `story.py merged` comes for it
+        if why and pr and read_story(cfg, story_key)['state'] == 'abandoned':   # no `devloop story merged` comes for it
             record_armed(cfg, story_key, None, why)
         return False
     if pr.get('state') != 'open':
@@ -480,7 +484,7 @@ def act(cfg, args):
     if args.disarm:
         pr = story_pull(cfg, args.story)
         if not turn_off(cfg, args.story, pr):
-            print('MERGED already: run story.py merged' if pr and pr.get('merged') else 'NOT_ARMED')
+            print('MERGED already: run devloop story merged' if pr and pr.get('merged') else 'NOT_ARMED')
         sys.exit(0)
     decision, detail, pr, branch = fetch_and_decide(cfg, args.story)
     print(f'{decision} {detail}')

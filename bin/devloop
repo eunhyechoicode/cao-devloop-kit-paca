@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Starts each command of the kit: devloop COMMAND [ARGUMENT ...]. Without a command it lists them.
+"""Starts each command of the kit: devloop <command> [<argument> ...]. Without a command it lists them.
 
 It imports only the command that is called, so a fault in one stops no other. The arguments, what is read and printed
 and the exit code are the command's own.

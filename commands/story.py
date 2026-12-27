@@ -1,56 +1,57 @@
 #!/usr/bin/env python3
 """The conductor's record of each Story: its tasks, every review result, the pull request, why it
 is stopped and the round counters. Only the conductor writes it (the merge gate adds that it armed
-auto-merge); the merge gate, pr-watch, paca-receiver, verdict.py and story_doc.py read it.
+auto-merge); the merge gate, pr-watch, paca-receiver, commands/verdict.py and commands/story_doc.py read it.
 
 Start
-  story.py open         --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
+  devloop story open      --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
                         (takes the Story: refused unless Paca shows a Story in Backlog or Todo that is assigned
                          to the conductor and to no person, every task that blocks it is Done, and no other
                          Story is open. With paca.enabled false Paca is not asked, and such a Story is also
                          finished without the board. With a receiver in use a Story starts only when that has handed
                          it over, after the sessions were cleared)
-  story.py describe     --story KEY [--why TEXT] [--criterion TEXT ...]
+  devloop story describe  --story KEY [--why TEXT] [--criterion TEXT ...]
 
 Work items
-  story.py add-task     --story KEY --task KEY --summary TEXT [--type Task|Bug] [--source agent|manual]
+  devloop story add-task  --story KEY --task KEY --summary TEXT [--type Task|Bug] [--source agent|manual]
                         [--owner ai|human] [--after-merge] [--lane normal|hard]
                         (record it right after creating it as a subtask of the Story. Adding a key twice
                          changes nothing. --after-merge: a person's task that can only happen after the merge.
                          --lane: which developer, reviewer and filter do an AI task)
-  story.py sync         --story KEY
+  devloop story sync      --story KEY
                         (compare with the Task and Bug subtasks of the Story in Paca: takes over what a person
                          added or changed and lists what is wrong. One with a person among its assignees is that
                          person's, every other the team's)
-  story.py planned      --story KEY     (every task of the Story is recorded and a subtask; `next` says PLAN until then)
-  story.py drop-task    --story KEY --task KEY --note TEXT
+  devloop story planned   --story KEY
+                        (every task of the Story is recorded and a subtask; `next` says PLAN until then)
+  devloop story drop-task --story KEY --task KEY --note TEXT
                         (a person decided against it, or deleted it in Paca: it leaves the record. A done one
                          stays, because its reviews cover its commits, and no longer has to be a subtask)
-  story.py next         --story KEY     (the one thing to do next, also after a restart)
-  story.py task         --story KEY --task KEY --status implementing|review|filter|fixing|done
+  devloop story next      --story KEY     (the one thing to do next, also after a restart)
+  devloop story task      --story KEY --task KEY --status implementing|review|filter|fixing|done
                         [--head SHA] [--base SHA] [--lane normal|hard]
                         (implementing: the task has a lane, or --lane gives it one. One that a person gave
                          back after a FAIL uses a fix round. filter: the review is recorded on the task head.
                          done: the filter passed on that same base and head)
-  story.py review       --story KEY --task KEY --stage review|filter --verdict PASS|FAIL --head SHA --report FILE
+  devloop story review    --story KEY --task KEY --stage review|filter --verdict PASS|FAIL --head SHA --report FILE
 
 Pull request
-  story.py pr           --story KEY --number N --head SHA
-  story.py docs         --story KEY --head SHA          (the task records were written again)
-  story.py verify       --story KEY --head SHA          (VERIFY is being sent for this head)
-  story.py pr-result    --story KEY --stage verify|final --verdict PASS|FAIL|ENV_FAIL --head SHA --report FILE
+  devloop story pr        --story KEY --number N --head SHA
+  devloop story docs      --story KEY --head SHA          (the task records were written again)
+  devloop story verify    --story KEY --head SHA          (VERIFY is being sent for this head)
+  devloop story pr-result --story KEY --stage verify|final --verdict PASS|FAIL|ENV_FAIL --head SHA --report FILE
                         (ENV_FAIL: the build machine failed, not the code; it counts no round)
-  story.py ack          --story KEY --note TEXT [--comment-id ID]
+  devloop story ack       --story KEY --note TEXT [--comment-id ID]
                         (a message needed no dispatch; with --comment-id, a person's comment or review on
                          the pull request was read and handled, so the gate stops holding)
 
 Stop and go on
-  story.py block        --story KEY --reason REASON --note TEXT [--ask MEMBER-ID]
+  devloop story block     --story KEY --reason REASON --note TEXT [--ask MEMBER-ID]
                         (HUMAN_DECISION, HUMAN_APPROVAL, DEPENDENCY, INFRASTRUCTURE, AGENT_FAILURE, RETRY_LIMIT.
                          --ask: a person of the project is asked. The reason and the note become a comment on
                          the Story, and the person an assignee beside the conductor. The question waits until
                          `resume`, also when the Story stops again, and no other one is asked meanwhile)
-  story.py resume       --story KEY --note TEXT [--more-rounds N] [--merge-allowed] [--answered-in-chat]
+  devloop story resume    --story KEY --note TEXT [--more-rounds N] [--merge-allowed] [--answered-in-chat]
                         [--keep KEY WORD]
                         (back to the step it stopped at. While a question waits, only after an answer: a person
                          of the project commented on the Story after it, the asked person took themself off the
@@ -63,11 +64,11 @@ Stop and go on
                          themself alone becomes their task: the team does no more on it, and the merge waits for it)
 
 Finish
-  story.py merged       --story KEY     (GitHub merged it; stops with AFTER_MERGE while a person's task is open:
+  devloop story merged    --story KEY     (GitHub merged it; stops with AFTER_MERGE while a person's task is open:
                                      the `sync` that finds the last one Done ends that)
-  story.py result       --story KEY [--tests TEXT]      (writes the Result Summary)
-  story.py reported     --story KEY --step field|comment   (it is saved on the board / on the pull request)
-  story.py close        --story KEY --result merged|abandoned
+  devloop story result    --story KEY [--tests TEXT]      (writes the Result Summary)
+  devloop story reported  --story KEY --step field|comment   (it is saved on the board / on the pull request)
+  devloop story close     --story KEY --result merged|abandoned
                         (merged: refused with HUMAN_OPEN, exit 5, while a person's task is open, and with
                          REPORT_PENDING, exit 9, until the result is saved and the Story is Done in Paca.
                          abandoned: only a stopped Story. Its note becomes a comment on the Story, which goes to
@@ -75,8 +76,8 @@ Finish
                          until then every command only tries it again)
 
 Look
-  story.py human | show --story KEY,  story.py list
-  story.py stats        --story KEY     (minutes by step, and which review sent a task back)
+  devloop story human | show --story KEY,  devloop story list
+  devloop story stats     --story KEY     (minutes by step, and which review sent a task back)
 
 Every command that changes the record then brings Paca up to it: the question to a person, the status of
 the Story and of each subtask that the team has started, and as its assignee the role that has it now (the
@@ -161,7 +162,7 @@ def read_story(cfg, key, must_exist=True):
     path = story_path(cfg, key)
     if not os.path.exists(path):
         if must_exist:
-            sys.exit(f'NO_STORY {key}\nhint: run `story.py open` first')
+            sys.exit(f'NO_STORY {key}\nhint: run `devloop story open` first')
         return None
     with open(path) as fh:
         try:
@@ -184,7 +185,7 @@ def find_task(data, key):
     for task in data['tasks']:
         if task['key'] == key:
             return task
-    sys.exit(f"NO_TASK {key} in {data['story']}\nhint: run `story.py add-task` first")
+    sys.exit(f"NO_TASK {key} in {data['story']}\nhint: run `devloop story add-task` first")
 
 
 def under_way(data):
@@ -238,11 +239,11 @@ def stop_at_limit(data, what):
     stop(data, 'RETRY_LIMIT', f"{what} The conductor's final check is not written yet.")
     return (f"BLOCKED {data['story']} reason=RETRY_LIMIT\n"
             f"FINAL_CHECK no fix goes out without a person's word. Read the last reports and the change, then "
-            f"story.py block --story {data['story']} --reason RETRY_LIMIT --note \"<your final check>\"")
+            f"KIT/bin/devloop story block --story {data['story']} --reason RETRY_LIMIT --note \"<your final check>\"")
 
 
 def record_armed(cfg, key, head, why=None):
-    """Called by merge_gate.py once GitHub's auto-merge is on for this head (None: it is off). `why` is the
+    """Called by commands/merge_gate.py once GitHub's auto-merge is on for this head (None: it is off). `why` is the
     decision for which --guard turned it off: `next` shows it, and pr-watch tells it. Like the next two it takes
     no lock: the gate has it for its whole run."""
     data = read_story(cfg, key)
@@ -261,7 +262,7 @@ def record_armed(cfg, key, head, why=None):
 
 
 def record_switched_off(cfg, key, head):
-    """Called by merge_gate.py when GitHub shows auto-merge off although the gate had switched it on
+    """Called by commands/merge_gate.py when GitHub shows auto-merge off although the gate had switched it on
     and did not switch it off: a person stopped this head. Only their word starts it again
     (`resume --merge-allowed`)."""
     data = read_story(cfg, key)
@@ -617,21 +618,21 @@ def keep(cfg, data, key, word):
         stopped = {'key': key, 'found': seen_taken(data)[key]}
     if stopped.get('key') != key:
         sys.exit(f"REFUSED {data['story']} is not stopped over a change of {key}\n"
-                 'hint: run story.py sync, or story.py resume without --keep: they name what is in the way')
+                 'hint: run devloop story sync, or devloop story resume without --keep: they name what is in the way')
     item, paca, names = data if whole else find_task(data, key), Paca(cfg), cfg['paca']['statuses']
     board, step = item['board'], data['blocked']['resume'] if whole else item['status']
     due = {'assignees': [cfg['paca']['members']['conductor']]} if 'asked' in board else {}
     with reading(key):
         try:
             look_again(cfg, data, paca, key, board, due, 'status')
-            sys.exit(f'REFUSED {key} is as the team left it: run story.py resume without --keep')
+            sys.exit(f'REFUSED {key} is as the team left it: run devloop story resume without --keep')
         except Changed as exc:
             found, why, no = exc.found, str(exc), None
         kinds, sent = {m['id']: m['kind'] for m in paca.members()}, board.get('sent') or {}
         left = sent['value'] if sent.get('field') == 'assignees' else board['seen']['assignees']
         takes = found and step != 'done' and [kinds.get(a) for a in found['assignees']] == ['human']
         if not found:
-            no = f'{why}; undo that, or run story.py drop-task when a person says that it goes'
+            no = f'{why}; undo that, or run devloop story drop-task when a person says that it goes'
         elif found['assignees'] not in (left, board['seen']['assignees'] if whole else left) and not takes:
             _, both = classify(cfg, {'assignees': {a: kinds.get(a) for a in found['assignees']}})
             no = (f"it {both or 'has other assignees, and only one person alone on an unfinished subtask can stay'}; "
@@ -639,14 +640,14 @@ def keep(cfg, data, key, word):
         elif not found['status']:
             no = 'it has no status; give it one'
         elif whole and found['status'] == names['refinement']:
-            no = 'a Story in Refinement is stopped; story.py sync ends that when a person has set the status back'
+            no = 'a Story in Refinement is stopped; devloop story sync ends that when a person has set the status back'
         elif found['status'] == names['done'] and step != 'done':
             no = (f"Done comes from {'the merge' if whole else 'the review and the filter of its commit'}; give it "
                   'another status' + ('' if whole else ', and Done again when it is their task in the record' if takes
                                       else ', or take it off the Story when nobody wants it'))
         elif step == 'done' and found['status'] != names['done']:
             no = (f"its work is done, and the board has to say so; set it to {board['seen']['status']!r} again and run "
-                  'story.py resume without --keep')
+                  'devloop story resume without --keep')
     if no:
         sys.exit(f'REFUSED {key} cannot stay like this: {no}')
     state = {'status': found['status']} if whole else found     # the Story's assignees are the team's own here
@@ -715,7 +716,7 @@ def do_open(cfg, args):
     if unfinished:   # an empty name would be the status of a blocker that the key may not read
         sys.exit(f'configuration_error: {unfinished[0]}')
     if read_story(cfg, args.story, must_exist=False):
-        sys.exit(f'EXISTS {args.story}\nhint: use `story.py next` to resume it')
+        sys.exit(f'EXISTS {args.story}\nhint: use `devloop story next` to resume it')
     story = admitted(cfg, args) if board else None
     story_id, seen = (story['id'], on_board(story)) if story else (None, {})
     data = {'story': args.story, 'summary': args.summary, 'branch': args.branch,
@@ -731,8 +732,8 @@ def do_open(cfg, args):
             if board and not any(receiver_problems(cfg)) and not claims.given():    # one of another Story is ACTIVE
                 raise Refused(f'NOT_HANDED_OVER {args.story}: leave it on the board in Todo with you as its only '
                               'assignee and end your turn. The receiver hands it over with DEVLOOP DISPATCH after the '
-                              'sessions are cleared. Only when a person says so, run `clearing.py skip --by WHO` '
-                              'before that: then it comes without a clearing')
+                              'sessions are cleared. Only when a person says so, run '
+                              '`KIT/bin/devloop clearing skip --by WHO` before that: then it comes without a clearing')
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
         drop_clearing(cfg)      # one that waits half-way must not go on after this Story
@@ -904,7 +905,7 @@ def apply(cfg, args, data, pull):
             sys.exit('REFUSED --after-merge is only for --owner human')
         if armed_on_head(data) or data.get('merged'):
             sys.exit(f"REFUSED {args.story} is already armed or merged: make a follow-up Story\n"
-                     'hint: for a defect in this pull request run merge_gate.py --disarm first')
+                     'hint: for a defect in this pull request run devloop merge_gate --disarm first')
         if args.lane and args.owner == 'human':
             sys.exit("REFUSED --lane is for an AI task: a person's task has no lane")
         data['tasks'].append(new_task(args.task, args.summary, args.type, args.source, args.owner, args.after_merge,
@@ -927,7 +928,7 @@ def apply(cfg, args, data, pull):
         if not data['tasks']:
             sys.exit(f'REFUSED {args.story} has no tasks yet')
         if board_on(cfg) and data.get('sync_due', True):
-            sys.exit('REFUSED run story.py sync first: every task has to be a subtask')
+            sys.exit('REFUSED run devloop story sync first: every task has to be a subtask')
         data['planned'] = True
         log(data, 'planned')
         return f"PLANNED {args.story} tasks={len(data['tasks'])}", 0
@@ -946,13 +947,13 @@ def apply(cfg, args, data, pull):
     if cmd == 'task':
         task, code = find_task(data, args.task), 0
         if is_human(task) and board_on(cfg):
-            sys.exit(f"REFUSED {args.task} is a person's task: it follows the board, run story.py sync\n"
+            sys.exit(f"REFUSED {args.task} is a person's task: it follows the board, run devloop story sync\n"
                      'hint: hand nothing of it on. What the team has committed for it counts as unreviewed: the gate '
                      'names it (unreviewed_changes)')
         if is_human(task) and args.status not in ('todo', 'done'):
             sys.exit(f"REFUSED {args.task} is a person's task: only todo or done")
         if not is_human(task) and args.status in ('implementing', 'fixing') and data.get('blocked'):
-            sys.exit(f"REFUSED {args.story} is blocked ({data['blocked']['reason']}): see story.py next")
+            sys.exit(f"REFUSED {args.story} is blocked ({data['blocked']['reason']}): see devloop story next")
         if args.lane:
             if is_human(task) or task['status'] != 'todo' or args.status != 'implementing':
                 sys.exit('REFUSED --lane goes with --status implementing of an AI task that has not started')
@@ -1020,7 +1021,7 @@ def apply(cfg, args, data, pull):
         return f'PR {args.story} #{args.number}', 0
 
     if cmd in ('docs', 'verify', 'pr-result', 'merged') and not data.get('pr'):
-        sys.exit(f'NO_PR {args.story}\nhint: run `story.py pr` first')
+        sys.exit(f'NO_PR {args.story}\nhint: run `devloop story pr` first')
 
     if cmd == 'docs':
         data.update(pr_head=args.head, docs_for=work_snapshot(data))
@@ -1032,9 +1033,9 @@ def apply(cfg, args, data, pull):
         if left:
             sys.exit(f"REFUSED not done yet: {','.join(left)}")
         if data.get('blocked'):
-            sys.exit(f"REFUSED {args.story} is blocked ({data['blocked']['reason']}): see story.py next")
+            sys.exit(f"REFUSED {args.story} is blocked ({data['blocked']['reason']}): see devloop story next")
         if board_on(cfg) and data.get('sync_due', True):
-            sys.exit('REFUSED run story.py sync first: someone may have added more work')
+            sys.exit('REFUSED run devloop story sync first: someone may have added more work')
         if (cfg.get('doc_tasks') or {}).get('enabled') and data.get('docs_for') != work_snapshot(data):
             sys.exit('REFUSED the task records are older than the tasks: send REFRESH_DOCS first')
         data.update(pr_head=args.head, verify_sent=args.head)
@@ -1077,7 +1078,7 @@ def apply(cfg, args, data, pull):
         blocked = other_stop(data)
         if not blocked and data.get('blocked'):
             sys.exit(f"REFUSED {args.story} is stopped on the board: {data['blocked']['note']}\n"
-                     'hint: story.py sync ends this stop then')
+                     'hint: devloop story sync ends this stop then')
         if not blocked:
             sys.exit(f'REFUSED {args.story} is not blocked')
         left = [t['key'] for t in open_human(data)] if data.get('merged') else []
@@ -1091,8 +1092,8 @@ def apply(cfg, args, data, pull):
             sys.exit("REFUSED --keep needs the person's word: the id of their comment, or `chat`, which needs "
                      '--answered-in-chat while a question waits')
         if comment and not asked:
-            sys.exit(f'REFUSED comment {comment} answers no question: ask the person with story.py block --ask first, '
-                     'or in chat')
+            sys.exit(f'REFUSED comment {comment} answers no question: ask the person with devloop story block --ask '
+                     'first, or in chat')
         if asked:
             with reading(args.story):
                 answer = {'answer': 'in chat' if args.answered_in_chat and not comment else
@@ -1150,7 +1151,7 @@ def apply(cfg, args, data, pull):
     if cmd == 'reported':
         result = data.get('result')
         if not result:
-            sys.exit('REFUSED run story.py result first')
+            sys.exit('REFUSED run devloop story result first')
         result.setdefault('reported', {})[args.step] = now()
         if all(s in result['reported'] for s in REPORT_STEPS):
             data['board_status'] = 'done'
@@ -1162,7 +1163,7 @@ def apply(cfg, args, data, pull):
         if args.result == 'abandoned' and data.get('merged'):
             sys.exit(f'REFUSED {args.story} is merged: finish its report instead')
         if args.result == 'abandoned' and data.get('armed'):
-            sys.exit(f'REFUSED auto-merge is on: run merge_gate.py --story {args.story} --disarm first')
+            sys.exit(f'REFUSED auto-merge is on: run KIT/bin/devloop merge_gate --story {args.story} --disarm first')
         if args.result == 'abandoned' and board_on(cfg) and not data.get('blocked'):
             sys.exit(f'REFUSED stop {args.story} first (block --reason HUMAN_DECISION): the note says why')
         if args.result == 'merged' and left:
@@ -1203,8 +1204,8 @@ def stop(data, reason, note, person=None):
     if person and asked and 'before' in asked:
         if (asked['person'], asked['text']) != (person, text):
             sys.exit(f"REFUSED {data['story']} waits for an answer of {asked['person']} to {asked['text']!r}\n"
-                     'hint: run story.py resume with the answer first, or with --answered-in-chat when that question '
-                     'is no longer wanted')
+                     'hint: run devloop story resume with the answer first, or with --answered-in-chat when that '
+                     'question is no longer wanted')
     elif person:
         asked = {'person': person, 'text': text, 'comment': None}
         data['board']['asked'] = True      # from now on the Story's assignees are due
@@ -1265,7 +1266,7 @@ def give_up(cfg, data):
 def write_result(cfg, data, tests):
     from commands.leak_check import scan_text
     if not data.get('merged'):
-        sys.exit(f"REFUSED {data['story']} is not merged: run story.py merged first")
+        sys.exit(f"REFUSED {data['story']} is not merged: run devloop story merged first")
     left = open_human(data)
     if left:
         sys.exit(f"HUMAN_OPEN {','.join(t['key'] for t in left)}")
@@ -1337,7 +1338,7 @@ def main(argv=None, cfg=None, pull=None):
             write_story(cfg, data)
             out, code, trouble = f'{lost.how.upper()} {args.story} {lost.found}', 12, None
         if next_step(cfg, data)[0] == 'DISARM':
-            print(f'DISARM run merge_gate.py --story {args.story} --disarm now: auto-merge is still on')
+            print(f'DISARM run KIT/bin/devloop merge_gate --story {args.story} --disarm now: auto-merge is still on')
         if stopped_on_board(data):
             print(f"BLOCKED {args.story} reason=REFINEMENT {data['blocked']['note']}")
             if ' to=' in out or out.startswith('VERIFY '):

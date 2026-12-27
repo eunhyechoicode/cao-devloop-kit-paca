@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """One place for this install's values: workplace.json deep-merged with workplace.local.json.
 
-  workplace.py show                      print the merged, non-secret values
-  workplace.py get <dotted.key>          print one value (JSON for objects)
-  workplace.py link <KEY>                print the address that opens a Story, draft or task in Paca
-  workplace.py check                     report settings that are wrong, unfinished or from an
+  devloop workplace show                 print the merged, non-secret values
+  devloop workplace get <dotted.key>     print one value (JSON for objects)
+  devloop workplace link <KEY>           print the address that opens a Story, draft or task in Paca
+  devloop workplace check                report settings that are wrong, unfinished or from an
                                          older kit; exit 1 on any ERROR
-  workplace.py render <tmpl> <out> --role <role>
+  devloop workplace render <tmpl> <out> --role <role>
                                          fill a {{TOKEN}} profile template for one team role
-  workplace.py policies                  fill the policies of the kit's Paca roles with the ids of paca.accounts,
+  devloop workplace policies             fill the policies of the kit's Paca roles with the ids of paca.accounts,
                                          into state/paca-policies (see paca-policies/README.md)
 
 Every other script imports load() from here, so the kit has exactly one config reader.
@@ -246,7 +246,7 @@ def lane_of(role):
 
 # The roles that work in a clone of the repository and read its AGENTS.md.
 CLONE_ROLES = tuple(lane_role(job, lane) for job in JOBS for lane in LANES)
-# tool -> the roles that may have it (bin/agent_tools.py).
+# tool -> the roles that may have it (commands/agent_tools.py).
 TOOL_ROLES = {'semble': CLONE_ROLES, 'chunkhound': CLONE_ROLES, 'agentsview': ('conductor',)}
 
 
@@ -365,7 +365,7 @@ def account_problems(cfg):
 
 
 def mcp_problems(cfg):
-    """Errors of `paca.mcp`, how the conductor's MCP server for the board is run (bin/paca_mcp.py)."""
+    """Errors of `paca.mcp`, how the conductor's MCP server for the board is run (commands/paca_mcp.py)."""
     mcp = dotted(cfg, 'paca.mcp')
     return [f'paca.mcp.{name} must be {words}' for name, form, words in (
         ('runner', r'\S.*', 'the program that runs a package, such as npx'),

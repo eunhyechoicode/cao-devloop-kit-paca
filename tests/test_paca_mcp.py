@@ -1,4 +1,4 @@
-"""bin/paca_mcp.py between a client and a stand-in for Paca's MCP server, with test_paca_api.py's stand-in for Paca
+"""commands/paca_mcp.py between a client and a stand-in for Paca's MCP server, with test_paca_api.py's stand-in for Paca
 itself; and what the profiles of the seven roles say of it."""
 import json
 import os

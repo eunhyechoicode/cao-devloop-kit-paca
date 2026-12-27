@@ -2,9 +2,9 @@
 """Task records in the repository: one folder per Story, written by the developer just after
 the Story's pull request opens, from the conductor's Story record and the review reports.
 
-  story_doc.py write --story KEY --pr N --into DIR   write or refresh the Story's folder and the index
-  story_doc.py check --story KEY --into DIR          exit 0 when every "What changed" is written,
-                                                     every page exists and nothing leaks
+  devloop story_doc write --story KEY --pr N --into DIR   write or refresh the Story's folder and the index
+  devloop story_doc check --story KEY --into DIR          exit 0 when every "What changed" is written,
+                                                          every page exists and nothing leaks
 
 Settings (workplace.json `doc_tasks`): `enabled`, `dir` (default `doc-tasks`), `board_links` (default
 false; true links the Story and its tasks to Paca, which puts Paca's address into the repository).
@@ -78,7 +78,7 @@ def task_rounds(story, task_key):
 
 
 def report_path(cfg, story_key, name_prefix, head):
-    """The newest report verdict.py kept for this task/stage (or PR stage) and head."""
+    """The newest report commands/verdict.py kept for this task/stage (or PR stage) and head."""
     folder = os.path.join(cfg['state_dir'], 'reports', story_key)
     if not os.path.isdir(folder):
         return None

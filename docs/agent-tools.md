@@ -1,7 +1,7 @@
 # Search tools in AGENTS.md and CLAUDE.md
 
 An agent uses a tool only when the instruction file it reads says that the tool is there, what it is
-for and how to call it. `bin/agent_tools.py` writes that text from the kit's settings, puts it where
+for and how to call it. `commands/agent_tools.py` writes that text from the kit's settings, puts it where
 each role reads it, and says when it is out of date. It never installs, updates or runs a tool.
 
 ## Who gets what
@@ -14,7 +14,7 @@ Which step asks for which tool, and what that brought: [team-balance.md](team-ba
 | [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | the developers, **off** until switched on | it costs money and time; a review reads one commit range |
 | [AgentsView](https://github.com/kenn-io/agentsview) | looking up what a teammate did in its session | conductor only | a reviewer must not know how the code came about, and a repository must not say where sessions are kept |
 
-`workplace.py check` refuses other combinations (a search tool for the conductor, AgentsView for a
+`bin/devloop workplace check` refuses other combinations (a search tool for the conductor, AgentsView for a
 role with a clone).
 
 ## Where it is written
@@ -46,13 +46,13 @@ are and no terminal has to be replaced.
    ```
 3. The conductor's file, and a look at what is installed:
    ```sh
-   python3 bin/workplace.py check
-   python3 bin/agent_tools.py setup
+   bin/devloop workplace check
+   bin/devloop agent_tools setup
    ```
 4. The repository, as a pull request of its own or as the first task of a Story:
    ```sh
-   python3 bin/agent_tools.py write --into <clone>
-   python3 bin/agent_tools.py check --into <clone>      # OK
+   bin/devloop agent_tools write --into <clone>
+   bin/devloop agent_tools check --into <clone>      # OK
    ```
 
 Switch ChunkHound on last, after the **first** `chunkhound index .` in a clone ended with
@@ -70,13 +70,13 @@ There are two parts, kept in two ways.
 | the tool section | the script | a tool was updated, switched on or off, or its text was improved |
 | everything else (commands, rules, where things are) | the developer, in the task that makes it untrue; the reviewer looks at it | as the code changes |
 
-`agent_tools.py check --into <clone> --ref origin/main` prints `OK`, or one line for each thing to do:
+`bin/devloop agent_tools check --into <clone> --ref origin/main` prints `OK`, or one line for each thing to do:
 
 | Line | Meaning | Do |
 |---|---|---|
 | `OUTDATED AGENTS.md` | the settings or the kit's text changed, or somebody edited the section | `write` again |
 | `VERSION semble 0.9.1 -> 0.10.0 in AGENTS.md` | the installed version is another one | `write` again; the next line appears too when the text no longer fits |
-| `CHANGED semble ...` | the new version dropped an option that the text uses | correct `TEXT` and `USES` in `bin/agent_tools.py`, then `write` |
+| `CHANGED semble ...` | the new version dropped an option that the text uses | correct `TEXT` and `USES` in `commands/agent_tools.py`, then `write` |
 | `MISSING semble` | not installed, or not on `PATH` | install it, or switch it off |
 | `NOT_IMPORTED`, `NOT_IGNORED` | `CLAUDE.md` or `.gitignore` lacks a line | `write` again |
 | `DAMAGED AGENTS.md` | a marker is missing or doubled | repair the markers by hand; the script does not guess |
@@ -90,7 +90,7 @@ the Story's pull request. It tells the user about the rest and goes on: a missin
 **Long sessions.** Claude Code and Codex load these files when a session starts, and the kit's agents
 keep one session for many Stories. So the developers, the reviewers and the filters look at the last
 commit of `AGENTS.md` on every request and read the file again when it changed. The conductor reads its part
-with `agent_tools.py show --role conductor` when it needs it.
+with `bin/devloop agent_tools show --role conductor` when it needs it.
 
 **Switching off.** Set `enabled` to `false` and run `write` and `setup` once more: the section goes, the
 rest stays.

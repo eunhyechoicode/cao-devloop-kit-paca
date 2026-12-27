@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Whether the text of a Story has the form that paca-analyst/story-format.md describes.
 
-  story_check.py [FILE]     the description as Markdown; without FILE it is read from standard input
+  devloop story_check [FILE]     the description as Markdown; without FILE it is read from standard input
 
 Exit 0: prints FITS, and then the goal as --why and each criterion as --criterion, quoted for the shell: put them
-        behind the other options of `story.py open` as they are.
+        behind the other options of `devloop story open` as they are.
 Exit 1: prints one line `UNFIT <part>: <what is wrong>` for each thing that is wrong.
 Exit 2: FILE cannot be read.
 

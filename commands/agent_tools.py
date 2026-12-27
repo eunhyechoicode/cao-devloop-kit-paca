@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Tell the agents which search tools they have, in the instruction files they read anyway.
 
-  agent_tools.py setup               once per machine: are the tools installed? Writes the
+  devloop agent_tools setup          once per machine: are the tools installed? Writes the
                                      conductor's own file in the kit folder (git-ignored)
-  agent_tools.py write --into REPO   the tool section of REPO/AGENTS.md, the line `@AGENTS.md` in
+  devloop agent_tools write --into REPO
+                                     the tool section of REPO/AGENTS.md, the line `@AGENTS.md` in
                                      REPO/CLAUDE.md, and what the tools leave behind in
                                      REPO/.gitignore. Run it again after every change: it replaces
                                      its own section only, and takes it out when nothing is switched on
-  agent_tools.py check [--into REPO [--ref origin/main]]
+  devloop agent_tools check [--into REPO [--ref origin/main]]
                                      what is out of date; exit 1 when something has to be done.
                                      --ref: look at that commit instead of the files checked out
-  agent_tools.py show --role ROLE    what one role is told right now
+  devloop agent_tools show --role ROLE
+                                     what one role is told right now
 
 Settings: `agent_tools` in workplace.json (docs/agent-tools.md). Which role gets which tool decides
 the file: the developers, the reviewers and the filters work in a clone and read the repository's
@@ -37,7 +39,7 @@ CONDUCTOR_FILE = {'claude_code': 'CLAUDE.local.md', 'codex': 'AGENTS.override.md
 
 INTRO = """## Finding code
 
-Written by cao-devloop-kit (`bin/agent_tools.py write`). Do not edit this section: change the kit's
+Written by cao-devloop-kit (`bin/devloop agent_tools write`). Do not edit this section: change the kit's
 settings. Notes of your own go outside it.
 
 Each tool has one job. For an exact name, or for every place a string occurs, `rg` or `grep` is still
@@ -80,7 +82,7 @@ nor mentions them: only `chunkhound index . --force-reindex` does.
 """,
     'agentsview': """## Looking up what a teammate did: AgentsView
 
-Written by cao-devloop-kit (`bin/agent_tools.py setup`). Do not edit: change the kit's settings.
+Written by cao-devloop-kit (`bin/devloop agent_tools setup`). Do not edit: change the kit's settings.
 
 AgentsView keeps every agent session of this machine. Use it when a teammate stops or stalls, and when
 a task fails its second review round: see what was tried before you write the next message, or tell
@@ -300,7 +302,7 @@ def findings(cfg, repo=None, ref=None):
             lost = [w for w in words if w not in text]
             if lost:
                 out.append(f"CHANGED {tool} {now}: `{tool} {' '.join(command)}` no longer knows "
-                           f"{', '.join(lost)}; correct TEXT and USES in bin/agent_tools.py")
+                           f"{', '.join(lost)}; correct TEXT and USES in commands/agent_tools.py")
         for name, text, roles, how in places:
             old = recorded(text).get(tool)
             if old and old != now:

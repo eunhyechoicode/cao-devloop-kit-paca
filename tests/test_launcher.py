@@ -51,7 +51,7 @@ class LauncherTest(unittest.TestCase):
 
     def test_an_unknown_name_is_one_line_with_the_known_ones(self):
         names = [line.split()[0] for line in self.start()[1].splitlines()]
-        for name in ('stories', 'story.py', '__init__', '../commands/story', '--help', 'two\nlines', ''):
+        for name in ('stories', 'none.py', '__init__', '../commands/story', '--help', 'two\nlines', ''):
             with self.subTest(name):
                 code, out, err = self.start(name, 'show')
                 self.assertEqual((code, out, err.count('\n')), (64, '', 1))

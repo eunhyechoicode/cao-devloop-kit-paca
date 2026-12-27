@@ -25,7 +25,7 @@ and with `http`, Paca's status (0: no answer), when that is the reason. The poin
   analyst                 paca.accounts.analyst is empty, or not the account of an agent in the project
   type, status, assignee  it is no Story, not in Refinement, or somebody has it
   reporter                its reporter is not the Analyst
-  form                    its description has not the form that bin/story_check.py checks
+  form                    its description has not the form that commands/story_check.py checks
   version, changed        Paca gave no version to bind the write to; it was changed after it was read
   paca                    Paca could not be read, or refused the write
   time                    the time ran out before the write

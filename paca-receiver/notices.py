@@ -2,8 +2,8 @@
 Story away, stopped it with the status Refinement and set that back, or did their own task after the merge. Library
 only.
 
-next_notice() reads the board and writes nothing. What each of these is, is story.py's own rule (find_answer(),
-the_story(), is_set_back() and compare_links()): the conductor runs story.py, which looks again and decides, so a
+next_notice() reads the board and writes nothing. What each of these is, is commands/story.py's own rule (find_answer(),
+the_story(), is_set_back() and compare_links()): the conductor runs `devloop story`, which looks again and decides, so a
 notice that turns out wrong costs one command. An answer is a comment by somebody whom Paca lists as a human member of
 the project now. The author is the one in Paca's list of comments; what a webhook says of who acted plays no part. Of
 a comment only the id is told.
@@ -49,13 +49,13 @@ def next_notice(cfg, record, paca):
         story = the_story(cfg, record, paca)
         if is_set_back(cfg, record, story):
             return Notice(f'back {synced}', f'DEVLOOP BACK story={key}',
-                          'A person set the status back. Run story.py sync for this Story, which looks at the board '
-                          'again and decides', True)      # the team goes on by it, as by an answer
+                          'A person set the status back. Run devloop story sync for this Story, which looks at the '
+                          'board again and decides', True)      # the team goes on by it, as by an answer
         if asked and asked['person']:   # without a person it is the team's last word, and asks nobody
             question, answer = find_answer(cfg, record, paca)
             if answer:
                 return Notice(f'answer {question}', f'DEVLOOP ANSWER story={key}',
-                              f'{answer}\nRun story.py resume for this Story, which looks at the board again and '
+                              f'{answer}\nRun devloop story resume for this Story, which looks at the board again and '
                               'decides', True)
         done = tasks_done_after_merge(cfg, record, paca, story)
     except StoryLost as lost:
@@ -63,8 +63,8 @@ def next_notice(cfg, record, paca):
         if stopped and open_stories(cfg).get(key, {}).get('board_status') in (None, 'refinement'):
             return None     # the team gave the Story up after `record` was read: this is its own Refinement
         return Notice(f'stop {lost.how} {synced}', f'DEVLOOP STOP story={key} why={lost.how}',
-                      'Do nothing more for this Story but run story.py sync for it, which looks at the board again and '
-                      f"records the {'stop' if stopped else 'end'}", False)
+                      'Do nothing more for this Story but run devloop story sync for it, which looks at the board '
+                      f"again and records the {'stop' if stopped else 'end'}", False)
     return Notice(f"done {synced} {','.join(done)}", f'DEVLOOP TASK_DONE story={key}',
-                  f"{', '.join(done)}\nRun story.py sync for this Story, which looks at the board again and decides",
-                  True) if done else None
+                  f"{', '.join(done)}\nRun devloop story sync for this Story, which looks at the board again and "
+                  'decides', True) if done else None

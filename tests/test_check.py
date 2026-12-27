@@ -117,7 +117,8 @@ class CheckTest(PacaCase):
 
     def test_the_example_settings(self):
         """Each of its keys is a setting of the kit. The check names what a person did not replace or fill in, but for the
-        paths; and what a later step of the set-up gives is no error, because `workplace.py policies` has to run before."""
+        paths; and what a later step of the set-up gives is no error, because `devloop workplace policies`
+        has to run before."""
         def unknown(local, shared, at=''):
             return [name for key, value in local.items() for name in (
                 [at + key] if key not in shared else unknown(value, shared[key], f'{at}{key}.') if isinstance(value, dict) else [])]

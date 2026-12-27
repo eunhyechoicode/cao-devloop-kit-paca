@@ -33,7 +33,7 @@ def sha(n):
 
 
 class StoryCase(PacaCase):
-    """Runs story.py in this process against a fresh state folder."""
+    """Runs commands/story.py in this process against a fresh state folder."""
 
     def setUp(self):
         super().setUp()
@@ -403,7 +403,7 @@ class LinkTest(StoryCase):
         self.assertTrue(self.next().startswith('PLAN'))
         self.assertIn('recorded so far: APPAI-457', self.next())
         self.st('add-task', '--task', 'APPAI-458', '--summary', 'b')
-        self.assertIn('REFUSED run story.py sync', self.st('planned', code=1))
+        self.assertIn('REFUSED run devloop story sync', self.st('planned', code=1))
         self.add('APPAI-458')
         self.st('sync')
         self.st('planned')
@@ -1275,7 +1275,8 @@ class AskTest(StoryCase):
                 self.to_gate()
                 record_armed(self.cfg, S, sha(20))
                 act()
-                self.assertIn(f'DISARM run merge_gate.py --story {S} --disarm now', self.st('sync', code=12))
+                self.assertIn(f'DISARM run KIT/bin/devloop merge_gate --story {S} --disarm now',
+                              self.st('sync', code=12))
                 self.assertIn(f'--disarm, then: CLOSED abandoned {how}', self.next())
                 pull = {'number': 7, 'state': 'open', 'base': {'ref': self.cfg['base_branch']}, 'user': {'login': 'owner'},
                         'head': {'sha': sha(20)}, 'auto_merge': {'merge_method': 'squash'}}
@@ -1612,7 +1613,7 @@ class StatsTest(StoryCase):
 
 
 class WriteTest(StoryCase):
-    """What story.py writes to the board, and what becomes of a write that fails."""
+    """What commands/story.py writes to the board, and what becomes of a write that fails."""
 
     def started(self):
         """One task under way, and everything on the board."""
@@ -2410,7 +2411,7 @@ class KeepTest(StoryCase):
         self.story_changed()
         self.move(S, 'Refinement')
         self.st('sync', code=11)
-        self.stays(S, 'a Story in Refinement is stopped; story.py sync ends that')
+        self.stays(S, 'a Story in Refinement is stopped; devloop story sync ends that')
         self.move(S, 'Todo')
         self.keep(S)
         self.assertIn(f'RESUMED {S} reason=REFINEMENT', self.st('sync'))
@@ -2430,7 +2431,7 @@ class KeepTest(StoryCase):
         self.assertIn("the team left it with status 'Todo'",
                       self.st('task', '--task', self.K, '--status', 'filter', code=11))
         self.move(self.K, 'Todo')
-        self.stays(self.K, 'as the team left it: run story.py resume without --keep')
+        self.stays(self.K, 'as the team left it: run devloop story resume without --keep')
 
     def test_without_such_a_stop_nothing_is_kept(self):
         self.started()

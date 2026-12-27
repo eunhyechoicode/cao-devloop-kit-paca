@@ -65,7 +65,7 @@ def evaluate(roles, terminals, inbox_to, inbox_from_role, last_action, snapshots
     terminals:        {terminal_id: terminal JSON from GET /terminals/<id>, or None when gone}
     inbox_to:         {role: messages received by that role (from anyone)}
     inbox_from_role:  {role: messages the conductor received from that worker}
-    last_action:      datetime of the conductor's last `story.py` write, or None
+    last_action:      datetime of the conductor's last `devloop story` write, or None
     snapshots:        {role: {'gen': ..., 'since': iso, 'status': ...}} from the previous tick
     now:              aware datetime
     limits:           {'idle_no_report_seconds', 'processing_stall_seconds'}

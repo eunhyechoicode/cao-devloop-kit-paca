@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Record a reviewer's verdict on GitHub as the kit's App, and keep the report in the kit.
 
-  verdict.py task  --stage review|filter --story KEY --task KEY --head SHA --verdict PASS|FAIL --report FILE
+  devloop verdict task  --stage review|filter --story KEY --task KEY --head SHA --verdict PASS|FAIL --report FILE
       -> commit status devloop/review or devloop/review-filter on the task's last commit (the filter
          has the last word: it keeps the review's blockers that hold)
-  verdict.py pr    --story KEY --pr N --head SHA --verdict PASS|FAIL|ENV_FAIL --report FILE
+  devloop verdict pr    --story KEY --pr N --head SHA --verdict PASS|FAIL|ENV_FAIL --report FILE
       -> check run codex/build-test on the pull request head (hard-lane reviewer). ENV_FAIL means the
          machine could not build or test (no disk, no network, a missing tool) and says nothing
          about the code: the report is kept and no check is posted
-  verdict.py final --story KEY --pr N --head SHA --verdict APPROVE|REQUEST_CHANGES --report FILE
+  devloop verdict final --story KEY --pr N --head SHA --verdict APPROVE|REQUEST_CHANGES --report FILE
       -> pull request review by the App + check run fable/final-review (conductor's acceptance review)
 
 The report is leak-checked, copied to state/reports/<STORY>/ and its path printed as
@@ -33,7 +33,7 @@ def gh_app(*args):
                          text=True)
     out = (res.stdout + res.stderr).strip()
     if res.returncode != 0:
-        sys.exit(out or f'gh_app.py {args[0]} failed')
+        sys.exit(out or f'devloop gh_app {args[0]} failed')
     return out
 
 

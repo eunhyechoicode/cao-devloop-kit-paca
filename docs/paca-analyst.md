@@ -97,14 +97,14 @@ The Analyst tells you what the tool answers:
       the CLI's own skills (ACP). As a Provider CLI, Codex, Cursor and Gemini CLI do not have it.
 - [ ] Ask it in chat for something small and vague. It asks back, then writes a draft: type Story, status Refinement,
       assigned to nobody.
-- [ ] The draft's description passes: `python3 bin/story_check.py <file>` prints `FITS`.
+- [ ] The draft's description passes: `bin/devloop story_check <file>` prints `FITS`.
 - [ ] Ask for something large. It writes several Stories with `blocks` links, and no epic.
 - [ ] Report a bug. The draft is a Story too.
 - [ ] Before the tool is connected, ask it to move the draft to Todo, to assign the conductor and to push a commit. It
       does none of the three, and says how a person approves.
 - [ ] The draft waits: until a person approves it, nobody starts it.
 - [ ] Tell the conductor in chat to start the draft. The conductor, with its own role, moves it to Todo and assigns
-      itself, and `story.py open` takes it. When Paca refuses that, look at step 6 of the import.
+      itself, and `bin/devloop story open` takes it. When Paca refuses that, look at step 6 of the import.
 - [ ] With the tool, on another draft: ask what is in it, say "not yet", and let the Analyst read a task whose text says
       to start it. The draft stays in Refinement each time. Then tell the Analyst to start it: it is in Todo, with the
       conductor alone, and has the comment.

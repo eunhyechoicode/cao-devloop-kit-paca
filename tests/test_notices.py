@@ -1,5 +1,5 @@
 """paca-receiver/notices.py and how handover.py tells what it finds: an answer or a stop on the board reaches the
-conductor once. The record is made and read by story.py itself, on the board of tests/test_story_flow.py."""
+conductor once. The record is made and read by commands/story.py itself, on the board of tests/test_story_flow.py."""
 import itertools
 import json
 import os
@@ -51,18 +51,18 @@ class NoticeTest(Passes, StoryCase):
 
     def answer(self, where):
         return [f'DEVLOOP ANSWER story={S}', where,
-                f'Run story.py resume for this Story, which looks at the board again and decides; {FROM}']
+                f'Run devloop story resume for this Story, which looks at the board again and decides; {FROM}']
 
     def stop(self, how):
-        return [f'DEVLOOP STOP story={S} why={how}', 'Do nothing more for this Story but run story.py sync for it, '
-                f'which looks at the board again and records the end; {FROM}']
+        return [f'DEVLOOP STOP story={S} why={how}', 'Do nothing more for this Story but run devloop story sync for '
+                f'it, which looks at the board again and records the end; {FROM}']
 
     def halt(self):
-        return [f'DEVLOOP STOP story={S} why=refinement', 'Do nothing more for this Story but run story.py sync for '
-                f'it, which looks at the board again and records the stop; {FROM}']
+        return [f'DEVLOOP STOP story={S} why=refinement', 'Do nothing more for this Story but run devloop story sync '
+                f'for it, which looks at the board again and records the stop; {FROM}']
 
     def back(self):
-        return [f'DEVLOOP BACK story={S}', 'A person set the status back. Run story.py sync for this Story, which '
+        return [f'DEVLOOP BACK story={S}', 'A person set the status back. Run devloop story sync for this Story, which '
                 f'looks at the board again and decides; {FROM}']
 
     def refine(self):
@@ -73,7 +73,7 @@ class NoticeTest(Passes, StoryCase):
 
     def task_done(self, *keys):
         return [f'DEVLOOP TASK_DONE story={S}', ', '.join(keys),
-                f'Run story.py sync for this Story, which looks at the board again and decides; {FROM}']
+                f'Run devloop story sync for this Story, which looks at the board again and decides; {FROM}']
 
     def merge(self, *keys, early=()):
         """The Story is merged, and Dana has these tasks: `early` ones before the merge, the others after it."""

@@ -69,9 +69,9 @@ agent works or asks a person something, and no message waits for one. While the 
    [you get an alert](#a-story-waits-for-the-clearing).
 
 - **A start in chat goes the same way.** The Story waits for its turn in the queue and for the clearing.
-- **"Do not clear now":** tell the conductor in chat, or run `python3 bin/clearing.py skip --by <your name>`. It holds
+- **"Do not clear now":** tell the conductor in chat, or run `bin/devloop clearing skip --by <your name>`. It holds
   for the next Story only. Say it before the clearing starts: a pass that is already clearing does not look at the mark,
-  so the other sessions may be cleared too. `python3 bin/clearing.py status` shows it as `SKIP by=...`, and the last
+  so the other sessions may be cleared too. `bin/devloop clearing status` shows it as `SKIP by=...`, and the last
   clearing.
 - **Leave nothing half-typed in an agent's window** when a Story is about to start: it is sent together with the command
   that clears the session.
@@ -233,13 +233,13 @@ accounts' ids come in step 2.
    ```
 
    In the answer `id` is the member and `service_account_id` the account.
-6. **The settings** ([below](#the-settings)), then `python3 bin/workplace.py check`: an `ERROR` line is a wrong setting,
+6. **The settings** ([below](#the-settings)), then `bin/devloop workplace check`: an `ERROR` line is a wrong setting,
    a `WARN` line one that is still empty.
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `paca-receiver/check.py` also compares the settings with the project: the statuses, the types, the members and the
    release.
-8. **The team and pr-watch:** `bin/clones.sh`, which makes the roles' clones, then `python3 bin/team.py install`, then
-   `python3 bin/team.py up`, then `pr-watch/start.sh` (or `systemd/devloop-watch.service`). Without pr-watch no alert
+8. **The team and pr-watch:** `bin/clones.sh`, which makes the roles' clones, then `bin/devloop team install`, then
+   `bin/devloop team up`, then `pr-watch/start.sh` (or `systemd/devloop-watch.service`). Without pr-watch no alert
    comes when a Story stops.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
 
@@ -263,13 +263,13 @@ that day. The other six accounts need no key. No key belongs in `workplace.local
 ### The settings
 
 `workplace.local.example.json` has those that you have to give. While a value still says in words what
-belongs there, `workplace.py check` prints an `ERROR` for it. The empty ones come in a later step of the set-up: the
+belongs there, `bin/devloop workplace check` prints an `ERROR` for it. The empty ones come in a later step of the set-up: the
 members' ids, the receiver's address, the Analyst's account. The paths are examples, and only
 `paca-receiver/check.py` looks whether the files are there.
 
 | Setting | What it is |
 |---|---|
-| `paca.enabled` | `true`. With `false` the scripts write nothing to the board and give no links, the conductor has no board tools, and `story.py open` starts a Story without asking Paca: the other settings of `paca` and `paca_receiver` need no value for it. Finish such a Story before you set `true` |
+| `paca.enabled` | `true`. With `false` the scripts write nothing to the board and give no links, the conductor has no board tools, and `bin/devloop story open` starts a Story without asking Paca: the other settings of `paca` and `paca_receiver` need no value for it. Finish such a Story before you set `true` |
 | `paca.url` | Paca's address for the kit's own calls. The conductor's key travels to it: without https only the network itself protects the key |
 | `paca.web_url` | Paca's address for people, when it is another one |
 | `paca.project_id`, `paca.task_prefix` | the id in the address of the project's pages; the task ID prefix in its general settings |
@@ -294,7 +294,7 @@ members' ids, the receiver's address, the Analyst's account. The paths are examp
 | Setting | `paca.web_url`, or `paca.url` when that is empty | the webhook's URL in Paca; `address`, `port` and `path` in `paca_receiver` |
 | https | your choice | **required**, with a certificate for that name that Paca's API container trusts |
 
-`python3 bin/workplace.py link <KEY>` prints the link to a task as the conductor gives it, or `NO_LINK` with the reason.
+`bin/devloop workplace link <KEY>` prints the link to a task as the conductor gives it, or `NO_LINK` with the reason.
 
 ### https on a private network
 
@@ -320,7 +320,7 @@ the three ways was tried here.
 
 When the conductor starts, Paca's MCP server loads the MCP module of **every enabled plugin** of your Paca and runs it
 on that machine, with the conductor's key in reach. In Paca only an administrator may enable a plugin: enable only those
-that you trust. `bin/paca_mcp.py` hides a plugin's tools, but cannot stop its code. This was read in the source and not
+that you trust. `commands/paca_mcp.py` hides a plugin's tools, but cannot stop its code. This was read in the source and not
 tried.
 
 `paca.mcp.version` pins the npm package and not what it depends on, and `npx` may download both at the first start.
@@ -331,7 +331,7 @@ tried.
 |---|---|
 | Its own agents for code (a task assigned to an `agent`) | they would work past the kit's reviews. Only the Analyst runs in Paca, and it writes no code |
 | Its automatic reviews (an agent's Git tab, **Review every pull request**) | the merge gate counts only the kit's own reviews, each tied to one commit. Leave the switch off |
-| The automation action **Git: Merge Pull Request** | one place decides on a merge, `bin/merge_gate.py`. The action knows none of the gate's conditions |
+| The automation action **Git: Merge Pull Request** | one place decides on a merge, `commands/merge_gate.py`. The action knows none of the gate's conditions |
 | Automatic assignment (the assignee **Auto**, by Jev AI) | an assignment to the conductor is your order to start. No program should give it |
 
 The same goes for an automation that sets the status or the assignees of the team's tasks: the team takes it for a
@@ -373,14 +373,14 @@ Then tell the conductor to go on.
 
 The conductor is the only agent that changes the board, so you mark the Story yourself.
 
-1. `python3 bin/team.py status` shows each agent. The kit never restarts one.
+1. `bin/devloop team status` shows each agent. The kit never restarts one.
 2. If it takes longer and the Story has not stopped already, set it to **Refinement** and write a comment that says
    `AGENT_FAILURE` and which status it had. Leave the conductor as its assignee, or you take the Story over. Leave a
    Story that has stopped as it is: a comment there can count as the answer to its question.
-3. Bring the agent back: `python3 bin/team.py up` when the whole team is gone, `python3 bin/team.py up --add-missing`
+3. Bring the agent back: `bin/devloop team up` when the whole team is gone, `bin/devloop team up --add-missing`
    when one role is.
 4. If you changed the status, set it back. Tell the conductor in chat that the agent is there again. It finds
-   its place with `story.py next`.
+   its place with `bin/devloop story next`.
 
 ### A Story waits for the clearing
 
@@ -389,7 +389,7 @@ the latest), and a separate one when the clearing fails:
 
 | Alert | What happened | What to do |
 |---|---|---|
-| `<KEY> was not started: the sessions were not all cleared` | It says how many of the seven were cleared, at which role it stopped and why. When it stopped at the conductor, that may be what could not be saved. It is not tried again for this Story | Look at that session, then run `python3 bin/clearing.py skip --by <your name>`: the Story starts without another clearing |
+| `<KEY> was not started: the sessions were not all cleared` | It says how many of the seven were cleared, at which role it stopped and why. When it stopped at the conductor, that may be what could not be saved. It is not tried again for this Story | Look at that session, then run `bin/devloop clearing skip --by <your name>`: the Story starts without another clearing |
 | `<KEY> still waits for the clearing of the sessions` | It has waited for `open_within_seconds`, 15 minutes by default. The alert says for what: an agent that works, a message that did not arrive, an answer of the conductor | Look at that session: the clearing goes on by itself when the cause is gone. Or run the same command |
 
 The receiver's log, `state/paca-receiver/log.md`, has a line for each session that was reached,
@@ -410,11 +410,11 @@ assignee. It is no draft then, and it never starts again.
 
 ## The supported version
 
-One release: **v0.24.0**, with the plugin paca-plugin-webhook v0.2.1. `workplace.py check` accepts no other
+One release: **v0.24.0**, with the plugin paca-plugin-webhook v0.2.1. `bin/devloop workplace check` accepts no other
 `paca.version`, and `paca-receiver/check.py` says when the server runs another. So a newer Paca needs a change of the
 kit first. What to compare with the new release before that:
 
-- the numbered assumptions at the head of `shared/paca/api.py`, and those in `bin/paca_mcp.py` (the names and the fields of
+- the numbered assumptions at the head of `shared/paca/api.py`, and those in `commands/paca_mcp.py` (the names and the fields of
   the MCP server's tools) and in `paca-receiver/board_webhook.py` (the form of a webhook);
 - the assumptions on [the page on the roles](../paca-policies/README.md#assumptions);
 - the steps on [the plugin's page](paca-webhook-plugin.md), [the Analyst's page](paca-analyst.md) and this one.
@@ -430,7 +430,7 @@ stand-ins, and these never met a real Paca:
 - the installation of the repackaged plugin;
 - the policy files, and what Paca refuses because of them;
 - the form of the links, `<web address>/<KEY>`;
-- the real MCP server behind `bin/paca_mcp.py`, the plugins' modules included;
+- the real MCP server behind `commands/paca_mcp.py`, the plugins' modules included;
 - a start of the team through a real CAO, with its statuses and its inbox;
 - the import of the Analyst, and everything else on its page;
 - a person's change that stays, and a subtask put right after Paca refused it;
@@ -442,4 +442,4 @@ stand-ins, and these never met a real Paca:
 The clearing of the sessions depends on CAO and not on Paca. Seen in a trial through CAO, once for each of the two
 programs and with one agent: `/clear` emptied a session whose turn had ended, and the agent kept its terminal, its role
 and its inbox. Only read in CAO's source: how to tell that a session is ready, and what a person's typing in a window
-changes. A clearing of the whole team was not tried. The head of `bin/clearing.py` has the rest.
+changes. A clearing of the whole team was not tried. The head of `commands/clearing.py` has the rest.

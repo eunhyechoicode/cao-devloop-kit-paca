@@ -301,7 +301,7 @@ class HumanApprovalTest(unittest.TestCase):
 
 
 class BoardHoldTest(StoryCase):
-    """The board as the stand-in shows it at that moment, against a record that story.py wrote."""
+    """The board as the stand-in shows it at that moment, against a record that commands/story.py wrote."""
 
     def setUp(self):
         super().setUp()
@@ -419,7 +419,7 @@ class BoardHoldTest(StoryCase):
                 mock.patch('commands.merge_gate.LOCK_SECONDS', 0.2), mock.patch('shared.github.api.GitHubApp', app), \
                 mock.patch('shared.github.approvals.review_facts', return_value=('APPROVED', True)), \
                 mock.patch('commands.merge_gate.gh_pr', side_effect=gh_pr) as gh, \
-                mock.patch.object(sys, 'argv', ['merge_gate.py', '--story', S, *flags]), \
+                mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', S, *flags]), \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), \
                 self.assertRaises(SystemExit) as end:
             main()
@@ -480,7 +480,7 @@ class BoardHoldTest(StoryCase):
                     self.setUp()
                     record_armed(self.cfg, S, sha(20))
                     self.assertEqual(self.gate('--guard', state='closed', merged=True)[1:], (0, []))
-                    self.assertIn('armed', self.record())         # a Story that goes on: `story.py merged` is next
+                    self.assertIn('armed', self.record())         # a Story that goes on: `devloop story merged` is next
                     act()
                     self.st('sync', code=12)
                     self.assertEqual((self.record()['ended']['how'], 'armed' in self.record()), (how, True))
@@ -505,7 +505,7 @@ class BoardHoldTest(StoryCase):
         held.__enter__()
         with mock.patch('time.sleep', side_effect=lambda _: held.__exit__(None, None, None)):
             self.assertNotIn('record_in_use', self.gate()[0])
-        with locked(self.cfg):                          # story.py has no limit
+        with locked(self.cfg):                          # commands/story.py has no limit
             other = threading.Thread(target=self.st, args=('ack', '--note', 'n'))
             other.start()
             other.join(0.5)
@@ -583,7 +583,7 @@ class GateCommandTest(unittest.TestCase):
                 mock.patch('shared.github.api.GitHubApp', app), \
                 mock.patch('commands.merge_gate.arm', side_effect=lambda c, s, n, h: calls.append(f'arm {h}')), \
                 mock.patch('commands.merge_gate.disarm', side_effect=lambda *a: calls.append('disarm')), \
-                mock.patch.object(sys, 'argv', ['merge_gate.py', '--story', 'K-1', *flags]), \
+                mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', 'K-1', *flags]), \
                 contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as end:
             main()
         return calls, end.exception.code

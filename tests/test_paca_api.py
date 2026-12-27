@@ -177,7 +177,7 @@ class StandIn(BaseHTTPRequestHandler):
 
 
 class PacaCase(unittest.TestCase):
-    """The stand-in and its board; the tests of story.py use it too."""
+    """The stand-in and its board; the tests of commands/story.py use it too."""
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -286,7 +286,7 @@ class PacaTest(PacaCase):
         self.assertEqual((by_key['id'], by_key['importance'], by_key['status']), (uid(112), 3, 'Done'))
         self.assertEqual(self.paca.task(uid(112)), by_key)
         self.assertEqual(self.paca.task(uid(109))['key'], 'DEV-9')
-        for ref in ('DEV-99', uid(599)):                  # story.py takes a Story for deleted by this
+        for ref in ('DEV-99', uid(599)):                  # commands/story.py takes a Story for deleted by this
             exc = self.fails(self.paca.task, ref)
             self.assertEqual((exc.status, 'TASK_NOT_FOUND' in str(exc)), (404, True))
 

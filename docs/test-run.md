@@ -22,7 +22,7 @@ in Node.js with CI, to the merged pull requests
   ([github-app.md](github-app.md)).
 - **Auto-merge that does not merge.** After that permission was granted the pull request was approved, clean and
   armed, and stayed open: GitHub looks again only on an event in the pull request. pr-watch reports
-  `armed_not_merging`, the gate says `STALLED`, and `merge_gate.py --rearm` had it merged at once.
+  `armed_not_merging`, the gate says `STALLED`, and `bin/devloop merge_gate --rearm` had it merged at once.
 - **Arming can merge at once.** When GitHub already allows the merge, `gh pr merge --auto` does not wait.
 - **A prompt that looks idle.** Codex CLI asked "Trust this folder?" for a new clone, and CAO reported the
   terminal as `idle`. Nothing in the kit answers it: a person does, once.

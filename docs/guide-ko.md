@@ -243,7 +243,7 @@ auto-merge가 켜져 있으면 키트가 끕니다. 다만 다음에 확인할 �
 
 하위 작업이 모두 끝나면 팀이 PR을 엽니다. `reviewer_hard`가 빌드하고 테스트합니다.
 지휘자는 `Acceptance criteria`를 하나씩 확인합니다.
-머지해도 되는지는 에이전트가 아니라 코드(`bin/merge_gate.py`)가 정합니다. 조건이 모두 맞으면 GitHub의 auto-merge가 머지합니다.
+머지해도 되는지는 에이전트가 아니라 코드(`commands/merge_gate.py`)가 정합니다. 조건이 모두 맞으면 GitHub의 auto-merge가 머지합니다.
 
 보통은 사람이 승인하지 않아도 됩니다. 두 가지 PR만 사람의 승인을 기다립니다.
 
@@ -282,7 +282,7 @@ Story에 단 답, GitHub의 승인, 머지한 뒤에 할 일을 Done으로 바�
   Paca가 하위 작업을 바꾸지 못하게 막은 것이면, 팀의 계정이 아닌 담당자를 빼거나 Refinement에 있는 작업을 Todo로 옮깁니다.
   두 가지에 모두 해당하면 둘 다 해 주세요.
   다른 것은 바꾸지 말고 지휘자에게 말합니다. 자세한 방법은 [paca.md](paca.md#it-stopped-and-says-why)에 있습니다.
-- 지휘자가 아예 대답하지 않으면 `python3 bin/team.py status`로 에이전트의 상태를 봅니다.
+- 지휘자가 아예 대답하지 않으면 `bin/devloop team status`로 에이전트의 상태를 봅니다.
   키트는 에이전트를 다시 띄우지 않습니다. 사람이 할 일은 [paca.md](paca.md#it-does-not-answer-at-all)에 순서대로 있습니다.
 
 ### 세션을 비우지 못해 Story가 기다릴 때
@@ -295,7 +295,7 @@ Story에 단 답, GitHub의 승인, 머지한 뒤에 할 일을 Done으로 바�
 | `... was not started: the sessions were not all cleared` | 비우다가 실패했습니다. 어느 에이전트에서 왜 멈췄는지 적혀 있습니다. 그 창을 확인한 뒤 아래 명령을 실행합니다 |
 | `... still waits for the clearing of the sessions` | 비울 수 있을 때를 오래 기다리고 있습니다. 적혀 있는 원인을 해결하면 저절로 이어집니다. 기다리지 않으려면 아래 명령을 실행합니다 |
 
-`python3 bin/clearing.py skip --by <이름>`을 실행하면 세션을 더 비우지 않고 다음 Story를 시작합니다.
+`bin/devloop clearing skip --by <이름>`을 실행하면 세션을 더 비우지 않고 다음 Story를 시작합니다.
 
 ## 지휘자가 스스로 알지 못하는 것
 
@@ -308,6 +308,24 @@ Story에 단 답, GitHub의 승인, 머지한 뒤에 할 일을 Done으로 바�
 Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 지휘자는 이유를 Story에 적고, 자기만 담당자로 남긴 채 Refinement로 옮깁니다.
 이 Story는 초안이 아니며, 다시 시작되지 않습니다.
+
+## 키트를 업데이트할 때
+
+명령 파일이 `bin/`에서 `commands/`로 옮겨졌고, 예전 경로는 없어졌습니다. 그런데 업데이트하기 전에 시작한 것은 예전 경로를 계속 씁니다.
+지휘자의 설치된 프로필은 보드 도구를, 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을 예전 경로로 부릅니다.
+그래서 앞 Story가 완전히 끝나고 다음 Story가 시작되기 전에, 키트 폴더에서 아래 순서대로 합니다. 파일을 손으로 고칠 일은 없습니다.
+
+1. 두 프로그램을 멈춥니다: `pr-watch/start.sh stop`, `paca-receiver/start.sh stop`.
+   `systemd/`의 유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
+2. 키트 폴더를 업데이트한 뒤 프로필을 다시 설치합니다: `bin/devloop team install`.
+   [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
+   레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.
+3. CAO에서 팀의 세션을 닫습니다. 키트는 세션을 끝내지 않고, 세션이 있는 동안 `bin/devloop team up`은 아무것도 바꾸지 않습니다.
+   지휘자의 세션에만 있던 내용은 이때 사라집니다. 그다음 팀을 다시 시작합니다: `bin/devloop team up`.
+4. 두 프로그램을 다시 시작합니다: `pr-watch/start.sh`, `paca-receiver/start.sh`.
+   유닛으로 돌린다면 `systemctl --user start devloop-watch devloop-paca-receiver`입니다.
+
+다음에 폴더가 또 바뀔 때도 같은 순서가 필요합니다. 그 뒤에 한꺼번에 업데이트하면 한 번만 다시 시작해도 됩니다.
 
 ## 자세한 내용이 있는 곳
 

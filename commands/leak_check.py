@@ -2,8 +2,8 @@
 """The one leak check for every public body (PR review, comment, issue, check summary) and for
 the kit itself before it is published.
 
-  leak_check.py FILE [FILE ...]     prints CLEAN, or one `HIT <kind> <file> line=<n>` per hit
-                                    (never the matched text) and exits 1
+  devloop leak_check FILE [FILE ...]     prints CLEAN, or one `HIT <kind> <file> line=<n>` per hit
+                                         (never the matched text) and exits 1
 
 Kinds: local home paths, private and carrier-grade NAT IPv4 addresses, GitHub tokens,
 Paca API keys, private keys, JWTs, and e-mail addresses other than GitHub noreply ones.
@@ -38,7 +38,7 @@ def scan_text(text):
 def main():
     paths = sys.argv[1:]
     if not paths:
-        sys.exit('usage: leak_check.py FILE [FILE ...]')
+        sys.exit('usage: devloop leak_check FILE [FILE ...]')
     found = False
     for path in paths:
         try:
