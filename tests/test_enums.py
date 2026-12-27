@@ -1,53 +1,102 @@
 """The code takes the value of an enum from the enum, and from the right one: two enums may have the same word.
 
-Looked at are the places whose meaning is known from the text alone: a comparison with one of the FIELDS or with the
-variable `reason`, a value given to a field, a key of one of the TABLES, an argument of one of the CALLS.
+Looked at are the places whose meaning is known from the text alone, by a name that is in one of the three tables below:
+what is compared with, given to or looped over for one of the FIELDS, the keys and values of one of the TABLES, an
+argument of one of the CALLS.
 
-Not seen, and left to the review, is a word that is compared with any other variable, given to one, or typed into a
-list, also into that of `choices`: many of these words also mean something else, such as a status of the board.
-Nine members in the code stand in such places: the two of CLOSED in shared/story/status.py; StopReason.HUMAN_APPROVAL,
-compared with `blocked` in commands/merge_gate.py; the four of STEPS and the two that compare_links() gives to
-`status`, both in shared/story/flow.py."""
+Not seen, and left to the review, is a word that is compared with a variable of another name or with a part of a list,
+one in a table or a list without a name of its own, one that a function returns, one after an `or`, and one that is
+given to a command as `choices` or `default`: many of these words also mean something else, such as a command. In a
+dictionary that is written out nothing says what has the field, so its `stage` is always taken for a ReviewStage, also
+in `pr_result = {'stage': ...}`.
+
+Fourteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner, the FAIL
+that `said` is compared with and the conductor in `role`; in commands/story_doc.py the two keys of `outcome`; in
+commands/agent_tools.py the conductor in `places`; in commands/merge_gate.py StopReason.HUMAN_APPROVAL, compared with
+`blocked`; in commands/paca_mcp.py the conductor in board_ids(); in commands/workplace.py the two lanes of lane_of(); in
+services/paca_receiver/handover.py the conductor in `terminal`; in shared/story/flow.py the normal lane of acting() and
+BoardStatus.REFINEMENT, compared with `seen`."""
 import ast
 import subprocess
 import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from shared.story.status import StopReason, StoryState, TaskStatus
+from shared.paca.statuses import BoardStatus
+from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
+                                 TaskStatus, Verdict)
+from shared.team.roles import Job, Lane, TeamRole
 
-# The fields of a record and the arguments of commands and functions that hold a value of an enum. For a new enum it is
-# enough to add its fields here.
-FIELDS = {'status': TaskStatus, 'state': StoryState, 'result': StoryState, 'reason': StopReason}
-TABLES = {'TASK_TO_BOARD': TaskStatus, 'STATUS_JOB': TaskStatus}
-CALLS = {'stop': (1, StopReason)}       # stop(data, reason, ...)
+# The name of a field of a record, of an argument, a variable or a list -> the enum of what it holds. Where two enums
+# share the name of a field, the name of what has the field stands before it. For a new enum it is enough to add its
+# names here.
+FIELDS = {
+    'status': TaskStatus, 'task_status': TaskStatus, 'STEPS': TaskStatus,
+    'state': StoryState, 'result': StoryState, 'CLOSED': StoryState,
+    'reason': StopReason, 'how': StoryEnd, 'owner': TaskOwner, 'source': TaskSource,
+    'board_status': BoardStatus, 'resume': BoardStatus, 'statusId': BoardStatus, 'statuses': BoardStatus,
+    'STARTS': BoardStatus,
+    'stage': ReviewStage, 'STAGES': ReviewStage, 'pr_result.stage': PullRequestStage,
+    'verdict': Verdict, 'verify_verdict': Verdict, 'final_verdict': Verdict,
+    'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole}
+# The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
+TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
+          'STORY_MOVES': (BoardStatus, BoardStatus), 'statuses': (BoardStatus, None), 'reviews': (ReviewStage, None),
+          'labels': (ReviewStage, None), 'verdicts': (ReviewStage, Verdict),
+          'team': (TeamRole, None), 'members': (TeamRole, None), 'roles': (TeamRole, None),
+          'ROLE_NAMES': (TeamRole, None), 'TOOL_ROLES': (None, TeamRole)}
+# A function -> (the position of the argument, its enum), such as stop(data, reason, ...).
+CALLS = {'stop': (1, StopReason), 'end': (1, StoryEnd), 'StoryLost': (0, StoryEnd), 'StoryStopped': (0, BoardStatus),
+         'status_name': (1, BoardStatus), 'last_result': (1, PullRequestStage), 'on_task_commit': (1, ReviewStage),
+         'new_task': (3, TaskSource), 'acting': (1, Job), 'name_of': (1, TeamRole), 'accounts': (0, TeamRole),
+         'render': (2, TeamRole), 'tools_for': (1, TeamRole), 'section': (1, TeamRole)}
 
 listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py', 'bin/devloop'],
                         cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
 CODE = [name for name in listed if not name.startswith('tests/') and (ROOT / name).exists()]
 
 
-def enum_of(node):
-    """The enum of what is read or written: task['status'], task.get('status'), args.status or the variable `reason`."""
+def parts(node):
+    """(what has the field, the field) of task['status'], task.get('status') and args.status; of a variable its name."""
     if isinstance(node, ast.Subscript):
-        return FIELDS.get(getattr(node.slice, 'value', None))
+        return node.value, node.slice
     if isinstance(node, ast.Call) and node.args and ast.unparse(node.func).endswith('.get'):
-        return FIELDS.get(getattr(node.args[0], 'value', None))
+        return node.func.value, node.args[0]
     if isinstance(node, ast.Attribute):
-        return FIELDS.get(node.attr)
-    return StopReason if isinstance(node, ast.Name) and node.id == 'reason' else None
+        return node.value, ast.Constant(node.attr)
+    return None, ast.Constant(node.id) if isinstance(node, ast.Name) else None
+
+
+def name_of(node):
+    return getattr(parts(node)[1], 'value', None)
+
+
+def enum_of(node):
+    """The enum of what is read or written there, or None."""
+    holder, name = name_of(parts(node)[0]), name_of(node)
+    if holder in TABLES:
+        return TABLES[holder][1]
+    return FIELDS.get(f'{holder}.{name}', FIELDS.get(name))
 
 
 def places(tree):
     """(the enum that belongs there or None, what stands there)"""
     for node in ast.walk(tree):
+        holder, field = parts(node)
+        if name_of(holder) in TABLES:
+            yield TABLES[name_of(holder)][0], field
         if isinstance(node, ast.Compare):
             sides = [node.left, *node.comparators]
             yield from ((enum_of(side), other) for side in sides for other in sides)
+        if isinstance(node, (ast.For, ast.comprehension)):
+            yield enum_of(node.target), node.iter
         if isinstance(node, ast.Assign):
-            target = node.targets[0]
-            yield enum_of(target), node.value
-            if ast.unparse(target) in TABLES:
-                yield from ((TABLES[ast.unparse(target)], key) for key in node.value.keys)
+            target, value = node.targets[0], node.value
+            several = isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple)       # a, b = 1, 2
+            for one, given in zip(target.elts, value.elts) if several else [(target, value)]:
+                yield enum_of(one), given
+            if name_of(target) in TABLES and isinstance(value, ast.Dict):
+                keys, held = TABLES[name_of(target)]
+                yield from [(keys, key) for key in value.keys] + [(held, one) for one in value.values]
         if isinstance(node, ast.Dict):
             yield from ((FIELDS.get(getattr(key, 'value', None)), value) for key, value in zip(node.keys, node.values))
         if isinstance(node, ast.arguments):
@@ -56,6 +105,7 @@ def places(tree):
             yield from ((FIELDS.get(keyword.arg), keyword.value) for keyword in node.keywords)
             position, enum = CALLS.get(ast.unparse(node.func), (0, None))
             yield from ((enum, value) for value in node.args[position:position + 1])
+            yield from ((enum_of(node), default) for default in node.args[1:2])     # task.get('owner', 'ai')
 
 
 def values(node):
@@ -65,11 +115,17 @@ def values(node):
     return values(node.body) + values(node.orelse) if isinstance(node, ast.IfExp) else [node]
 
 
+def words_for(enum):
+    """The words of the enum, and of one that shares the name of a field with it, as the two of `stage`."""
+    names = {name.rpartition('.')[2] for name, of_name in FIELDS.items() if of_name is enum}
+    return {word for name, of_name in FIELDS.items() if name.rpartition('.')[2] in names for word in of_name}
+
+
 def wrong_values(source):
     """(line, value) of each word that is typed although an enum has it, and of each member of another enum."""
     enums, found = {enum.__name__ for enum in FIELDS.values()}, set()
     for enum, value in [(enum, value) for enum, place in places(ast.parse(source)) if enum for value in values(place)]:
-        typed = isinstance(value, ast.Constant) and value.value in list(enum)
+        typed = isinstance(value, ast.Constant) and value.value in words_for(enum)
         if typed or isinstance(value, ast.Attribute) and ast.unparse(value.value) in enums - {enum.__name__}:
             found.add((value.lineno, value.col_offset, ast.unparse(value)))
     return [(line, value) for line, _, value in sorted(found)]
@@ -83,13 +139,25 @@ class EnumTest(unittest.TestCase):
     def test_what_is_found_and_what_means_something_else(self):
         for source in ("task['status'] == 'done'", "task.get('status') not in ('todo', 'x')", "args.status == 'review'",
                        "data['state'] = 'pr'", "data.update(state='pr')", "{'state': 'tasks' if x else y}",
-                       "STATUS_JOB = {'filter': 'filter'}", "stop(data, 'DEPENDENCY', note)", "reason == 'REFINEMENT'",
-                       "def new_task(key, status='todo'): pass", "task['status'] == StoryState.MERGED"):
+                       "STATUS_JOB = {'filter': x}", "stop(data, 'DEPENDENCY', note)", "reason == 'REFINEMENT'",
+                       "def new_task(key, status='todo'): pass", "task['status'] == StoryState.MERGED",
+                       "statuses['done']", "data['board_status'] = 'done'", "asked, board_status = True, 'done'",
+                       "task.get('owner', 'ai')", "STARTS = ('todo', x)", "STORY_MOVES = {x: ('review',)}",
+                       "[stage for stage in ('review', x)]", "STATUS_JOB = {x: 'filter'}", "args.lane == 'hard'",
+                       "conf['members']['conductor']", "acting(task, 'filter')", "acting(task, ReviewStage.FILTER)"):
             self.assertEqual(len(wrong_values(source)), 1, source)
         for source in ("task['status'] == TaskStatus.DONE", "pull['state'] == 'open'", "cmd == 'review'",
-                       "log(data, 'pr')", "{'pr': number}", "statuses['done']", "data['board_status'] = 'done'",
-                       "queue.get() == 'done'"):
+                       "log(data, 'pr')", "{'pr': number}", "m['kind'] == 'human'", "queue.get() == 'done'"):
             self.assertEqual(wrong_values(source), [], source)
+
+    def test_two_enums_for_a_field_of_one_name_are_told_apart(self):
+        for right in ("args.stage == ReviewStage.FILTER", "pr_result['stage'] == PullRequestStage.VERIFY",
+                      "task['status'] = TaskStatus.TODO", "data['board_status'] = BoardStatus.TODO"):
+            self.assertEqual(wrong_values(right), [], right)
+        for wrong in ("args.stage == PullRequestStage.VERIFY", "pr_result.get('stage') == ReviewStage.FILTER",
+                      "args.stage == 'verify'", "pr_result['stage'] == 'filter'",
+                      "task['status'] = BoardStatus.TODO", "data['board_status'] = TaskStatus.TODO"):
+            self.assertEqual(len(wrong_values(wrong)), 1, wrong)
 
 
 if __name__ == '__main__':

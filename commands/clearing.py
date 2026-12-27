@@ -66,6 +66,7 @@ import time
 from contextlib import contextmanager
 
 from shared.team.record import read_team
+from shared.team.roles import TeamRole
 from shared.cao.api import CaoError
 from shared.story.records import now, open_stories
 from commands.team import ROLE_ORDER
@@ -212,7 +213,7 @@ def clear_one(cfg, cao, row, role, agent, printed):
             if had.get('active') in (None, active):
                 # Its answer has to be the last thing the conductor did: what came later was not saved.
                 answer = re.compile(rf"^\W*SAVED {row['id']}\W*\Z", re.MULTILINE)
-                if role == 'conductor' and not answer.search(cao.last_message(agent['id'])):
+                if role == TeamRole.CONDUCTOR and not answer.search(cao.last_message(agent['id'])):
                     with state(cfg) as data:
                         del data['clearing']
                     raise Waits('the conductor did something after its answer: it has to be asked again')
@@ -308,7 +309,7 @@ def main(argv=None, cfg=None):
         print(f"SAVED {args.id} stories={','.join(args.stories) or 'none'} notes={'yes' if args.notes else 'no'}\n"
               f'Do nothing more and end your turn with this line: SAVED {args.id}')
     elif args.cmd == 'not-saved':
-        answer_with(cfg, args.id, state='failed', role='conductor', why=args.why)
+        answer_with(cfg, args.id, state='failed', role=TeamRole.CONDUCTOR, why=args.why)
         print(f'NOT_SAVED {args.id}: nothing is cleared')
     elif args.cmd == 'note':
         with open(os.open(notes, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 'a') as fh:

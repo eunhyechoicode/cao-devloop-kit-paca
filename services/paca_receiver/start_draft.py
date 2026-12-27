@@ -36,6 +36,8 @@ import re
 import threading
 
 from shared.paca.api import Paca, PacaError  # noqa: E402
+from shared.paca.statuses import BoardStatus
+from shared.team.roles import TeamRole
 from shared.private_file import read_private  # noqa: E402
 from services.paca_receiver.signed_request import check_signed_body, is_recent, read_secret
 from commands.story_check import check  # noqa: E402
@@ -142,8 +144,9 @@ class Start:
                 return refused('time')
             self.answer = {'result': 'unknown'}
         try:
-            paca.set_status_and_assignees(draft['id'], conf['statuses']['todo'], [conf['members']['conductor']],
-                                          conf['statuses']['refinement'], [], draft['version'])
+            paca.set_status_and_assignees(draft['id'],
+                                          conf['statuses'][BoardStatus.TODO], [conf['members'][TeamRole.CONDUCTOR]],
+                                          conf['statuses'][BoardStatus.REFINEMENT], [], draft['version'])
         except PacaError as exc:
             if exc.outcome == 'unknown':
                 return {'result': 'unknown', 'http': exc.status}
@@ -165,7 +168,7 @@ def first_wrong_point(conf, draft, members):
     analyst_ids = [m['id'] for m in members if m['kind'] == 'agent' and m['account'] == conf['accounts']['analyst']]
     points = (('analyst', not analyst_ids),
               ('type', draft['type'] != conf['types']['story']),
-              ('status', draft['status'] != conf['statuses']['refinement']),
+              ('status', draft['status'] != conf['statuses'][BoardStatus.REFINEMENT]),
               ('assignee', draft['assignees']),
               ('reporter', draft['reporter'] not in analyst_ids),
               ('form', not has_story_format(draft['description'])),

@@ -111,15 +111,18 @@ import time
 from contextlib import contextmanager
 
 from commands.clearing import drop as drop_clearing
-from commands.workplace import LANES, board_on, for_github, load, paca_problems, receiver_problems, require_valid
-from shared.story.flow import (REPORT_STEPS, REVIEW_STAGES, STATUS_JOB, STEPS, TASK_TO_BOARD, UnknownStatus, acting,
+from commands.workplace import board_on, for_github, load, paca_problems, receiver_problems, require_valid
+from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, TASK_TO_BOARD, UnknownStatus, acting,
                                armed_on_head, classify, closed_as, compare_links, compare_story, is_human, next_step,
                                not_admitted, on_board, open_before_merge, open_human, relevant, result_text, status_of,
                                stopped_on_board, timing, verify_rows, work_snapshot)
 from shared.paca.api import Paca, PacaError
 from shared.paca.roles import check_roles
+from shared.paca.statuses import BoardStatus
 from shared.story.records import Claims, Refused, now
-from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
+from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner,
+                                 TaskSource, TaskStatus, Verdict)
+from shared.team.roles import Job, Lane, TeamRole
 
 
 def stories_dir(cfg):
@@ -213,13 +216,14 @@ def set_stage(data):
     if data.get('merged') or data['state'] in CLOSED:
         return
     last = next((e for e in reversed(data['history']) if e['event'] in ('verify', 'pr-result')
-                 or e['event'] == 'task' and e['status'] == TaskStatus.DONE and e['owner'] == 'ai'), {'event': 'open'})
-    checked = last['event'] in ('verify', 'pr-result') and last.get('verdict') != 'FAIL'
-    status = 'review' if checked and not under_way(data) else 'in_progress'
+                 or e['event'] == 'task' and e['status'] == TaskStatus.DONE and e['owner'] == TaskOwner.AI),
+                {'event': 'open'})
+    checked = last['event'] in ('verify', 'pr-result') and last.get('verdict') != Verdict.FAIL
+    board_status = BoardStatus.REVIEW if checked and not under_way(data) else BoardStatus.IN_PROGRESS
     if data.get('blocked'):
-        data['blocked']['resume'] = status
+        data['blocked']['resume'] = board_status
     else:
-        data['board_status'] = status
+        data['board_status'] = board_status
 
 
 def limit_check(cfg, data, name, value):
@@ -335,12 +339,13 @@ def due_writes(cfg, data):
     items = [(t['key'], t, TASK_TO_BOARD[status_of(t)]) for t in data['tasks'] if not giving_up(data)
              and not is_human(t) and t['status'] != TaskStatus.TODO and t.get('board') and not t.get('detached')]
     rows = []
-    for key, item, status in [(data['story'], data, data['board_status'])] + items:
-        role, due = None, {'status': status_name(cfg, status)}
+    for key, item, board_status in [(data['story'], data, data['board_status'])] + items:
+        role, due = None, {'status': status_name(cfg, board_status)}
         if item is data and 'asked' in item['board']:
             who = [asked['person']] if asked and asked['person'] else []
-            role, due = ' and '.join(['conductor'] + who), {'assignees': sorted([members['conductor']] + who), **due}
-        elif item is not data and status != 'done':
+            role = ' and '.join([TeamRole.CONDUCTOR] + who)
+            due = {'assignees': sorted([members[TeamRole.CONDUCTOR]] + who), **due}
+        elif item is not data and board_status != BoardStatus.DONE:
             role = acting(item, STATUS_JOB[item['status']])
             due['assignees'] = [members[role]]
         if 'kept' in item['board']:
@@ -387,14 +392,16 @@ def the_story(cfg, data, paca):
         story = paca.task(data['story'])
     except PacaError as exc:
         if exc.status == 404 and 'TASK_NOT_FOUND' in str(exc):
-            raise StoryLost('deleted', 'Paca has no such task any more') from None
+            raise StoryLost(StoryEnd.DELETED, 'Paca has no such task any more') from None
         raise
-    if cfg['paca']['members']['conductor'] not in story['assignees']:
-        raise StoryLost('taken_over',
+    if cfg['paca']['members'][TeamRole.CONDUCTOR] not in story['assignees']:
+        raise StoryLost(StoryEnd.TAKEN_OVER,
                         f"it is assigned to {named(paca, story['assignees'])}, no longer to the conductor")
-    refinement = status_name(cfg, 'refinement')
-    if story['status'] == refinement and data['board_status'] != 'refinement' and not stopped_on_board(data):
-        raise StoryStopped('refinement', f'a person set it to {refinement!r} on the board; it goes on when a person '
+    refinement = status_name(cfg, BoardStatus.REFINEMENT)
+    if story['status'] == refinement and data['board_status'] != BoardStatus.REFINEMENT \
+            and not stopped_on_board(data):
+        raise StoryStopped(BoardStatus.REFINEMENT,
+                           f'a person set it to {refinement!r} on the board; it goes on when a person '
                            f"sets it to {data['board']['seen']['status']!r} again")
     return story
 
@@ -420,7 +427,7 @@ def look_again(cfg, data, paca, key, board, due, field):
     task = story if key == data['story'] else paca.task(key)
     found, why, left = on_board(task), None, seen
     if key == data['story']:
-        asked, alone = asking(data), found['assignees'] == [cfg['paca']['members']['conductor']]
+        asked, alone = asking(data), found['assignees'] == [cfg['paca']['members'][TeamRole.CONDUCTOR]]
         no_answer = asked and (unposted(data) or not sent and asked['person'] not in seen['assignees'])
         if found['assignees'] == due.get('assignees') or alone and no_answer:
             seen['assignees'] = found['assignees']
@@ -577,7 +584,7 @@ def write_board(cfg, data):
                 write_story(cfg, data)
                 return 'BOARD_REFUSED' if refused else 'BOARD_BEHIND'
     if giving_up(data):
-        end(data, 'given_up', asking(data)['text'])
+        end(data, StoryEnd.GIVEN_UP, asking(data)['text'])
         write_story(cfg, data)
     return None
 
@@ -604,12 +611,12 @@ def take_repairs(cfg, data):
     """For `resume`: take over what a person changed on a subtask because Paca `refused` the write to it. Only two
     changes are that: its status, when that was Refinement, and its assignees, when an account was on it that is none
     of the team's. With any other change the record stays, and the look before the write names the difference."""
-    team, done = set(cfg['paca']['members'].values()), status_name(cfg, 'done')
+    team, done = set(cfg['paca']['members'].values()), status_name(cfg, BoardStatus.DONE)
     for key, board in [(t['key'], t['board']) for t in data['tasks']
                        if 'refused' in (t.get('board') or {}) and not t.get('detached')]:
         with reading(key):
             found, seen = on_board(Paca(cfg).task(key)), board['seen']
-        moved = seen['status'] == status_name(cfg, 'refinement') and found['status'] not in ('', done)
+        moved = seen['status'] == status_name(cfg, BoardStatus.REFINEMENT) and found['status'] not in ('', done)
         freed = not team.issuperset(seen['assignees']) and team.issuperset(found['assignees'])
         if (moved or found['status'] == seen['status']) and (freed or found['assignees'] == seen['assignees']):
             board['seen'] = found
@@ -628,10 +635,10 @@ def keep(cfg, data, key, word):
     if stopped.get('key') != key:
         sys.exit(f"REFUSED {data['story']} is not stopped over a change of {key}\n"
                  'hint: run devloop story sync, or devloop story resume without --keep: they name what is in the way')
-    item, paca, names = data if whole else find_task(data, key), Paca(cfg), cfg['paca']['statuses']
+    item, paca = data if whole else find_task(data, key), Paca(cfg)
     board, step = item['board'], data['blocked']['resume'] if whole else item['status']
-    done = step == 'done' if whole else item['status'] == TaskStatus.DONE       # the Story's is a status of the board
-    due = {'assignees': [cfg['paca']['members']['conductor']]} if 'asked' in board else {}
+    done = data['blocked']['resume'] == BoardStatus.DONE if whole else item['status'] == TaskStatus.DONE
+    due = {'assignees': [cfg['paca']['members'][TeamRole.CONDUCTOR]]} if 'asked' in board else {}
     with reading(key):
         try:
             look_again(cfg, data, paca, key, board, due, 'status')
@@ -649,13 +656,13 @@ def keep(cfg, data, key, word):
                   f'set its assignees to {named(paca, left)}')
         elif not found['status']:
             no = 'it has no status; give it one'
-        elif whole and found['status'] == names['refinement']:
+        elif whole and found['status'] == status_name(cfg, BoardStatus.REFINEMENT):
             no = 'a Story in Refinement is stopped; devloop story sync ends that when a person has set the status back'
-        elif found['status'] == names['done'] and not done:
+        elif found['status'] == status_name(cfg, BoardStatus.DONE) and not done:
             no = (f"Done comes from {'the merge' if whole else 'the review and the filter of its commit'}; give it "
                   'another status' + ('' if whole else ', and Done again when it is their task in the record' if takes
                                       else ', or take it off the Story when nobody wants it'))
-        elif done and found['status'] != names['done']:
+        elif done and found['status'] != status_name(cfg, BoardStatus.DONE):
             no = (f"its work is done, and the board has to say so; set it to {board['seen']['status']!r} again and run "
                   'devloop story resume without --keep')
     if no:
@@ -667,7 +674,8 @@ def keep(cfg, data, key, word):
         other_stop(data)['changed'] = {'key': key, 'found': state}
         return f'NOT_KEPT {key} was changed again since the Story stopped: {why}'
     if takes:
-        item.update(owner='human', status=TaskStatus.TODO, board={'seen': found, 'taken': {'word': word, 'at': now()}})
+        item.update(owner=TaskOwner.HUMAN, status=TaskStatus.TODO,
+                    board={'seen': found, 'taken': {'word': word, 'at': now()}})
         log(data, 'keep', task=key, field='assignees', value=found['assignees'], word=word)
         print(f"KEPT {key} owner=human assigned to {named(paca, found['assignees'])} word={word}")
         return None
@@ -732,7 +740,7 @@ def do_open(cfg, args):
     data = {'story': args.story, 'summary': args.summary, 'branch': args.branch,
             'base_sha': args.base_sha, 'state': StoryState.TASKS, 'tasks': [], 'pr': None,
             'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
-            'why': args.why or '', 'criteria': list(args.criterion), 'board_status': 'in_progress',
+            'why': args.why or '', 'criteria': list(args.criterion), 'board_status': BoardStatus.IN_PROGRESS,
             'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': seen}}
     log(data, 'open')
     claims = Claims(cfg)
@@ -767,8 +775,8 @@ def read_links(cfg, data):
     return subtasks(paca, story), story['status']
 
 
-def new_task(key, summary, kind='Task', source='agent', owner='ai', after_merge=False, status=TaskStatus.TODO,
-             lane=None):
+def new_task(key, summary, kind='Task', source=TaskSource.AGENT, owner=TaskOwner.AI, after_merge=False,
+             status=TaskStatus.TODO, lane=None):
     return {'key': key, 'summary': summary, 'type': kind, 'source': source, 'status': status,
             'owner': owner, 'after_merge': bool(after_merge), 'lane': lane, 'base': None, 'head': None,
             'rounds': 0, 'reviews': {}}
@@ -784,7 +792,7 @@ def do_sync(cfg, data, linked, shown):
     elif problem and not (kept and shown == kept['status']):
         found['problems'].append(problem)
     for item in found['new']:
-        data['tasks'].append(new_task(item['key'], item['summary'], item['type'], 'manual', item['owner'],
+        data['tasks'].append(new_task(item['key'], item['summary'], item['type'], TaskSource.MANUAL, item['owner'],
                                       status=item['status']))
         print(f"NEW {item['key']} {item['type']} owner={item['owner']} summary={item['summary']}")
     for key, change in found['changed'].items():
@@ -830,10 +838,10 @@ def parser():
     ds.add_argument('--criterion', action='append', default=[])
     a = cmd('add-task', '--task', '--summary')
     a.add_argument('--type', choices=['Task', 'Bug'], default='Task')
-    a.add_argument('--source', choices=['agent', 'manual'], default='agent')
-    a.add_argument('--owner', choices=['ai', 'human'], default='ai')
+    a.add_argument('--source', choices=[source.value for source in TaskSource], default=TaskSource.AGENT.value)
+    a.add_argument('--owner', choices=[owner.value for owner in TaskOwner], default=TaskOwner.AI.value)
     a.add_argument('--after-merge', action='store_true')
-    a.add_argument('--lane', choices=LANES)
+    a.add_argument('--lane', choices=[lane.value for lane in Lane])
     cmd('sync')
     cmd('planned')
     cmd('drop-task', '--task', '--note')
@@ -841,16 +849,17 @@ def parser():
     t.add_argument('--status', required=True, choices=[status.value for status in TaskStatus])
     t.add_argument('--head')
     t.add_argument('--base')
-    t.add_argument('--lane', choices=LANES)
+    t.add_argument('--lane', choices=[lane.value for lane in Lane])
     r = cmd('review', '--task', '--head', '--report')
-    r.add_argument('--stage', required=True, choices=REVIEW_STAGES)
-    r.add_argument('--verdict', required=True, choices=['PASS', 'FAIL'])
+    r.add_argument('--stage', required=True, choices=[stage.value for stage in ReviewStage])
+    r.add_argument('--verdict', required=True, choices=[
+        verdict.value for verdict in Verdict if verdict != Verdict.ENV_FAIL])
     cmd('pr', '--head').add_argument('--number', required=True, type=int)
     cmd('docs', '--head')
     cmd('verify', '--head')
     pr = cmd('pr-result', '--head', '--report')
-    pr.add_argument('--stage', required=True, choices=['verify', 'final'])
-    pr.add_argument('--verdict', required=True, choices=['PASS', 'FAIL', 'ENV_FAIL'])
+    pr.add_argument('--stage', required=True, choices=[stage.value for stage in PullRequestStage])
+    pr.add_argument('--verdict', required=True, choices=[verdict.value for verdict in Verdict])
     cmd('ack', '--note').add_argument('--comment-id')
     b = cmd('block', '--note')
     b.add_argument('--reason', required=True, choices=[
@@ -913,12 +922,12 @@ def apply(cfg, args, data, pull):
     if cmd == 'add-task':
         if any(t['key'] == args.task for t in data['tasks']):
             return f'ALREADY_ADDED {args.task}', 0
-        if args.after_merge and args.owner != 'human':
+        if args.after_merge and args.owner != TaskOwner.HUMAN:
             sys.exit('REFUSED --after-merge is only for --owner human')
         if armed_on_head(data) or data.get('merged'):
             sys.exit(f"REFUSED {args.story} is already armed or merged: make a follow-up Story\n"
                      'hint: for a defect in this pull request run devloop merge_gate --disarm first')
-        if args.lane and args.owner == 'human':
+        if args.lane and args.owner == TaskOwner.HUMAN:
             sys.exit("REFUSED --lane is for an AI task: a person's task has no lane")
         data['tasks'].append(new_task(args.task, args.summary, args.type, args.source, args.owner, args.after_merge,
                                       lane=args.lane))
@@ -977,19 +986,21 @@ def apply(cfg, args, data, pull):
             sys.exit('REFUSED review needs --base and --head: what the reviewer and the filter look at')
         if (args.base or args.head) and args.status != TaskStatus.REVIEW:
             sys.exit('REFUSED --base and --head go with --status review: the review starts again on them')
-        said = [task['reviews'][s]['verdict'] for s in ('filter', 'review') if on_task_commit(task, s)]
+        said = [task['reviews'][stage]['verdict'] for stage in (ReviewStage.FILTER, ReviewStage.REVIEW)
+                if on_task_commit(task, stage)]
         if args.status == TaskStatus.FIXING or args.status == TaskStatus.IMPLEMENTING and (
-                task['rounds'] or said[:1] == ['FAIL']):
+                task['rounds'] or said[:1] == [Verdict.FAIL]):
             if limit_check(cfg, data, 'task_review_rounds', task['rounds'] + 1):
                 return stop_at_limit(data, f"{args.task} was sent back {task['rounds']} times and is still "
                                            'not through the review.'), 4
             task['rounds'] += 1
         span = f"{(task.get('base') or '?')[:12]}..{(task.get('head') or '?')[:12]}"
-        if args.status == TaskStatus.FILTER and not is_human(task) and not on_task_commit(task, 'review'):
+        if args.status == TaskStatus.FILTER and not is_human(task) and not on_task_commit(task, ReviewStage.REVIEW):
             sys.exit(f'REFUSED the filter reads the review report: no review recorded on {span}')
         if args.status == TaskStatus.DONE and not is_human(task):
-            missing = [] if on_task_commit(task, 'review') else ['review']
-            if not on_task_commit(task, 'filter') or task['reviews']['filter'].get('verdict') != 'PASS':
+            missing = [] if on_task_commit(task, ReviewStage.REVIEW) else ['review']
+            if not on_task_commit(task, ReviewStage.FILTER) \
+                    or task['reviews'][ReviewStage.FILTER].get('verdict') != Verdict.PASS:
                 missing.append('filter PASS')
             if missing:
                 sys.exit(f"REFUSED {args.task} cannot be done: {', '.join(missing)} missing on {span}\n"
@@ -1012,7 +1023,7 @@ def apply(cfg, args, data, pull):
         task = find_task(data, args.task)
         if task.get('head') and args.head != task['head']:
             sys.exit(f"STALE review for {args.task}: head {args.head[:12]} != task head {task['head'][:12]}")
-        by = acting(task, 'reviewer' if args.stage == 'review' else 'filter')
+        by = acting(task, Job.REVIEWER if args.stage == ReviewStage.REVIEW else Job.FILTER)
         task['reviews'][args.stage] = {'verdict': args.verdict, 'base': task.get('base'), 'head': args.head,
                                        'report': args.report, 'by': by, 'at': now()}
         log(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head, by=by)
@@ -1059,17 +1070,19 @@ def apply(cfg, args, data, pull):
         code, stopped = 0, ''
         if data.get('pr_head') and args.head != data['pr_head']:
             sys.exit(f"STALE {args.stage} result: head {args.head[:12]} != {data['pr_head'][:12]}")
-        if args.verdict == 'ENV_FAIL' and args.stage != 'verify':
+        pr_result = {'stage': args.stage, 'verdict': args.verdict, 'head': args.head,
+                     'report': args.report, 'at': now()}
+        if pr_result['verdict'] == Verdict.ENV_FAIL and pr_result['stage'] != PullRequestStage.VERIFY:
             sys.exit('REFUSED ENV_FAIL is only for --stage verify')
-        data['pr_results'].append({'stage': args.stage, 'verdict': args.verdict, 'head': args.head,
-                                   'report': args.report, 'at': now()})
-        if args.stage == 'verify':
+        data['pr_results'].append(pr_result)
+        if pr_result['stage'] == PullRequestStage.VERIFY:
             data.pop('verify_sent', None)
-        if args.verdict == 'FAIL':
-            key = 'pr_rounds' if args.stage == 'verify' else 'final_rounds'
+        if pr_result['verdict'] == Verdict.FAIL:
+            key = 'pr_rounds' if pr_result['stage'] == PullRequestStage.VERIFY else 'final_rounds'
             data[key] += 1
             if limit_check(cfg, data, 'pr_fix_rounds' if key == 'pr_rounds' else 'final_review_rounds', data[key]):
-                what = 'the build and test check' if args.stage == 'verify' else 'the acceptance review'
+                what = ('the build and test check' if pr_result['stage'] == PullRequestStage.VERIFY else
+                        'the acceptance review')
                 stopped, code = '\n' + stop_at_limit(data, f'The pull request failed {what} {data[key]} times.'), 4
         log(data, 'pr-result', stage=args.stage, verdict=args.verdict, head=args.head)
         return (f"PR_RESULT {args.stage}={args.verdict} pr_rounds={data['pr_rounds']} "
@@ -1167,7 +1180,7 @@ def apply(cfg, args, data, pull):
             sys.exit('REFUSED run devloop story result first')
         result.setdefault('reported', {})[args.step] = now()
         if all(s in result['reported'] for s in REPORT_STEPS):
-            data['board_status'] = 'done'
+            data['board_status'] = BoardStatus.DONE
         log(data, 'reported', step=args.step)
         return f'REPORTED {args.story} {args.step}', 0
 
@@ -1194,7 +1207,7 @@ def apply(cfg, args, data, pull):
                 sys.exit(9)
             with reading(args.story):
                 status = the_story(cfg, data, Paca(cfg))['status']
-            if status != status_name(cfg, 'done'):
+            if status != status_name(cfg, BoardStatus.DONE):
                 print(f'REPORT_PENDING {args.story} is {status} on the board')
                 sys.exit(9)
         if args.result == StoryState.MERGED:
@@ -1203,7 +1216,7 @@ def apply(cfg, args, data, pull):
         elif board_on(cfg):
             give_up(cfg, data)
         else:
-            end(data, 'given_up', (data.get('blocked') or {}).get('note'))
+            end(data, StoryEnd.GIVEN_UP, (data.get('blocked') or {}).get('note'))
         return f'CLOSED {args.story} {args.result}', 0
     raise AssertionError(cmd)
 
@@ -1227,7 +1240,7 @@ def stop(data, reason, note, person=None):
     since = (prev.get('at') if prev.get('reason') == reason else None) or now()
     blocked = {
         'reason': reason, 'note': note, 'at': since,
-        'resume': 'done',   # after the merge nothing is built again; before it, set_stage says where
+        'resume': BoardStatus.DONE,   # after the merge nothing is built again; before it, set_stage says where
         'step': prev.get('step') or (f"{busy['key']}:{busy['status']}" if busy else
                                      ('after-merge' if data.get('merged') else 'pr' if data.get('pr') else 'tasks')),
         'task': busy['key'] if busy else None,
@@ -1247,7 +1260,7 @@ def stop(data, reason, note, person=None):
 def end_stop(cfg, data):
     """Nothing is asked any more. The person may be on the Story although the team did not get to add them, so
     it is looked at once more when the conductor is all that is known to be there."""
-    asked, seen, alone = asking(data), data['board']['seen'], [cfg['paca']['members']['conductor']]
+    asked, seen, alone = asking(data), data['board']['seen'], [cfg['paca']['members'][TeamRole.CONDUCTOR]]
     if asked and seen['assignees'] == alone:
         seen['assignees'] = sorted(alone + [asked['person']])
     set_other_stop(data, None)
@@ -1269,7 +1282,7 @@ def give_up(cfg, data):
         text = f"The team gives this Story up. {blocked['reason']}: {blocked['note']}"
         data['blocked'] = dict(blocked, reason=StopReason.HUMAN_DECISION,
                                question={'person': None, 'text': text, 'comment': None})
-        data['board']['asked'], data['board_status'] = True, 'refinement'
+        data['board']['asked'], data['board_status'] = True, BoardStatus.REFINEMENT
     trouble = write_board(cfg, data)
     if giving_up(data):
         print(f"REPORT_PENDING {data['story']} is not given up on the board yet")
@@ -1284,8 +1297,8 @@ def write_result(cfg, data, tests):
     if left:
         sys.exit(f"HUMAN_OPEN {','.join(t['key'] for t in left)}")
     if not tests:
-        passed = next((r for r in reversed(data['pr_results'])
-                       if r['stage'] == 'verify' and r['verdict'] == 'PASS'), None)
+        passed = next((pr_result for pr_result in reversed(data['pr_results'])
+                       if pr_result['stage'] == PullRequestStage.VERIFY and pr_result['verdict'] == Verdict.PASS), None)
         if passed and os.path.exists(passed['report']):
             with open(passed['report'], encoding='utf-8', errors='replace') as fh:
                 tests = '; '.join(verify_rows(fh.read()))

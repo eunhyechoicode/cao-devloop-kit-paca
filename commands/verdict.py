@@ -25,7 +25,9 @@ import time
 
 from commands.workplace import load
 from shared.kit_folder import KIT_FOLDER
-from shared.story.flow import REVIEW_STAGES, acting
+from shared.story.flow import acting
+from shared.story.status import ReviewStage, Verdict
+from shared.team.roles import Job, TeamRole
 from commands.leak_check import scan_text
 
 
@@ -75,7 +77,7 @@ def task_actor(cfg, story, task_key, stage):
     task = next((t for t in read_story(cfg, story)['tasks'] if t['key'] == task_key), None)
     if not task:
         sys.exit(f'NO_TASK {task_key} in {story}')
-    return acting(task, 'reviewer' if stage == 'review' else 'filter')
+    return acting(task, Job.REVIEWER if stage == ReviewStage.REVIEW else Job.FILTER)
 
 
 def pr_head(pr):
@@ -87,7 +89,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     t = sub.add_parser('task')
-    t.add_argument('--stage', required=True, choices=REVIEW_STAGES)
+    t.add_argument('--stage', required=True, choices=[stage.value for stage in ReviewStage])
     t.add_argument('--task', required=True)
     for p in (t, sub.add_parser('pr'), sub.add_parser('final')):
         p.add_argument('--story', required=True)
@@ -95,8 +97,9 @@ def main():
         p.add_argument('--report', required=True)
         if p is not t:
             p.add_argument('--pr', required=True, type=int)
-    t.add_argument('--verdict', required=True, choices=['PASS', 'FAIL'])
-    sub.choices['pr'].add_argument('--verdict', required=True, choices=['PASS', 'FAIL', 'ENV_FAIL'])
+    t.add_argument('--verdict', required=True, choices=[
+        verdict.value for verdict in Verdict if verdict != Verdict.ENV_FAIL])
+    sub.choices['pr'].add_argument('--verdict', required=True, choices=[verdict.value for verdict in Verdict])
     sub.choices['final'].add_argument('--verdict', required=True, choices=['APPROVE', 'REQUEST_CHANGES'])
     args = ap.parse_args()
     cfg = load()
@@ -108,11 +111,11 @@ def main():
 
     if args.cmd == 'task':
         path, text = keep_report(cfg, args.story, f'{args.task}-{args.stage}-{head[:8]}-{stamp}.md', args.report)
-        ctx = checks['task_review' if args.stage == 'review' else 'task_filter']
+        ctx = checks['task_review' if args.stage == ReviewStage.REVIEW else 'task_filter']
         who = name_of(cfg, task_actor(cfg, args.story, args.task, args.stage))
         desc = f"{args.verdict} by {who} ({args.task}): {summary_line(text)}"
         print(gh_app('status', '--sha', head, '--context', ctx,
-                     '--state', 'success' if args.verdict == 'PASS' else 'failure', '--description', desc))
+                     '--state', 'success' if args.verdict == Verdict.PASS else 'failure', '--description', desc))
         print(f"{args.stage.upper()} {args.task} {args.verdict} head={head} report={path}")
         return
 
@@ -122,18 +125,18 @@ def main():
         sys.exit(2)
     if args.cmd == 'pr':
         path, _ = keep_report(cfg, args.story, f'pr{args.pr}-verify-{head[:8]}-{stamp}.md', args.report)
-        label = name_of(cfg, 'reviewer_hard')
-        if args.verdict == 'ENV_FAIL':
+        label = name_of(cfg, TeamRole.REVIEWER_HARD)
+        if args.verdict == Verdict.ENV_FAIL:
             print(f'VERIFY pr={args.pr} ENV_FAIL head={head} report={path}')
             return
         print(gh_app('check', '--sha', head, '--name', checks['codex'],
-                     '--conclusion', 'success' if args.verdict == 'PASS' else 'failure',
+                     '--conclusion', 'success' if args.verdict == Verdict.PASS else 'failure',
                      '--title', f'{args.verdict}: build and tests by {label}', '--summary-file', path))
         print(f'VERIFY pr={args.pr} {args.verdict} head={head} report={path}')
         return
 
     path, _ = keep_report(cfg, args.story, f'pr{args.pr}-final-{head[:8]}-{stamp}.md', args.report)
-    label = cfg['team']['conductor']['label']
+    label = cfg['team'][TeamRole.CONDUCTOR]['label']
     print(gh_app('review', '--pr', str(args.pr), '--event', args.verdict, '--body-file', path, '--commit', head))
     print(gh_app('check', '--sha', head, '--name', checks['final'],
                  '--conclusion', 'success' if args.verdict == 'APPROVE' else 'failure',

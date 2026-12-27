@@ -9,8 +9,8 @@ import unittest
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.agent_tools import (END, START, TEXT, USES, do_setup, do_write, findings, needs_import,  # noqa: E402
-                                  read, section)
+from commands.agent_tools import (END, START, TEXT, USES, do_setup, do_write, findings, needs_import,
+                                  main, read, section)
 from commands.leak_check import scan_text  # noqa: E402
 from commands.workplace import CLONE_ROLES, problems, tool_problems  # noqa: E402
 
@@ -224,6 +224,14 @@ class AgentToolsTest(unittest.TestCase):
         self.assertNotIn('<KEY>', line)
         self.assertIn('--regex', line)
         self.assertIn('--project', line)
+
+    def test_a_near_miss_of_a_role_is_answered_with_the_plain_word(self):
+        with mock.patch('sys.argv', ['devloop agent_tools', 'show', '--role', 'filter_hrd']), \
+                contextlib.redirect_stderr(io.StringIO()) as answer, self.assertRaises(SystemExit):
+            main()
+        self.assertIn("invalid choice: 'filter_hrd', maybe you meant 'filter_hard'? (choose from 'conductor', "
+                      "'developer', 'developer_hard', 'filter', 'filter_hard', 'reviewer', 'reviewer_hard')\n",
+                      answer.getvalue())
 
     def test_settings_that_make_no_sense_are_errors(self):
         self.assertEqual(tool_problems(self.cfg), [])

@@ -1,4 +1,5 @@
 """The words of a Story's record were plain text before they were enums, and in the file they still are."""
+import json
 import os
 import unittest
 
@@ -69,6 +70,23 @@ class StatusTest(StoryCase):
         self.assertEqual(self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which one?'),
                          'BLOCKED APPAI-456 reason=HUMAN_DECISION\n')
         self.assertIn('"reason": "HUMAN_DECISION"', self.text())
+
+    def test_the_reviews_the_results_and_the_end_of_an_older_record_go_on(self):
+        old, given = json.loads(OLD_RECORD), {'base': sha(10), 'head': sha(11), 'report': 'r'}
+        old['tasks'][0].update(status='filter', base=sha(10), head=sha(11),
+                               reviews={'review': {'verdict': 'FAIL', **given}, 'filter': {'verdict': 'PASS', **given}})
+        old.update(blocked=None, pr=7, pr_head=sha(11), state='pr',
+                   pr_results=[{'stage': 'verify', 'verdict': 'PASS', **given}])
+        self.write(json.dumps(old))
+        self.assertEqual(self.next(), 'NEXT APPAI-458 status=filter rounds=0 lane=hard to=filter_hard review=FAIL '
+                                      'filter=PASS summary=Page')
+        self.st('task', '--task', 'APPAI-458', '--status', 'done')
+        self.st('docs', '--head', sha(11))
+        self.assertEqual(self.next(), f'FINAL_REVIEW pr=7 head={sha(11)}')
+        self.st('pr-result', '--stage', 'final', '--verdict', 'FAIL', '--head', sha(11), '--report', 'r')
+        self.assertEqual(self.next(), f'FIX_NEEDED from=final pr=7 head={sha(11)}')
+        self.write(json.dumps({**old, 'state': 'abandoned', 'ended': {'how': 'deleted', 'found': 'it is gone'}}))
+        self.assertEqual(self.next(), 'CLOSED abandoned deleted: it is gone')
 
     def test_a_status_that_is_none_is_named_with_the_allowed_ones(self):
         self.st('resume', '--note', 'it is there')

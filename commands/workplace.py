@@ -24,6 +24,8 @@ import re
 import sys
 
 from shared.kit_folder import KIT_FOLDER
+from shared.paca.statuses import BoardStatus
+from shared.team.roles import Lane, TeamRole
 
 
 def _merge(base, extra):
@@ -161,8 +163,10 @@ def policy_tokens(cfg):
 
     def accounts(*roles):
         return ', '.join(f'"{ids[role]}"' for role in roles if ids[role])
-    return {'PACA_PROJECT': dotted(cfg, 'paca.project_id', ''), 'CONDUCTOR_ACCOUNT': accounts('conductor'),
-            'TEAM_ACCOUNTS': accounts(*PACA_NAMES['members']), 'DRAFT_ACCOUNTS': accounts('conductor', 'analyst'),
+    return {'PACA_PROJECT': dotted(cfg, 'paca.project_id', ''),
+            'CONDUCTOR_ACCOUNT': accounts(TeamRole.CONDUCTOR),
+            'TEAM_ACCOUNTS': accounts(*PACA_NAMES['members']),
+            'DRAFT_ACCOUNTS': accounts(TeamRole.CONDUCTOR, 'analyst'),
             'OTHER_ACCOUNTS': accounts(*ACCOUNTS[1:])}
 
 
@@ -231,22 +235,18 @@ def unknown_keys(cfg):
 
 # A task runs in one lane. Each lane has its own developer, reviewer and filter; the hard lane's
 # role carries the suffix.
-LANES = ('normal', 'hard')
-JOBS = ('developer', 'reviewer', 'filter')
-
-
 def lane_role(job, lane):
-    return job if lane == 'normal' else f'{job}_{lane}'
+    return job if lane == Lane.NORMAL else f'{job}_{lane}'
 
 
 def lane_of(role):
-    return 'hard' if role.endswith('_hard') else 'normal'
+    return Lane.HARD if role.endswith('_hard') else Lane.NORMAL
 
 
 # The roles that work in a clone of the repository and read its AGENTS.md.
-CLONE_ROLES = tuple(lane_role(job, lane) for job in JOBS for lane in LANES)
+CLONE_ROLES = tuple(role for role in TeamRole if role != TeamRole.CONDUCTOR)
 # tool -> the roles that may have it (commands/agent_tools.py).
-TOOL_ROLES = {'semble': CLONE_ROLES, 'chunkhound': CLONE_ROLES, 'agentsview': ('conductor',)}
+TOOL_ROLES = {'semble': CLONE_ROLES, 'chunkhound': CLONE_ROLES, 'agentsview': (TeamRole.CONDUCTOR,)}
 
 
 def agent_tools_on(cfg):
@@ -284,9 +284,9 @@ PACA_FORMS = {
     'version': (re.escape(PACA_VERSION), f'{PACA_VERSION}, the one supported release'),
 }
 PACA_NAMES = {
-    'statuses': ('refinement', 'backlog', 'todo', 'in_progress', 'review', 'done'),
+    'statuses': tuple(BoardStatus),
     'types': ('story', 'task', 'bug'),
-    'members': ('conductor',) + CLONE_ROLES,
+    'members': tuple(TeamRole),
 }
 ACCOUNTS = PACA_NAMES['members'] + ('analyst',)   # who has one in paca.accounts; the Analyst's may stay empty
 
@@ -440,7 +440,7 @@ def problems(cfg, board=True):
         if dotted(cfg, old) is not None:
             errors.append(f'{old} is from an older kit: use {new}')
     errors += [f'{key} is no setting of this kit: delete it, or correct its name' for key in unknown_keys(cfg)]
-    for role in ('conductor',) + CLONE_ROLES:
+    for role in TeamRole:
         if role not in (cfg.get('team') or {}):
             errors.append(f'team.{role} is missing: each lane needs its developer, reviewer and filter')
     if not dotted(cfg, 'clones.conductor'):
@@ -480,7 +480,8 @@ def write_policies(cfg):
     out = os.path.join(cfg['state_dir'], 'paca-policies')
     os.makedirs(out, exist_ok=True)
     for name in ('conductor.json', 'team.json'):
-        text = render(cfg, os.path.join(cfg['kit'], 'setup', 'paca_policies', f'{name}.tmpl'), 'conductor')
+        text = render(cfg, os.path.join(cfg['kit'], 'setup', 'paca_policies', f'{name}.tmpl'),
+                      TeamRole.CONDUCTOR)
         with open(os.path.join(out, name), 'w') as fh:
             fh.write(text)
         print(f'WROTE {os.path.join(out, name)}')

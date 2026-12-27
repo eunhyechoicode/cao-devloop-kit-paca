@@ -19,6 +19,8 @@ Kinds and when they fire (thresholds come from workplace.json "watch"):
 """
 from datetime import datetime, timezone
 
+from shared.team.roles import TeamRole
+
 IDLE = {'idle', 'completed'}
 
 
@@ -59,7 +61,7 @@ def minutes(delta):
 
 
 def evaluate(roles, terminals, inbox_to, inbox_from_role, last_action, snapshots, now, limits,
-             conductor_role='conductor'):
+             conductor_role=TeamRole.CONDUCTOR):
     """
     roles:            {role: terminal_id}
     terminals:        {terminal_id: terminal JSON from GET /terminals/<id>, or None when gone}

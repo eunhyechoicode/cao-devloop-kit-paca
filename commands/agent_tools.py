@@ -27,13 +27,14 @@ import sys
 
 from commands.leak_check import scan_text
 from commands.workplace import CLONE_ROLES, agent_tools_on, load, tool_problems
+from shared.team.roles import TeamRole
 
 START = '<!-- devloop-tools:start'
 END = '<!-- devloop-tools:end -->'
 SECTION = re.compile(re.escape(START) + r'(?P<versions>[^\n]*?) -->\n.*?' + re.escape(END) + r'\n?', re.S)
 IMPORT = '@AGENTS.md'
 # Both lanes of one job read the same line.
-ROLE_NAMES = {'conductor': 'the conductor', **{role: f"the {role.split('_')[0]}" for role in CLONE_ROLES}}
+ROLE_NAMES = {TeamRole.CONDUCTOR: 'the conductor', **{role: f"the {role.split('_')[0]}" for role in CLONE_ROLES}}
 # The file the conductor's CLI reads in the kit folder. Neither is ever committed.
 CONDUCTOR_FILE = {'claude_code': 'CLAUDE.local.md', 'codex': 'AGENTS.override.md'}
 
@@ -153,7 +154,7 @@ def section(cfg, roles, versions):
     if not tools:
         return ''
     seen = ''.join(f' {tool}={versions[tool]}' for tool, _ in tools if versions.get(tool))
-    parts = [] if roles == ['conductor'] else [INTRO]
+    parts = [] if roles == [TeamRole.CONDUCTOR] else [INTRO]
     parts += [TEXT[tool].replace('{who}', who(have)).replace('{base}', cfg['base_branch']) for tool, have in tools]
     return f'{START}{seen} -->\n' + '\n'.join(parts) + END + '\n'
 
@@ -257,20 +258,20 @@ def do_write(cfg, repo):
 
 
 def conductor_path(cfg):
-    provider = cfg['team']['conductor'].get('provider')
+    provider = cfg['team'][TeamRole.CONDUCTOR].get('provider')
     return os.path.join(cfg['kit'], CONDUCTOR_FILE.get(provider, 'CLAUDE.local.md'))
 
 
 def do_setup(cfg):
     gone = False
-    for tool, have in tools_for(cfg, list(CLONE_ROLES) + ['conductor']):
+    for tool, have in tools_for(cfg, [*CLONE_ROLES, TeamRole.CONDUCTOR]):
         found = version(tool)
         gone = gone or not found
         print(f"{'TOOL' if found else 'MISSING'} {tool} {found or 'not installed'} for {', '.join(have)}")
     path = conductor_path(cfg)
-    tools = tools_for(cfg, ['conductor'])
+    tools = tools_for(cfg, [TeamRole.CONDUCTOR])
     try:
-        text = replaced(read(path), section(cfg, ['conductor'], {t: version(t) for t, _ in tools}))
+        text = replaced(read(path), section(cfg, [TeamRole.CONDUCTOR], {t: version(t) for t, _ in tools}))
     except ValueError as exc:
         sys.exit(f'REFUSED {os.path.basename(path)}: {exc}')
     if text or os.path.exists(path):
@@ -289,7 +290,7 @@ def help_text(tool, command):
 def findings(cfg, repo=None, ref=None):
     """What has to be done, one line each."""
     out = []
-    places = [(os.path.basename(conductor_path(cfg)), read(conductor_path(cfg)), ['conductor'], 'setup')]
+    places = [(os.path.basename(conductor_path(cfg)), read(conductor_path(cfg)), [TeamRole.CONDUCTOR], 'setup')]
     if repo:
         places.append(('AGENTS.md', repo_file(repo, 'AGENTS.md', ref), list(CLONE_ROLES), 'write --into'))
     for tool, _ in tools_for(cfg, [r for _, _, roles, _ in places for r in roles]):
@@ -331,7 +332,7 @@ def main():
     c = sub.add_parser('check')
     c.add_argument('--into')
     c.add_argument('--ref')
-    sub.add_parser('show').add_argument('--role', required=True, choices=sorted(ROLE_NAMES))
+    sub.add_parser('show').add_argument('--role', required=True, choices=sorted(role.value for role in TeamRole))
     args = ap.parse_args()
     cfg = load()
     errors = tool_problems(cfg)
@@ -342,7 +343,7 @@ def main():
     if args.cmd == 'write':
         do_write(cfg, os.path.abspath(args.into))
     elif args.cmd == 'show':
-        print(section(cfg, ['conductor'] if args.role == 'conductor' else list(CLONE_ROLES), {}).strip()
+        print(section(cfg, [TeamRole.CONDUCTOR] if args.role == TeamRole.CONDUCTOR else list(CLONE_ROLES), {}).strip()
               or 'no tools are switched on for this role')
     else:
         repo = os.path.abspath(args.into) if args.into else None
