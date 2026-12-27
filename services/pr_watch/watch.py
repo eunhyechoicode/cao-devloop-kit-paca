@@ -38,6 +38,7 @@ from shared.clock import utcnow
 from shared.store import Store
 from shared.paca.statuses import BoardStatus
 from shared.team.record import read_team
+from shared.team.roles import TeamRole
 from shared.story.flow import closed_as
 from shared.story.status import CLOSED, StoryState
 from commands.merge_gate import EXIT, required_contexts
@@ -245,7 +246,7 @@ def tick(cfg, store, dry_run=False):
         store.log('no state/team.json yet: run bin/devloop team up')
     else:
         roles = {r: v['id'] for r, v in team['roles'].items()}
-        conductor_id = roles.get('conductor')
+        conductor_id = roles.get(TeamRole.CONDUCTOR)
         try:
             present = {t['id'] for t in cao.session_terminals(team['session'])}
             terminals, inbox_to, inbox_from = {}, {}, {}
@@ -254,7 +255,7 @@ def tick(cfg, store, dry_run=False):
                 inbox_to[role] = cao.inbox(tid, limit=30) if tid in present else []
             if conductor_id in present:
                 for role, tid in roles.items():
-                    if role != 'conductor':
+                    if role != TeamRole.CONDUCTOR:
                         inbox_from[role] = cao.inbox(conductor_id, limit=10, sender_id=tid)
             findings, snaps = evaluate(roles, terminals, inbox_to, inbox_from, last_action(cfg),
                                        store.read('agents.json', {}), now, wcfg)

@@ -111,7 +111,7 @@ import time
 from contextlib import contextmanager
 
 from commands.clearing import drop as drop_clearing
-from commands.workplace import LANES, board_on, for_github, load, paca_problems, receiver_problems, require_valid
+from commands.workplace import board_on, for_github, load, paca_problems, receiver_problems, require_valid
 from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, TASK_TO_BOARD, UnknownStatus, acting,
                                armed_on_head, classify, closed_as, compare_links, compare_story, is_human, next_step,
                                not_admitted, on_board, open_before_merge, open_human, relevant, result_text, status_of,
@@ -122,6 +122,7 @@ from shared.paca.statuses import BoardStatus
 from shared.story.records import Claims, Refused, now
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner,
                                  TaskSource, TaskStatus, Verdict)
+from shared.team.roles import Job, Lane, TeamRole
 
 
 def stories_dir(cfg):
@@ -342,7 +343,8 @@ def due_writes(cfg, data):
         role, due = None, {'status': status_name(cfg, board_status)}
         if item is data and 'asked' in item['board']:
             who = [asked['person']] if asked and asked['person'] else []
-            role, due = ' and '.join(['conductor'] + who), {'assignees': sorted([members['conductor']] + who), **due}
+            role = ' and '.join([TeamRole.CONDUCTOR] + who)
+            due = {'assignees': sorted([members[TeamRole.CONDUCTOR]] + who), **due}
         elif item is not data and board_status != BoardStatus.DONE:
             role = acting(item, STATUS_JOB[item['status']])
             due['assignees'] = [members[role]]
@@ -392,7 +394,7 @@ def the_story(cfg, data, paca):
         if exc.status == 404 and 'TASK_NOT_FOUND' in str(exc):
             raise StoryLost(StoryEnd.DELETED, 'Paca has no such task any more') from None
         raise
-    if cfg['paca']['members']['conductor'] not in story['assignees']:
+    if cfg['paca']['members'][TeamRole.CONDUCTOR] not in story['assignees']:
         raise StoryLost(StoryEnd.TAKEN_OVER,
                         f"it is assigned to {named(paca, story['assignees'])}, no longer to the conductor")
     refinement = status_name(cfg, BoardStatus.REFINEMENT)
@@ -425,7 +427,7 @@ def look_again(cfg, data, paca, key, board, due, field):
     task = story if key == data['story'] else paca.task(key)
     found, why, left = on_board(task), None, seen
     if key == data['story']:
-        asked, alone = asking(data), found['assignees'] == [cfg['paca']['members']['conductor']]
+        asked, alone = asking(data), found['assignees'] == [cfg['paca']['members'][TeamRole.CONDUCTOR]]
         no_answer = asked and (unposted(data) or not sent and asked['person'] not in seen['assignees'])
         if found['assignees'] == due.get('assignees') or alone and no_answer:
             seen['assignees'] = found['assignees']
@@ -636,7 +638,7 @@ def keep(cfg, data, key, word):
     item, paca = data if whole else find_task(data, key), Paca(cfg)
     board, step = item['board'], data['blocked']['resume'] if whole else item['status']
     done = data['blocked']['resume'] == BoardStatus.DONE if whole else item['status'] == TaskStatus.DONE
-    due = {'assignees': [cfg['paca']['members']['conductor']]} if 'asked' in board else {}
+    due = {'assignees': [cfg['paca']['members'][TeamRole.CONDUCTOR]]} if 'asked' in board else {}
     with reading(key):
         try:
             look_again(cfg, data, paca, key, board, due, 'status')
@@ -839,7 +841,7 @@ def parser():
     a.add_argument('--source', choices=[source.value for source in TaskSource], default=TaskSource.AGENT.value)
     a.add_argument('--owner', choices=[owner.value for owner in TaskOwner], default=TaskOwner.AI.value)
     a.add_argument('--after-merge', action='store_true')
-    a.add_argument('--lane', choices=LANES)
+    a.add_argument('--lane', choices=[lane.value for lane in Lane])
     cmd('sync')
     cmd('planned')
     cmd('drop-task', '--task', '--note')
@@ -847,7 +849,7 @@ def parser():
     t.add_argument('--status', required=True, choices=[status.value for status in TaskStatus])
     t.add_argument('--head')
     t.add_argument('--base')
-    t.add_argument('--lane', choices=LANES)
+    t.add_argument('--lane', choices=[lane.value for lane in Lane])
     r = cmd('review', '--task', '--head', '--report')
     r.add_argument('--stage', required=True, choices=[stage.value for stage in ReviewStage])
     r.add_argument('--verdict', required=True, choices=[
@@ -1021,7 +1023,7 @@ def apply(cfg, args, data, pull):
         task = find_task(data, args.task)
         if task.get('head') and args.head != task['head']:
             sys.exit(f"STALE review for {args.task}: head {args.head[:12]} != task head {task['head'][:12]}")
-        by = acting(task, 'reviewer' if args.stage == ReviewStage.REVIEW else 'filter')
+        by = acting(task, Job.REVIEWER if args.stage == ReviewStage.REVIEW else Job.FILTER)
         task['reviews'][args.stage] = {'verdict': args.verdict, 'base': task.get('base'), 'head': args.head,
                                        'report': args.report, 'by': by, 'at': now()}
         log(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head, by=by)
@@ -1258,7 +1260,7 @@ def stop(data, reason, note, person=None):
 def end_stop(cfg, data):
     """Nothing is asked any more. The person may be on the Story although the team did not get to add them, so
     it is looked at once more when the conductor is all that is known to be there."""
-    asked, seen, alone = asking(data), data['board']['seen'], [cfg['paca']['members']['conductor']]
+    asked, seen, alone = asking(data), data['board']['seen'], [cfg['paca']['members'][TeamRole.CONDUCTOR]]
     if asked and seen['assignees'] == alone:
         seen['assignees'] = sorted(alone + [asked['person']])
     set_other_stop(data, None)

@@ -45,6 +45,7 @@ from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.team.installed_profiles import file_that_is_gone
 from shared.team.record import read_team  # noqa: E402
+from shared.team.roles import TeamRole
 from shared.cao.api import Cao, CaoError  # noqa: E402
 from shared.github.api import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
@@ -302,7 +303,7 @@ def is_overdue(cfg, since):
 def find_conductor_terminal(cfg, store, cao, alerts, key):
     """The terminal of the conductor. None when it does not run, and then the user is told that `key` waits."""
     team = read_team(cfg) or {}
-    terminal = ((team.get('roles') or {}).get('conductor') or {}).get('id')
+    terminal = ((team.get('roles') or {}).get(TeamRole.CONDUCTOR) or {}).get('id')
     try:
         cao_session = cao.get(f"/sessions/{team['session']}") if terminal else None
     except CaoError as exc:

@@ -37,6 +37,7 @@ import threading
 
 from shared.paca.api import Paca, PacaError  # noqa: E402
 from shared.paca.statuses import BoardStatus
+from shared.team.roles import TeamRole
 from shared.private_file import read_private  # noqa: E402
 from services.paca_receiver.signed_request import check_signed_body, is_recent, read_secret
 from commands.story_check import check  # noqa: E402
@@ -144,7 +145,7 @@ class Start:
             self.answer = {'result': 'unknown'}
         try:
             paca.set_status_and_assignees(draft['id'],
-                                          conf['statuses'][BoardStatus.TODO], [conf['members']['conductor']],
+                                          conf['statuses'][BoardStatus.TODO], [conf['members'][TeamRole.CONDUCTOR]],
                                           conf['statuses'][BoardStatus.REFINEMENT], [], draft['version'])
         except PacaError as exc:
             if exc.outcome == 'unknown':

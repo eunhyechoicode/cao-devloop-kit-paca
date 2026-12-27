@@ -23,13 +23,14 @@ from commands.workplace import board_on, lane_role
 from shared.paca.statuses import BoardStatus
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, TaskOwner, TaskStatus,
                                  Verdict)
+from shared.team.roles import Job, Lane, TeamRole
 
 TASK_TO_BOARD = {TaskStatus.TODO: BoardStatus.TODO, TaskStatus.IMPLEMENTING: BoardStatus.IN_PROGRESS,
                  TaskStatus.FIXING: BoardStatus.IN_PROGRESS, TaskStatus.REVIEW: BoardStatus.REVIEW,
                  TaskStatus.FILTER: BoardStatus.REVIEW, TaskStatus.DONE: BoardStatus.DONE}
 # The job that has the task at each status; the lane says which of the two agents does it.
-STATUS_JOB = {TaskStatus.TODO: 'developer', TaskStatus.IMPLEMENTING: 'developer', TaskStatus.FIXING: 'developer',
-              TaskStatus.REVIEW: 'reviewer', TaskStatus.FILTER: 'filter'}
+STATUS_JOB = {TaskStatus.TODO: Job.DEVELOPER, TaskStatus.IMPLEMENTING: Job.DEVELOPER,
+              TaskStatus.FIXING: Job.DEVELOPER, TaskStatus.REVIEW: Job.REVIEWER, TaskStatus.FILTER: Job.FILTER}
 # A normal-lane task that needed this many fixes has its later reviews and filters done by the hard
 # lane. The fixes stay with the developer who wrote the task.
 HARDER_AFTER_FIXES = 2
@@ -81,7 +82,7 @@ def not_admitted(cfg, story, members, blockers):
         return f"status={story['status'] or 'none'}, not {' or '.join(start)}"
     if people:
         return f"it is assigned to a person: {', '.join(people)}"
-    if conf['members']['conductor'] not in story['assignees']:
+    if conf['members'][TeamRole.CONDUCTOR] not in story['assignees']:
         return 'it is not assigned to the conductor'
     if waits_for:
         return f"it is blocked by {', '.join(waits_for)}, not {done} yet"
@@ -136,9 +137,9 @@ def status_of(task):
 
 def acting(task, job):
     """The role that does `job` (developer, reviewer or filter) for the task now."""
-    lane = task.get('lane') or 'normal'
-    if job != 'developer' and task.get('rounds', 0) >= HARDER_AFTER_FIXES:
-        lane = 'hard'
+    lane = task.get('lane') or Lane.NORMAL
+    if job != Job.DEVELOPER and task.get('rounds', 0) >= HARDER_AFTER_FIXES:
+        lane = Lane.HARD
     return lane_role(job, lane)
 
 

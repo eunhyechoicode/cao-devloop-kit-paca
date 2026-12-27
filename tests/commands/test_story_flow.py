@@ -594,6 +594,8 @@ class StatusTest(StoryCase):
                 (('block', '--note', 'wait', '--reason', 'HUMAN_DECISIO'),
                  "'HUMAN_DECISIO', maybe you meant 'HUMAN_DECISION'? (choose from 'HUMAN_DECISION', 'HUMAN_APPROVAL', "
                  "'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE', 'RETRY_LIMIT')"),
+                (('add-task', '--task', 'APPAI-457', '--summary', 's', '--lane', 'hrd'),
+                 "'hrd', maybe you meant 'hard'? (choose from 'normal', 'hard')"),
                 (('close', '--result', 'merge'),
                  "'merge', maybe you meant 'merged'? (choose from 'merged', 'abandoned')")):
             with self.subTest(command[0]):
@@ -663,6 +665,8 @@ class StopTest(StoryCase):
         self.to_pull_request()
         self.st('verify', '--head', sha(20))
         self.result('verify', 'ENV_FAIL', sha(20))
+        self.assertIn('REFUSED ENV_FAIL is only for', self.result('final', 'ENV_FAIL', sha(20), code=1))
+        self.assertEqual([pr_result['stage'] for pr_result in self.record()['pr_results']], ['verify'])
         self.assertEqual((self.status(), self.record()['pr_rounds']), ('Review', 0))
         self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'no network')
         self.st('resume', '--note', 'back')

@@ -18,6 +18,7 @@ from shared.story.flow import STARTS, find_shortest_path, not_admitted, unfinish
 from shared.paca.api import PacaError  # noqa: E402
 from shared.paca.roles import check_roles  # noqa: E402
 from shared.paca.statuses import BoardStatus
+from shared.team.roles import TeamRole
 from shared.story.records import Claims, Refused, record_of, records  # noqa: E402
 from commands.workplace import paca_problems  # noqa: E402
 
@@ -71,7 +72,7 @@ def choose_from_waiting_stories(cfg, paca, gh):
 def read_waiting_stories(cfg, paca):
     """The Stories that are assigned to the conductor and wait, the one that comes first at the front."""
     conf = cfg['paca']
-    waiting_stories = paca.tasks([conf['statuses'][k] for k in STARTS], [conf['members']['conductor']],
+    waiting_stories = paca.tasks([conf['statuses'][k] for k in STARTS], [conf['members'][TeamRole.CONDUCTOR]],
                                  [conf['types']['story']])
     return sorted(waiting_stories, key=lambda s: (-s['importance'], s['number']))
 

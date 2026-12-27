@@ -1,4 +1,5 @@
-"""Checks that the members in paca.members of the settings are service accounts of the project. Library only."""
+"""The roles of the board's members: checks that the members in paca.members of the settings are service accounts of the
+project. The agents of the team are in shared/team/roles.py. Library only."""
 from shared.paca.api import PacaError
 
 

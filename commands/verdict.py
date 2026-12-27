@@ -27,6 +27,7 @@ from commands.workplace import load
 from shared.kit_folder import KIT_FOLDER
 from shared.story.flow import acting
 from shared.story.status import ReviewStage, Verdict
+from shared.team.roles import Job, TeamRole
 from commands.leak_check import scan_text
 
 
@@ -76,7 +77,7 @@ def task_actor(cfg, story, task_key, stage):
     task = next((t for t in read_story(cfg, story)['tasks'] if t['key'] == task_key), None)
     if not task:
         sys.exit(f'NO_TASK {task_key} in {story}')
-    return acting(task, 'reviewer' if stage == ReviewStage.REVIEW else 'filter')
+    return acting(task, Job.REVIEWER if stage == ReviewStage.REVIEW else Job.FILTER)
 
 
 def pr_head(pr):
@@ -124,7 +125,7 @@ def main():
         sys.exit(2)
     if args.cmd == 'pr':
         path, _ = keep_report(cfg, args.story, f'pr{args.pr}-verify-{head[:8]}-{stamp}.md', args.report)
-        label = name_of(cfg, 'reviewer_hard')
+        label = name_of(cfg, TeamRole.REVIEWER_HARD)
         if args.verdict == Verdict.ENV_FAIL:
             print(f'VERIFY pr={args.pr} ENV_FAIL head={head} report={path}')
             return
@@ -135,7 +136,7 @@ def main():
         return
 
     path, _ = keep_report(cfg, args.story, f'pr{args.pr}-final-{head[:8]}-{stamp}.md', args.report)
-    label = cfg['team']['conductor']['label']
+    label = cfg['team'][TeamRole.CONDUCTOR]['label']
     print(gh_app('review', '--pr', str(args.pr), '--event', args.verdict, '--body-file', path, '--commit', head))
     print(gh_app('check', '--sha', head, '--name', checks['final'],
                  '--conclusion', 'success' if args.verdict == 'APPROVE' else 'failure',

@@ -55,9 +55,9 @@ class TaskOwner(StrEnum):
 
 
 class TaskSource(StrEnum):
-    """Who added a task to the Story."""
-    AGENT = 'agent'                 # the team, with `devloop story add-task`
-    MANUAL = 'manual'               # a person, on the board
+    """How a task came into the record."""
+    AGENT = 'agent'                 # by `devloop story add-task`, if nothing else is said there
+    MANUAL = 'manual'               # `devloop story sync` found it on the board, where a person mostly added it
 
 
 class StopReason(StrEnum):

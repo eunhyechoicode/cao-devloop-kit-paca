@@ -37,6 +37,7 @@ import threading
 from shared.paca.api import Paca, PacaError
 from shared.paca.key import read_key
 from shared.paca.statuses import BoardStatus
+from shared.team.roles import TeamRole
 from commands.workplace import board_on, load, require_valid
 
 PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
@@ -56,14 +57,14 @@ FORMS = {
          'statusId': (BoardStatus.TODO, BoardStatus.REFINEMENT)},
         # a Story that the conductor starts
         {'title': (), 'description?': (), 'typeId': ('story',), 'parentTaskId?': (),
-         'statusId': (BoardStatus.TODO,), 'assigneeId': ('conductor',)},
+         'statusId': (BoardStatus.TODO,), 'assigneeId': (TeamRole.CONDUCTOR,)},
         # a person's subtask
         {'title': (), 'description?': (), 'typeId?': (), 'parentTaskId': (),
          'statusId': (BoardStatus.TODO,), 'assigneeId': ('person',)}),
     'update_task': (
         {'taskId': (), 'description': ()},
         # a draft that the user approved
-        {'taskId': (), 'statusId': (BoardStatus.TODO,), 'assigneeId': ('conductor',)}),
+        {'taskId': (), 'statusId': (BoardStatus.TODO,), 'assigneeId': (TeamRole.CONDUCTOR,)}),
     'create_task_link': ({'taskId': (), 'targetTaskId': (), 'linkType': ('blocks', 'relates_to')},),
 }
 
@@ -75,7 +76,7 @@ def board_ids(cfg):
     return {**{board_status: paca._ids('status', statuses, [conf['statuses'][board_status]])
                for board_status in (BoardStatus.TODO, BoardStatus.REFINEMENT)},
             'story': paca._ids('type', paca.types(), [conf['types']['story']]),
-            'conductor': paca._ids('member', members, [conf['members']['conductor']], by='id'),
+            TeamRole.CONDUCTOR: paca._ids('member', members, [conf['members'][TeamRole.CONDUCTOR]], by='id'),
             'person': [m['id'] for m in members if m['kind'] == 'human']}
 
 
