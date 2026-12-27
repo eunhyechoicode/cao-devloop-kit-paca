@@ -37,7 +37,8 @@ from shared.alerts import notify_user
 from shared.clock import utcnow
 from shared.store import Store
 from shared.team.record import read_team
-from shared.story.flow import CLOSED, closed_as
+from shared.story.flow import closed_as
+from shared.story.status import CLOSED, StoryState
 from commands.merge_gate import EXIT, required_contexts
 from shared.story.records import open_stories
 from services.pr_watch.health import evaluate, parse_ts
@@ -115,9 +116,9 @@ def watched_prs(cfg, gh):
     The pull request of a Story that was given up wakes nobody."""
     numbers, given_up = set(), set()
     for story in story_records(cfg).values():
-        if story.get('pr') and story.get('state') == 'pr':
+        if story.get('pr') and story.get('state') == StoryState.PULL_REQUEST:
             numbers.add(int(story['pr']))
-        elif story.get('pr') and story.get('state') == 'abandoned':
+        elif story.get('pr') and story.get('state') == StoryState.ABANDONED:
             given_up.add(int(story['pr']))
     for pr in gh.get('pulls?state=open&per_page=50'):
         if (pr.get('user') or {}).get('login') == cfg['owner_login'] and pr['head']['ref'].startswith('story/'):

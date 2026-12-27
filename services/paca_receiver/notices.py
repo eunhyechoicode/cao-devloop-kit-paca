@@ -19,6 +19,7 @@ from collections import namedtuple
 from shared.story.flow import compare_links, open_human, stopped_on_board  # noqa: E402
 from commands.story import StoryLost, StoryStopped, asking, find_answer, is_set_back, subtasks, the_story  # noqa: E402
 from shared.story.records import open_stories  # noqa: E402
+from shared.story.status import TaskStatus
 from commands.workplace import board_on  # noqa: E402
 
 # `about` tells two notices of one Story apart. All but that of an answer have the time of the last sync in it: a
@@ -35,7 +36,7 @@ def tasks_done_after_merge(cfg, record, paca, story):
     if not open_task_keys or stopped_on_board(record):
         return []
     changed = compare_links(cfg, record, subtasks(paca, story))['changed']
-    return [key for key in open_task_keys if changed.get(key, {}).get('status') == 'done']
+    return [key for key in open_task_keys if changed.get(key, {}).get('status') == TaskStatus.DONE]
 
 
 def next_notice(cfg, record, paca):

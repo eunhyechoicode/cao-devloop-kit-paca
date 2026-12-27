@@ -20,7 +20,7 @@ import secrets
 from contextlib import contextmanager
 
 from shared.clock import utcnow
-from shared.story.flow import CLOSED
+from shared.story.status import CLOSED
 
 
 class Refused(RuntimeError):

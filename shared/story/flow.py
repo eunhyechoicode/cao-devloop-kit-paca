@@ -20,21 +20,18 @@ result belongs to.
 from datetime import datetime
 
 from commands.workplace import board_on, lane_role
+from shared.story.status import CLOSED, StopReason, TaskStatus
 
-TASK_STATUSES = ('todo', 'implementing', 'review', 'filter', 'fixing', 'done')
 REVIEW_STAGES = ('review', 'filter')
-TASK_TO_BOARD = {'todo': 'todo', 'implementing': 'in_progress', 'fixing': 'in_progress',
-                 'review': 'review', 'filter': 'review', 'done': 'done'}
+TASK_TO_BOARD = {TaskStatus.TODO: 'todo', TaskStatus.IMPLEMENTING: 'in_progress', TaskStatus.FIXING: 'in_progress',
+                 TaskStatus.REVIEW: 'review', TaskStatus.FILTER: 'review', TaskStatus.DONE: 'done'}
 # The job that has the task at each status; the lane says which of the two agents does it.
-STATUS_JOB = {'todo': 'developer', 'implementing': 'developer', 'fixing': 'developer',
-              'review': 'reviewer', 'filter': 'filter'}
+STATUS_JOB = {TaskStatus.TODO: 'developer', TaskStatus.IMPLEMENTING: 'developer', TaskStatus.FIXING: 'developer',
+              TaskStatus.REVIEW: 'reviewer', TaskStatus.FILTER: 'filter'}
 # A normal-lane task that needed this many fixes has its later reviews and filters done by the hard
 # lane. The fixes stay with the developer who wrote the task.
 HARDER_AFTER_FIXES = 2
-REASONS = ('HUMAN_DECISION', 'HUMAN_APPROVAL', 'DEPENDENCY', 'INFRASTRUCTURE', 'AGENT_FAILURE',
-           'RETRY_LIMIT', 'AFTER_MERGE', 'REFINEMENT')
 REPORT_STEPS = ('field', 'comment')
-CLOSED = ('merged', 'abandoned')
 STARTS = ('backlog', 'todo')      # where a Story may start
 
 # How a Story moves: from its status on the board, compare_story tells whether it is only behind.
@@ -91,7 +88,7 @@ def not_admitted(cfg, story, members, blockers):
 def stopped_on_board(data):
     """Does the record know that a person stopped the Story with the status Refinement? Any other stop that is open
     then is kept in this one, as `under`."""
-    return (data.get('blocked') or {}).get('reason') == 'REFINEMENT'
+    return (data.get('blocked') or {}).get('reason') == StopReason.REFINEMENT
 
 
 def is_human(task):
@@ -99,11 +96,11 @@ def is_human(task):
 
 
 def open_before_merge(data):
-    return [t for t in data.get('tasks', []) if not t.get('after_merge') and t.get('status') != 'done']
+    return [t for t in data.get('tasks', []) if not t.get('after_merge') and t.get('status') != TaskStatus.DONE]
 
 
 def open_human(data):
-    return [t for t in data.get('tasks', []) if is_human(t) and t.get('status') != 'done']
+    return [t for t in data.get('tasks', []) if is_human(t) and t.get('status') != TaskStatus.DONE]
 
 
 def work_snapshot(data):
@@ -121,6 +118,17 @@ def last_result(data, stage, head):
 
 def armed_on_head(data):
     return bool(data.get('armed')) and data['armed'].get('head') == data.get('pr_head')
+
+
+class UnknownStatus(ValueError):
+    """The record gives a task a status that is none; the message names it and the allowed ones."""
+
+
+def status_of(task):
+    """The task's status as the record has it, for a look into TASK_TO_BOARD or STATUS_JOB."""
+    if task['status'] not in TaskStatus:
+        raise UnknownStatus(f"{task['key']} has the status {task['status']!r}; allowed: {', '.join(TaskStatus)}")
+    return task['status']
 
 
 def acting(task, job):
@@ -193,7 +201,7 @@ def _next(cfg, data):
         if is_human(task):
             return 'WAIT_HUMAN', f"{task['key']} summary={task['summary']}"
         return 'NEXT', (f"{task['key']} status={task['status']} rounds={task['rounds']} "
-                        f"lane={task.get('lane') or '-'} to={acting(task, STATUS_JOB[task['status']])} "
+                        f"lane={task.get('lane') or '-'} to={acting(task, STATUS_JOB[status_of(task)])} "
                         f"{verdicts(task)}summary={task['summary']}")
     if not data.get('pr'):
         return 'ALL_DONE', ''
@@ -272,17 +280,17 @@ def compare_links(cfg, data, linked):
         if owner == 'ai' and not item['status']:
             out['problems'].append(f'NO_STATUS {key} has no status on the board')
             continue
-        if owner == 'ai' and board_done and (not task or task['status'] != 'done'):
+        if owner == 'ai' and board_done and (not task or task['status'] != TaskStatus.DONE):
             out['problems'].append(f'DONE_WITHOUT_REVIEW {key} is Done on the board without its reviews')
             continue
-        if owner == 'ai' and (not task or task['status'] == 'todo' or not task.get('board')):
+        if owner == 'ai' and (not task or task['status'] == TaskStatus.TODO or not task.get('board')):
             out['seen'][key] = on_board(item)
         if not task:
             out['new'].append({'key': key, 'type': item['type'], 'summary': item['title'], 'owner': owner,
-                               'status': 'done' if board_done else 'todo'})
+                               'status': TaskStatus.DONE if board_done else TaskStatus.TODO})
             continue
         if task.get('owner', 'ai') != owner:
-            if task['status'] != 'todo' or data.get('merged'):
+            if task['status'] != TaskStatus.TODO or data.get('merged'):
                 out['problems'].append(f'OWNER_CHANGED {key} is already {task["status"]} as '
                                        f"{task.get('owner', 'ai')}")
                 if owner == 'human':
@@ -291,10 +299,10 @@ def compare_links(cfg, data, linked):
             # The mark goes too: with it, a task of the team would never be built.
             out['changed'].setdefault(key, {}).update(owner=owner, after_merge=False)
         if owner == 'human':
-            status = 'done' if board_done else 'todo'
+            status = TaskStatus.DONE if board_done else TaskStatus.TODO
             if task['status'] != status:
                 out['changed'].setdefault(key, {})['status'] = status
-        elif task['status'] == 'done' and not board_done:
+        elif task['status'] == TaskStatus.DONE and not board_done:
             out['problems'].append(f'NOT_DONE_ON_BOARD {key} passed its reviews but the board says '
                                    f"{item.get('status')}")
     for key, task in recorded.items():
@@ -315,7 +323,7 @@ def compare_story(cfg, data, shown):
 
 # ---------------------------------------------------------------- where the time went
 
-STEPS = ('implementing', 'review', 'filter', 'fixing')
+STEPS = (TaskStatus.IMPLEMENTING, TaskStatus.REVIEW, TaskStatus.FILTER, TaskStatus.FIXING)
 
 
 def timing(data):

@@ -208,6 +208,19 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(run(story=dict(story(), blocked={'reason': 'DEPENDENCY'})),
                          ('HOLD', 'story_blocked:DEPENDENCY'))
 
+    def test_an_unknown_state_holds_and_is_named(self):
+        self.assertEqual(run(story=dict(story(), state='weird')),
+                         ('HOLD', 'unknown_state:weird:allowed=tasks,pr,merged,abandoned'))
+
+    def test_an_unknown_status_holds_also_on_a_persons_task_for_after_the_merge(self):
+        human = {'key': 'K-9', 'status': 'doing', 'owner': 'human', 'after_merge': True}
+        self.assertEqual(run(story=story(tasks=story()['tasks'] + [human])),
+                         ('HOLD', 'unknown_status:K-9:doing:allowed=todo,implementing,review,filter,fixing,done'))
+
+    def test_an_older_record_without_a_state_still_arms(self):
+        self.assertNotIn('state', story())
+        self.assertEqual(run(story=story())[0], 'ARM')
+
 
 POLICY = 'devloop/merge-policy'
 

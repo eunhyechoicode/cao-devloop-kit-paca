@@ -35,6 +35,8 @@ Decisions (one line, exit code):
 ARM needs all of these on the pull request's current head:
   - open, not a draft, base is the configured base branch, author is the owner login, and its Story
     was not given up;
+  - the Story's record has no state, status or reason for a stop that the kit does not know (else
+    HOLD unknown_<field>:<value>:allowed=<values>);
   - every AI task of the Story is done, its last commit is in the pull request and carries the task
     review statuses: the review (checks.task_review) set, and the filter (checks.task_filter, the
     last word on the review's blockers) as success. Every person's task that is not marked
@@ -74,6 +76,7 @@ from datetime import datetime
 from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,
                                      marked_for_approval)
 from shared.story.flow import compare_links, compare_story
+from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
 from commands.workplace import board_on, load, problems
 
 LOCK_SECONDS = 10
@@ -122,7 +125,7 @@ def unreviewed_ranges(compare, base_branch, tasks, commits, head):
     changed from a to b and their common ancestor. Works back from the head, so a later task whose
     base reaches further back also covers what an earlier one left out."""
     place = {c.get('sha'): i for i, c in enumerate(commits)}
-    done = [t for t in tasks if t.get('owner') != 'human' and t.get('status') == 'done'
+    done = [t for t in tasks if t.get('owner') != 'human' and t.get('status') == TaskStatus.DONE
             and t.get('base') and t.get('head') in place]
     out, start = [], head
     for task in sorted(done, key=lambda t: place[t['head']], reverse=True):
@@ -133,6 +136,16 @@ def unreviewed_ranges(compare, base_branch, tasks, commits, head):
             start = task['base']
     files, origin = compare(base_branch, start)   # nothing, when the first base is on the base branch
     return out + [(origin, files)]
+
+
+def unknown_values(story):
+    """The state, the reason for the stop and the statuses of the tasks that are in none of the enums: nothing can be
+    decided by such a value. A value that is not there is no unknown one."""
+    stop = story.get('blocked') or {}
+    values = [('state', story.get('state'), StoryState), ('reason', stop.get('reason'), StopReason)]
+    values += [(f"status:{task['key']}", task.get('status'), TaskStatus) for task in story.get('tasks', [])]
+    return [f"unknown_{field}:{value}:allowed={','.join(enum)}" for field, value, enum in values
+            if value is not None and value not in enum]
 
 
 def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_status, branch,
@@ -159,15 +172,15 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
         return 'DENY', f"base={(pr.get('base') or {}).get('ref')}"
     if (pr.get('user') or {}).get('login') != owner:
         return 'DENY', f"author={(pr.get('user') or {}).get('login')}"
-    if story.get('state') in ('merged', 'abandoned'):
+    if story.get('state') in CLOSED:
         return 'DENY', 'story_closed'
     head, armed = pr['head']['sha'], bool(pr.get('auto_merge'))
 
-    hold, wait = list(link_holds), []
+    hold, wait = unknown_values(story) + list(link_holds), []
     if not armed and head in [(story.get(k) or {}).get('head') for k in ('armed', 'auto_merge_off')]:
         hold.append('auto_merge_turned_off')
     blocked = (story.get('blocked') or {}).get('reason')
-    if blocked and blocked != 'HUMAN_APPROVAL':
+    if blocked and blocked != StopReason.HUMAN_APPROVAL:
         hold.append(f'story_blocked:{blocked}')
 
     # 1. Every task reviewed on its own last commit, and that commit is what merges. The review may
@@ -176,10 +189,10 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     for task in story.get('tasks', []):
         if task.get('owner') == 'human':
             # A person's task: before the merge it must be done; after-merge ones wait.
-            if not task.get('after_merge') and task.get('status') != 'done':
+            if not task.get('after_merge') and task.get('status') != TaskStatus.DONE:
                 hold.append(f"human_task_open:{task['key']}")
             continue
-        if task.get('status') != 'done':
+        if task.get('status') != TaskStatus.DONE:
             hold.append(f"task_not_done:{task['key']}")
             continue
         if task.get('head') not in shas:
@@ -435,7 +448,8 @@ def turn_off(cfg, story_key, pr, why=None):
     the gate had switched it on, the record learns that. True when something was switched off."""
     from commands.story import read_story, record_armed, record_switched_off
     if not pr or pr.get('merged'):
-        if why and pr and read_story(cfg, story_key)['state'] == 'abandoned':   # no `devloop story merged` comes for it
+        # `devloop story merged` does not come for a Story that was given up.
+        if why and pr and read_story(cfg, story_key)['state'] == StoryState.ABANDONED:
             record_armed(cfg, story_key, None, why)
         return False
     if pr.get('state') != 'open':
