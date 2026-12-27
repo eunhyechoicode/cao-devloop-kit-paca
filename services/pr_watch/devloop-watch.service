@@ -1,5 +1,5 @@
 # pr-watch as a systemd user service. Install with:
-#   cp systemd/devloop-watch.service ~/.config/systemd/user/
+#   cp services/pr_watch/devloop-watch.service ~/.config/systemd/user/
 #   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-watch.service
 #   systemctl --user daemon-reload && systemctl --user enable --now devloop-watch
 #   loginctl enable-linger "$USER"     # keep it running after you log out
@@ -10,7 +10,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@KIT@
-ExecStart=/usr/bin/env python3 @KIT@/pr-watch/watch.py run
+ExecStart=/usr/bin/env python3 @KIT@/bin/devloop pr_watch run
 Restart=on-failure
 RestartSec=30
 # Optional direct-alert webhook (Slack-compatible JSON {"text": ...}):

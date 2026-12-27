@@ -48,8 +48,8 @@ from shared.github.api import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from shared.story.records import Claims, now, open_stories  # noqa: E402
 from commands.workplace import load  # noqa: E402
-from choose import choose_next_story  # noqa: E402
-from notices import Notice, next_notice  # noqa: E402
+from services.paca_receiver.choose import choose_next_story
+from services.paca_receiver.notices import Notice, next_notice
 
 SENDER = 'devloop-receiver'
 FAILURES = 3      # passes that failed in a row, before the user is told

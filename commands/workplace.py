@@ -375,7 +375,8 @@ def mcp_problems(cfg):
 
 
 def receiver_problems(cfg):
-    """(errors, warnings) of `paca_receiver`, the settings of paca-receiver/. No message repeats a value here either."""
+    """(errors, warnings) of `paca_receiver`, the settings of services/paca_receiver/. No message repeats a
+    value here either."""
     receiver = cfg.get('paca_receiver', {})
     if not isinstance(receiver, dict):
         return ['paca_receiver must be an object'], []

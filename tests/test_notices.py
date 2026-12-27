@@ -1,5 +1,6 @@
-"""paca-receiver/notices.py and how handover.py tells what it finds: an answer or a stop on the board reaches the
-conductor once. The record is made and read by commands/story.py itself, on the board of tests/test_story_flow.py."""
+"""services/paca_receiver/notices.py and how handover.py tells what it finds: an answer or a stop on the board reaches
+the conductor once. The record is made and read by commands/story.py itself, on the board of
+tests/test_story_flow.py."""
 import itertools
 import json
 import os
@@ -8,12 +9,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 from test_handover import Killed, Passes  # noqa: E402
-import notices  # noqa: E402
+from services.paca_receiver.notices import next_notice  # noqa: E402
 from commands.story import write_story  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
@@ -231,8 +230,10 @@ class NoticeTest(Passes, StoryCase):
         self.assertEqual((self.sent(), self.notices()), ([], []))
         self.setUp()
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
-        with mock.patch.object(notices, 'the_story', lambda *a, real=notices.the_story: give_up() or real(*a)):
-            self.look()                                         # it is given up after the receiver read the record
+        record = self.record()
+        give_up()                                               # after the receiver read the record
+        self.assertIsNone(next_notice(self.cfg, record, Paca(self.cfg)))
+        self.look()
         self.assertEqual((self.status(), self.sent(), self.notices()), ('Refinement', [], []))
 
     # A person's task after the merge ---------------------------------------------------------

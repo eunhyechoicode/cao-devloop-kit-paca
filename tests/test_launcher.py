@@ -1,5 +1,5 @@
 """bin/devloop, which starts every command: what it hands on, how it ends, and what it says itself. The commands here
-are stand-ins in a kit of their own; only the list is compared with the files of commands/."""
+are stand-ins in a kit of their own; only the list is compared with the files of this kit."""
 import json
 import os
 import shutil
@@ -41,17 +41,19 @@ class LauncherTest(unittest.TestCase):
                               stderr=subprocess.PIPE, env={'PATH': '', 'END': end}, **how)
         return done.returncode, done.stdout, done.stderr
 
-    def test_without_a_name_it_lists_what_is_in_commands(self):
+    def test_without_a_name_it_lists_what_can_be_started(self):
         code, listed, err = self.start(launcher=LAUNCHER)
         self.assertEqual((code, err), (0, ''))
-        self.assertEqual([line.split()[0] for line in listed.splitlines()],
-                         sorted(path.stem for path in (ROOT / 'commands').glob('*.py') if path.stem != '__init__'))
-        self.assertEqual([line for line in listed.splitlines() if len(line.split()) < 3], [])
+        names = {group: [path.stem for path in (ROOT / group).glob('[!_]*.py')] for group in ('commands', 'setup')}
+        names['services'] = [path.parent.name for path in (ROOT / 'services').glob('*/start.sh')]
+        self.assertEqual([line.split()[:2] for line in listed.splitlines()],
+                         [[name, group] for group in sorted(names) for name in sorted(names[group])])
+        self.assertEqual([line for line in listed.splitlines() if len(line.split()) < 4], [])
         self.assertEqual(self.start(), (0, listed, ''))     # also with a broken command in the folder
 
     def test_an_unknown_name_is_one_line_with_the_known_ones(self):
         names = [line.split()[0] for line in self.start()[1].splitlines()]
-        for name in ('stories', 'none.py', '__init__', '../commands/story', '--help', 'two\nlines', ''):
+        for name in ('stories', 'story' + '.py', '__init__', '../commands/story', '--help', 'two\nlines', ''):
             with self.subTest(name):
                 code, out, err = self.start(name, 'show')
                 self.assertEqual((code, out, err.count('\n')), (64, '', 1))

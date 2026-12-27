@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepares Paca's official webhook plugin so that it may send to this kit's receiver. A person runs it once.
 
-  repackage.py --host HOST --to FOLDER
+  devloop repackage --host HOST --to FOLDER
 
 It gets the files of the plugin's release VERSION, checks each one against the checksums that the release publishes,
 and writes them to the new FOLDER. Only one entry differs there: in plugin.json the plugin may reach HOST instead of
@@ -33,12 +33,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from shared.kit_folder import KIT_FOLDER
+
 VERSION = 'v0.2.1'
 RELEASE = f'https://github.com/Paca-AI/paca-plugin-webhook/releases/download/{VERSION}/'
 REDIRECT = 'release-assets.githubusercontent.com'
 CHECKSUMS, MANIFEST = 'checksums.txt', 'webhook-plugin-manifest.tar.gz'
 FILES = ('webhook-backend-wasm.tar.gz', 'webhook-frontend-dist.tar.gz', 'webhook-migrations.tar.gz', MANIFEST)
-KIT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
 class OnlyGitHub(urllib.request.HTTPRedirectHandler):
@@ -105,7 +106,7 @@ def main():
     if not is_host(args.host):
         sys.exit('REFUSED --host has to be one host name or IPv4 address, without https://, a port or *')
     # The same folder, not the same text: a file system may ignore the case of a name.
-    if any(os.path.exists(p) and os.path.samefile(p, KIT) for p in (to, *pathlib.Path(to).parents)):
+    if any(os.path.exists(p) and os.path.samefile(p, KIT_FOLDER) for p in (to, *pathlib.Path(to).parents)):
         sys.exit('REFUSED --to is in this repository, which holds nothing of the plugin')
     if os.path.exists(to):
         sys.exit(f'REFUSED {to} exists already')
@@ -121,7 +122,3 @@ def main():
     except OSError as exc:
         sys.exit(f'FAILED {to} cannot be written: {exc}')
     print(f'WRITTEN {to}: the plugin {VERSION}, which may reach {args.host}\nnext: docs/paca-webhook-plugin.md, step 3')
-
-
-if __name__ == '__main__':
-    main()

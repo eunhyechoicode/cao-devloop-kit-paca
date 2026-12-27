@@ -12,7 +12,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / 'bin' / 'devloop'
-FOLDERS = ('paca-receiver', 'pr-watch')
 # The arguments of a start, and the words that come after all imports that it reaches. Most commands refuse the word x
 # when all is imported. These here have an import inside a function, which that does not reach, or take x for a file.
 # merge_gate has more of them, which it reaches only with an answer of GitHub: test_imports.py asks for their names.
@@ -30,10 +29,9 @@ STARTS = {
 
 
 def programs():
-    """What starts each command and each program, as words for python3."""
-    return [[LAUNCHER, path.stem] for path in sorted((ROOT / 'commands').glob('*.py')) if path.stem != '__init__'] + [
-        [path] for folder in FOLDERS for path in sorted((ROOT / folder).rglob('*.py'))
-        if "\nif __name__ == '__main__':" in path.read_text(encoding='utf-8')]
+    """What starts each command and each program, as words for python3: test_launcher.py compares the
+    list with the files."""
+    return [[LAUNCHER, line.split()[0]] for line in output_of([LAUNCHER]).splitlines()]
 
 
 def output_of(args, **how):

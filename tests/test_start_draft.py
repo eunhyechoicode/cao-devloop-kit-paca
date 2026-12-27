@@ -1,4 +1,4 @@
-"""paca-receiver/start_draft.py against the stand-in for Paca of test_paca_api.py."""
+"""services/paca_receiver/start_draft.py against the stand-in for Paca of test_paca_api.py."""
 import json
 import os
 import sys
@@ -10,8 +10,8 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-import start_draft  # noqa: E402
+from services.paca_receiver.start_draft import has_story_format, start  # noqa: E402
+from shared.paca.api import Paca  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, HELPER, KEY, STATUS, TYPE, PacaCase, task, uid  # noqa: E402
 
 RAW = 'what Paca says of the error'
@@ -50,7 +50,7 @@ class StartTest(PacaCase):
         self.ended.release()
 
     def start(self, key='DEV-20', seconds=20):
-        answer = start_draft.start(self.cfg, key, 'chat', seconds, self.log)
+        answer = start(self.cfg, key, 'chat', seconds, self.log)
         for word in (KEY, RAW, 'private reason', 'and on', 'Title'):
             self.assertNotIn(word, json.dumps(answer) + ''.join(self.lines))
         return answer
@@ -97,22 +97,22 @@ class StartTest(PacaCase):
         for blocks in (story(), story(link), story(after=[heading('Notes'), table, code, point]),
                        story(block('bulletListItem', 'One', block('paragraph', 'and on.'))),
                        story(point, after=[block('paragraph', '## Acceptance criteria')])):
-            self.assertTrue(start_draft.has_story_format(blocks), blocks)
+            self.assertTrue(has_story_format(blocks), blocks)
         for blocks in (story(goal=block('paragraph', '## Goal')), story(goal=heading('Goal', styles=['bold'])),
                        story(goal=dict(goal, content=[dict(link['content'][0], content=goal['content'])])),
                        story(point, code), story(block('bulletListItem', 'One.', code)), story(point, table),
                        story(block('bulletListItem', 'One.', point)), story(point, block('bulletListItem')),
                        story(point, block('paragraph', '- Two.')), story(block('paragraph', 'It works.')),
                        '## Goal', {'text': '## Goal'}, [None], [{'type': 'heading'}], []):
-            self.assertFalse(start_draft.has_story_format(blocks), blocks)
+            self.assertFalse(has_story_format(blocks), blocks)
 
     def test_a_draft_that_changes_after_the_read_is_left_alone(self):
-        members = start_draft.Paca.members
+        members = Paca.members
 
         def changes(paca):      # between the read of the draft and the one that the write begins with
             self.draft.update(version=225, description=None)
             return members(paca)
-        with mock.patch.object(start_draft.Paca, 'members', changes):
+        with mock.patch.object(Paca, 'members', changes):
             self.refused('changed', http=0)
         self.assertEqual(self.sent(), [])
         self.draft.update(description=story())
@@ -151,13 +151,13 @@ class StartTest(PacaCase):
             self.server.writes.clear()
             self.lines.clear()
             go.clear()
-            busy, work = threading.Event(), getattr(start_draft.Paca, name)
+            busy, work = threading.Event(), getattr(Paca, name)
 
             def hangs(*args):
                 busy.set()
                 go.wait(20)
                 return work(*args)
-            with mock.patch.object(start_draft.Paca, name, hangs):
+            with mock.patch.object(Paca, name, hangs):
                 self.assertEqual(self.start(seconds=0.5), told)
                 self.assertTrue(busy.is_set())
                 # One at a time: another one waits, and is given up.

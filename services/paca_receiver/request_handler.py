@@ -12,9 +12,9 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
-from board_webhook import check_webhook
-from receiver_log import write_log
-from start_draft import check_start_request, start
+from services.paca_receiver.board_webhook import check_webhook
+from services.paca_receiver.receiver_log import write_log
+from services.paca_receiver.start_draft import check_start_request, start
 
 CONNECTION_TIMEOUT_SECONDS = 10     # for one connection, from the handshake to the answer
 

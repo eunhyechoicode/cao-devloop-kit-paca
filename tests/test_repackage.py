@@ -1,4 +1,4 @@
-"""paca-receiver/repackage.py against a release that is made up here and served on this machine: nothing in it is
+"""setup/repackage.py against a release that is made up here and served on this machine: nothing in it is
 from the plugin."""
 import contextlib
 import hashlib
@@ -14,15 +14,16 @@ import threading
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-import repackage  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from setup.repackage import FILES, MANIFEST, REDIRECT, RELEASE, OnlyGitHub, is_host, main  # noqa: E402
 
 HOST = 'receiver.example.com'
 PLUGIN = b'{"id": "demo",  "about": "sends to *",\n "backend": {"allowedOutboundDomains": [ "*" ], "keys": ["*"]}}\n'
-WASM, SQL, PAGE, *_ = repackage.FILES
+WASM, SQL, PAGE, *_ = FILES
 
 
 def archive(**files):
@@ -71,18 +72,18 @@ class RepackageTest(unittest.TestCase):
 
     def release(self, plugin):
         files = {WASM: b'code', SQL: b'tables', PAGE: b'page',
-                 repackage.MANIFEST: archive(a_txt=b'{"allowedOutboundDomains": ["*"]}', plugin_json=plugin)}
+                 MANIFEST: archive(a_txt=b'{"allowedOutboundDomains": ["*"]}', plugin_json=plugin)}
         self.server.files = dict(files, **{'checksums.txt': ''.join(
             f'{hashlib.sha256(data).hexdigest()}  {name}\n' for name, data in files.items()).encode()})
 
     def run_it(self, host=HOST, to=None):
         """What it printed, or the text of its error."""
         out = io.StringIO()
-        with mock.patch.object(repackage, 'RELEASE', f'http://127.0.0.1:{self.server.server_address[1]}/'), \
-                mock.patch.object(sys, 'argv', ['repackage.py', f'--host={host}', '--to', to or self.to]), \
+        with mock.patch('setup.repackage.RELEASE', f'http://127.0.0.1:{self.server.server_address[1]}/'), \
+                mock.patch.object(sys, 'argv', ['devloop repackage', f'--host={host}', '--to', to or self.to]), \
                 contextlib.redirect_stdout(out):
             try:
-                repackage.main()
+                main()
             except SystemExit as exc:
                 return str(exc)
         return out.getvalue()
@@ -103,10 +104,10 @@ class RepackageTest(unittest.TestCase):
             for name in os.listdir(self.to):
                 with open(os.path.join(self.to, name), 'rb') as fh:
                     copy[name] = fh.read()
-            self.assertEqual(set(copy), set(repackage.FILES))
+            self.assertEqual(set(copy), set(FILES))
             for name in (WASM, SQL, PAGE):
                 self.assertEqual(copy[name], self.server.files[name])
-            old, new = (content(files[repackage.MANIFEST]) for files in (self.server.files, copy))
+            old, new = (content(files[MANIFEST]) for files in (self.server.files, copy))
             self.assertEqual(new[0], old[0])
             self.assertEqual(new[1], ('plugin.json', PLUGIN.replace(b'[ "*" ]', b'[ "%s" ]' % host.encode()), *old[1][2:]))
             self.assertEqual(json.loads(new[1][1])['backend'], {'allowedOutboundDomains': [host], 'keys': ['*']})
@@ -114,7 +115,7 @@ class RepackageTest(unittest.TestCase):
             shutil.rmtree(self.to)
 
     def test_each_file_has_to_be_the_published_one(self):
-        for name in repackage.FILES:
+        for name in FILES:
             for change, words in ((lambda: self.server.files.update({name: self.server.files[name] + b'x'}), 'checksum differs'),
                                   (lambda: self.server.files.pop(name), '404'),
                                   (lambda: self.server.files.update({'checksums.txt': self.server.files['checksums.txt'].replace(
@@ -133,7 +134,7 @@ class RepackageTest(unittest.TestCase):
             self.refused('--host', host=host)
         self.assertEqual(self.server.asked, [])
         for host in ('receiver', 'xn--bcher-kva.example', '3com.example', '203.0.113.9'):
-            self.assertTrue(repackage.is_host(host), host)
+            self.assertTrue(is_host(host), host)
 
     def test_a_manifest_that_is_not_as_expected(self):
         for plugin in (PLUGIN.replace(b'[ "*" ]', b'["a.example"]'), PLUGIN.replace(b'[ "*" ]', b'["*", "a.example"]'),
@@ -154,11 +155,12 @@ class RepackageTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(ROOT, 'work', 'plugin')))
 
     def test_the_repository_in_another_spelling(self):
-        link = os.path.join(self.dir, 'bin', 'repackage.py')
+        link = os.path.join(self.dir, 'bin', 'devloop')
         os.mkdir(os.path.dirname(link))
-        os.symlink(os.path.join(ROOT, 'paca-receiver', 'repackage.py'), link)
-        res = subprocess.run([sys.executable, link, '--host', HOST, '--to', os.path.join(ROOT, 'work', 'plugin')], text=True,
-                             capture_output=True, env=dict(os.environ, https_proxy='http://127.0.0.1:1'))   # never to GitHub
+        os.symlink(os.path.join(ROOT, 'bin', 'devloop'), link)
+        res = subprocess.run([sys.executable, link, 'repackage', '--host', HOST, '--to',
+                              os.path.join(ROOT, 'work', 'plugin')], text=True, capture_output=True,
+                             env=dict(os.environ, https_proxy='http://127.0.0.1:1'))   # never to GitHub
         self.assertIn('in this repository', res.stderr)
         other = ROOT.swapcase()
         if not os.path.exists(other):
@@ -166,22 +168,22 @@ class RepackageTest(unittest.TestCase):
         self.refused('in this repository', to=os.path.join(other, 'work', 'plugin'))
 
     def test_an_error_while_it_writes_leaves_nothing(self):
-        with mock.patch.object(repackage.os, 'rename', side_effect=OSError('disk full')):
+        with mock.patch('os.rename', side_effect=OSError('disk full')):
             self.refused('disk full')
 
     def test_it_follows_the_release_to_github_only(self):
         self.server.elsewhere = f'http://localhost:{self.server.server_address[1]}/'
         self.refused('sends to http://localhost')
         self.assertEqual(len(self.server.asked), 1)
-        request = urllib.request.Request(repackage.RELEASE)
-        for url in ('http://' + repackage.REDIRECT, f'https://{repackage.REDIRECT}.example.com', 'https://example.com',
-                    f'https://{repackage.REDIRECT}@example.com', f'https://{repackage.REDIRECT}:8443'):
+        request = urllib.request.Request(RELEASE)
+        for url in ('http://' + REDIRECT, f'https://{REDIRECT}.example.com', 'https://example.com',
+                    f'https://{REDIRECT}@example.com', f'https://{REDIRECT}:8443'):
             with self.assertRaises(SystemExit, msg=url):
-                repackage.OnlyGitHub().redirect_request(request, None, 302, 'Found', {}, url + '/x')
-        there = f'https://{repackage.REDIRECT}/x'
-        self.assertEqual(repackage.OnlyGitHub().redirect_request(request, None, 302, 'Found', {}, there).full_url, there)
-        self.assertTrue(repackage.RELEASE.startswith('https://github.com/Paca-AI/paca-plugin-webhook/'))
-        self.assertTrue(repackage.RELEASE.endswith('/v0.2.1/'))
+                OnlyGitHub().redirect_request(request, None, 302, 'Found', {}, url + '/x')
+        there = f'https://{REDIRECT}/x'
+        self.assertEqual(OnlyGitHub().redirect_request(request, None, 302, 'Found', {}, there).full_url, there)
+        self.assertTrue(RELEASE.startswith('https://github.com/Paca-AI/paca-plugin-webhook/'))
+        self.assertTrue(RELEASE.endswith('/v0.2.1/'))
 
 
 if __name__ == '__main__':

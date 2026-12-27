@@ -15,7 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'paca-analyst'))
 import start_tool  # noqa: E402
 from shared.store import Store  # noqa: E402
-from test_paca_receiver import START_SECRET, certificate, request_handler, settings, start_draft  # noqa: E402
+from services.paca_receiver.request_handler import tls_context  # noqa: E402
+from services.paca_receiver.start_draft import __doc__ as start_draft_text, check_start_request  # noqa: E402
+from test_paca_receiver import START_SECRET, certificate, settings  # noqa: E402
 
 
 class StandIn(BaseHTTPRequestHandler):
@@ -36,7 +38,7 @@ class StartToolTest(unittest.TestCase):
         self.secret.write_text(START_SECRET + '\n')
         self.secret.chmod(0o600)
         self.server = HTTPServer(('127.0.0.1', 0), StandIn)
-        self.server.socket = request_handler.tls_context(self.cfg['paca_receiver']).wrap_socket(
+        self.server.socket = tls_context(self.cfg['paca_receiver']).wrap_socket(
             self.server.socket, server_side=True)
         self.server.seen, self.server.gives = [], (200, '{"result": "started"}')
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
@@ -56,12 +58,12 @@ class StartToolTest(unittest.TestCase):
         for _ in range(2):
             self.says('Started: DEV-8 is in Todo. The comment that records the approval is there.')
             (path, headers, raw), = self.server.seen
-            took = start_draft.check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
-                                                   headers, lambda n: raw)
+            took = check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(), headers,
+                                       lambda n: raw)
             self.assertEqual((path, took), ('/paca/start', (200, 'accepted', 'DEV-8')))
 
     def test_each_answer_in_words(self):
-        rows = start_draft.__doc__.split('of the checks:')[1].strip().splitlines()
+        rows = start_draft_text.split('of the checks:')[1].strip().splitlines()
         self.assertEqual({n for row in rows for n in row.strip().split('  ')[0].split(', ')}, set(start_tool.POINTS))
         cases = [(200, '{"result": "started", "record": "missing"}', 'Started: DEV-8 is in Todo. The comment that '
                   'records the approval is missing'), (409, '', 'This request for DEV-8 was already taken')]

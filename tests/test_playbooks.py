@@ -8,14 +8,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ('playbooks/*.md', 'agents/*.tmpl',
-         'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'pr-watch/*.py', 'paca-receiver/*.py', 'workplace.json',
-         'tests/*.py', 'README.md', 'docs/*.md', 'docs/*.svg', 'paca-policies/README.md')
+         'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'services/**/*.py', 'setup/*.py',
+         'workplace.json', 'tests/*.py', 'README.md', 'docs/*.md', 'docs/*.svg', 'paca-policies/README.md')
 EXAMPLES = ('test_playbooks.py',)     # it has old forms on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
          for files in FILES for path in sorted(ROOT.glob(files)) if path.name not in EXAMPLES}
-# The launcher's list, which test_launcher.py compares with the files of commands/.
-COMMANDS = [line.split()[0] for line in subprocess.run([sys.executable, ROOT / 'bin' / 'devloop'], capture_output=True,
-                                                       text=True).stdout.splitlines()]
+# The launcher's list, {name: group}, which test_launcher.py compares with the files.
+COMMANDS = dict(line.split()[:2] for line in subprocess.run([sys.executable, ROOT / 'bin' / 'devloop'],
+                                                            capture_output=True, text=True).stdout.splitlines())
 
 
 def is_old(name):
@@ -23,7 +23,7 @@ def is_old(name):
     before it. A file that is no command has its own name, and python may start it."""
     if re.fullmatch(r'commands/\w+\.py', name):
         return not (ROOT / name).exists()
-    return re.search(r'(<?[\w-]+>?)\.py$', name)[1] in COMMANDS
+    return COMMANDS.get(re.search(r'(<?[\w-]+>?)\.py$', name)[1]) == 'commands'
 
 
 def old_forms(text):

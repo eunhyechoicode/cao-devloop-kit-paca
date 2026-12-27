@@ -37,7 +37,7 @@ import threading
 
 from shared.paca.api import Paca, PacaError  # noqa: E402
 from shared.private_file import read_private  # noqa: E402
-from signed_request import check_signed_body, is_recent, read_secret  # noqa: E402
+from services.paca_receiver.signed_request import check_signed_body, is_recent, read_secret
 from commands.story_check import check  # noqa: E402
 
 # way -> the comment on the Story

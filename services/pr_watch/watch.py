@@ -10,9 +10,9 @@
      waits for a person, when auto-merge was turned off or could not be checked, or when
      pr-watch cannot reach GitHub or CAO several times in a row.
 
-  watch.py run [--dry-run]     loop forever (systemd runs this)
-  watch.py once [--dry-run]    one tick, then exit; --dry-run delivers and notifies nothing
-  watch.py test-notify         send one test alert through every configured user channel
+  devloop pr_watch run [--dry-run]     loop forever (systemd runs this)
+  devloop pr_watch once [--dry-run]    one tick, then exit; --dry-run delivers and notifies nothing
+  devloop pr_watch test-notify         send one test alert through every configured user channel
 
 It never creates, restarts or deletes an agent, and never writes to GitHub except the alert
 issue and, through the gate, to turn auto-merge off: it never arms and never merges. GitHub can still
@@ -29,23 +29,19 @@ import os
 import subprocess
 import sys
 import time
-from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, HERE)
-from commands.workplace import board_on, load, task_link  # noqa: E402
-from shared.cao.api import Cao, CaoError  # noqa: E402
-from shared.github.api import GitHubApp, GitHubError  # noqa: E402
-from shared.alerts import notify_user  # noqa: E402
-from shared.clock import utcnow  # noqa: E402
-from shared.store import Store  # noqa: E402
-from shared.team.record import read_team  # noqa: E402
-from shared.story.flow import CLOSED, closed_as  # noqa: E402
-from commands.merge_gate import EXIT, required_contexts  # noqa: E402
-from shared.story.records import open_stories  # noqa: E402
-import health  # noqa: E402
-import github_poll  # noqa: E402
+from commands.workplace import board_on, load, task_link
+from shared.cao.api import Cao, CaoError
+from shared.github.api import GitHubApp, GitHubError
+from shared.alerts import notify_user
+from shared.clock import utcnow
+from shared.store import Store
+from shared.team.record import read_team
+from shared.story.flow import CLOSED, closed_as
+from commands.merge_gate import EXIT, required_contexts
+from shared.story.records import open_stories
+from services.pr_watch.health import evaluate, parse_ts
+from services.pr_watch.github_poll import diff, snapshot
 
 SENDER = 'devloop-watch'
 GATE_SECONDS = 120      # for one Story: one look must not hang on it, and the next one tries again
@@ -175,7 +171,7 @@ def last_action(cfg):
     path = os.path.join(cfg['state_dir'], 'conductor-last-action')
     try:
         with open(path) as fh:
-            return health.parse_ts(fh.read().strip())
+            return parse_ts(fh.read().strip())
     except OSError:
         return None
 
@@ -219,7 +215,7 @@ def due(alerts, key, now, renotify):
     prev = alerts.get(key)
     if not prev:
         return True
-    return (now - health.parse_ts(prev['last_sent'])).total_seconds() >= renotify
+    return (now - parse_ts(prev['last_sent'])).total_seconds() >= renotify
 
 
 # ---------------------------------------------------------------------------------------
@@ -257,8 +253,8 @@ def tick(cfg, store, dry_run=False):
                 for role, tid in roles.items():
                     if role != 'conductor':
                         inbox_from[role] = cao.inbox(conductor_id, limit=10, sender_id=tid)
-            findings, snaps = health.evaluate(roles, terminals, inbox_to, inbox_from, last_action(cfg),
-                                              store.read('agents.json', {}), now, wcfg)
+            findings, snaps = evaluate(roles, terminals, inbox_to, inbox_from, last_action(cfg),
+                                       store.read('agents.json', {}), now, wcfg)
             if not dry_run:
                 store.write('agents.json', snaps)
             counters['cao_errors'] = 0
@@ -295,9 +291,9 @@ def tick(cfg, store, dry_run=False):
         cur_all = {}
         waits = {d.get('pr'): d.get('gate_wait') for d in open_stories(cfg).values() if d.get('pr')}
         for n in watched_prs(cfg, gh):
-            cur = github_poll.snapshot(gh, n, cfg, gh.bot_login, required)
+            cur = snapshot(gh, n, cfg, gh.bot_login, required)
             cur['gate_wait'] = waits.get(n)
-            for e in github_poll.diff(prev_all.get(str(n)), cur):
+            for e in diff(prev_all.get(str(n)), cur):
                 lines.append(f"- GITHUB {e['kind']}: {e['detail']}")
             if cur['state'] == 'open' or cur['merged'] or str(n) in prev_all:
                 cur_all[str(n)] = cur
@@ -383,7 +379,3 @@ def main():
         except Exception as exc:  # noqa: BLE001 - one bad tick must not end the loop
             store.log(f'tick crashed: {type(exc).__name__}: {exc}')
         time.sleep(interval)
-
-
-if __name__ == '__main__':
-    main()

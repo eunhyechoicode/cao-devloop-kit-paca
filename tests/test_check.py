@@ -1,4 +1,4 @@
-"""paca-receiver/check.py against the stand-in for Paca of test_paca_api.py."""
+"""setup/check.py against the stand-in for Paca of test_paca_api.py."""
 import json
 import os
 import shutil
@@ -11,8 +11,7 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-import check  # noqa: E402
+from setup.check import check  # noqa: E402
 from test_paca_api import DANA, HELPER, KEY, PacaCase, member, uid  # noqa: E402
 from test_paca_receiver import SECRET, certificate, settings  # noqa: E402
 from commands.workplace import PACA_NAMES, account_problems, load, problems  # noqa: E402
@@ -47,7 +46,7 @@ class CheckTest(PacaCase):
 
     def found(self, *starts):
         """The check finds one line for each start, in this order, and no line holds a key or a secret."""
-        lines = check.check({'paca': self.conf, 'paca_receiver': self.receiver})
+        lines = check({'paca': self.conf, 'paca_receiver': self.receiver})
         self.assertEqual([line[:len(start)] for line, start in zip(lines, starts)], list(starts), lines)
         self.assertEqual(len(lines), len(starts), lines)
         for word in (KEY, SECRET):
@@ -55,13 +54,13 @@ class CheckTest(PacaCase):
         return lines
 
     def run_it(self):
-        """check.py as a process: its exit status and its lines. It writes nothing."""
+        """devloop check as a process: its exit status and its lines. It writes nothing."""
         for name, blocks in (('workplace.json', self.shared),
                              ('workplace.local.json', {'paca': self.conf, 'paca_receiver': self.receiver})):
             self.write(name, json.dumps(blocks))
         before = sorted(os.walk(self.dir))
-        res = subprocess.run([sys.executable, os.path.join(ROOT, 'paca-receiver', 'check.py')], capture_output=True, text=True,
-                             env=dict(os.environ, DEVLOOP_KIT=self.dir))
+        res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'check'], capture_output=True,
+                             text=True, env=dict(os.environ, DEVLOOP_KIT=self.dir))
         self.assertEqual((sorted(os.walk(self.dir)), self.server.writes, res.stderr), (before, [], ''))
         return res.returncode, res.stdout.splitlines()
 

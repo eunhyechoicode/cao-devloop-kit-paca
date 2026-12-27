@@ -1,5 +1,5 @@
-"""paca-receiver/choose.py: which Story goes to the conductor, and why the others do not. Paca is the stand-in of
-tests/test_paca_api.py, and GitHub gives two canned answers."""
+"""services/paca_receiver/choose.py: which Story goes to the conductor, and why the others do not. Paca is the stand-in
+of tests/test_paca_api.py, and GitHub gives two canned answers."""
 import json
 import os
 import sys
@@ -9,8 +9,7 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
-from choose import choose_next_story  # noqa: E402
+from services.paca_receiver.choose import choose_next_story  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, HELPER, STATUS, PacaCase, task, uid  # noqa: E402

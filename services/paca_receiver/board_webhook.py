@@ -22,7 +22,7 @@ assumed here:
 """
 import json
 
-from signed_request import check_signed_body, id_or_none, is_recent
+from services.paca_receiver.signed_request import check_signed_body, id_or_none, is_recent
 
 BOARD_EVENT_NAMES = ('task.created', 'task.updated', 'task.comment.added')
 
