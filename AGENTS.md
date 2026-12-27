@@ -53,8 +53,10 @@ A reviewer checks new names against these rules.
   none of them. Not everywhere yet: `shared/` still imports `workplace` and `leak_check` from `commands/`. The
   refactoring of the big files ends that, and the test for the direction comes with it.
 - **Folder names have `_`**, so that Python can import them.
-- **An enum stands beside the thing it describes**, in `shared/` only when two or more files outside use it. There is no
-  `enums.py`.
+- **A fixed set of words is an enum**, a `StrEnum` that is defined once: `task['status'] == TaskStatus.DONE`, not
+  `== 'done'`. It stands beside the thing it describes, in `shared/` only when two or more files outside use it.
+  There is no `enums.py`. A member is its word in `str()`, an f-string and JSON, but not in `repr()` or a printed list,
+  so the `choices` of a command are plain words: `[status.value for status in TaskStatus]`.
 - **Imports have one form:** `from commands.story import read_story` and `from shared.store import Store`, with the
   kit's own folder on Python's search path and never `commands/` or `shared/` itself. With two forms Python loads a file
   twice, and an exception or a lock exists two times.
