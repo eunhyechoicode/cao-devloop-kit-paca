@@ -15,40 +15,11 @@ from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
 from tests.services.paca_receiver.test_choose import BoardCase
 from tests.helpers.paca import CONDUCTOR, DANA, STATUS, task, uid
+from tests.helpers.cao import Cao
 
 
 class Killed(BaseException):
     """The receiver is stopped at this point."""
-
-
-class Cao:
-    """`before` and `after` are raised before and after a message is stored; `delivery` is what became of it."""
-
-    def __init__(self):
-        self.messages, self.terminals = [], ['c1']
-        self.before = self.after = self.down = None
-        self.session, self.status = 'detached', 'idle'
-        self.delivery, self.meanwhile = 'queued', lambda: None
-
-    def get(self, path):
-        if self.down:
-            raise self.down
-        return {'session': {'id': path.split('/sessions/')[1], 'status': self.session},
-                'terminals': [{'id': i, 'status': self.status} for i in self.terminals]}
-
-    def deliver(self, terminal, sender, message):
-        if self.before:
-            raise self.before
-        failed = self.delivery in ('failed', 'uncertain')
-        self.messages.insert(0, {'receiver': terminal, 'sender_id': sender, 'message': message,
-                                 'status': 'failed' if failed else 'pending', 'id': len(self.messages) + 1})
-        self.meanwhile()
-        if self.after:
-            raise self.after
-        return not failed, {'success': not failed, 'delivery': self.delivery}
-
-    def inbox(self, terminal, limit, sender_id=None):
-        return [m for m in self.messages if m['receiver'] == terminal and sender_id in (None, m['sender_id'])][:limit]
 
 
 class Passes:

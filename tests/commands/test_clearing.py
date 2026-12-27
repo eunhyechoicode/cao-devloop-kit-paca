@@ -13,7 +13,8 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from tests.services.paca_receiver.test_handover import Cao, Killed, Passes
+from tests.helpers.cao import Cao
+from tests.services.paca_receiver.test_handover import Killed, Passes
 from tests.services.paca_receiver.test_choose import BoardCase
 from tests.helpers.github import GitHub
 from tests.helpers.paca import uid
