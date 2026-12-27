@@ -415,7 +415,7 @@ One release: **v0.24.0**, with the plugin paca-plugin-webhook v0.2.1. `workplace
 kit first. What to compare with the new release before that:
 
 - the numbered assumptions at the head of `bin/paca_api.py`, and those in `bin/paca_mcp.py` (the names and the fields of
-  the MCP server's tools) and in `paca-receiver/receiver.py` (the form of a webhook);
+  the MCP server's tools) and in `paca-receiver/board_webhook.py` (the form of a webhook);
 - the assumptions on [the page on the roles](../paca-policies/README.md#assumptions);
 - the steps on [the plugin's page](paca-webhook-plugin.md), [the Analyst's page](paca-analyst.md) and this one.
 
