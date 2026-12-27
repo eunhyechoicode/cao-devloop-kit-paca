@@ -108,8 +108,10 @@ import os
 import sys
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, HERE)
 import clearing  # noqa: E402
 from workplace import board_on, for_github, load, paca_problems, receiver_problems, require_valid  # noqa: E402

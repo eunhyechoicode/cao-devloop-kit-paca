@@ -4,9 +4,12 @@ import os
 import sys
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 import start_draft  # noqa: E402
 from test_paca_api import CONDUCTOR, DANA, HELPER, KEY, STATUS, TYPE, PacaCase, task, uid  # noqa: E402

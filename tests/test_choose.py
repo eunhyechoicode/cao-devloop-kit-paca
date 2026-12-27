@@ -4,8 +4,11 @@ import json
 import os
 import sys
 import unittest
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'paca-receiver'))
 sys.path.insert(0, os.path.join(ROOT, 'bin'))
 from choose import choose_next_story  # noqa: E402

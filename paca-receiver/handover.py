@@ -42,7 +42,9 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 import clearing  # noqa: E402
-from alerts import notify_user, read_team, utcnow  # noqa: E402
+from shared.alerts import notify_user  # noqa: E402
+from shared.clock import utcnow  # noqa: E402
+from shared.team.record import read_team  # noqa: E402
 from cao_api import Cao, CaoError  # noqa: E402
 from gh_app import GitHubApp  # noqa: E402
 from paca_api import Paca  # noqa: E402

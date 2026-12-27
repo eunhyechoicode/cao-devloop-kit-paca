@@ -18,10 +18,10 @@ import json
 import os
 import secrets
 import sys
-import time
 from contextlib import contextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from shared.clock import utcnow  # noqa: E402
 from flow import CLOSED  # noqa: E402
 
 
@@ -30,7 +30,7 @@ class Refused(RuntimeError):
 
 
 def now():
-    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    return utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
 def records(cfg):

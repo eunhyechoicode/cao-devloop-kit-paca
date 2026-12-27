@@ -64,9 +64,11 @@ import secrets
 import sys
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from alerts import read_team  # noqa: E402
+from shared.team.record import read_team  # noqa: E402
 from cao_api import CaoError  # noqa: E402
 from story_store import now, open_stories  # noqa: E402
 from team import ROLE_ORDER  # noqa: E402

@@ -67,7 +67,9 @@ import os
 import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from approvals import (approved_by, approvers, feedback, has_label, latest_opinions,  # noqa: E402
                        marked_for_approval)

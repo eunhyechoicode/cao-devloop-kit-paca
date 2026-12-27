@@ -33,7 +33,9 @@ import argparse
 import os
 import re
 import sys
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from workplace import board_links, for_github, load, task_link  # noqa: E402
 from flow import acting  # noqa: E402
