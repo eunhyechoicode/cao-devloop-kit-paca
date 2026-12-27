@@ -1,68 +1,17 @@
-"""services/paca_receiver/handover.py: one Story, once, to the conductor that runs, and what the user is told. Paca and
-GitHub are the stand-ins of tests/services/paca_receiver/test_choose.py; CAO's inbox is a list."""
+"""services/paca_receiver/handover.py: one Story, once, to the conductor that runs, and what the user is told. Paca,
+GitHub and CAO are the stand-ins of tests/helpers/."""
 import fcntl
-import json
 import os
 import unittest
 from datetime import timedelta
 from unittest import mock
 
-from services.paca_receiver.handover import read_board_and_hand_over  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
-from shared.store import Store  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
-from tests.services.paca_receiver.test_choose import BoardCase
 from tests.helpers.paca import CONDUCTOR, DANA, STATUS, task, uid
-from tests.helpers.cao import Cao
-
-
-class Killed(BaseException):
-    """The receiver is stopped at this point."""
-
-
-class Passes:
-    """Passes for a test case with a stand-in of Paca (`server`), of GitHub (`gh`) and a `cfg`; test_notices.py uses
-    them too. The clearing before a Story is done already; tests/commands/test_clearing.py has the real one."""
-    take_next_clearing_step = staticmethod(lambda *args: '')
-
-    def setUp(self):
-        super().setUp()
-        self.cfg['paca_receiver'] = {'open_within_seconds': 900}
-        self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'paca-receiver'), Cao(), [], True
-        self.cfg['kit'] = self.cfg['state_dir']
-        self.pause(False)
-        with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
-            json.dump({'session': 'devloop', 'roles': {'conductor': {'id': 'c1'}}}, fh)
-
-    def pause(self, paused):
-        with open(os.path.join(self.cfg['kit'], 'workplace.json'), 'w') as fh:
-            json.dump({'paused': paused}, fh)
-
-    def look(self):
-        """One pass, and what it says that a clearing waits for."""
-        def notify(cfg, store, title, body):
-            self.alerts.append(f'{title}: {body}')
-            return self.taken
-        with mock.patch('services.paca_receiver.handover.GitHubApp', lambda cfg: self.gh), \
-                mock.patch('services.paca_receiver.handover.Cao', lambda cfg: self.cao), \
-                mock.patch('services.paca_receiver.handover.take_next_clearing_step', self.take_next_clearing_step):
-            return read_board_and_hand_over(self.cfg, self.store, notify)
-
-    def handed(self):
-        """The Stories in the conductor's inbox, the first one first."""
-        return [m['message'].splitlines()[0].partition('story=')[2] for m in reversed(self.cao.messages)]
-
-    def claims(self):
-        return [(row['story'], row['state']) for row in Claims(self.cfg).all()]
-
-    def told(self, *words):
-        """The alerts since the last call are these, each with its words."""
-        self.assertEqual(len(self.alerts), len(words), self.alerts)
-        for alert, part in zip(self.alerts, words):
-            self.assertIn(part, alert)
-        self.alerts.clear()
+from tests.helpers.receiver import BoardCase, Killed, Passes
 
 
 class HandOverTest(Passes, BoardCase):

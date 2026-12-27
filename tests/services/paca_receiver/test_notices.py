@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest import mock
 
-from tests.services.paca_receiver.test_handover import Killed, Passes
+from tests.helpers.receiver import Killed, Passes
 from services.paca_receiver.notices import next_notice  # noqa: E402
 from commands.story import write_story  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402

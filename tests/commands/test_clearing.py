@@ -1,6 +1,6 @@
 """commands/clearing.py: the seven sessions are cleared once, when it is safe and the conductor has answered; and how
 services/paca_receiver/handover.py does that before it hands a Story over. CAO is the stand-in of
-tests/services/paca_receiver/test_handover.py with seven sessions; no real CAO and no real session."""
+tests/helpers/cao.py with seven sessions; no real CAO and no real session."""
 import contextlib
 import fcntl
 import io
@@ -14,11 +14,9 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers.cao import Cao
-from tests.services.paca_receiver.test_handover import Killed, Passes
-from tests.services.paca_receiver.test_choose import BoardCase
+from tests.helpers.receiver import BoardCase, Killed, Passes, settings
 from tests.helpers.github import GitHub
 from tests.helpers.paca import uid
-from tests.services.paca_receiver.test_paca_receiver import settings
 from tests.commands.test_story_flow import S, StoryCase, sha
 from commands.clearing import QUESTION, Waits, ask, clear, main, read, safe, state, use_skip  # noqa: E402
 from commands.team import ROLE_ORDER  # noqa: E402

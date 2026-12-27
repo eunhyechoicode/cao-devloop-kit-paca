@@ -46,6 +46,12 @@ def patched(path):
             yield node.lineno, target.value if isinstance(target, ast.Constant) else f'patch of {ast.unparse(target)}'
 
 
+def reached(path):
+    """The modules that a file imports, itself or in a helper of the tests that it imports."""
+    found = {module for _, module, _ in imports(path)}
+    return found.union(*(reached(MODULES[module]) for module in found if module.startswith('tests.helpers.')))
+
+
 def is_known(module):
     return module in MODULES or module.split('.')[0] in sys.stdlib_module_names - LOADERS
 
@@ -70,7 +76,7 @@ class ImportTest(unittest.TestCase):
 
     def test_a_name_is_imported_from_the_file_that_defines_it(self):
         """Not from another file that only imports it too, as the old place of the name may do. A patch of the name in
-        such a file reaches only that file's own code, so only a test that imports the file may have one."""
+        such a file reaches only that file's own code, so only a test that reaches the file may have one."""
         only_imported = {(module, name): place for module, path in MODULES.items() for _, place, names in imports(path)
                          if place.startswith(PACKAGES) for name in names}
         self.assertEqual([f'{path}:{line} {name} is in {only_imported[module, name]}, not in {module}'
@@ -79,7 +85,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual([f'{path}:{line} the patch of {target} does not reach {only_imported[module, name]}'
                           for path in TREES for line, target in patched(path)
                           for module, _, name in [target.rpartition('.')] if (module, name) in only_imported
-                          and module not in [used for _, used, _ in imports(path)]], [])
+                          and module not in reached(path)], [])
 
     def test_only_the_launcher_changes_the_search_path(self):
         """It puts the kit's folder there, and for the tests their command does that."""

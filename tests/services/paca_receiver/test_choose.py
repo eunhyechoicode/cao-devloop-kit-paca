@@ -1,38 +1,13 @@
 """services/paca_receiver/choose.py: which Story goes to the conductor, and why the others do not. Paca is the stand-in
 of tests/helpers/paca.py, and GitHub gives two canned answers."""
-import json
 import os
 import unittest
 
-from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.choose import choose_next_story  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
-from tests.helpers.paca import CONDUCTOR, DANA, HELPER, STATUS, PacaCase, task, uid
-from tests.helpers.github import GitHub
-
-
-class BoardCase(PacaCase):
-    """A board with one Story that may start, DEV-8; the tests of the hand-over use it too."""
-
-    def setUp(self):
-        super().setUp()
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            paca = json.load(fh)['paca']
-        self.cfg = {'paca': dict(paca, **self.board('DEV', 8)), 'state_dir': os.path.join(self.dir, 'state')}
-        self.gh = GitHub()
-
-    def stories(self, *numbers, importance=0):
-        """Waiting Stories that may start, instead of those on the board."""
-        self.server.tasks = [task(n, 'Story', 'Todo', [CONDUCTOR], importance) for n in numbers]
-
-    def blocks(self, *pairs):
-        self.server.links = [(uid(100 + blocker), uid(100 + blocked), 'blocks') for blocker, blocked in pairs]
-
-    def record(self, key, state, story_id=None):
-        os.makedirs(os.path.join(self.cfg['state_dir'], 'stories'), exist_ok=True)
-        with open(os.path.join(self.cfg['state_dir'], 'stories', key + '.json'), 'w') as fh:
-            json.dump({'story': key, 'state': state, 'story_id': story_id}, fh)
+from tests.helpers.paca import CONDUCTOR, DANA, HELPER, STATUS, task, uid
+from tests.helpers.receiver import BoardCase
 
 
 class ChooseTest(BoardCase):
