@@ -10,7 +10,7 @@ a comment only the id is told.
 
 Assumed, because the trial did not show it:
 - A Story that was deleted is answered with TASK_NOT_FOUND (14 in bin/paca_api.py). The receiver does not use the
-  plugin's event task.deleted, so such a stop is told after the next hint or at the interval.
+  plugin's event task.deleted, so such a stop is told after the next board event or at the interval.
 - Paca sends an event when a person is added to or taken off a Story, or comments on it. If it does not, or if the
   event gets lost, the interval finds the answer.
 """

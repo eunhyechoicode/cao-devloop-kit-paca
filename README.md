@@ -319,7 +319,7 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 | `bin/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
 | `bin/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
 | `bin/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
-| `paca-receiver/` | `receiver.py` takes Paca's webhooks and has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `check.py` compares Paca with the settings; `repackage.py` prepares the webhook plugin |
+| `paca-receiver/` | `receiver.py` is the server and puts the parts together; `request_handler.py` answers each request; `board_webhook.py` checks a webhook of Paca; `start_draft.py` checks a request to start a draft, and starts it; `signed_request.py` has what these two checks share; `board_reader.py` says when the board is read; `handover.py` has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `receiver_log.py` writes the log; `check.py` compares Paca with the settings; `repackage.py` prepares the webhook plugin |
 | `paca-policies/` | the two roles of the team's accounts in Paca |
 | `paca-analyst/` | the Analyst for Paca, and the Story format |
 | `pr-watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |

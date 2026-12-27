@@ -1,5 +1,13 @@
 """Starts a draft of the Analyst that a person has approved: it gets the status Todo and the conductor as its only
-assignee, with the conductor's key. Library only; receiver.py calls start() for a signed request.
+assignee, with the conductor's key. Library only; request_handler.py calls start() for a signed request.
+
+A request to start a draft goes to the webhook's path with /start behind it. That path exists only when
+paca_receiver.start_secret_file names a file (mode 0600) with a secret that is neither the webhook's nor the
+conductor's key. It is a POST of just {"key": "DEV-8", "sent_at": "2026-12-25T10:11:12Z"} with the header
+X-Devloop-Signature: sha256=<the HMAC-SHA256 of the raw body in hex>; sent_at is UTC, with or without decimals, and at
+most max_age_seconds from now, either way. The request itself does the work, not the board reader, which can
+be busy for minutes. The answer is 200 with the JSON of start(), or 409 when this very request was accepted before
+(starts.json holds it until its time has run out). With any other status it has started nothing.
 
 No program can check the approval. A chat with the Analyst is private in Paca, so for the way `chat` there is only the
 Analyst's word, and the comment on the Story says so. Whoever can sign a request can start any draft that passes the
@@ -22,13 +30,16 @@ and with `http`, Paca's status (0: no answer), when that is the reason. The poin
   paca                    Paca could not be read, or refused the write
   time                    the time ran out before the write
 """
+import hashlib
 import json
 import os
+import re
 import sys
 import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
-from paca_api import Paca, PacaError  # noqa: E402
+from paca_api import Paca, PacaError, read_private  # noqa: E402
+from signed_request import check_signed_body, is_recent, read_secret  # noqa: E402
 from story_check import check  # noqa: E402
 
 # way -> the comment on the Story
@@ -36,6 +47,57 @@ RECORDS = {'chat': 'Started after a chat with the Analyst. The Analyst reported 
                    'there. No program checked that approval, because the chat is private.'}
 ITEMS = ('bulletListItem', 'numberedListItem', 'checkListItem', 'toggleListItem')
 ONE = threading.Lock()      # one start at a time
+STARTS_LOCK = threading.Lock()   # for starts.json
+
+
+def start_path(receiver):
+    return receiver['path'].rstrip('/') + '/start'
+
+
+def check_start_request(cfg, store, secret, headers, read):
+    """(status, reason, the draft's key or None) for one POST to start_path(). With a key it is accepted, just once."""
+    receiver = cfg['paca_receiver']
+    status, reason, raw = check_signed_body(receiver, secret, 'X-Devloop-Signature', headers, read)
+    if status:
+        return status, reason, None
+    try:
+        body = json.loads(raw)
+        if set(body) != {'key', 'sent_at'} or not re.fullmatch(r'[A-Z0-9]{1,10}-[1-9][0-9]{0,8}', body['key']):
+            raise ValueError
+    except (TypeError, ValueError):
+        return 400, 'signed, but not just a key and a time', None
+    seconds = receiver['max_age_seconds']
+    if not is_recent(body['sent_at'], seconds, seconds):
+        return 400, 'sent_at is no time, or further than max_age_seconds from now', None
+    digest = hashlib.sha256(raw).hexdigest()
+    with STARTS_LOCK:
+        try:
+            with open(store.path('starts.json')) as fh:
+                seen = json.load(fh)
+        except FileNotFoundError:
+            seen = {}
+        except (OSError, ValueError) as exc:    # not empty: a request in it would be accepted again
+            return 503, f"the request for {body['key']}: starts.json cannot be read: {type(exc).__name__}", None
+        if digest in seen:
+            return 409, f"this request for {body['key']} was accepted before", None
+        seen = {old: at for old, at in seen.items() if is_recent(at, seconds, seconds)}
+        try:
+            store.write('starts.json', dict(seen, **{digest: body['sent_at']}))
+        except OSError as exc:      # it could come again, so it is not accepted
+            return 503, f"the request for {body['key']} cannot be kept: {exc.strerror}", None
+    return 200, 'accepted', body['key']
+
+
+def read_start_secret(cfg):
+    """None without the setting: then there is no path to start a draft."""
+    receiver = cfg['paca_receiver']
+    if not receiver.get('start_secret_file'):
+        return None
+    secret = read_secret(receiver, 'start_secret_file')
+    if secret in (read_secret(receiver), read_private(cfg['paca']['key_file'])):
+        raise PacaError(0, "paca_receiver.start_secret_file needs a secret of its own, not the webhook's and not the "
+                           "conductor's key")
+    return secret
 
 
 def start(cfg, key, way, seconds, log):
