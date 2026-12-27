@@ -42,7 +42,7 @@ STORY_MOVES = {'backlog': ('in_progress',), 'todo': ('in_progress',), 'in_progre
                'review': ('in_progress', 'done')}
 
 
-def hops(moves, start, end):
+def find_shortest_path(moves, start, end):
     """The statuses to pass through from start to end, end included; None when there is no way."""
     paths, seen = [[start]], {start}
     while paths:
@@ -308,7 +308,7 @@ def compare_story(cfg, data, shown):
     if not due or seen == due or seen == 'refinement' and stopped_on_board(data):
         return None, []
     says = f"{data['story']} is {shown or 'without a status'} on the board, the record says {names[due]}"
-    path = hops(STORY_MOVES, seen, due)
+    path = find_shortest_path(STORY_MOVES, seen, due)
     return (f'STATUS_BEHIND {says}', path) if path else (f'STATUS_CONFLICT {says}', [])
 
 

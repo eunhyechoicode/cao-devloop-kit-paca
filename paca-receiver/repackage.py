@@ -77,19 +77,20 @@ def prepare(files, checksums, host):
 
 def with_host(archive, host):
     """The archive again, with `host` instead of `*` in its plugin.json. Everything else stays byte for byte."""
-    out, found = io.BytesIO(), 0
-    with tarfile.open(fileobj=io.BytesIO(archive)) as old, gzip.GzipFile(fileobj=out, mode='wb', mtime=0) as packed, \
+    new_archive, hosts_replaced = io.BytesIO(), 0
+    with tarfile.open(fileobj=io.BytesIO(archive)) as old, \
+            gzip.GzipFile(fileobj=new_archive, mode='wb', mtime=0) as packed, \
             tarfile.open(fileobj=packed, mode='w') as new:
         for item in old:
             data = old.extractfile(item).read() if item.isfile() else b''
             if item.name == 'plugin.json':
-                data, found = re.subn(rb'("allowedOutboundDomains"\s*:\s*\[\s*)"\*"(\s*\])',
-                                      lambda m: m[1] + json.dumps(host).encode() + m[2], data)
+                data, hosts_replaced = re.subn(rb'("allowedOutboundDomains"\s*:\s*\[\s*)"\*"(\s*\])',
+                                               lambda m: m[1] + json.dumps(host).encode() + m[2], data)
                 item.size = len(data)
             new.addfile(item, io.BytesIO(data))
-    if found != 1:
+    if hosts_replaced != 1:
         sys.exit(f'REFUSED plugin.json names its hosts in another way than {VERSION} does')
-    return out.getvalue()
+    return new_archive.getvalue()
 
 
 def main():

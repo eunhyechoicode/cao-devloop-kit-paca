@@ -1,10 +1,13 @@
 """The board reader of paca-receiver, a thread beside the server. Library only.
 
-It takes the board events out of the queue, and it alone reads the board and tells the conductor of the next Story, an
-answer or a stop (handover.py): after a board event, at the start, when a Story on this machine ended (it looks at the
-records every CHECK_EVERY_SECONDS), when the clearing before a Story can take its next step (it looks at that as often),
-and every read_interval_seconds, because a board event can get lost. All board events that wait lead to one
-read. One that comes during a read leads to one more: it may be about something that this read did not see.
+It takes the board events out of the queue, and it alone runs the pass that reads the board and tells the conductor of
+the next Story, an answer or a stop (handover.py): after a board event, at the start, when a Story on this machine
+ended (it looks at the records every CHECK_EVERY_SECONDS), when the clearing before a Story can take its next step (it
+looks at that as often), and every read_interval_seconds, because a board event can get lost. All board events that
+wait lead to one read. One that comes during a read leads to one more: it may be about something that this read did not
+see.
+
+The start of a draft (start_draft.py) reads the board too, outside the queue.
 """
 import json
 import os
@@ -16,7 +19,7 @@ from enum import Enum
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bin'))
 from story_store import open_stories  # noqa: E402
-from handover import goes_on, read_board_and_hand_over  # noqa: E402
+from handover import clearing_can_go_on, read_board_and_hand_over  # noqa: E402
 from receiver_log import write_log  # noqa: E402
 
 CHECK_EVERY_SECONDS = 5     # seconds between two looks at the records of this machine
@@ -37,46 +40,47 @@ def start_board_reader(cfg, store, board_events):
 
 
 def board_reader_loop(cfg, store, board_events):
-    """The one place that reads the board."""
-    running, due, waits = set(), None, None
+    """The one place that runs the pass of handover.py, which reads the board and hands over."""
+    open_stories_before, next_read_at, clearing_waits_for = set(), None, None
     while True:
         try:
-            events_came, still = wait_for_board_events(store, board_events), set(open_stories(cfg))
-            ended, running = running - still, still
-            for key in sorted(ended):
+            events_came, open_stories_now = wait_for_board_events(store, board_events), set(open_stories(cfg))
+            ended_stories, open_stories_before = open_stories_before - open_stories_now, open_stories_now
+            for key in sorted(ended_stories):
                 write_log(store, f'{key} ended')
-            reason_to_read = why_read_the_board(cfg, due, ended, events_came, waits)
+            reason_to_read = why_read_the_board(cfg, next_read_at, ended_stories, events_came, clearing_waits_for)
             if reason_to_read:
                 write_log(store, f'the board is read: {reason_to_read.value}')
-                due = time.monotonic() + cfg['paca_receiver']['read_interval_seconds']
-                waits = read_board_and_hand_over(cfg, store)
+                next_read_at = time.monotonic() + cfg['paca_receiver']['read_interval_seconds']
+                clearing_waits_for = read_board_and_hand_over(cfg, store)
         except Exception as exc:  # noqa: BLE001 - one bad read must not end the board reader
             write_log(store, f'the board reader goes on after an error: {exc!r}')
 
 
 def wait_for_board_events(store, board_events):
     """Waits up to CHECK_EVERY_SECONDS for a board event and takes all that wait then. Was there one?"""
-    found = False
+    events_came = False
     try:
         board_event = board_events.get(timeout=CHECK_EVERY_SECONDS)
         while True:
-            found = True
+            events_came = True
             write_log(store, f'board event {json.dumps(board_event)}')
             board_event = board_events.get_nowait()
     except queue.Empty:
-        return found
+        return events_came
 
 
-def why_read_the_board(cfg, due, ended, events_came, waits):
-    """The first ReadReason that holds, or None. `due` is the time of the next regular read, None before the first."""
-    if due is None:
+def why_read_the_board(cfg, next_read_at, ended_stories, events_came, clearing_waits_for):
+    """The first ReadReason that holds, or None. `next_read_at` is the time of the next regular read, None before
+    the first."""
+    if next_read_at is None:
         return ReadReason.START
-    if ended:
+    if ended_stories:
         return ReadReason.STORY_ENDED
     if events_came:
         return ReadReason.BOARD_EVENT
-    if time.monotonic() >= due:
+    if time.monotonic() >= next_read_at:
         return ReadReason.INTERVAL
-    if waits and goes_on(cfg, waits):
+    if clearing_waits_for and clearing_can_go_on(cfg, clearing_waits_for):
         return ReadReason.CLEARING_GOES_ON
     return None

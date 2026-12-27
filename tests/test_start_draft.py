@@ -94,14 +94,14 @@ class StartTest(PacaCase):
         for blocks in (story(), story(link), story(after=[heading('Notes'), table, code, point]),
                        story(block('bulletListItem', 'One', block('paragraph', 'and on.'))),
                        story(point, after=[block('paragraph', '## Acceptance criteria')])):
-            self.assertTrue(start_draft.fits(blocks), blocks)
+            self.assertTrue(start_draft.has_story_format(blocks), blocks)
         for blocks in (story(goal=block('paragraph', '## Goal')), story(goal=heading('Goal', styles=['bold'])),
                        story(goal=dict(goal, content=[dict(link['content'][0], content=goal['content'])])),
                        story(point, code), story(block('bulletListItem', 'One.', code)), story(point, table),
                        story(block('bulletListItem', 'One.', point)), story(point, block('bulletListItem')),
                        story(point, block('paragraph', '- Two.')), story(block('paragraph', 'It works.')),
                        '## Goal', {'text': '## Goal'}, [None], [{'type': 'heading'}], []):
-            self.assertFalse(start_draft.fits(blocks), blocks)
+            self.assertFalse(start_draft.has_story_format(blocks), blocks)
 
     def test_a_draft_that_changes_after_the_read_is_left_alone(self):
         members = start_draft.Paca.members

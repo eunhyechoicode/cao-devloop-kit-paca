@@ -43,10 +43,10 @@ from signed_request import check_signed_body, is_recent, read_secret  # noqa: E4
 from story_check import check  # noqa: E402
 
 # way -> the comment on the Story
-RECORDS = {'chat': 'Started after a chat with the Analyst. The Analyst reported that a person approved this draft '
-                   'there. No program checked that approval, because the chat is private.'}
-ITEMS = ('bulletListItem', 'numberedListItem', 'checkListItem', 'toggleListItem')
-ONE = threading.Lock()      # one start at a time
+APPROVAL_COMMENTS = {'chat': 'Started after a chat with the Analyst. The Analyst reported that a person approved this '
+                             'draft there. No program checked that approval, because the chat is private.'}
+LIST_ITEM_TYPES = ('bulletListItem', 'numberedListItem', 'checkListItem', 'toggleListItem')
+ONE_AT_A_TIME = threading.Lock()     # for the starts
 STARTS_LOCK = threading.Lock()   # for starts.json
 
 
@@ -73,16 +73,16 @@ def check_start_request(cfg, store, secret, headers, read):
     with STARTS_LOCK:
         try:
             with open(store.path('starts.json')) as fh:
-                seen = json.load(fh)
+                accepted_before = json.load(fh)
         except FileNotFoundError:
-            seen = {}
+            accepted_before = {}
         except (OSError, ValueError) as exc:    # not empty: a request in it would be accepted again
             return 503, f"the request for {body['key']}: starts.json cannot be read: {type(exc).__name__}", None
-        if digest in seen:
+        if digest in accepted_before:
             return 409, f"this request for {body['key']} was accepted before", None
-        seen = {old: at for old, at in seen.items() if is_recent(at, seconds, seconds)}
+        accepted_before = {old: at for old, at in accepted_before.items() if is_recent(at, seconds, seconds)}
         try:
-            store.write('starts.json', dict(seen, **{digest: body['sent_at']}))
+            store.write('starts.json', dict(accepted_before, **{digest: body['sent_at']}))
         except OSError as exc:      # it could come again, so it is not accepted
             return 503, f"the request for {body['key']} cannot be kept: {exc.strerror}", None
     return 200, 'accepted', body['key']
@@ -106,8 +106,8 @@ def start(cfg, key, way, seconds, log):
     work = Start(cfg, key, way)
     threading.Thread(target=work.run, args=(log,), daemon=True).start()
     work.done.wait(seconds)
-    with work.turn:
-        work.over = True
+    with work.answer_lock:
+        work.time_is_up = True
         return work.answer
 
 
@@ -116,31 +116,31 @@ class Start:
 
     def __init__(self, cfg, key, way):
         self.cfg, self.key, self.way = cfg, key, way
-        self.answer, self.over = refused('time'), False
-        self.turn, self.done = threading.Lock(), threading.Event()
+        self.answer, self.time_is_up = refused('time'), False
+        self.answer_lock, self.done = threading.Lock(), threading.Event()
 
     def run(self, log):
         try:
-            with ONE:
-                self.answer = self.steps()
+            with ONE_AT_A_TIME:
+                self.answer = self.check_and_start()
         finally:
             log(f'start of {self.key} by {self.way}: {json.dumps(self.answer)}')    # also when nobody waits any more
             self.done.set()
 
-    def steps(self):
+    def check_and_start(self):
         conf = self.cfg['paca']
         if self.key.rpartition('-')[0] != conf['task_prefix']:
             return refused('project')
         try:
             paca = Paca(self.cfg)
             draft = paca.task(self.key)
-            point = wrong(conf, draft, paca.members())
+            point = first_wrong_point(conf, draft, paca.members())
         except PacaError as exc:
             return refused('project' if exc.status == 404 and 'TASK_NOT_FOUND' in str(exc) else 'paca', exc.status)
         if point:
             return refused(point)
-        with self.turn:
-            if self.over:
+        with self.answer_lock:
+            if self.time_is_up:
                 return refused('time')
             self.answer = {'result': 'unknown'}
         try:
@@ -152,7 +152,7 @@ class Start:
             return refused('changed' if exc.outcome == 'conflict' else 'paca', exc.status)
         self.answer = {'result': 'started', 'record': 'missing'}
         try:
-            paca.add_comment(draft['id'], RECORDS[self.way])
+            paca.add_comment(draft['id'], APPROVAL_COMMENTS[self.way])
         except PacaError as exc:
             return dict(self.answer, http=exc.status)
         return {'result': 'started'}
@@ -162,44 +162,44 @@ def refused(point, http=None):
     return {'result': 'refused', 'point': point, **({} if http is None else {'http': http})}
 
 
-def wrong(conf, draft, members):
+def first_wrong_point(conf, draft, members):
     """The first point in which this is no draft that may be started, or None."""
-    analyst = [m['id'] for m in members if m['kind'] == 'agent' and m['account'] == conf['accounts']['analyst']]
-    points = (('analyst', not analyst),
+    analyst_ids = [m['id'] for m in members if m['kind'] == 'agent' and m['account'] == conf['accounts']['analyst']]
+    points = (('analyst', not analyst_ids),
               ('type', draft['type'] != conf['types']['story']),
               ('status', draft['status'] != conf['statuses']['refinement']),
               ('assignee', draft['assignees']),
-              ('reporter', draft['reporter'] not in analyst),
-              ('form', not fits(draft['description'])),
+              ('reporter', draft['reporter'] not in analyst_ids),
+              ('form', not has_story_format(draft['description'])),
               ('version', draft['version'] is None))
     return next((name for name, failed in points if failed), None)
 
 
-def fits(description):
+def has_story_format(description):
     """Has the description the form of a Story? What story_check says of it quotes the draft and goes nowhere."""
     try:
-        return not check('\n'.join(lines(description)))[2]
+        return not check('\n'.join(markdown_lines(description)))[2]
     except (AttributeError, KeyError, TypeError):
         return False        # not the blocks that Paca's own editor and tools write
 
 
-def lines(blocks, indent=''):
+def markdown_lines(blocks, indent=''):
     """BlockNote blocks as the lines of Markdown that story_check tells apart, as Paca's MCP server shows them to the
     conductor. A backslash before a text keeps it from being read as a heading, a point or a code block."""
     for block in blocks or []:
-        kind, text, item = block['type'], words(block.get('content')), block['type'] in ITEMS
+        kind, text, is_list_item = block['type'], block_text(block.get('content')), block['type'] in LIST_ITEM_TYPES
         if kind == 'heading':
             shown = ['#' * block['props']['level'] + ' ' + text]
         elif kind in ('codeBlock', 'mermaid'):
             shown = ['```', '```']
         else:       # a block without words, such as an image, is there all the same
-            text = text or ('' if item or kind == 'paragraph' else kind)
-            shown = ['- ' * item + '\\' * bool(text) + text]
+            text = text or ('' if is_list_item or kind == 'paragraph' else kind)
+            shown = ['- ' * is_list_item + '\\' * bool(text) + text]
         yield from ['', *(indent + line for line in shown)]
-        yield from lines(block.get('children'), indent + '  ' * item)
+        yield from markdown_lines(block.get('children'), indent + '  ' * is_list_item)
 
 
-def words(content):
+def block_text(content):
     """The text of a block in one line. A star stands for a style or a link: such a heading is not the plain one. The
     content of a table is no list, and has no words here."""
     text = ''
@@ -207,5 +207,5 @@ def words(content):
         if x['type'] == 'text':
             text += ('*' if x.get('styles') else '') + x['text']
         else:
-            text += '*' + (words(x.get('content')) or x['type'])
+            text += '*' + (block_text(x.get('content')) or x['type'])
     return ' '.join(text.split())

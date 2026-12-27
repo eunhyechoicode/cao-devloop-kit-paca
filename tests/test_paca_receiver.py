@@ -281,10 +281,10 @@ class BoardReaderTest(unittest.TestCase):
                 'the board is read: a Story ended'])
 
     def test_a_clearing_that_waits_leads_to_a_read_when_it_can_go_on(self):
-        with mock.patch.object(board_reader, 'goes_on', side_effect=[False, False, True]) as goes_on:
+        with mock.patch.object(board_reader, 'clearing_can_go_on', side_effect=[False, False, True]) as can_go_on:
             reads, why = self.run_reader(lambda: 'answer', lambda: None, lambda: None)
         self.assertEqual((reads, why), ([5, 20, 620], ['the start', 'the clearing goes on', 'the interval']))
-        self.assertEqual(goes_on.call_args[0], (self.cfg, 'answer'))
+        self.assertEqual(can_go_on.call_args[0], (self.cfg, 'answer'))
 
     def test_a_read_that_fails_does_not_end_the_board_reader(self):
         def fail():
@@ -293,6 +293,18 @@ class BoardReaderTest(unittest.TestCase):
         self.assertEqual(reads, [5, 605])
         with open(self.store.path('log.md')) as fh:
             self.assertIn("the board reader goes on after an error: RuntimeError('no luck')", fh.read())
+
+
+class IncomingRequestHandlerTest(unittest.TestCase):
+    def test_another_path_is_refused_before_the_body_is_read(self):
+        handler = object.__new__(request_handler.IncomingRequestHandler)     # without a socket
+        handler.headers, handler.rfile, handler.reply = signed(b'{}'), mock.Mock(), mock.Mock()
+        handler.rfile.read.side_effect = AssertionError('the body was read')
+        handler.server = mock.Mock(webhook_path='/paca', start_path='/paca/start', start_secret=None)
+        for handler.path in ('/other', '/paca/start'):
+            handler.do_POST()
+            handler.reply.assert_called_once_with(404, 'another path')
+            handler.reply.reset_mock()
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')

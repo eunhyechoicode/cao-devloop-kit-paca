@@ -57,7 +57,7 @@ class Cao:
 class Passes:
     """Passes for a test case with a stand-in of Paca (`server`), of GitHub (`gh`) and a `cfg`; tests/test_notices.py
     uses them too. The clearing before a Story is done already; tests/test_clearing.py has the real one."""
-    cleared = staticmethod(lambda *args: '')
+    take_next_clearing_step = staticmethod(lambda *args: '')
 
     def setUp(self):
         super().setUp()
@@ -79,7 +79,7 @@ class Passes:
             return self.taken
         with mock.patch.object(handover, 'GitHubApp', lambda cfg: self.gh), \
                 mock.patch.object(handover, 'Cao', lambda cfg: self.cao), \
-                mock.patch.object(handover, 'cleared', self.cleared):
+                mock.patch.object(handover, 'take_next_clearing_step', self.take_next_clearing_step):
             return handover.read_board_and_hand_over(self.cfg, self.store, notify)
 
     def handed(self):

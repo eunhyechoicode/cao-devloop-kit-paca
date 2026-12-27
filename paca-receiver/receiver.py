@@ -35,7 +35,8 @@ class IncomingRequestServer(ThreadingHTTPServer):
         receiver = cfg['paca_receiver']
         self.cfg, self.store, self.board_events = cfg, store, board_events
         self.webhook_path, self.start_path = receiver['path'], start_path(receiver)
-        self.secret, self.start_secret, context = read_secret(receiver), read_start_secret(cfg), tls_context(receiver)
+        self.webhook_secret, self.start_secret = read_secret(receiver), read_start_secret(cfg)
+        context = tls_context(receiver)
         super().__init__((receiver['address'], receiver['port']), IncomingRequestHandler)
         self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
 

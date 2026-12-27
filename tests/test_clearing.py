@@ -378,7 +378,7 @@ class ClearingTest(Seven, BoardCase):
 
 class BeforeAStoryTest(Seven, BoardCase):
     """The passes of the receiver, with the real clearing."""
-    cleared = staticmethod(handover.cleared)
+    take_next_clearing_step = staticmethod(handover.take_next_clearing_step)
     words = 'The words of the conductor'
 
     def answer(self, *command):
@@ -396,7 +396,7 @@ class BeforeAStoryTest(Seven, BoardCase):
 
     def goes_on(self, waits):
         with mock.patch.object(handover, 'Cao', lambda cfg: self.cao):
-            return handover.goes_on(self.cfg, waits)
+            return handover.clearing_can_go_on(self.cfg, waits)
 
     def log(self):
         with open(self.store.path('log.md')) as fh:
@@ -560,7 +560,7 @@ class BeforeAStoryTest(Seven, BoardCase):
 
 class FromChatTest(Seven, StoryCase):
     """A Story that a person starts in chat: the conductor has put it on the board, and story.py keeps the rule."""
-    cleared = staticmethod(handover.cleared)
+    take_next_clearing_step = staticmethod(handover.take_next_clearing_step)
 
     def test_it_is_opened_only_after_the_clearing_or_with_the_mark(self):
         self.gh, self.cfg['paca_receiver'] = GitHub(), settings(self.dir, port=9890)['paca_receiver']
