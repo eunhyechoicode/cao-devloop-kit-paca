@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = ('playbooks/*.md', 'agents/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'pr-watch/*.py', 'paca-receiver/*.py', 'workplace.json',
          'tests/*.py', 'README.md', 'docs/*.md', 'docs/*.svg', 'paca-policies/README.md')
-EXAMPLES = ('test_playbooks.py', 'test_launcher.py')     # they have an old form on purpose
+EXAMPLES = ('test_playbooks.py',)     # it has old forms on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
          for files in FILES for path in sorted(ROOT.glob(files)) if path.name not in EXAMPLES}
 # The launcher's list, which test_launcher.py compares with the files of commands/.
@@ -23,7 +23,7 @@ def is_old(name):
     before it. A file that is no command has its own name, and python may start it."""
     if re.fullmatch(r'commands/\w+\.py', name):
         return not (ROOT / name).exists()
-    return re.search(r'([\w-]+)\.py$', name)[1] in COMMANDS
+    return re.search(r'(<?[\w-]+>?)\.py$', name)[1] in COMMANDS
 
 
 def old_forms(text):
@@ -31,8 +31,8 @@ def old_forms(text):
 
 
 def commands_named(text):
-    """The word after each devloop, but not in the title of a profile: `# devloop reviewer` names the role."""
-    return re.findall(r'(?m)(?<!^# )(?<!^description: )\bdevloop +([\w-]+)', text)
+    """The word after each devloop, also where a string goes on in the next line; but not a role, a profile's title."""
+    return re.findall(r"""\bdevloop +(?:['"]\n +f?['"])?(?!(?:conductor|developer|reviewer|filter)\b)([\w-]+)""", text)
 
 
 class PlaybooksTest(unittest.TestCase):
@@ -52,6 +52,7 @@ class PlaybooksTest(unittest.TestCase):
         self.assertEqual(old_forms('python3 story.py, <br/>story.py'), ['python3 story.py', '<br/>story.py'])
         self.assertEqual(commands_named('# devloop filter\n`KIT/bin/devloop story open`, `devloop  story-check`'),
                          ['story', 'story-check'])
+        self.assertEqual(commands_named("'run devloop '\n    f'stroy open'\n# devloop stroy"), ['stroy', 'stroy'])
 
 
 if __name__ == '__main__':
