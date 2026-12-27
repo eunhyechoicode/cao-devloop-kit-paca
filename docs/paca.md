@@ -236,10 +236,10 @@ accounts' ids come in step 2.
 6. **The settings** ([below](#the-settings)), then `bin/devloop workplace check`: an `ERROR` line is a wrong setting,
    a `WARN` line one that is still empty.
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
-   `paca-receiver/check.py` also compares the settings with the project: the statuses, the types, the members and the
+   `bin/devloop check` also compares the settings with the project: the statuses, the types, the members and the
    release.
 8. **The team and pr-watch:** `bin/clones.sh`, which makes the roles' clones, then `bin/devloop team install`, then
-   `bin/devloop team up`, then `pr-watch/start.sh` (or `systemd/devloop-watch.service`). Without pr-watch no alert
+   `bin/devloop team up`, then `services/pr_watch/start.sh` (or the unit beside it). Without pr-watch no alert
    comes when a Story stops.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
 
@@ -265,7 +265,7 @@ that day. The other six accounts need no key. No key belongs in `workplace.local
 `workplace.local.example.json` has those that you have to give. While a value still says in words what
 belongs there, `bin/devloop workplace check` prints an `ERROR` for it. The empty ones come in a later step of the set-up: the
 members' ids, the receiver's address, the Analyst's account. The paths are examples, and only
-`paca-receiver/check.py` looks whether the files are there.
+`bin/devloop check` looks whether the files are there.
 
 | Setting | What it is |
 |---|---|
@@ -411,11 +411,11 @@ assignee. It is no draft then, and it never starts again.
 ## The supported version
 
 One release: **v0.24.0**, with the plugin paca-plugin-webhook v0.2.1. `bin/devloop workplace check` accepts no other
-`paca.version`, and `paca-receiver/check.py` says when the server runs another. So a newer Paca needs a change of the
+`paca.version`, and `bin/devloop check` says when the server runs another. So a newer Paca needs a change of the
 kit first. What to compare with the new release before that:
 
 - the numbered assumptions at the head of `shared/paca/api.py`, and those in `commands/paca_mcp.py` (the names and the fields of
-  the MCP server's tools) and in `paca-receiver/board_webhook.py` (the form of a webhook);
+  the MCP server's tools) and in `services/paca_receiver/board_webhook.py` (the form of a webhook);
 - the assumptions on [the page on the roles](../paca-policies/README.md#assumptions);
 - the steps on [the plugin's page](paca-webhook-plugin.md), [the Analyst's page](paca-analyst.md) and this one.
 

@@ -18,7 +18,7 @@ for pull requests and for pushes to `main`. There is no npm and no build step.
 
 ## How the code is written
 
-These rules hold for new and changed code; no other file is changed for them. `paca-receiver/` is the example.
+These rules hold for new and changed code; no other file is changed for them. `services/paca_receiver/` is the example.
 
 - **Names use the platform's own word and say what the code does.** Paca says event, task, comment, assignee; GitHub
   says pull request, review, check run; CAO says terminal, inbox, session. A word of our own is only for a thing for
@@ -32,7 +32,7 @@ A reviewer checks new names against these rules.
 
 | Folder | What stands there |
 |---|---|
-| `bin/` | `devloop`, the one file that starts every command, and `clones.sh` until it moves |
+| `bin/` | `devloop`, the one file that starts every command and program, and `clones.sh` until it moves |
 | `commands/` | the commands that a person or an agent calls, each through `bin/devloop` |
 | `services/` | programs that run all the time, each with its `start.sh` and its systemd unit |
 | `shared/` | code that two or more programs or commands import; nobody calls it |
@@ -41,9 +41,8 @@ A reviewer checks new names against these rules.
 | `docs/` | the documents |
 | `tests/` | the tests, in the same shape as the code |
 
-- **Not there yet:** `services/` and `setup/`. Until they come, the programs stand in `paca-receiver/` and `pr-watch/`,
-  their units in `systemd/`, and the policies in `paca-policies/`. `agents/` has only the profiles: the playbooks
-  stand in `playbooks/`, the Analyst in `paca-analyst/`.
+- **Not there yet:** the policies stand in `paca-policies/`, not in `setup/`. `agents/` has only the profiles: the
+  playbooks stand in `playbooks/`, the Analyst in `paca-analyst/`.
 - **Imports go in one direction:** `commands/`, `services/` and `setup/` import from `shared/`, and `shared/` from
   none of them. Not everywhere yet: `shared/` still imports `workplace` and `leak_check` from `commands/`. The
   refactoring of the big files ends that, and the test for the direction comes with it.
@@ -53,7 +52,6 @@ A reviewer checks new names against these rules.
 - **Imports have one form:** `from commands.story import read_story` and `from shared.store import Store`, with the
   kit's own folder on Python's search path and never `commands/` or `shared/` itself. With two forms Python loads a file
   twice, and an exception or a lock exists two times.
-- **Only `bin/devloop`, the programs and the tests have a line that changes the search path.** The programs and the
-  tests lose theirs later.
+- **Only `bin/devloop` and the tests have a line that changes the search path.** The tests lose theirs later.
 
 A reviewer checks where new files stand against these rules.

@@ -311,21 +311,31 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 
 ## 키트를 업데이트할 때
 
-명령 파일이 `bin/`에서 `commands/`로 옮겨졌고, 예전 경로는 없어졌습니다. 그런데 업데이트하기 전에 시작한 것은 예전 경로를 계속 씁니다.
-지휘자의 설치된 프로필은 보드 도구를, 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을 예전 경로로 부릅니다.
+명령 파일이 `bin/`에서 `commands/`로, `pr-watch`와 `paca-receiver`가 `services/`로 옮겨졌고, 예전 경로는 없어졌습니다.
+그런데 업데이트하기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
+지휘자의 설치된 프로필은 보드 도구를, 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
 그래서 앞 Story가 완전히 끝나고 다음 Story가 시작되기 전에, 키트 폴더에서 아래 순서대로 합니다. 파일을 손으로 고칠 일은 없습니다.
 
-1. 두 프로그램을 멈춥니다: `pr-watch/start.sh stop`, `paca-receiver/start.sh stop`.
-   `systemd/`의 유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
+1. 업데이트하기 전에 두 프로그램을 멈춥니다: `pr-watch/start.sh stop`, `paca-receiver/start.sh stop`.
+   유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
+   폴더를 이미 업데이트했다면 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로도 멈춥니다. 세션 이름이 전과 같기 때문입니다.
 2. 키트 폴더를 업데이트한 뒤 프로필을 다시 설치합니다: `bin/devloop team install`.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.
 3. CAO에서 팀의 세션을 닫습니다. 키트는 세션을 끝내지 않고, 세션이 있는 동안 `bin/devloop team up`은 아무것도 바꾸지 않습니다.
    지휘자의 세션에만 있던 내용은 이때 사라집니다. 그다음 팀을 다시 시작합니다: `bin/devloop team up`.
-4. 두 프로그램을 다시 시작합니다: `pr-watch/start.sh`, `paca-receiver/start.sh`.
-   유닛으로 돌린다면 `systemctl --user start devloop-watch devloop-paca-receiver`입니다.
+4. 두 프로그램을 다시 시작합니다: `services/pr_watch/start.sh`, `services/paca_receiver/start.sh`.
+   설치된 유닛은 예전 경로가 적힌 복사본입니다. 유닛으로 돌린다면 다시 설치하고 시작합니다.
 
-다음에 폴더가 또 바뀔 때도 같은 순서가 필요합니다. 그 뒤에 한꺼번에 업데이트하면 한 번만 다시 시작해도 됩니다.
+   ```sh
+   cp services/*/*.service ~/.config/systemd/user/
+   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
+   # 예전 devloop-watch.service에서 EnvironmentFile을 켜 두었을 때만:
+   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-watch.service
+   systemctl --user daemon-reload && systemctl --user start devloop-watch devloop-paca-receiver
+   ```
+
+이 순서는 명령과 프로그램이 옮겨진 두 번의 변경에 모두 맞습니다. 한 번만 다시 시작하면 됩니다.
 
 ## 자세한 내용이 있는 곳
 
