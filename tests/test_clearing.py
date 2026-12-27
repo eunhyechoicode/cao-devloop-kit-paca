@@ -97,7 +97,7 @@ class Seven(Passes):
         self.fresh()
         self.cfg['team'] = {role: {'profile': f'the_{role}'} for role in ROLE_ORDER}    # none is installed in this home
         for patch in (mock.patch('time.sleep', lambda seconds: seconds and self.cao.sleeps()),
-                      mock.patch.dict(os.environ, {'CAO_HOME_DIR': self.cfg['state_dir']})):
+                      mock.patch.dict(os.environ, dict.fromkeys(('CAO_HOME_DIR', 'HOME'), self.cfg['state_dir']))):
             patch.start()
             self.addCleanup(patch.stop)
 

@@ -19,7 +19,7 @@ from commands.workplace import load  # noqa: E402
 from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile  # noqa: E402
 
 FOLDERS = 'agents|bin|commands|docs|services|setup|shared|tests'
-KIT = '/srv/a kit'
+KIT = '/srv/a KIT/kit'
 
 
 class FilesNamedTest(unittest.TestCase):

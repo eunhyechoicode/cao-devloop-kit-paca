@@ -16,7 +16,7 @@ def installed_profile(name):
 
 def files_named(text, kit):
     """The files of the kit that a text names as KIT/<file> or with the kit's whole folder, relative to that folder."""
-    paths = re.findall(rf'(?<![\w/.-])(?:KIT|{re.escape(kit)})/([^{END}]+?)(?=[.!?]*(?:\*\*|[{END}]|$))', text)
+    paths = re.findall(rf'(?<![\w/.-])KIT/([^{END}]+?)(?=[.!?]*(?:\*\*|[{END}]|$))', text.replace(kit, 'KIT'))
     return [path for path in paths if not NOT_CHECKED.match(path)]
 
 
