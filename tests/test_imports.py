@@ -87,6 +87,11 @@ class ImportTest(unittest.TestCase):
                           for module, _, name in [target.rpartition('.')] if (module, name) in only_imported
                           and module not in reached(path)], [])
 
+    def test_no_file_imports_from_a_test_file(self):
+        """What several test files use stands in tests/helpers/."""
+        self.assertEqual([f'{path}:{line} {module}' for path in TREES for line, module, _ in imports(path)
+                          if module.startswith('tests.') and not module.startswith('tests.helpers.')], [])
+
     def test_only_the_launcher_changes_the_search_path(self):
         """It puts the kit's folder there, and for the tests their command does that."""
         used = [path for path in TREES for node in ast.walk(TREES[path])
@@ -102,7 +107,7 @@ class ImportTest(unittest.TestCase):
     def test_each_file_of_the_packages_can_be_loaded_first(self):
         """Two files that need each other may load in one order only, and the test below loads all in one order.
         tests/test_starts.py does this for the test files."""
-        for module in [module for module in MODULES if not module.startswith('tests.')]:
+        for module in [module for module, path in MODULES.items() if not path.name.startswith('test_')]:
             with self.subTest(module):
                 done = subprocess.run([sys.executable, '-c', f'import {module}'], cwd=ROOT, capture_output=True,
                                       text=True)

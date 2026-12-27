@@ -47,8 +47,8 @@ A reviewer checks new names against these rules.
   `tests/shared/paca/`, `tests/setup/`, `tests/agents/analyst/`, `tests/bin/`. It goes to `tests/` itself when it tests
   the kit as a whole. **A new folder of `tests/` needs an empty `__init__.py`**: without it unittest passes over the
   tests in it without a word; `tests/test_starts.py` fails then.
-- **Not there yet:** helpers that several test files use still stand in test files, such as `PacaCase` in
-  `tests/shared/paca/test_paca_api.py`. They move later.
+- **A helper that several test files use goes to `tests/helpers/`**, into the file for what it stands in for, such as
+  `PacaCase` in `tests/helpers/paca.py`. No test file imports from another test file.
 - **Imports go in one direction:** `commands/`, `services/` and `setup/` import from `shared/`, and `shared/` from
   none of them. Not everywhere yet: `shared/` still imports `workplace` and `leak_check` from `commands/`. The
   refactoring of the big files ends that, and the test for the direction comes with it.
