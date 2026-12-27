@@ -2,10 +2,12 @@
 import json
 import os
 import subprocess
+from datetime import timedelta
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.handover import read_board_and_hand_over
+from shared.clock import utcnow
 from shared.store import Store
 from shared.story.records import Claims
 from tests.helpers.cao import Cao
@@ -60,6 +62,10 @@ class Passes:
                 mock.patch('services.paca_receiver.handover.Cao', lambda cfg: self.cao), \
                 mock.patch('services.paca_receiver.handover.take_next_clearing_step', self.take_next_clearing_step):
             return read_board_and_hand_over(self.cfg, self.store, notify)
+
+    def look_later(self, minutes):
+        with mock.patch('services.paca_receiver.handover.utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
+            return self.look()
 
     def handed(self):
         """The Stories in the conductor's inbox, the first one first."""

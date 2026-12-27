@@ -3,10 +3,8 @@ GitHub and CAO are the stand-ins of tests/helpers/."""
 import fcntl
 import os
 import unittest
-from datetime import timedelta
 from unittest import mock
 
-from shared.clock import utcnow  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.story.records import Claims  # noqa: E402
@@ -190,8 +188,7 @@ class HandOverTest(Passes, BoardCase):
     def test_a_story_that_is_not_opened_in_time(self):
         self.look()
         for minutes, told in ((14, ()), (16, ('has not opened DEV-8: DEV-8 was handed',)), (30, ())):
-            with mock.patch('services.paca_receiver.handover.utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
-                self.look()
+            self.look_later(minutes)
             self.told(*told)
         self.assertEqual(self.handed(), ['DEV-8'])
 
