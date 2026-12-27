@@ -109,7 +109,7 @@ class WorkplaceTest(unittest.TestCase):
             text = ' '.join(render(cfg, template_path(cfg, role), role).split())
             for words in ('change only the Stories and drafts that you created or that were assigned to you',
                           'Never a draft that a person wrote', 'unless the user names it in chat to start',
-                          'Paca does not enforce this for your account', '`KIT/bin/paca_mcp.py`'):
+                          'Paca does not enforce this for your account', '`KIT/bin/devloop paca_mcp`'):
                 self.assertEqual(words in text, role == 'conductor', (role, words))
 
     def test_each_role_gets_its_own_effort(self):

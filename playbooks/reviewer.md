@@ -63,7 +63,7 @@ acceptance points.
    call, the input, or the test that fails).
 5. Record the verdict on GitHub (the kit's App posts a `devloop/review` commit status):
    ```
-   python3 KIT/bin/verdict.py task --stage review --story <STORY> --task <TASK> --head <HEAD> --verdict PASS|FAIL --report <file>
+   KIT/bin/devloop verdict task --stage review --story <STORY> --task <TASK> --head <HEAD> --verdict PASS|FAIL --report <file>
    ```
 6. Reply to the conductor with the script's last line, then the summary:
    ```
@@ -120,7 +120,7 @@ the whole team a fix, a review and a filter. A blocker you find late still count
    ## Findings
    - [blocker] ...
    ```
-5. `python3 KIT/bin/verdict.py pr --story <STORY> --pr <N> --head <HEAD> --verdict PASS|FAIL|ENV_FAIL --report <file>`
+5. `KIT/bin/devloop verdict pr --story <STORY> --pr <N> --head <HEAD> --verdict PASS|FAIL|ENV_FAIL --report <file>`
    posts the `codex/build-test` check on that head. If it prints `STALE`, the branch moved:
    reply `VERIFY pr=<N> STALE head=<HEAD>` and wait.
 6. Reply `VERIFY pr=<N> PASS|FAIL|ENV_FAIL head=<HEAD> report=<REPORT path>` and one line per blocker.

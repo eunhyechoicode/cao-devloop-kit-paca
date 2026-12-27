@@ -97,7 +97,7 @@ FIXED <TASK> head=<new HEAD>
    `workplace.json`). The script writes every fact; you write only "What changed":
 
    ```
-   python3 KIT/bin/story_doc.py write --story <STORY> --pr <N> --into .
+   KIT/bin/devloop story_doc write --story <STORY> --pr <N> --into .
    ```
 
    It creates `doc-tasks/<STORY>-<slug>/` (the Story page and one page per task) and refreshes
@@ -108,7 +108,7 @@ FIXED <TASK> head=<new HEAD>
    markers, and do not touch other Stories' folders.
 
    ```
-   python3 KIT/bin/story_doc.py check --story <STORY> --into .     # must print OK
+   KIT/bin/devloop story_doc check --story <STORY> --into .        # must print OK
    git add doc-tasks
    git commit -m "<STORY>: task records"                           # plus the Co-Authored-By line
    git push
@@ -129,7 +129,7 @@ since. Change nothing but `doc-tasks/`: the merge gate holds when any other file
 last review.
 
 ```
-python3 KIT/bin/story_doc.py write --story <STORY> --pr <N> --into .
+KIT/bin/devloop story_doc write --story <STORY> --pr <N> --into .
 ```
 
 It keeps your earlier "What changed" text and adds what was recorded since. Fill in the new pages,
@@ -138,8 +138,8 @@ correct an earlier text if a later fix changed what that task did, run `check`, 
 
 ## The tool section of AGENTS.md
 
-A `TASK` to refresh it: `python3 KIT/bin/agent_tools.py write --into .`, then
-`python3 KIT/bin/agent_tools.py check --into .`. Commit the files it names (`AGENTS.md`, `CLAUDE.md`,
+A `TASK` to refresh it: `KIT/bin/devloop agent_tools write --into .`, then
+`KIT/bin/devloop agent_tools check --into .`. Commit the files it names (`AGENTS.md`, `CLAUDE.md`,
 `.gitignore`) and nothing else. `REFUSED ...`: reply `BLOCKED` with that line. Never edit the part
 between the markers by hand, and never install or update a tool yourself.
 
