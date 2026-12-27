@@ -417,7 +417,7 @@ class BoardHoldTest(StoryCase):
         with mock.patch.object(merge_gate, 'load', return_value=self.cfg), \
                 mock.patch.object(merge_gate, 'problems', return_value=([], [])), \
                 mock.patch.object(merge_gate, 'unreviewed_ranges', return_value=[]), \
-                mock.patch.object(merge_gate, 'LOCK_SECONDS', 0.2), mock.patch('gh_app.GitHubApp', app), \
+                mock.patch.object(merge_gate, 'LOCK_SECONDS', 0.2), mock.patch('shared.github.api.GitHubApp', app), \
                 mock.patch('shared.github.approvals.review_facts', return_value=('APPROVED', True)), \
                 mock.patch.object(merge_gate, 'gh_pr', side_effect=gh_pr) as gh, \
                 mock.patch.object(sys, 'argv', ['merge_gate.py', '--story', S, *flags]), \
@@ -552,7 +552,7 @@ class UnreviewedRangeTest(unittest.TestCase):
         self.assertEqual(unreviewed_ranges(lambda a, b: (['x'], 'm0'), 'main', rows, [{'sha': 'c1'}], 'c1'), [('m0', ['x'])])
 
     def test_a_renamed_file_counts_under_both_names_and_an_unknown_commit_holds(self):
-        from gh_app import GitHubError
+        from shared.github.api import GitHubError
         gh = mock.Mock()
         gh.get.return_value = {'merge_base_commit': {'sha': 'm0'},
                                'files': [{'filename': 'doc-tasks/a.js', 'previous_filename': 'src/a.js'}]}
@@ -580,7 +580,7 @@ class GateCommandTest(unittest.TestCase):
                 mock.patch('story.record_armed', side_effect=lambda c, s, h: calls.append(f'record {h}')), \
                 mock.patch('story.record_switched_off', side_effect=lambda *a: calls.append('off')), \
                 mock.patch('story.record_gate_wait', side_effect=lambda *a: calls.append('wait')), \
-                mock.patch('gh_app.GitHubApp', app), \
+                mock.patch('shared.github.api.GitHubApp', app), \
                 mock.patch.object(merge_gate, 'arm', side_effect=lambda c, s, n, h: calls.append(f'arm {h}')), \
                 mock.patch.object(merge_gate, 'disarm', side_effect=lambda *a: calls.append('disarm')), \
                 mock.patch.object(sys, 'argv', ['merge_gate.py', '--story', 'K-1', *flags]), \

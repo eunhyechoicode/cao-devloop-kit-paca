@@ -894,7 +894,7 @@ def look(cfg, args):
 
 
 def github_pull(cfg, number):
-    from gh_app import GitHubApp
+    from shared.github.api import GitHubApp
     return GitHubApp(cfg).get(f'pulls/{number}')
 
 

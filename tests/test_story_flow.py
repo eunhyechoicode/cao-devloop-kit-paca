@@ -347,7 +347,8 @@ class NoBoardTest(StoryCase):
         self.st('pr', '--number', '7', '--head', sha(20))
         self.to_gate()
         self.assertTrue(self.next().startswith('GATE'))
-        with mock.patch.object(merge_gate, 'story_pull'), mock.patch('gh_app.GitHubApp', side_effect=ConnectionError), \
+        with mock.patch.object(merge_gate, 'story_pull'), \
+                mock.patch('shared.github.api.GitHubApp', side_effect=ConnectionError), \
                 self.assertRaises(ConnectionError):
             merge_gate.fetch_and_decide(self.cfg, S)              # the settings do not stop it: it asks GitHub
         self.assertEqual(merge_gate.board_holds(self.cfg, self.record()), [])
