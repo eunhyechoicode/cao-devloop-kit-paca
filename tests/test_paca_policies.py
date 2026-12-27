@@ -1,4 +1,4 @@
-"""The roles in paca-policies/, filled by `devloop workplace policies`, against what the kit writes to the board.
+"""The roles in setup/paca_policies/, filled by `devloop workplace policies`, against what the kit writes to the board.
 
 The judge here is this repository's reading of Paca v0.24.0's source (services/api/internal: platform/authz/iam/eval.go,
 match.go and authorizer.go, transport/http/middleware/authz_attrs.go, transport/http/router/router.go). It is not Paca,
@@ -76,7 +76,7 @@ class PolicyCase(StoryCase):
         self.account = {m['id']: m.get('service_account_id') or uid(900 + int(m['id'][-2:])) for m in members}
         self.accounts = {role: self.account[i] for role, i in self.cfg['paca']['members'].items()}
         self.kit = os.path.join(self.tmp.name, 'kit')
-        shutil.copytree(os.path.join(ROOT, 'paca-policies'), os.path.join(self.kit, 'paca-policies'))
+        shutil.copytree(os.path.join(ROOT, 'setup', 'paca_policies'), os.path.join(self.kit, 'setup', 'paca_policies'))
         shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
         self.policies = self.fill(analyst=self.account[ANALYST])
         self.item(S)['reporter_id'] = DANA

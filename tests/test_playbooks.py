@@ -7,10 +7,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ('playbooks/*.md', 'agents/*.tmpl',
+FILES = ('agents/playbooks/*.md', 'agents/profiles/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'services/**/*.py', 'setup/*.py',
-         'workplace.json', 'tests/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg', 'paca-policies/README.md')
-EXAMPLES = ('test_playbooks.py',)     # it has old forms on purpose
+         'workplace.json', 'tests/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',
+         'setup/paca_policies/README.md')
+EXAMPLES = ('test_playbooks.py', 'test_installed_profiles.py')     # they have old forms on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
          for files in FILES for path in sorted(ROOT.glob(files)) if path.name not in EXAMPLES}
 # The launcher's list, {name: group}, which test_launcher.py compares with the files.

@@ -194,7 +194,7 @@ A Story starts in one of two ways, without a second step from the user. Wait for
 
 - **The user asks in chat.** Read the project docs that bear on it (`search_docs`, `read_doc`), then
   create the Story: the type Story, the status Todo, assigned to you; the title and the text in the
-  **Story format**, `KIT/paca-analyst/story-format.md`, with the docs it rests on.
+  **Story format**, `KIT/agents/analyst/story-format.md`, with the docs it rests on.
 - **A person assigns a Story to you on the board**, in Todo or Backlog and with no person on it.
 
 For a start in chat, also of a draft, the board is enough: the Story in Todo with you as its only assignee. Tell the

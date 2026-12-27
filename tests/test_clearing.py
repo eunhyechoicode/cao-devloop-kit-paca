@@ -95,9 +95,11 @@ class Seven(Passes):
     def setUp(self):
         super().setUp()
         self.fresh()
-        patch = mock.patch('time.sleep', lambda seconds: seconds and self.cao.sleeps())
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.cfg['team'] = {role: {'profile': f'the_{role}'} for role in ROLE_ORDER}    # none is installed in this home
+        for patch in (mock.patch('time.sleep', lambda seconds: seconds and self.cao.sleeps()),
+                      mock.patch.dict(os.environ, {'CAO_HOME_DIR': self.cfg['state_dir']})):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def fresh(self):
         """Seven sessions after a Story, and no clearing yet."""
@@ -536,6 +538,37 @@ class BeforeAStoryTest(Seven, BoardCase):
             self.assertEqual(self.store.read('waits.json', None), {})
             self.stories(8)
             self.cao.messages.clear()
+
+    def old_profile_stops_it(self):
+        """Until it is installed anew no step is taken, and the user is told once."""
+        def progress():
+            return read(self.cfg), list(self.cao.typed), self.sent()
+        before, profile = progress(), Path(self.cfg['state_dir'], 'agent-store', f'the_{LAST}.md')
+        profile.parent.mkdir(exist_ok=True)
+        profile.write_text('Read `KIT/docs/gone.md` now.')
+        for terminals, waits in ((['t0'], 'install'), ([], None), (['t0'], 'install')):
+            self.cao.terminals = terminals
+            self.assertEqual((self.look(), self.goes_on('install'), progress()), (waits, False, before))
+        problem = (f'the installed profile of {LAST} names docs/gone.md, which is not in the kit: '
+                   'run bin/devloop team install')
+        self.told(f'DEV-8 waits, and no session is cleared: {problem}.', 'the conductor is not running')
+        self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
+        profile.write_text('Read `KIT/workplace.json` now.')
+        self.assertTrue(self.goes_on('install'))
+
+    def test_an_old_profile_stops_each_step(self):
+        for step in ((), (self.look,), (self.look, self.answer), (self.look,)):
+            for do in step:
+                do()
+            self.old_profile_stops_it()     # before the question, the answer, the clearing and the Story
+        self.assertEqual((self.look(), self.sent(), self.cao.cleared()),
+                         (None, ['DEVLOOP SAVE clearing', 'DEV-8'], list(ROLE_ORDER)))
+        self.told()
+        self.fresh()
+        Claims(self.cfg).drop('DEV-8')
+        self.run_command('skip', '--by', 'dana')
+        self.old_profile_stops_it()
+        self.assertEqual((self.look(), self.sent(), self.cao.typed), (None, ['DEV-8'], []))
 
     def test_the_mark_holds_for_one_story(self):
         self.cao.before = TimeoutError()                # the question does not go out, and is not needed any more
