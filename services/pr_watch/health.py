@@ -19,9 +19,8 @@ Kinds and when they fire (thresholds come from workplace.json "watch"):
 """
 from datetime import datetime, timezone
 
+from shared.cao.api import READY
 from shared.team.roles import TeamRole
-
-IDLE = {'idle', 'completed'}
 
 
 def parse_ts(value):
@@ -111,7 +110,7 @@ def evaluate(roles, terminals, inbox_to, inbox_from_role, last_action, snapshots
             if (now - since).total_seconds() >= stall_limit:
                 add(role, 'status_unknown', f'status unknown for {minutes(now - since)} min')
             continue
-        if status not in IDLE:
+        if status not in READY:
             continue
 
         received = inbox_to.get(role) or []

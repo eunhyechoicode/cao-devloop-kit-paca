@@ -18,9 +18,16 @@ import json
 import os
 import secrets
 from contextlib import contextmanager
+from enum import StrEnum
 
 from shared.clock import utcnow
 from shared.story.status import CLOSED
+
+
+class ClaimState(StrEnum):
+    SENDING = 'sending'             # written before the message goes out
+    DELIVERED = 'delivered'         # CAO has the message
+    ACCEPTED = 'accepted'           # the conductor opened the Story's record
 
 
 class Refused(RuntimeError):
@@ -96,8 +103,8 @@ class Claims:
 
     def given(self):
         """The claims of the Stories that were handed over and have no record yet."""
-        return [row for row in self.all() if row['state'] != 'accepted' and not row.get('about')
-                and not has_record(self.cfg, row['story'])]
+        return [claim for claim in self.all() if claim['state'] != ClaimState.ACCEPTED and not claim.get('about')
+                and not has_record(self.cfg, claim['story'])]
 
     def notices(self):
         return [row for row in self.all() if row.get('about')]
@@ -122,23 +129,23 @@ class Claims:
     def put(self, key, story_id, state, about=None):
         """Write or update this Story's claim, or its notice about something, and return it."""
         rows = self.all()
-        row = next((r for r in rows if (r['story'], r.get('about')) == (key, about)), None)
-        if not row:
-            row = {'story': key, 'claim': secrets.token_hex(4), 'claimed_at': now()}
+        claim = next((r for r in rows if (r['story'], r.get('about')) == (key, about)), None)
+        if not claim:
+            claim = {'story': key, 'claim': secrets.token_hex(4), 'claimed_at': now()}
             if about:
-                row['about'] = about
-            rows.append(row)
-        row.update(story_id=story_id, state=state, updated_at=now())
+                claim['about'] = about
+            rows.append(claim)
+        claim.update(story_id=story_id, state=state, updated_at=now())
         self._write(rows)
-        return row
+        return claim
 
-    def delivered(self, claim):
+    def delivered(self, sent):
         """CAO has the message of this claim. The Story may have been opened or refused since it was sent: then the
         list stays as it is."""
         rows = self.all()
-        for row in rows:
-            if row['state'] == 'sending' and row['claim'] == claim['claim']:
-                row.update(state='delivered', updated_at=now())
+        for claim in rows:
+            if claim['state'] == ClaimState.SENDING and claim['claim'] == sent['claim']:
+                claim.update(state=ClaimState.DELIVERED, updated_at=now())
                 self._write(rows)
 
     def drop(self, key, about=None):

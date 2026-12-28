@@ -27,8 +27,7 @@ Events (each names the PR and head):
                     yet it is still open -> conductor runs the merge gate with --rearm
 """
 from shared.github.approvals import approved_by, feedback, latest_opinions, login_of, marked_for_approval, review_facts
-
-GREEN = {'success', 'neutral', 'skipped'}
+from shared.github.checks import GREEN, CheckResult
 
 
 def stalled(snap):
@@ -36,7 +35,7 @@ def stalled(snap):
     return bool(snap) and snap.get('state') == 'open' and bool(snap.get('auto_merge')) \
         and bool(snap.get('approved_on_head')) and snap.get('review_decision') != 'REVIEW_REQUIRED' \
         and snap.get('mergeable_state') == 'clean' \
-        and all(snap.get('checks', {}).get(c) == 'success' for c in snap.get('required', []))
+        and all(snap.get('checks', {}).get(c) == CheckResult.SUCCESS for c in snap.get('required', []))
 
 
 def snapshot(gh, number, cfg, bot_login, required):
@@ -51,11 +50,12 @@ def snapshot(gh, number, cfg, bot_login, required):
     combined = gh.get(f'commits/{head}/status')
     checks = {}
     for run in sorted(runs, key=lambda r: r.get('completed_at') or r.get('started_at') or ''):
-        checks[run['name']] = ('pending' if run.get('status') != 'completed'
-                               else ('success' if run.get('conclusion') in GREEN else 'failure'))
+        checks[run['name']] = (CheckResult.PENDING if run.get('status') != 'completed'
+                               else (CheckResult.SUCCESS if run.get('conclusion') in GREEN else CheckResult.FAILURE))
     for st in combined.get('statuses', []):
-        state = st.get('state')
-        checks[st['context']] = 'success' if state == 'success' else ('pending' if state == 'pending' else 'failure')
+        commit_state = st.get('state')
+        checks[st['context']] = (CheckResult.SUCCESS if commit_state == CheckResult.SUCCESS else
+                                 CheckResult.PENDING if commit_state == CheckResult.PENDING else CheckResult.FAILURE)
     opinions = latest_opinions(reviews)
     bot = opinions.get(bot_login) or {}
     review_decision, app_counts = review_facts(gh, number, head)
@@ -103,9 +103,9 @@ def diff(prev, cur):
         same_head = prev.get('head') == cur['head']
         if not same_head and (prev.get('auto_merge') or cur['auto_merge']):
             ev('head_moved', f'pr#{n} head={head} is a new commit on an armed pull request')
-        for name, state in sorted(cur['checks'].items()):
+        for name, check_result in sorted(cur['checks'].items()):
             before = prev.get('checks', {}).get(name) if same_head else None
-            if state == 'failure' and before != 'failure':
+            if check_result == CheckResult.FAILURE and before != CheckResult.FAILURE:
                 ev('check_failed', f'pr#{n} head={head} check {name} failed')
         new_items = [x for x in cur['owner_items'] if x not in set(prev.get('owner_items', []))]
         if new_items:
@@ -133,7 +133,7 @@ def diff(prev, cur):
     elif prev and prev.get('stalled_head'):
         cur['stalled_head'] = prev['stalled_head']
     ready = (cur['approved_on_head'] and not uncounted(cur) and not cur['auto_merge']
-             and all(cur['checks'].get(c) == 'success' for c in cur['required']))
+             and all(cur['checks'].get(c) == CheckResult.SUCCESS for c in cur['required']))
     was_ready = bool(prev) and prev.get('ready_head') == cur['head']
     told = (prev or {}).get('gate_wait_told')
     if ready and (not was_ready or (cur.get('gate_wait') and cur['gate_wait'] != told)):

@@ -41,7 +41,7 @@ from shared.team.record import read_team
 from shared.team.roles import TeamRole
 from shared.story.flow import closed_as
 from shared.story.status import CLOSED, StoryState
-from commands.merge_gate import EXIT, required_contexts
+from commands.merge_gate import EXIT, Decision, required_contexts
 from shared.story.records import open_stories
 from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
@@ -88,9 +88,9 @@ def armed_stories(cfg, store, alerts, counters, now, renotify, dry_run=False):
             print(f'DRY gate {story}: {said}')
             continue
         store.log(f'gate {story}: {said}')
-        if code == EXIT['HOLD']:        # with --guard only for record_in_use: the next look tries again
+        if code == EXIT[Decision.HOLD]:        # with --guard only for record_in_use: the next look tries again
             in_use = counters.get('record_in_use', 0) + 1
-        if code == 0 or (code == EXIT['HOLD'] and in_use < 2):
+        if code == 0 or (code == EXIT[Decision.HOLD] and in_use < 2):
             continue
         keys.append(f'gate:{story}:{code}')     # a record in use must not hide a failure
         if due(alerts, keys[-1], now, renotify):

@@ -64,23 +64,30 @@ import secrets
 import sys
 import time
 from contextlib import contextmanager
+from enum import StrEnum
 
+from shared.team.clearing_state import RUNS, ClearingState
 from shared.team.record import read_team
 from shared.team.roles import TeamRole
-from shared.cao.api import CaoError
+from shared.cao.api import READY, CaoError
 from shared.story.records import now, open_stories
 from commands.team import ROLE_ORDER
 from commands.workplace import load
 
 # What differs between the programs: the command that empties a session.
 CLEAR = {'claude_code': '/clear', 'codex': '/clear'}
-READY = ('idle', 'completed')
-RUNS = ('asked', 'saved', 'clearing')
 QUIET = 3       # seconds without output, before a session counts as ready
 WAIT = 120      # seconds for a session to be empty, and for its answer
 QUESTION = ('This is the kit, which has just cleared your session; it is no task. Which role do you have in the team? '
             'Answer here, without a tool and without a message, in one line: {} and then the name of your role, '
             'exactly as your profile gives it.')
+
+
+class SessionStep(StrEnum):
+    """How far the clearing of one session is."""
+    SENDING = 'sending'             # the command that empties it goes out
+    EMPTY = 'empty'                 # the sign was seen
+    CLEARED = 'cleared'             # and its agent has named its role
 
 
 class Waits(RuntimeError):
@@ -171,7 +178,7 @@ def ask(cfg, cao, story):
     if reason:
         raise Waits(reason)
     with state(cfg) as data:
-        data['clearing'] = {'id': secrets.token_hex(4), 'story': story, 'state': 'asked', 'asked_at': now(),
+        data['clearing'] = {'id': secrets.token_hex(4), 'story': story, 'state': ClearingState.ASKED, 'asked_at': now(),
                             'sessions': {}, 'cleared': f'0/{len(ROLE_ORDER)}'}
         return data['clearing']
 
@@ -181,10 +188,10 @@ def clear(cfg, cao):
     or `failed` with the `role` of the first agent that failed and `why`. Raises Waits when it is not safe to go on
     now, and the error of a CAO that cannot be reached: the next call goes on. It takes minutes."""
     row = read(cfg).get('clearing') or {}
-    if row.get('state') not in ('saved', 'clearing'):
+    if row.get('state') not in (ClearingState.SAVED, ClearingState.CLEARING):
         raise Waits('the conductor has not answered')
     for role in ROLE_ORDER:             # the conductor first: a message is most likely to come to it
-        if row['sessions'].get(role, {}).get('step') == 'cleared':
+        if row['sessions'].get(role, {}).get('step') == SessionStep.CLEARED:
             continue
         printed = {}
         reason = safe(cfg, cao, printed)        # each time: the sessions before this one took a while
@@ -192,23 +199,23 @@ def clear(cfg, cao):
             raise Waits(reason)
         why = clear_one(cfg, cao, row, role, read_team(cfg)['roles'][role], printed)
         if why:
-            return change(cfg, state='failed', role=role, why=why)
-        step(cfg, row, role, 'cleared')
-    return change(cfg, state='cleared')
+            return change(cfg, state=ClearingState.FAILED, role=role, why=why)
+        step(cfg, row, role, SessionStep.CLEARED)
+    return change(cfg, state=ClearingState.CLEARED)
 
 
 def step(cfg, row, role, name, **values):
     """Keeps that a session is at this step now."""
     sessions = {**row['sessions'], role: {'step': name, 'at': now(), **values}}
-    done = sum(session['step'] == 'cleared' for session in sessions.values())
-    row.update(change(cfg, state='clearing', sessions=sessions, cleared=f'{done}/{len(ROLE_ORDER)}'))
+    done = sum(session['step'] == SessionStep.CLEARED for session in sessions.values())
+    row.update(change(cfg, state=ClearingState.CLEARING, sessions=sessions, cleared=f'{done}/{len(ROLE_ORDER)}'))
 
 
 def clear_one(cfg, cao, row, role, agent, printed):
     """'' when this session was emptied and its agent named its role, else why not."""
     try:
         had = row['sessions'].get(role, {})
-        if had.get('step') != 'empty':
+        if had.get('step') != SessionStep.EMPTY:
             active = cao.terminal(agent['id'])['last_active']
             if had.get('active') in (None, active):
                 # Its answer has to be the last thing the conductor did: what came later was not saved.
@@ -220,11 +227,11 @@ def clear_one(cfg, cao, row, role, agent, printed):
                 reason = look(cao, role, agent['id'], printed)      # once more: safe() looked at the others after it
                 if reason:
                     raise Waits(reason)
-                step(cfg, row, role, 'sending', active=active)
+                step(cfg, row, role, SessionStep.SENDING, active=active)
                 cao.type_in(agent['id'], CLEAR[agent['provider']])
             if not ready(cao, agent['id'], lambda seen: seen['status'] == 'idle'):
                 return f'no sign within {WAIT} seconds that the session was emptied'
-            step(cfg, row, role, 'empty')
+            step(cfg, row, role, SessionStep.EMPTY)
         cao.type_in(agent['id'], QUESTION.format(row['id']))
         answer = re.compile(rf"^\W*{row['id']}\s+{role}\W*$", re.MULTILINE | re.IGNORECASE)
         if not ready(cao, agent['id'], lambda seen: answer.search(cao.last_message(agent['id']))):
@@ -253,7 +260,8 @@ def use_skip(cfg, story):
     `skipped` stays for this Story, which may have to be handed over again."""
     with state(cfg) as data:
         if 'skip' in data:
-            data['clearing'] = {'id': '-', 'story': story, 'state': 'skipped', 'cleared': f'0/{len(ROLE_ORDER)}'}
+            data['clearing'] = {'id': '-', 'story': story, 'state': ClearingState.SKIPPED,
+                                'cleared': f'0/{len(ROLE_ORDER)}'}
         return data.pop('skip', None)
 
 
@@ -268,7 +276,7 @@ def drop(cfg):
 def answer_with(cfg, clearing_id, **values):
     with state(cfg) as data:
         row = data.get('clearing') or {}
-        if (row.get('id'), row.get('state')) != (clearing_id, 'asked'):
+        if (row.get('id'), row.get('state')) != (clearing_id, ClearingState.ASKED):
             sys.exit(f'REFUSED no clearing {clearing_id} waits for an answer')
         row.update(values)
 
@@ -280,7 +288,7 @@ def show(cfg):
         print(f"SKIP by={skip['by']} at={skip['at']}: the sessions are not cleared before the next Story")
     if row:
         print(f"CLEARING {row['id']} story={row['story']} state={row['state']} cleared={row['cleared']}"
-              + (f" role={row['role']} why={row['why']}" if row['state'] == 'failed' else ''))
+              + (f" role={row['role']} why={row['why']}" if row['state'] == ClearingState.FAILED else ''))
     if not data:
         print('NO_CLEARING')
 
@@ -305,11 +313,11 @@ def main(argv=None, cfg=None):
     os.makedirs(cfg['state_dir'], exist_ok=True)
     notes = os.path.join(cfg['state_dir'], 'notes.md')
     if args.cmd == 'saved':
-        answer_with(cfg, args.id, state='saved', stories=args.stories, notes=args.notes)
+        answer_with(cfg, args.id, state=ClearingState.SAVED, stories=args.stories, notes=args.notes)
         print(f"SAVED {args.id} stories={','.join(args.stories) or 'none'} notes={'yes' if args.notes else 'no'}\n"
               f'Do nothing more and end your turn with this line: SAVED {args.id}')
     elif args.cmd == 'not-saved':
-        answer_with(cfg, args.id, state='failed', role=TeamRole.CONDUCTOR, why=args.why)
+        answer_with(cfg, args.id, state=ClearingState.FAILED, role=TeamRole.CONDUCTOR, why=args.why)
         print(f'NOT_SAVED {args.id}: nothing is cleared')
     elif args.cmd == 'note':
         with open(os.open(notes, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 'a') as fh:

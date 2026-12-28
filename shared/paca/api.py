@@ -56,6 +56,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from enum import StrEnum
 
 from commands.workplace import UUID
 
@@ -63,10 +64,16 @@ TIMEOUT = 20      # seconds, for one request
 PAGE_SIZE = 100   # the most that every list accepts
 
 
+class WriteOutcome(StrEnum):
+    """What became of a write that failed, when there is more to say than that it was not done."""
+    CONFLICT = 'conflict'           # it was not done, because the task is not as the caller expected
+    UNKNOWN = 'unknown'             # it may have been done
+
+
 class PacaError(RuntimeError):
-    """`outcome` says what became of a write: '' it was not done; 'conflict' it was not done, because
-    the task is not as the caller expected; 'unknown' it may have been done."""
-    WORDS = {'': '', 'conflict': 'nothing was changed: ', 'unknown': 'the outcome of this write is unknown: '}
+    """`outcome` says what became of a write: '' it was not done, else a WriteOutcome."""
+    WORDS = {'': '', WriteOutcome.CONFLICT: 'nothing was changed: ',
+             WriteOutcome.UNKNOWN: 'the outcome of this write is unknown: '}
 
     def __init__(self, status, detail, outcome=''):
         super().__init__(f'paca {status}: {self.WORDS[outcome]}{detail}')
@@ -102,7 +109,7 @@ class Paca:
             headers['Content-Type'] = 'application/json'
         if version is not None:
             headers['If-Match'] = f'"{version}"'
-        maybe_done = '' if method == 'GET' else 'unknown'
+        maybe_done = '' if method == 'GET' else WriteOutcome.UNKNOWN
         try:
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
             with self._open(req, timeout=TIMEOUT) as resp:
@@ -112,7 +119,7 @@ class Paca:
                 self._key = None   # a replaced key is read again on the next call
             with exc:   # left open, Python warns about it with the server's own words
                 if exc.code == 412 and version is not None:
-                    raise PacaError(412, 'the task has changed since it was read', 'conflict') from None
+                    raise PacaError(412, 'the task has changed since it was read', WriteOutcome.CONFLICT) from None
                 try:
                     detail = exc.read().decode(errors='replace').strip() or exc.reason
                 except (OSError, http.client.HTTPException):
@@ -312,9 +319,9 @@ class Paca:
                 status = names.get(task['status_id'], task['status_id'])
                 who = ', '.join(names.get(i, i) for i in sorted(task['assignee_ids'])) or 'nobody'
                 return f'status {status!r}, assigned to {who}'
-            raise PacaError(0, f'{ref} has {words(found)}; expected was {words(expected)}', 'conflict')
+            raise PacaError(0, f'{ref} has {words(found)}; expected was {words(expected)}', WriteOutcome.CONFLICT)
         if version not in (None, raw.get('version')):
-            raise PacaError(0, f'{ref} was changed by someone just now', 'conflict')
+            raise PacaError(0, f'{ref} was changed by someone just now', WriteOutcome.CONFLICT)
         body = {field: sorted(value) if isinstance(value, set) else value for field, value in new.items()
                 if found[field] != value}
         if body:
