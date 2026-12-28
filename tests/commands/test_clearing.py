@@ -20,7 +20,7 @@ from tests.helpers.paca import uid
 from tests.helpers.story import ROOT, S, StoryCase, sha
 from commands.clearing import QUESTION, Waits, ask, clear, main, read, safe, state, use_skip  # noqa: E402
 from commands.team import ROLE_ORDER, do_up  # noqa: E402
-from commands.workplace import render, template_path
+from shared.fill_templates import render, template_path
 from services.paca_receiver.handover import clearing_can_go_on, take_next_clearing_step  # noqa: E402
 from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
 from shared.clock import utcnow  # noqa: E402

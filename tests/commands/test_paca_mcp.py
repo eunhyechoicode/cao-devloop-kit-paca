@@ -11,8 +11,9 @@ import tempfile
 import unittest
 
 from shared.kit_folder import KIT_FOLDER
-from commands.paca_mcp import TOOLS
-from commands.workplace import render, template_path, toml_text
+from shared.paca.mcp_tools import TOOLS
+from setup.update.toml_text import toml_text
+from shared.fill_templates import render, template_path
 from shared.settings import PACA_VERSION, load
 from shared.settings_check import check_settings
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TYPE, PacaCase, uid

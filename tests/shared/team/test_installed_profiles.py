@@ -16,7 +16,7 @@ from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.team import ROLE_ORDER, do_install, main  # noqa: E402
-from commands.workplace import toml_text
+from setup.update.toml_text import toml_text
 from shared.settings import load
 from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile  # noqa: E402
 from tests.helpers.old_kit import with_old_names

@@ -35,6 +35,7 @@ import sys
 import threading
 
 from shared.paca.api import Paca, PacaError
+from shared.paca.mcp_tools import TOOLS
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
 from shared.settings import board_on, load
@@ -44,9 +45,6 @@ PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ht
           'NODE_EXTRA_CA_CERTS')
 LAST_ERRORS_SECONDS = 5     # for the last lines of errors of a server that has ended
 
-TOOLS = ('list_tasks', 'get_task', 'get_task_by_number', 'search_tasks', 'list_task_links', 'list_task_activities',
-         'list_docs', 'read_doc', 'search_docs', 'list_task_statuses', 'list_task_types', 'list_project_members',
-         'create_task', 'update_task', 'create_task_link', 'add_task_comment', 'write_doc')
 # A tool that is not free in what it sets -> the forms of a call, one of which it has to have: {field: what it may be},
 # with () for anything. A field with a ? may be left out, any other has to be there, and none may be added, but for
 # projectId. In a field ...Id the words stand for ids on the board (board_ids), elsewhere for themselves. What a form

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from commands.workplace import by_path, toml_text
+from setup.update.toml_text import by_path, toml_text
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.settings import MAY_BE_MISSING, SETTINGS, dotted, load, toml_name
 from shared.settings_check import check_settings
@@ -20,7 +20,7 @@ DEFAULTS = (
     ('cao.api', 'commands/team.py', "'cao.api') or "),
     ('cao.token_env', 'shared/cao/token.py', "'cao.token_env') or "),
     ('cao.token_env', 'commands/team.py', "'cao.token_env') or "),
-    ('cao.token_env', 'commands/workplace.py', "'cao.token_env') or "),
+    ('cao.token_env', 'shared/fill_templates.py', "'cao.token_env') or "),
     ('cao.session', 'commands/team.py', "'cao.session') or "),
     ('cao.group', 'commands/team.py', "'cao.group') or "),
     ('doc_tasks.dir', 'commands/story_doc.py', "get('dir') or "),

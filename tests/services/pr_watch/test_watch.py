@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from commands.workplace import toml_text
+from setup.update.toml_text import toml_text
 from services.pr_watch.watch import main
 from shared.kit_folder import KIT_FOLDER as ROOT
 

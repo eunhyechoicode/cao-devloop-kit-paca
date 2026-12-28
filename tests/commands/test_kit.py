@@ -10,7 +10,8 @@ import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.leaks import scan_text  # noqa: E402
-from commands.workplace import render, template_path, toml_text
+from setup.update.toml_text import toml_text
+from shared.fill_templates import render, template_path
 from shared.settings import CLONE_ROLES, PACA_VERSION, deep_merge, load
 from shared.settings_check import check_paca, check_receiver, check_settings, effort_errors
 from tests.helpers.paca import PacaCase

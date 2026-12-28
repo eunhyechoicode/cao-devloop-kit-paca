@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from commands.workplace import by_path, convert, toml_text
+from setup.update.convert_settings import convert
+from setup.update.toml_text import by_path, toml_text
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.settings import toml_name
 from shared.team.roles import TeamRole

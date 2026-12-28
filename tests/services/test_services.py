@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.workplace import toml_text
+from setup.update.toml_text import toml_text
 from shared.settings import PACA_NAMES
 from services.paca_receiver.handover import SENDER as RECEIVER_SENDER
 from services.pr_watch.watch import SENDER as WATCH_SENDER

@@ -1,5 +1,6 @@
 """The settings of this install: which there are, and how they are read, workplace.toml deep-merged with
-workplace.local.toml. The kit has no other reader of them. shared/settings_check.py checks them. Library only.
+workplace.local.toml. load() is the one function that puts the two files together; every other script uses it.
+shared/settings_check.py checks them. Library only.
 
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name
 or file path only.
@@ -294,6 +295,15 @@ def load(kit=None):
     cfg['state_dir'] = os.path.join(kit, 'state')
     cfg['work_dir'] = os.path.join(kit, 'work')
     return cfg
+
+
+def public_view(cfg):
+    """The settings as `devloop workplace show` prints them: of the App's key only whether its file is there."""
+    view = copy.deepcopy(cfg)
+    app = view.get('github_app', {})
+    if app.get('private_key_path'):
+        app['private_key_path'] = '<set>' if os.path.exists(app['private_key_path']) else '<missing file>'
+    return view
 
 
 # Settings of an older kit -> what replaces them. A leftover one is reported, never guessed at.
