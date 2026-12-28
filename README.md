@@ -311,24 +311,30 @@ The commands moved from `bin/` to `commands/`, pr-watch and the receiver to `ser
 playbooks and the Analyst to folders of `agents/`, and `clones.sh` and the policies to `setup/`. The old paths are gone.
 What was started or installed before its move still uses them: each installed profile for its playbook, the
 conductor's for its board tools too, a running pr-watch for the merge gate and for `gh_app`, and an installed unit for
-its program. So update between two Stories, when the last one is closed, and do these steps in the kit's folder. Nobody
-edits a file of the kit by hand.
+its program. The seven agents have new names too, such as `devloop-developer-hard`: an old one in your settings stops
+every program that reads them until step 2 is done.
+
+So update between two Stories: the last one is closed, no pull request waits for its merge, and no Story is about to
+start. One is, while `state/clearing.json` is there and its `state` is `asked`, `saved` or `clearing`: update after that
+one. If Stories wait in the queue, stop the receiver while the last one still runs: then none follows it, and you tell
+the conductor yourself what you answer or stop on the board. Do these steps in the kit's folder. Edit a file by hand
+only when step 2 says so.
 
 1. Stop the two programs before the update: `pr-watch/start.sh stop` and `paca-receiver/start.sh stop`. With the units
    it is `systemctl --user stop devloop-watch devloop-paca-receiver`. A kit that has `services/`
    already, before or after this update, uses `services/pr_watch/start.sh stop` and
    `services/paca_receiver/start.sh stop` instead: the sessions have the same names.
-2. Update the kit's folder. If your settings are still JSON, convert them now, never by hand:
-   `bin/devloop workplace convert`. It writes `workplace.local.toml`, prints only the names of the keys, keeps the old
-   file as `workplace.local.json.old`, and refuses while a Story is open. If it is cut off between its last two steps,
-   both files are there: the TOML is read, `bin/devloop workplace check` names the JSON file as left over, and you may
-   keep that one as the backup.
-   Right after the update run `bin/devloop workplace check`, because a setting that passed before can be refused now.
+2. Update the kit's folder, then bring your settings over: `bin/devloop workplace convert`. It is the same command
+   whether they are JSON or TOML, and it changes nothing when they are up to date. It writes `workplace.local.toml` with
+   the new names, brings them into `state/team.json` too, and prints only names. The old file stays as
+   `workplace.local.json.old` or `workplace.local.toml.old`. When it says `REFUSED` and names what to change by hand,
+   first copy the file that you will change, then change it and run the command again.
+   Right after it run `bin/devloop workplace check`, because a setting that passed before can be refused now.
    Then install the profiles again: `bin/devloop team install`. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
-3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` changes nothing while it runs. What
-   only the conductor's session knows is gone then. Start the team again: `bin/devloop team up`. An agent that runs
+3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` leaves a running agent as it is.
+   What only the conductor's session knows is gone then. Start the team again: `bin/devloop team up`. An agent that runs
    keeps the text of its old profile until then.
 4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. With the units,
    look first: `grep ExecStart ~/.config/systemd/user/devloop-*.service`. When both lines name `bin/devloop`, only start
@@ -343,10 +349,21 @@ edits a file of the kit by hand.
    systemctl --user daemon-reload && systemctl --user start devloop-watch devloop-paca-receiver
    ```
 
-These steps are for all the moves together: one restart is enough.
+These steps are for all the moves and the new names together: one restart is enough.
 
-**If the conversion in step 2 is forgotten**, each command that reads the settings stops with a `configuration_error` that
-names `bin/devloop workplace convert`. So do the receiver and pr-watch, and no alert comes. Go on with step 2 then.
+**If a Story is still open**, put the kit's code back to the version from before the update; your settings stay as they
+are. Start the two programs again, let the Story end, and begin with step 1. When your settings have to change, step 2
+says `REFUSED <KEY> is not closed`, and every command that reads them stops until it is done. So if auto-merge is on for
+the Story's pull request, go back at once or turn auto-merge off on GitHub: until then neither pr-watch nor
+`bin/devloop merge_gate --story <KEY> --disarm` can do it, and GitHub may merge it.
+
+**If the command was cut off**, run it again. When it says `REFUSED workplace.local.toml.old is there already`, your
+settings are still the old ones and whole: move that file away and run it once more. When the JSON file is still there
+beside `workplace.local.toml`, all is done: the TOML is read, `bin/devloop workplace check` names the JSON file as left
+over, and you may keep it as the backup.
+
+**If the conversion was needed and forgotten**, each command that reads the settings stops with a `configuration_error`
+that names `bin/devloop workplace convert`. So do the receiver and pr-watch, and no alert comes. Go on with step 2 then.
 
 **If the installation of the profiles is forgotten**, the kit notices it only when an installed profile names a file that
 is gone. Then `bin/devloop team up` starts nothing and prints the line below. While the old team still runs, the clearing

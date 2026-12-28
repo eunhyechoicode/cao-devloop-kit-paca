@@ -108,7 +108,7 @@ a time.
 | many rounds, only nits left | the section "Blocker or nit", in the reviewer's and the filter's playbooks |
 | `review` takes the most time | the reviewer's reasoning effort, `team.devloop-reviewer.effort` or `team.devloop-reviewer-hard.effort` in `workplace.toml` |
 | the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.devloop-filter.effort` |
-| `filter` takes long or misses what the report names | `team.devloop-filter.effort` one level up |
+| the filter takes long or misses what the report names | `team.devloop-filter.effort` one level up |
 | developers depart from the approach often | the conductor reads too little before it writes: `clones.devloop-conductor`, and section 4, step 1 of its playbook |
 | changes larger than their task, new options or layers | the "Keep it small" rules in `agents/profiles/devloop_developer.md.tmpl`; the acceptance points of the split |
 | pull requests near the limit | smaller Stories, before a higher `limits.max_changed_lines`: past it, a person looks |
