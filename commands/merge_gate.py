@@ -79,7 +79,8 @@ from shared.github.approvals import (approved_by, approvers, feedback, has_label
 from shared.github.checks import GREEN, CheckResult
 from shared.story.flow import compare_links, compare_story, is_human
 from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
-from shared.settings import GateMode, board_on, load, problems
+from shared.settings import GateMode, board_on, load
+from shared.settings_check import check_settings
 
 LOCK_SECONDS = 10            # for the lock on the records
 GH_TIMEOUT_SECONDS = 60      # for one command of gh
@@ -381,7 +382,7 @@ def fetch_and_decide(cfg, story_key):
     from shared.github.api import GitHubApp  # imported here so decide() stays importable without config
     from commands.story import read_story
     story = read_story(cfg, story_key)
-    errors, _ = problems(cfg, board_on(cfg))
+    errors, _ = check_settings(cfg, board_on(cfg))
     if errors:
         return Decision.DENY, f'configuration_error: {errors[0]}', story_pull(cfg, story_key), None
     gh = GitHubApp(cfg)

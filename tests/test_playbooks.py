@@ -33,8 +33,9 @@ OLD_STOPS = {'README.md': 2, 'docs/guide-ko.md': 2}     # before the update each
 OLD_SETTINGS = re.compile(r'workplace(?:\.local)?(?:\.example)?\.json(?!\.old)')
 NAME_OLD_SETTINGS = {
     '.gitignore': 'an old file that is still there holds the values of an install',
-    'commands/workplace.py': 'the converter reads the old files, and `check` names one that is left over',
+    'commands/workplace.py': 'the converter reads the old files',
     'shared/settings.py': 'it stops when only the old files are there',
+    'shared/settings_check.py': 'the check names one that is left over',
     'tests/commands/test_workplace.py': 'the test of the converter',
     'tests/shared/test_settings.py': 'the test of the stop'}
 # What a person may still have at the root of the kit after an update: the two old files and the backup.

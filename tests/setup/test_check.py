@@ -12,7 +12,8 @@ from commands.workplace import toml_text
 from setup.check import check  # noqa: E402
 from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.helpers.receiver import SECRET, certificate, settings
-from shared.settings import PACA_NAMES, load, problems, table_problems
+from shared.settings import PACA_NAMES, load
+from shared.settings_check import check_settings, errors_and_empty
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -137,7 +138,7 @@ class CheckTest(PacaCase):
             with open(os.path.join(ROOT, name), 'rb') as fh:
                 self.assertEqual(tomllib.load(fh)['paca']['accounts']['analyst'], '')
         self.conf['accounts']['analyst'] = 'x'
-        self.assertEqual([line[:29] for line in table_problems({'paca': self.conf}, 'paca')[0]],
+        self.assertEqual([line[:29] for line in errors_and_empty({'paca': self.conf}, 'paca')[0]],
                          ['paca.accounts.analyst must be'])
 
     def test_the_example_settings(self):
@@ -150,7 +151,7 @@ class CheckTest(PacaCase):
 
         def said():
             self.write('workplace.local.toml', toml_text(example))
-            errors, warnings = problems(load(self.dir))
+            errors, warnings = check_settings(load(self.dir))
             return [line.split(' must be ')[0] for line in errors], [line for line in warnings if line.startswith('paca')]
         for name in ('workplace.toml', 'workplace.local.example.toml'):
             shutil.copy(os.path.join(ROOT, name), self.dir)

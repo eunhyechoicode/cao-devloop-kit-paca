@@ -29,8 +29,10 @@ import sys
 import tomllib
 
 from shared.kit_folder import KIT_FOLDER
-from shared.settings import (ACCOUNTS, NO_TOML_FILES, OLD_REFERENCE, PACA_NAMES, _merge, board_on, dotted, load,
-                             old_names, problems, require_valid, task_link, toml_name, with_new_names)
+from shared.paca.links import task_link
+from shared.settings import (AGENTS_WITH_ACCOUNT, NO_TOML_FILES, OLD_REFERENCE, PACA_NAMES, board_on, deep_merge,
+                             dotted, load, old_names, toml_name, with_new_names)
+from shared.settings_check import check_settings, old_file_warnings, require_valid
 from shared.story.records import open_stories
 from shared.team.record import read_team, team_file
 from shared.team.roles import OLD_NAMES, OLD_PROFILES, Job, Lane, Provider, TeamRole, lane_role
@@ -67,7 +69,7 @@ def policy_values(cfg):
     """The values for the blanks in setup/paca_policies/*.tmpl, such as {{PACA_PROJECT}}: the project's id and lists of
     accounts. A list of accounts has the quotes and commas but no brackets, such as "id-1", "id-2", because the template
     has the brackets: [{{TEAM_ACCOUNTS}}]."""
-    ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in ACCOUNTS}
+    ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in AGENTS_WITH_ACCOUNT}
 
     def accounts(*roles):
         return ', '.join(f'"{ids[role]}"' for role in roles if ids[role])
@@ -75,7 +77,7 @@ def policy_values(cfg):
             'CONDUCTOR_ACCOUNT': accounts(TeamRole.CONDUCTOR),
             'TEAM_ACCOUNTS': accounts(*PACA_NAMES['members']),
             'DRAFT_ACCOUNTS': accounts(TeamRole.CONDUCTOR, 'analyst'),
-            'OTHER_ACCOUNTS': accounts(*ACCOUNTS[1:])}
+            'OTHER_ACCOUNTS': accounts(*AGENTS_WITH_ACCOUNT[1:])}
 
 
 def values_for(cfg, role):
@@ -321,8 +323,8 @@ def convert(kit):
         with open(old_shared) as fh, open(shared, 'rb') as toml:
             files = with_new_names(json.load(fh)), tomllib.load(toml)
         # Each value as its JSON text: for Python false is equal to 0, and 1 to 1.0.
-        before, now = ({toml_name(path): json.dumps(value) for path, value in by_path(_merge(file, settings)).items()}
-                       for file in files)
+        before, now = ({toml_name(path): json.dumps(value)
+                        for path, value in by_path(deep_merge(file, settings)).items()} for file in files)
         if other := [name for name in {**before, **now} if name not in ('_about', *NOT_COMPARED)
                      and before.get(name) != now.get(name)]:
             sys.exit(f"REFUSED workplace.json and workplace.toml differ: {', '.join(other)}\n"
@@ -361,10 +363,8 @@ def main():
     if args.cmd == 'show':
         print(json.dumps(public_view(cfg), indent=2, ensure_ascii=False))
     elif args.cmd == 'check':
-        errors, warnings = problems(cfg, board_on(cfg))
-        warnings += [f'{name} is left over: only the TOML files are read. Delete it when they have all that you need'
-                     for name in ('workplace.json', 'workplace.local.json')
-                     if os.path.exists(os.path.join(cfg['kit'], name))]
+        errors, warnings = check_settings(cfg, board_on(cfg))
+        warnings += old_file_warnings(cfg)
         for line in errors:
             print(f'ERROR {line}')
         for line in warnings:

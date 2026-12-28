@@ -112,7 +112,9 @@ import time
 from contextlib import contextmanager
 
 from commands.clearing import drop as drop_clearing
-from shared.settings import board_on, for_github, load, paca_problems, receiver_problems, require_valid
+from shared.paca.links import for_github
+from shared.settings import board_on, load
+from shared.settings_check import check_paca, check_receiver, require_valid
 from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, TASK_TO_BOARD, UnknownStatus, acting,
                                armed_on_head, classify, closed_as, compare_links, compare_story, is_human, next_step,
                                not_admitted, on_board, open_before_merge, open_human, relevant, result_text, status_of,
@@ -727,7 +729,7 @@ def admitted(cfg, args):
 def do_open(cfg, args):
     board = board_on(cfg)
     require_valid(cfg, board)
-    unfinished = paca_problems(cfg)[1] if board else []
+    unfinished = check_paca(cfg)[1] if board else []
     if unfinished:   # an empty name would be the status of a blocker that the key may not read
         sys.exit(f'configuration_error: {unfinished[0]}')
     if read_story(cfg, args.story, must_exist=False):
@@ -744,7 +746,7 @@ def do_open(cfg, args):
     with claims.locked():
         try:
             claims.check(args.story, story_id)
-            if board and not any(receiver_problems(cfg)) and not claims.given():    # one of another Story is ACTIVE
+            if board and not any(check_receiver(cfg)) and not claims.given():    # one of another Story is ACTIVE
                 raise Refused(f'NOT_HANDED_OVER {args.story}: leave it on the board in Todo with you as its only '
                               'assignee and end your turn. The receiver hands it over with DEVLOOP DISPATCH after the '
                               'sessions are cleared. Only when a person says so, run '

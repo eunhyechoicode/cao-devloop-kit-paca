@@ -1,21 +1,24 @@
 """The settings in TOML: the values that came from the code, how they are read, and what the check refuses."""
 import ast
+import os
 import re
 import shutil
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from commands.workplace import by_path, toml_text
 from shared.kit_folder import KIT_FOLDER as ROOT
-from shared.settings import MAY_BE_MISSING, SETTINGS, dotted, load, problems, toml_name
+from shared.settings import MAY_BE_MISSING, SETTINGS, dotted, load, toml_name
+from shared.settings_check import check_settings
 
 # A setting for which the code has a default of its own, the file, and the code's words before the default.
 DEFAULTS = (
     ('cao.api', 'shared/cao/api.py', "'cao.api') or "),
     ('cao.api', 'commands/team.py', "'cao.api') or "),
-    ('cao.token_env', 'shared/settings.py', "'cao.token_env') or "),
+    ('cao.token_env', 'shared/cao/token.py', "'cao.token_env') or "),
     ('cao.token_env', 'commands/team.py', "'cao.token_env') or "),
     ('cao.token_env', 'commands/workplace.py', "'cao.token_env') or "),
     ('cao.session', 'commands/team.py', "'cao.session') or "),
@@ -100,7 +103,7 @@ class SettingsCheckTest(unittest.TestCase):
         """What the check says to these settings of a machine."""
         (self.kit / 'workplace.toml').write_text(self.shared)
         (self.kit / 'workplace.local.toml').write_text(toml_text(local))
-        return problems(load(str(self.kit)), board)[0]
+        return check_settings(load(str(self.kit)), board)[0]
 
     def with_value(self, path, value):
         for key in reversed(path):
@@ -140,6 +143,25 @@ class SettingsCheckTest(unittest.TestCase):
         errors = self.errors({'paca': paca, 'paca_receiver': {'prot': 1, 'port': 'x'}}, board=False)
         self.assertEqual([line.partition(' is no setting of this kit')[0] for line in errors],
                          ['paca.enabeld', 'paca.mcp.runer', 'paca_receiver.prot'])
+
+    def test_the_parts_are_checked_in_one_order(self):
+        """Something is wrong in each part at once. The approvers and the efforts are compared only when each setting
+        outside the board is right by itself."""
+        one_id = '6d1f0c1e-0000-4000-8000-000000000001'
+        wrong = {'paca_receiver': {'port': 0},
+                 'paca': {'accounts': {'devloop-filter': one_id, 'analyst': one_id}, 'task_prefix': 'x', 'zq7': 1},
+                 'team': {'devloop-filter': {'effort': 'x'}}, 'merge_policy': {'approvers': ['zq7[bot]']}}
+        compared = ['merge_policy.approvers:', 'team.devloop-filter.effort']
+        for board, of_the_board in ((True, ['paca.zq7', 'paca.task_prefix', 'paca_receiver.port',
+                                            'paca.accounts.devloop-filter', 'paca.accounts.analyst']),
+                                    (False, ['paca.zq7'])):
+            for more, first in (({}, compared), ({'paused': 'x'}, ['paused'])):
+                self.assertEqual([line.split()[0] for line in self.errors({**wrong, **more}, board)],
+                                 first + of_the_board)
+        with mock.patch.dict(os.environ, CLAUDE_CODE_EFFORT_LEVEL='high'):
+            _, warnings = check_settings(load(str(self.kit)))
+        self.assertEqual([line.split()[0] for line in warnings],
+                         ['clones.devloop-conductor', 'paca', 'paca_receiver', 'CLAUDE_CODE_EFFORT_LEVEL'])
 
     def test_an_agents_old_name_stops_the_reading_and_the_new_one_and_the_command_are_named(self):
         def said(path, value):

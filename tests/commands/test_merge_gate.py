@@ -429,7 +429,7 @@ class BoardHoldTest(StoryCase):
         app.return_value.get.side_effect = lambda path, **_: pull if path == 'pulls/7' else \
             {} if path.startswith(('commits/', 'branches/')) else []
         with mock.patch('commands.merge_gate.load', return_value=self.cfg), \
-                mock.patch('commands.merge_gate.problems', return_value=([], [])), \
+                mock.patch('commands.merge_gate.check_settings', return_value=([], [])), \
                 mock.patch('commands.merge_gate.unreviewed_ranges', return_value=[]), \
                 mock.patch('commands.merge_gate.LOCK_SECONDS', 0.2), mock.patch('shared.github.api.GitHubApp', app), \
                 mock.patch('shared.github.approvals.review_facts', return_value=('APPROVED', True)), \

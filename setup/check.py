@@ -4,7 +4,7 @@
   devloop check     a line for each thing, then how many; exit status 1 if there is one, else 0
 
 The first word of a line says where to look:
-  SETTINGS                the form of `paca` and `paca_receiver`, as shared/settings.py checks them
+  SETTINGS                the form of `paca` and `paca_receiver`, as shared/settings_check.py checks them
   FILE                    the receiver's certificate, key or one of its secret files, with which it would not start
   PACA                    Paca, or a part of the project, cannot be read: nothing is known about that part
   VERSION PREFIX          Paca's release, the project's task prefix
@@ -28,8 +28,8 @@ from shared.paca.api import Paca, PacaError
 from shared.paca.roles import wrong_roles
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
-from shared.settings import (PACA_NAMES, PACA_VERSION, SETTINGS, board_on, dotted, fits, load, paca_problems,
-                             receiver_problems)
+from shared.settings import PACA_NAMES, PACA_VERSION, SETTINGS, board_on, dotted, load
+from shared.settings_check import check_paca, check_receiver, fits
 from shared.team.roles import TeamRole
 
 
@@ -130,7 +130,7 @@ def other_display_names(cfg, members):
 
 def check(cfg):
     """(the lines for what does not fit, the warnings, which do not count)."""
-    settings_lines = [f'SETTINGS {line}' for errors, warnings in (paca_problems(cfg), receiver_problems(cfg))
+    settings_lines = [f'SETTINGS {line}' for errors, warnings in (check_paca(cfg), check_receiver(cfg))
                       for line in errors + warnings]
     from_paca, unread_lines = read_from_paca(cfg)
     lines = (settings_lines + check_files(text_settings(cfg, 'paca_receiver')) + unread_lines

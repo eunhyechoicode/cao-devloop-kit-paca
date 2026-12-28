@@ -36,7 +36,8 @@ import re
 import sys
 
 from shared.leaks import scan_text
-from shared.settings import board_links, for_github, load, task_link
+from shared.paca.links import board_links, for_github, task_link
+from shared.settings import load
 from shared.story.flow import acting, is_human
 from shared.story.status import PullRequestStage, ReviewStage, TaskSource, Verdict
 from shared.team.roles import OLD_NAMES, Job
