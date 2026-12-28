@@ -39,6 +39,7 @@ from shared.leaks import scan_text
 from shared.paca.links import board_links, for_github, task_link
 from shared.settings import load
 from shared.story.flow import acting, is_human
+from shared.story.records import read_record
 from shared.story.status import PullRequestStage, ReviewStage, TaskSource, Verdict
 from shared.team.roles import OLD_NAMES, Job
 from shared.write_file import write_in_one_step
@@ -492,8 +493,7 @@ def main():
     c.add_argument('--into', default='.')
     args = ap.parse_args()
     cfg = load()
-    from commands.story import read_story
-    story = read_story(cfg, args.story)
+    story = read_record(cfg, args.story)
     if args.cmd == 'write':
         sys.exit(do_write(cfg, story, args.pr or story.get('pr'), args.into))
     sys.exit(do_check(cfg, story, args.into))

@@ -74,10 +74,14 @@ import sys
 from datetime import datetime
 from enum import StrEnum
 
+from commands.story import StoryLost, read_links
+from shared.paca.api import PacaError
 from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,
                                      marked_for_approval)
 from shared.github.checks import GREEN, CheckResult
 from shared.story.flow import compare_links, compare_story, is_human
+from shared.story.records import (RecordInUse, read_record, records_locked, write_auto_merge,
+                                  write_auto_merge_off_by_person, write_gate_wait)
 from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
 from shared.settings import GateMode, board_on, load
 from shared.settings_check import check_settings
@@ -331,8 +335,6 @@ def board_holds(cfg, story):
     Whether a person's subtask for after the merge is done is not looked at. Nothing is written, to neither."""
     if not board_on(cfg):
         return []
-    from shared.paca.api import PacaError
-    from commands.story import StoryLost, read_links
     try:
         linked, shown = read_links(cfg, story)
     except StoryLost as lost:
@@ -352,8 +354,7 @@ def board_holds(cfg, story):
 def story_pull(cfg, story_key):
     """The Story's pull request as GitHub shows it now, or None when it has none."""
     from shared.github.api import GitHubApp
-    from commands.story import read_story
-    n = read_story(cfg, story_key).get('pr')
+    n = read_record(cfg, story_key).get('pr')
     return GitHubApp(cfg).get(f'pulls/{n}') if n else None
 
 
@@ -380,8 +381,7 @@ def fetch_and_decide(cfg, story_key):
     """(decision, detail, pull request, branch)."""
     from shared.github.approvals import review_facts
     from shared.github.api import GitHubApp  # imported here so decide() stays importable without config
-    from commands.story import read_story
-    story = read_story(cfg, story_key)
+    story = read_record(cfg, story_key)
     errors, _ = check_settings(cfg, board_on(cfg))
     if errors:
         return Decision.DENY, f'configuration_error: {errors[0]}', story_pull(cfg, story_key), None
@@ -448,9 +448,8 @@ def gh_pr(cfg, what, *args):
 
 def arm(cfg, story_key, pr_number, head):
     """Arm GitHub's auto-merge as the repository owner (gh), pinned to the checked head."""
-    from commands.story import record_armed
     gh_pr(cfg, f'arm pr={pr_number}', 'merge', str(pr_number), '--auto', '--squash', '--match-head-commit', head)
-    record_armed(cfg, story_key, head)
+    write_auto_merge(cfg, story_key, head)
     info = json.loads(gh_pr(cfg, f'view pr={pr_number}', 'view', str(pr_number), '--json',
                             'autoMergeRequest,headRefOid,state') or '{}')
     armed = bool(info.get('autoMergeRequest')) or info.get('state') == 'MERGED'
@@ -458,28 +457,26 @@ def arm(cfg, story_key, pr_number, head):
 
 
 def disarm(cfg, story_key, pr_number, why=None):
-    from commands.story import record_armed
     gh_pr(cfg, f'disarm pr={pr_number}', 'merge', str(pr_number), '--disable-auto')
-    record_armed(cfg, story_key, None, why)
+    write_auto_merge(cfg, story_key, None, why)
     print(f'DISARMED pr={pr_number}')
 
 
 def turn_off(cfg, story_key, pr, why=None):
     """Switch auto-merge off if it is on, in every mode. When GitHub already shows it off although
     the gate had switched it on, the record learns that. True when something was switched off."""
-    from commands.story import read_story, record_armed, record_switched_off
     if not pr or pr.get('merged'):
         # `devloop story merged` does not come for a Story that was given up.
-        if why and pr and read_story(cfg, story_key)['state'] == StoryState.ABANDONED:
-            record_armed(cfg, story_key, None, why)
+        if why and pr and read_record(cfg, story_key)['state'] == StoryState.ABANDONED:
+            write_auto_merge(cfg, story_key, None, why)
         return False
     if pr.get('state') != 'open':
-        record_armed(cfg, story_key, None)
+        write_auto_merge(cfg, story_key, None)
     elif pr.get('auto_merge'):
         disarm(cfg, story_key, pr['number'], why)
         return True
     else:
-        record_switched_off(cfg, story_key, pr['head']['sha'])
+        write_auto_merge_off_by_person(cfg, story_key, pr['head']['sha'])
     return False
 
 
@@ -487,11 +484,10 @@ def note_wait(cfg, story_key, pr, decision, detail):
     """Nothing to do now. When auto-merge is on, the record says so too, also when this script died
     right after arming or a person switched it on. Unless only the merge itself is awaited,
     devloop-pr-watch has to wake the conductor again."""
-    from commands.story import record_armed, record_gate_wait
     if pr.get('auto_merge'):
-        record_armed(cfg, story_key, pr['head']['sha'])
+        write_auto_merge(cfg, story_key, pr['head']['sha'])
     if decision == Decision.WAIT and detail != 'already_armed':
-        record_gate_wait(cfg, story_key)
+        write_gate_wait(cfg, story_key)
 
 
 def main():
@@ -504,9 +500,8 @@ def main():
     how.add_argument('--guard', action='store_true')
     args = ap.parse_args()
     cfg = load()
-    from commands.story import RecordInUse, locked
     try:
-        with locked(cfg, LOCK_SECONDS):
+        with records_locked(cfg, LOCK_SECONDS):
             act(cfg, args)
     except RecordInUse:
         print(f'{Decision.HOLD} record_in_use')

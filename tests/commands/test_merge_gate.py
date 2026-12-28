@@ -12,8 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 from commands.merge_gate import board_holds, comparer, decide, gh_pr, main, unreviewed_ranges  # noqa: E402
-from commands.story import RecordInUse, locked, record_armed  # noqa: E402
 from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.story.records import RecordInUse, records_locked, write_auto_merge
 from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA
 
@@ -343,7 +343,7 @@ class BoardHoldTest(StoryCase):
     def test_a_subtask_that_is_not_in_the_record_holds(self):
         self.add('APPAI-458', 'Bug')                              # after the last sync
         self.assertEqual(self.holds(), ['board:NEW:APPAI-458'])
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.assertEqual(self.holds(), ['board:LATE:APPAI-458'])
 
     def test_a_subtask_of_the_team_has_to_be_done_and_there(self):
@@ -421,7 +421,7 @@ class BoardHoldTest(StoryCase):
         """The whole command, with GitHub's answers left empty but for the pull request. Returns
         (what it printed, the exit code, the calls of gh)."""
         def gh_pr(*args):       # no command changes the record between the decision and what is recorded of it
-            with self.assertRaises(RecordInUse), locked(self.cfg, 0):
+            with self.assertRaises(RecordInUse), records_locked(self.cfg, 0):
                 pass
             return sys.exit(refused) if refused else ''
         pull, app = pr(head={'sha': sha(20)}, auto_merge={'merge_method': 'squash'} if on else None, **pull), \
@@ -442,7 +442,7 @@ class BoardHoldTest(StoryCase):
 
     def test_a_board_that_cannot_be_read_holds_and_turns_auto_merge_off(self):
         self.assertNotIn('board:', self.gate()[0])
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.server.instead = (503, b'down')
         out, code, calls = self.gate('--arm', on=True)
         self.assertIn('board:NOT_READ:503', out)
@@ -450,12 +450,12 @@ class BoardHoldTest(StoryCase):
         self.assertNotIn('armed', self.record())                  # written under the gate's own lock
 
     def test_a_record_in_use_holds_after_a_short_wait(self):
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         before, clock = self.record(), [0]
 
         def sleep(seconds):                                       # a loaded machine
             clock[0] += 3 * seconds
-        with locked(self.cfg), mock.patch('time.monotonic', lambda: clock[0]):
+        with records_locked(self.cfg), mock.patch('time.monotonic', lambda: clock[0]):
             for flags in ((), ('--arm',), ('--rearm',), ('--disarm',), ('--guard',)):
                 with self.subTest(flags), mock.patch('time.sleep', side_effect=sleep) as slept:
                     out, code, calls = self.gate(*flags, on=True, down=True)      # GitHub is not even asked
@@ -468,7 +468,7 @@ class BoardHoldTest(StoryCase):
         self.assertNotIn('auto_merge_off', self.record())
 
     def test_the_guard_turns_off_and_records_why(self):
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.give(S, DANA)
         out, code, calls = self.gate('--guard', on=True, refused='FAILED disarm pr=7: gh gave no answer')
         self.assertIn('armed', self.record())                     # still on: the next look tries again
@@ -483,7 +483,7 @@ class BoardHoldTest(StoryCase):
         self.assertEqual((record['history'][-1]['event'], 'armed' in record, 'auto_merge_off' in record),
                          ('disarmed', False, False))              # by the gate, not by a person
         self.assertEqual(self.next(), f"GATE pr=7 head={sha(20)} turned_off={record['turned_off']['why']}")
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.assertNotIn('turned_off', self.record())
 
     def test_the_guard_ends_what_an_ended_story_left_on(self):
@@ -493,7 +493,7 @@ class BoardHoldTest(StoryCase):
                                      ({'state': 'closed', 'merged': True}, 'DENY state=closed merged', [])):
                 with self.subTest(how, why=why):
                     self.setUp()
-                    record_armed(self.cfg, S, sha(20))
+                    write_auto_merge(self.cfg, S, sha(20))
                     self.assertEqual(self.gate('--guard', state='closed', merged=True)[1:], (0, []))
                     self.assertIn('armed', self.record())         # a Story that goes on: `devloop story merged` is next
                     act()
@@ -506,7 +506,7 @@ class BoardHoldTest(StoryCase):
         for known, why in ((False, f'board:REFINEMENT:{S}'), (True, 'story_blocked:REFINEMENT')):
             with self.subTest(known=known):
                 self.setUp()
-                record_armed(self.cfg, S, sha(20))
+                write_auto_merge(self.cfg, S, sha(20))
                 self.move(S, 'Refinement')
                 if known:
                     self.assertIn('DISARM', self.st('sync', code=11))
@@ -516,11 +516,11 @@ class BoardHoldTest(StoryCase):
                 self.assertIn(why, self.gate('--arm')[0])
 
     def test_who_ends_in_time_is_waited_for(self):
-        held = locked(self.cfg)
+        held = records_locked(self.cfg)
         held.__enter__()
         with mock.patch('time.sleep', side_effect=lambda _: held.__exit__(None, None, None)):
             self.assertNotIn('record_in_use', self.gate()[0])
-        with locked(self.cfg):                          # commands/story.py has no limit
+        with records_locked(self.cfg):                  # commands/story.py has no limit
             other = threading.Thread(target=self.st, args=('ack', '--note', 'n'))
             other.start()
             other.join(0.5)
@@ -642,10 +642,12 @@ class GateCommandTest(unittest.TestCase):
                 mock.patch('commands.merge_gate.fetch_and_decide',
                            return_value=(decision, detail or f'{HEAD} x', pull, branch)), \
                 mock.patch('commands.merge_gate.story_pull', return_value=pull), \
-                mock.patch('commands.story.locked', lambda *a: contextlib.nullcontext()), \
-                mock.patch('commands.story.record_armed', side_effect=lambda c, s, h: calls.append(f'record {h}')), \
-                mock.patch('commands.story.record_switched_off', side_effect=lambda *a: calls.append('off')), \
-                mock.patch('commands.story.record_gate_wait', side_effect=lambda *a: calls.append('wait')), \
+                mock.patch('commands.merge_gate.records_locked', lambda *a: contextlib.nullcontext()), \
+                mock.patch('commands.merge_gate.write_auto_merge',
+                           side_effect=lambda c, s, h: calls.append(f'record {h}')), \
+                mock.patch('commands.merge_gate.write_auto_merge_off_by_person',
+                           side_effect=lambda *a: calls.append('off')), \
+                mock.patch('commands.merge_gate.write_gate_wait', side_effect=lambda *a: calls.append('wait')), \
                 mock.patch('shared.github.api.GitHubApp', app), \
                 mock.patch('commands.merge_gate.arm', side_effect=lambda c, s, n, h: calls.append(f'arm {h}')), \
                 mock.patch('commands.merge_gate.disarm', side_effect=lambda *a: calls.append('disarm')), \

@@ -104,11 +104,9 @@ the same write and exits 4: no further fix is recorded until a person allows mor
 left for the conductor is its final check for that person (FINAL_CHECK).
 """
 import argparse
-import fcntl
 import json
 import os
 import sys
-import time
 from contextlib import contextmanager
 
 from commands.clearing import drop as drop_clearing
@@ -118,69 +116,18 @@ from shared.settings_check import check_paca, check_receiver, require_valid
 from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, TASK_TO_BOARD, UnknownStatus, acting,
                                armed_on_head, classify, closed_as, compare_links, compare_story, is_human, next_step,
                                not_admitted, on_board, open_before_merge, open_human, relevant, result_text, status_of,
-                               stopped_on_board, timing, verify_rows, work_snapshot)
+                               stopped_on_board, task_under_way, timing, verify_rows, work_snapshot)
 from shared.leaks import scan_text
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.roles import check_roles
 from shared.paca.statuses import BoardStatus
-from shared.story.records import Claims, ClaimState, Refused, now
+from shared.story.claims import Claims, ClaimState, Refused
+from shared.story.records import add_to_history, now, read_record, records_dir, records_locked, write_record
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner,
                                  TaskSource, TaskStatus, Verdict)
+from shared.story.stops import (begin_stop, end_stop, has_unposted_question, is_being_given_up, open_question,
+                                stop_besides_refinement)
 from shared.team.roles import Job, Lane, TeamRole
-from shared.write_file import write_in_one_step
-
-
-def stories_dir(cfg):
-    path = os.path.join(cfg['state_dir'], 'stories')
-    os.makedirs(path, exist_ok=True)
-    return path
-
-
-def story_path(cfg, key):
-    if not key or '/' in key or key.startswith('.'):
-        sys.exit(f'bad story key {key!r}')
-    return os.path.join(stories_dir(cfg), f'{key}.json')
-
-
-class RecordInUse(Exception):
-    """Another command has the lock, for longer than the caller waits."""
-
-
-@contextmanager
-def locked(cfg, limit=None):
-    """Only one command at a time works with the records. Waits for the lock; with a limit, so many seconds."""
-    end = None if limit is None else time.monotonic() + limit
-    lock_path = os.path.join(stories_dir(cfg), '.lock')
-    with open(lock_path, 'w') as fh:
-        while True:
-            try:
-                fcntl.flock(fh, fcntl.LOCK_EX | (0 if limit is None else fcntl.LOCK_NB))
-                break
-            except BlockingIOError:     # only with a limit
-                time.sleep(0.1)
-                if time.monotonic() >= end:     # by the clock: on a loaded machine a sleep lasts longer
-                    raise RecordInUse from None
-        try:
-            yield
-        finally:
-            fcntl.flock(fh, fcntl.LOCK_UN)
-
-
-def read_story(cfg, key, must_exist=True):
-    path = story_path(cfg, key)
-    if not os.path.exists(path):
-        if must_exist:
-            sys.exit(f'NO_STORY {key}\nhint: run `devloop story open` first')
-        return None
-    with open(path) as fh:
-        try:
-            return json.load(fh)
-        except ValueError as exc:
-            sys.exit(f'state_corrupt:{path}:{exc}')
-
-
-def write_story(cfg, data):
-    write_in_one_step(story_path(cfg, data['story']), json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def find_task(data, key):
@@ -190,20 +137,10 @@ def find_task(data, key):
     sys.exit(f"NO_TASK {key} in {data['story']}\nhint: run `devloop story add-task` first")
 
 
-def under_way(data):
-    """The task that is being worked on, or None. Only an AI task is ever between todo and done."""
-    return next((t for t in data['tasks'] if t['status'] not in (TaskStatus.TODO, TaskStatus.DONE)), None)
-
-
 def on_task_commit(task, stage):
     """The stage's verdict was given on the task's present base and head."""
     seen = (task.get('reviews') or {}).get(stage)
     return bool(seen) and all(seen.get(k) == task.get(k) for k in ('base', 'head'))
-
-
-def log(data, event, **fields):
-    data.setdefault('history', []).append({'at': now(), 'event': event, **fields})
-    data['updated_at'] = now()
 
 
 def set_stage(data):
@@ -218,7 +155,7 @@ def set_stage(data):
                  or e['event'] == 'task' and e['status'] == TaskStatus.DONE and e['owner'] == TaskOwner.AI),
                 {'event': 'open'})
     checked = last['event'] in ('verify', 'pr-result') and last.get('verdict') != Verdict.FAIL
-    board_status = BoardStatus.REVIEW if checked and not under_way(data) else BoardStatus.IN_PROGRESS
+    board_status = BoardStatus.REVIEW if checked and not task_under_way(data) else BoardStatus.IN_PROGRESS
     if data.get('blocked'):
         data['blocked']['resume'] = board_status
     else:
@@ -239,85 +176,16 @@ def limit_check(cfg, data, name, value):
 def stop_at_limit(data, what):
     """Over a round limit the script stops the Story itself, so the loop cannot go on by oversight.
     The conductor adds its final check: `block` again with the same reason only replaces the note."""
-    stop(data, StopReason.RETRY_LIMIT, f"{what} The conductor's final check is not written yet.")
+    begin_stop(data, StopReason.RETRY_LIMIT, f"{what} The conductor's final check is not written yet.")
     return (f"BLOCKED {data['story']} reason=RETRY_LIMIT\n"
             f"FINAL_CHECK no fix goes out without a person's word. Read the last reports and the change, then "
             f"KIT/bin/devloop story block --story {data['story']} --reason RETRY_LIMIT --note \"<your final check>\"")
-
-
-def record_armed(cfg, key, head, why=None):
-    """Called by commands/merge_gate.py once GitHub's auto-merge is on for this head (None: it is off). `why` is the
-    decision for which --guard turned it off: `next` shows it, and devloop-pr-watch tells it. Like the next two it takes
-    no lock: the gate has it for its whole run."""
-    data = read_story(cfg, key)
-    if (data.get('armed') or {}).get('head') == head:
-        return   # known already (or off, and known to be off)
-    if head:
-        data['armed'] = {'head': head, 'at': now(), 'tasks': work_snapshot(data)}
-        data['pr_head'] = head
-        data.pop('turned_off', None)
-    else:
-        armed = data.pop('armed', None)
-        if why:
-            data['turned_off'] = {'head': armed['head'], 'at': now(), 'why': why}
-    log(data, 'armed' if head else 'disarmed', head=head)
-    write_story(cfg, data)
-
-
-def record_switched_off(cfg, key, head):
-    """Called by commands/merge_gate.py when GitHub shows auto-merge off although the gate had switched it on
-    and did not switch it off: a person stopped this head. Only their word starts it again
-    (`resume --merge-allowed`)."""
-    data = read_story(cfg, key)
-    armed = data.pop('armed', None)
-    if not armed:
-        return
-    if armed.get('head') == head:
-        data['auto_merge_off'] = {'head': head, 'at': now()}
-    log(data, 'switched-off', head=head)
-    write_story(cfg, data)
-
-
-def record_gate_wait(cfg, key):
-    """The gate said WAIT: devloop-pr-watch wakes the conductor once more when the pull request is ready."""
-    data = read_story(cfg, key)
-    data['gate_wait'] = now()
-    write_story(cfg, data)
 
 
 # ---------------------------------------------------------------- what is due on the board
 
 def status_name(cfg, key):
     return cfg['paca']['statuses'][key]
-
-
-def other_stop(data):
-    """The stop that is no person's Refinement, also when one lies over it, or None."""
-    return data['blocked']['under'] if stopped_on_board(data) else data.get('blocked')
-
-
-def set_other_stop(data, blocked):
-    if stopped_on_board(data):
-        data['blocked']['under'] = blocked
-    else:
-        data['blocked'] = blocked
-
-
-def asking(data):
-    """The question to a person that waits for an answer, or None: the `person`, the `text`, the id of its
-    `comment` and the time `at` which it was posted, and what `failed` when the last try to ask did.
-    Without a person it asks nobody: it is the comment with which the team gives the Story up."""
-    return (other_stop(data) or {}).get('question')
-
-
-def giving_up(data):
-    asked = asking(data)
-    return bool(asked) and not asked['person']
-
-
-def unposted(data):
-    asked = asking(data)
-    return bool(asked) and not asked['comment']
 
 
 def missing(board, due):
@@ -334,8 +202,8 @@ def due_writes(cfg, data):
     the Story's status. Only a write of that status without an answer, when somebody changed the Story since,
     holds them back. When the team gives the Story up, its subtasks stay as they are. A status that a person
     `kept` is due as it is."""
-    asked, members = asking(data), cfg['paca']['members']
-    items = [(t['key'], t, TASK_TO_BOARD[status_of(t)]) for t in data['tasks'] if not giving_up(data)
+    asked, members = open_question(data), cfg['paca']['members']
+    items = [(t['key'], t, TASK_TO_BOARD[status_of(t)]) for t in data['tasks'] if not is_being_given_up(data)
              and not is_human(t) and t['status'] != TaskStatus.TODO and t.get('board') and not t.get('detached')]
     rows = []
     for key, item, board_status in [(data['story'], data, data['board_status'])] + items:
@@ -349,7 +217,8 @@ def due_writes(cfg, data):
             due['assignees'] = [members[role]]
         if 'kept' in item['board']:
             due['status'] = item['board']['seen']['status']
-        if giving_up(data) or 'sent' in item['board'] or missing(item['board'], due) or item is data and unposted(data):
+        if is_being_given_up(data) or 'sent' in item['board'] or missing(item['board'], due) \
+                or item is data and has_unposted_question(data):
             rows.append((key, item['board'], due, role))
     return rows
 
@@ -426,13 +295,13 @@ def look_again(cfg, data, paca, key, board, due, field):
     task = story if key == data['story'] else paca.task(key)
     found, why, left = on_board(task), None, seen
     if key == data['story']:
-        asked, alone = asking(data), found['assignees'] == [cfg['paca']['members'][TeamRole.CONDUCTOR]]
-        no_answer = asked and (unposted(data) or not sent and asked['person'] not in seen['assignees'])
+        asked, alone = open_question(data), found['assignees'] == [cfg['paca']['members'][TeamRole.CONDUCTOR]]
+        no_answer = asked and (has_unposted_question(data) or not sent and asked['person'] not in seen['assignees'])
         if found['assignees'] == due.get('assignees') or alone and no_answer:
             seen['assignees'] = found['assignees']
             if sent and sent['field'] == 'assignees':
                 sent = None
-        if giving_up(data) and found['status'] == due['status']:
+        if is_being_given_up(data) and found['status'] == due['status']:
             seen['status'] = found['status']
             if sent and sent['field'] == 'status':
                 sent = None
@@ -463,7 +332,7 @@ def write_field(cfg, data, paca, key, board, field, value, task):
     write = {'status': paca.set_status, 'assignees': paca.set_assignees}[field]
     board['sent'] = {'field': field, 'value': value, 'version': task['version']}
     board.pop('refused', None)
-    write_story(cfg, data)
+    write_record(cfg, data)
     try:
         write(key, value, task['status'], task['assignees'], task['version'])
         board['seen'][field] = value
@@ -487,7 +356,7 @@ def ask(cfg, data, paca, board, due):
     """Post the question on the Story, if it is not there yet. The person counts as on the Story only when
     they are added or found there after this: who left before has not answered it. An earlier try that gets
     through only after this look for its comment leaves the text there twice: Paca knows no key for one."""
-    asked = asking(data)
+    asked = open_question(data)
     the_story(cfg, data, paca)      # before its comments: those of a deleted one cannot be read
     if asked['person'] and asked['person'] not in [m['id'] for m in paca.members() if m['kind'] == 'human']:
         raise PacaError(0, f"{asked['person']} is no human member of the project", WriteOutcome.CONFLICT)
@@ -497,7 +366,7 @@ def ask(cfg, data, paca, board, due):
         look_again(cfg, data, paca, data['story'], board, due, 'question')
         asked['before'] = [c['id'] for c in comments]
         board['seen']['assignees'] = [a for a in board['seen']['assignees'] if a != asked['person']]
-        write_story(cfg, data)
+        write_record(cfg, data)
         asked['comment'] = paca.add_comment(data['story'], asked['text'])
     asked['at'] = now()
 
@@ -507,7 +376,7 @@ def find_answer(cfg, data, paca, named=None):
     after that one (Paca lists the newest first), or that the asked person, once added, is off the Story. One
     without the conductor is taken over, whatever else was said. For `resume` and the receiver. With the id of a
     comment, `named`, only that one is an answer, and it says whose it is."""
-    asked, people = asking(data), [m['id'] for m in paca.members() if m['kind'] == 'human']
+    asked, people = open_question(data), [m['id'] for m in paca.members() if m['kind'] == 'human']
     on_story, comments = the_story(cfg, data, paca)['assignees'], paca.comments(data['story'])
     ids, own = [c['id'] for c in comments], question_in(asked, comments)
     if own not in ids:
@@ -541,12 +410,12 @@ def write_board(cfg, data):
     for item, step in [(data, data['board_status'])] + [(t, t['status']) for t in data['tasks']]:
         if (item.get('board') or {}).get('kept', {'step': step})['step'] != step:
             del item['board']['kept']       # the work took its next step
-            write_story(cfg, data)
+            write_record(cfg, data)
     for key, board, due, role in due_writes(cfg, data):
-        asked = asking(data) if key == data['story'] else None
-        last = giving_up(data)      # it is given up only when one more look finds nothing left to write
-        while last or 'sent' in board or missing(board, due) or asked and unposted(data):
-            field = 'question' if asked and unposted(data) else missing(board, due) or 'status'
+        asked = open_question(data) if key == data['story'] else None
+        last = is_being_given_up(data)      # it is given up only when one more look finds nothing left to write
+        while last or 'sent' in board or missing(board, due) or asked and has_unposted_question(data):
+            field = 'question' if asked and has_unposted_question(data) else missing(board, due) or 'status'
             try:
                 paca = Paca(cfg)
                 if field == 'question':
@@ -558,21 +427,21 @@ def write_board(cfg, data):
                         write_field(cfg, data, paca, key, board, field, due[field], task)
                 if asked:
                     asked.pop('failed', None)
-                write_story(cfg, data)
+                write_record(cfg, data)
             except PacaError as exc:
                 what = (f"the status {due['status']!r}" if field == 'status' else f'the assignee {role}'
                         if field == 'assignees' else f"the question to {asked['person']}" if asked['person']
                         else 'the comment that the team gives it up')
                 note = f'{key} was to have {what}: {exc}'
-                if asked and (field != 'status' or giving_up(data)):
+                if asked and (field != 'status' or is_being_given_up(data)):
                     asked['failed'] = note
                 refused = exc.outcome == WriteOutcome.CONFLICT or 400 <= exc.status < 500
                 print(f'BOARD_REFUSED {note}' if refused else
                       f'BOARD_BEHIND {note}\nhint: the next command tries again')
                 first = seen_taken(data)
                 # A stop that is there keeps its own question. Giving up asks none, so it says what is in the way.
-                if refused and (not data.get('blocked') or giving_up(data)):
-                    stop(data, StopReason.HUMAN_DECISION if exc.outcome else StopReason.INFRASTRUCTURE, note)
+                if refused and (not data.get('blocked') or is_being_given_up(data)):
+                    begin_stop(data, StopReason.HUMAN_DECISION if exc.outcome else StopReason.INFRASTRUCTURE, note)
                     set_stage(data)
                     print(f"BLOCKED {data['story']} reason={data['blocked']['reason']}")
                 if isinstance(exc, Changed):
@@ -580,11 +449,11 @@ def write_board(cfg, data):
                     if key == data['story'] and found['assignees'] == board['seen']['assignees']:
                         found = {'status': found['status']}     # the team changes the others itself, to ask a person
                     data['blocked'].setdefault('changed', {'key': key, 'found': found})
-                write_story(cfg, data)
+                write_record(cfg, data)
                 return 'BOARD_REFUSED' if refused else 'BOARD_BEHIND'
-    if giving_up(data):
-        end(data, StoryEnd.GIVEN_UP, asking(data)['text'])
-        write_story(cfg, data)
+    if is_being_given_up(data):
+        end(data, StoryEnd.GIVEN_UP, open_question(data)['text'])
+        write_record(cfg, data)
     return None
 
 
@@ -628,7 +497,7 @@ def keep(cfg, data, key, word):
     subtask that is assigned to one person alone, and not done, becomes theirs, as a sync takes over one that was
     not started; its commits then count for no review, so the gate names them. Exits when it cannot stay. Returns
     None, or the line for a task that was changed again: the Story is then stopped over that."""
-    stopped, whole = other_stop(data).get('changed') or {}, key == data['story']
+    stopped, whole = stop_besides_refinement(data).get('changed') or {}, key == data['story']
     if stopped.get('key') != key and key in seen_taken(data):
         stopped = {'key': key, 'found': seen_taken(data)[key]}
     if stopped.get('key') != key:
@@ -669,13 +538,13 @@ def keep(cfg, data, key, word):
     state = {'status': found['status']} if whole else found     # the Story's assignees are the team's own here
     if state != stopped['found']:
         end_stop(cfg, data)
-        stop(data, StopReason.HUMAN_DECISION, f'{key} was changed again: {why}')
-        other_stop(data)['changed'] = {'key': key, 'found': state}
+        begin_stop(data, StopReason.HUMAN_DECISION, f'{key} was changed again: {why}')
+        stop_besides_refinement(data)['changed'] = {'key': key, 'found': state}
         return f'NOT_KEPT {key} was changed again since the Story stopped: {why}'
     if takes:
         item.update(owner=TaskOwner.HUMAN, status=TaskStatus.TODO,
                     board={'seen': found, 'taken': {'word': word, 'at': now()}})
-        log(data, 'keep', task=key, field='assignees', value=found['assignees'], word=word)
+        add_to_history(data, 'keep', task=key, field='assignees', value=found['assignees'], word=word)
         print(f"KEPT {key} owner=human assigned to {named(paca, found['assignees'])} word={word}")
         return None
     board['seen'].update(found)
@@ -684,7 +553,7 @@ def keep(cfg, data, key, word):
     board['kept'] = {'status': found['status'], 'word': word, 'at': now(), 'step': step}
     if whole:
         data['board_status'] = step
-    log(data, 'keep', task=key, field='status', value=found['status'], word=word)
+    add_to_history(data, 'keep', task=key, field='status', value=found['status'], word=word)
     print(f"KEPT {key} status={found['status']!r} word={word}")
     return None
 
@@ -699,9 +568,9 @@ def end_refinement(cfg, data):
     board['seen']['status'] = story['status']      # the person's word also settles a write of it without an answer
     if board.get('sent', {}).get('field') == 'status':
         del board['sent']
-    data.update(blocked=other_stop(data), sync_due=True)
-    log(data, 'resume', reason=StopReason.REFINEMENT, note=f"set to {story['status']!r} again")
-    write_story(cfg, data)
+    data.update(blocked=stop_besides_refinement(data), sync_due=True)
+    add_to_history(data, 'resume', reason=StopReason.REFINEMENT, note=f"set to {story['status']!r} again")
+    write_record(cfg, data)
     print(f"RESUMED {data['story']} reason=REFINEMENT")
 
 
@@ -732,7 +601,7 @@ def do_open(cfg, args):
     unfinished = check_paca(cfg)[1] if board else []
     if unfinished:   # an empty name would be the status of a blocker that the key may not read
         sys.exit(f'configuration_error: {unfinished[0]}')
-    if read_story(cfg, args.story, must_exist=False):
+    if read_record(cfg, args.story, must_exist=False):
         sys.exit(f'EXISTS {args.story}\nhint: use `devloop story next` to resume it')
     story = admitted(cfg, args) if board else None
     story_id, seen = (story['id'], on_board(story)) if story else (None, {})
@@ -741,7 +610,7 @@ def do_open(cfg, args):
             'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
             'why': args.why or '', 'criteria': list(args.criterion), 'board_status': BoardStatus.IN_PROGRESS,
             'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': seen}}
-    log(data, 'open')
+    add_to_history(data, 'open')
     claims = Claims(cfg)
     with claims.locked():
         try:
@@ -754,7 +623,7 @@ def do_open(cfg, args):
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
         drop_clearing(cfg)      # one that waits half-way must not go on after this Story
-        write_story(cfg, data)
+        write_record(cfg, data)
         claims.put(args.story, story_id, ClaimState.ACCEPTED)
     return data
 
@@ -805,14 +674,14 @@ def do_sync(cfg, data, linked, shown):
         print(line)
     data['sync_due'] = bool(found['problems'])
     data['links'] = {'at': now(), 'ok': not found['problems'], 'taken': {**found['taken'], **seen_taken(data)}}
-    log(data, 'sync', new=[i['key'] for i in found['new']], problems=found['problems'])
+    add_to_history(data, 'sync', new=[i['key'] for i in found['new']], problems=found['problems'])
     waits, left = data.get('blocked') or {}, [t['key'] for t in open_human(data)]
     if waits.get('reason') == StopReason.AFTER_MERGE and left:
         waits['note'] = 'after the merge: ' + ', '.join(left)
         print(f"HUMAN_OPEN {','.join(left)}")
     elif waits.get('reason') == StopReason.AFTER_MERGE:
         end_stop(cfg, data)
-        log(data, 'resume', reason=StopReason.AFTER_MERGE, note="no person's task is open")
+        add_to_history(data, 'resume', reason=StopReason.AFTER_MERGE, note="no person's task is open")
         print(f"RESUMED {data['story']} reason=AFTER_MERGE")
     return found
 
@@ -881,15 +750,15 @@ def parser():
 
 def look(cfg, args):
     if args.cmd == 'list':
-        for name in sorted(os.listdir(stories_dir(cfg))):
+        for name in sorted(os.listdir(records_dir(cfg))):
             if name.endswith('.json'):
-                d = read_story(cfg, name[:-5])
+                d = read_record(cfg, name[:-5])
                 done = sum(1 for t in d['tasks'] if t['status'] == TaskStatus.DONE)
                 stopped = f" blocked={d['blocked']['reason']}" if d.get('blocked') else ''
                 print(f"{d['story']} state={d['state']} tasks={done}/{len(d['tasks'])} pr={d.get('pr')} "
                       f"branch={d['branch']}{stopped}")
         return
-    d = read_story(cfg, args.story)
+    d = read_record(cfg, args.story)
     if args.cmd == 'show':
         print(json.dumps(d, indent=2, ensure_ascii=False))
     elif args.cmd == 'next':
@@ -931,7 +800,8 @@ def apply(cfg, args, data, pull):
         data['tasks'].append(new_task(args.task, args.summary, args.type, args.source, args.owner, args.after_merge,
                                       lane=args.lane))
         data['sync_due'] = True
-        log(data, 'add-task', task=args.task, type=args.type, source=args.source, owner=args.owner, lane=args.lane)
+        add_to_history(data, 'add-task', task=args.task, type=args.type, source=args.source, owner=args.owner,
+                       lane=args.lane)
         return f'ADDED {args.task} (a subtask of {args.story})' if board_on(cfg) else f'ADDED {args.task}', 0
 
     if cmd == 'sync':
@@ -950,7 +820,7 @@ def apply(cfg, args, data, pull):
         if board_on(cfg) and data.get('sync_due', True):
             sys.exit('REFUSED run devloop story sync first: every task has to be a subtask')
         data['planned'] = True
-        log(data, 'planned')
+        add_to_history(data, 'planned')
         return f"PLANNED {args.story} tasks={len(data['tasks'])}", 0
 
     if cmd == 'drop-task':
@@ -961,7 +831,7 @@ def apply(cfg, args, data, pull):
         else:
             data['tasks'].remove(task)   # commits it left behind are unreviewed: the gate names them
         data['sync_due'] = True
-        log(data, 'drop-task', task=args.task, note=args.note, status=task['status'], head=task.get('head'))
+        add_to_history(data, 'drop-task', task=args.task, note=args.note, status=task['status'], head=task.get('head'))
         return f'DROPPED {args.task}' + (' (done: it stays in the record)' if kept else ''), 0
 
     if cmd == 'task':
@@ -1014,7 +884,7 @@ def apply(cfg, args, data, pull):
             data['sync_due'] = True
             if data.get('pr') and not is_human(task):
                 data['pr_head'] = task['head']   # earlier verify and final results no longer count
-        log(data, 'task', task=args.task, status=args.status, head=args.head, owner=task['owner'])
+        add_to_history(data, 'task', task=args.task, status=args.status, head=args.head, owner=task['owner'])
         to = '' if is_human(task) or args.status == TaskStatus.DONE else (
             f" to={acting(cfg, task, STATUS_JOB[args.status])}")
         return f"TASK {args.task} status={args.status} rounds={task['rounds']}{to}", code
@@ -1026,7 +896,7 @@ def apply(cfg, args, data, pull):
         by = acting(cfg, task, Job.REVIEWER if args.stage == ReviewStage.REVIEW else Job.FILTER)
         task['reviews'][args.stage] = {'verdict': args.verdict, 'base': task.get('base'), 'head': args.head,
                                        'report': args.report, 'by': by, 'at': now()}
-        log(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head, by=by)
+        add_to_history(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head, by=by)
         return f'REVIEW {args.task} {args.stage}={args.verdict}', 0
 
     if cmd == 'describe':
@@ -1034,14 +904,14 @@ def apply(cfg, args, data, pull):
             data['why'] = args.why
         if args.criterion:
             data['criteria'] = list(args.criterion)
-        log(data, 'describe')
+        add_to_history(data, 'describe')
         return f"DESCRIBED {args.story} criteria={len(data.get('criteria') or [])}", 0
 
     if cmd == 'pr':
         if data.get('pr') and data['pr'] != args.number:
             sys.exit(f"REFUSED {args.story} already has pull request #{data['pr']}")
         data.update(pr=args.number, state=StoryState.PULL_REQUEST, pr_head=args.head, docs_for=work_snapshot(data))
-        log(data, 'pr', number=args.number, head=args.head)
+        add_to_history(data, 'pr', number=args.number, head=args.head)
         return f'PR {args.story} #{args.number}', 0
 
     if cmd in ('docs', 'verify', 'pr-result', 'merged') and not data.get('pr'):
@@ -1049,7 +919,7 @@ def apply(cfg, args, data, pull):
 
     if cmd == 'docs':
         data.update(pr_head=args.head, docs_for=work_snapshot(data))
-        log(data, 'docs', head=args.head)
+        add_to_history(data, 'docs', head=args.head)
         return f'DOCS {args.story} head={args.head}', 0
 
     if cmd == 'verify':
@@ -1063,7 +933,7 @@ def apply(cfg, args, data, pull):
         if (cfg.get('doc_tasks') or {}).get('enabled') and data.get('docs_for') != work_snapshot(data):
             sys.exit('REFUSED the task records are older than the tasks: send REFRESH_DOCS first')
         data.update(pr_head=args.head, verify_sent=args.head)
-        log(data, 'verify', head=args.head)
+        add_to_history(data, 'verify', head=args.head)
         return f"VERIFY pr={data['pr']} story={args.story} head={args.head}", 0
 
     if cmd == 'pr-result':
@@ -1084,24 +954,24 @@ def apply(cfg, args, data, pull):
                 what = ('the build and test check' if pr_result['stage'] == PullRequestStage.VERIFY else
                         'the acceptance review')
                 stopped, code = '\n' + stop_at_limit(data, f'The pull request failed {what} {data[key]} times.'), 4
-        log(data, 'pr-result', stage=args.stage, verdict=args.verdict, head=args.head)
+        add_to_history(data, 'pr-result', stage=args.stage, verdict=args.verdict, head=args.head)
         return (f"PR_RESULT {args.stage}={args.verdict} pr_rounds={data['pr_rounds']} "
                 f"final_rounds={data['final_rounds']}{stopped}"), code
 
     if cmd == 'ack':
         if args.comment_id:
             data.setdefault('acked_comments', []).append(str(args.comment_id))
-        log(data, 'ack', note=args.note, comment_id=args.comment_id)
+        add_to_history(data, 'ack', note=args.note, comment_id=args.comment_id)
         return 'ACK', 0
 
     if cmd == 'block':
         if args.ask and not board_on(cfg):
             sys.exit('REFUSED --ask needs the board')
-        stop(data, args.reason, args.note, args.ask)
+        begin_stop(data, args.reason, args.note, args.ask)
         return f'BLOCKED {args.story} reason={args.reason}', 0
 
     if cmd == 'resume':
-        blocked = other_stop(data)
+        blocked = stop_besides_refinement(data)
         if not blocked and data.get('blocked'):
             sys.exit(f"REFUSED {args.story} is stopped on the board: {data['blocked']['note']}\n"
                      'hint: devloop story sync ends this stop then')
@@ -1110,7 +980,7 @@ def apply(cfg, args, data, pull):
         left = [t['key'] for t in open_human(data)] if data.get('merged') else []
         if blocked['reason'] == StopReason.AFTER_MERGE and left:
             sys.exit(f"HUMAN_OPEN {','.join(left)}")
-        asked, answer = asking(data), {}
+        asked, answer = open_question(data), {}
         comment = args.keep[1] if args.keep and args.keep[1] != 'chat' else None
         if args.keep and not board_on(cfg):
             sys.exit('REFUSED --keep needs the board')
@@ -1142,14 +1012,14 @@ def apply(cfg, args, data, pull):
             take_repairs(cfg, data)
         end_stop(cfg, data)
         data['extra_rounds'] = data.get('extra_rounds', 0) + max(0, args.more_rounds)
-        log(data, 'resume', reason=blocked['reason'], note=args.note, **answer)
+        add_to_history(data, 'resume', reason=blocked['reason'], note=args.note, **answer)
         if not data.get('merged'):
             data['sync_due'] = True          # the answer may have been given on the board
             data.pop('verify_sent', None)    # and the request may have died with its agent
             if args.merge_allowed:
                 data.pop('auto_merge_off', None)
         elif left:
-            stop(data, StopReason.AFTER_MERGE, 'after the merge: ' + ', '.join(left))
+            begin_stop(data, StopReason.AFTER_MERGE, 'after the merge: ' + ', '.join(left))
         return (f"RESUMED {args.story} reason={blocked['reason']} step={blocked.get('step') or '-'}"
                 + (f" answer={answer['answer']}" if answer else '')
                 + (f" waiting_for={','.join(left)}" if left else '')), 0
@@ -1163,11 +1033,11 @@ def apply(cfg, args, data, pull):
                               'at': seen.get('merged_at')}
             data['pr_head'] = seen['head']['sha']
             end_stop(cfg, data)
-            log(data, 'merged', head=data['merged']['head'])
+            add_to_history(data, 'merged', head=data['merged']['head'])
         left = open_human(data)
         # Run again it leaves another stop, or a question, as it is: the `resume` of that one leads to AFTER_MERGE.
-        if left and (other_stop(data) or {}).get('reason') in (None, StopReason.AFTER_MERGE):
-            stop(data, StopReason.AFTER_MERGE, 'after the merge: ' + ', '.join(t['key'] for t in left))
+        if left and (stop_besides_refinement(data) or {}).get('reason') in (None, StopReason.AFTER_MERGE):
+            begin_stop(data, StopReason.AFTER_MERGE, 'after the merge: ' + ', '.join(t['key'] for t in left))
         return (f"MERGED {args.story} pr={data['pr']} commit={(data['merged']['commit'] or '')[:12]}"
                 + (f" waiting_for={','.join(t['key'] for t in left)}" if left else '')), 0
 
@@ -1181,7 +1051,7 @@ def apply(cfg, args, data, pull):
         result.setdefault('reported', {})[args.step] = now()
         if all(s in result['reported'] for s in REPORT_STEPS):
             data['board_status'] = BoardStatus.DONE
-        log(data, 'reported', step=args.step)
+        add_to_history(data, 'reported', step=args.step)
         return f'REPORTED {args.story} {args.step}', 0
 
     if cmd == 'close':
@@ -1212,7 +1082,7 @@ def apply(cfg, args, data, pull):
                 sys.exit(9)
         if args.result == StoryState.MERGED:
             data.update(state=StoryState.MERGED, blocked=None)
-            log(data, 'close', result=StoryState.MERGED)
+            add_to_history(data, 'close', result=StoryState.MERGED)
         elif board_on(cfg):
             give_up(cfg, data)
         else:
@@ -1221,71 +1091,26 @@ def apply(cfg, args, data, pull):
     raise AssertionError(cmd)
 
 
-def stop(data, reason, note, person=None):
-    """Stop the Story. `state` stays as it is, so devloop-pr-watch keeps watching an open pull request. With a
-    person, the note is a question to them. One that waits stays, and once its posting was tried no other
-    one is asked."""
-    prev = {} if reason == StopReason.REFINEMENT else other_stop(data) or {}
-    asked, text = prev.get('question'), f'{reason}: {note}'
-    if person and asked and 'before' in asked:
-        if (asked['person'], asked['text']) != (person, text):
-            sys.exit(f"REFUSED {data['story']} waits for an answer of {asked['person']} to {asked['text']!r}\n"
-                     'hint: run devloop story resume with the answer first, or with --answered-in-chat when that '
-                     'question is no longer wanted')
-    elif person:
-        asked = {'person': person, 'text': text, 'comment': None}
-        data['board']['asked'] = True      # from now on the Story's assignees are due
-    busy = under_way(data)
-    # The same reason again is the same stop with a better note: devloop-pr-watch alerts once for each `at`.
-    since = (prev.get('at') if prev.get('reason') == reason else None) or now()
-    blocked = {
-        'reason': reason, 'note': note, 'at': since,
-        'resume': BoardStatus.DONE,   # after the merge nothing is built again; before it, set_stage says where
-        'step': prev.get('step') or (f"{busy['key']}:{busy['status']}" if busy else
-                                     ('after-merge' if data.get('merged') else 'pr' if data.get('pr') else 'tasks')),
-        'task': busy['key'] if busy else None,
-        'head': (busy or {}).get('head') or data.get('pr_head'), 'pr': data.get('pr'),
-    }
-    if asked:
-        blocked['question'] = asked
-    if prev.get('changed'):
-        blocked['changed'] = prev['changed']
-    if reason == StopReason.REFINEMENT:
-        data['blocked'] = dict(blocked, under=data.get('blocked'))
-    else:
-        set_other_stop(data, blocked)
-    log(data, 'block', reason=reason, note=note)
-
-
-def end_stop(cfg, data):
-    """Nothing is asked any more. The person may be on the Story although the team did not get to add them, so
-    it is looked at once more when the conductor is all that is known to be there."""
-    asked, seen, alone = asking(data), data['board']['seen'], [cfg['paca']['members'][TeamRole.CONDUCTOR]]
-    if asked and seen['assignees'] == alone:
-        seen['assignees'] = sorted(alone + [asked['person']])
-    set_other_stop(data, None)
-
-
 def end(data, how, found):
     """The Story ends without a merge: the team gave it up, a person took it over, or Paca no longer has it.
     `state` is `abandoned` for all three, the word that the merge gate, devloop-pr-watch and devloop-paca-receiver
     know."""
     data.update(state=StoryState.ABANDONED, blocked=None, ended={'how': how, 'found': found, 'at': now()})
-    log(data, 'close', result=StoryState.ABANDONED, how=how)
+    add_to_history(data, 'close', result=StoryState.ABANDONED, how=how)
 
 
 def give_up(cfg, data):
     """Bring the end to the board, and exit when that is not through. Only then the Story is closed: until
     then it stays stopped, for a reason that no approval lifts at the merge gate."""
-    if not giving_up(data):
-        blocked = data['blocked'] = other_stop(data) or data['blocked']
+    if not is_being_given_up(data):
+        blocked = data['blocked'] = stop_besides_refinement(data) or data['blocked']
         end_stop(cfg, data)
         text = f"The team gives this Story up. {blocked['reason']}: {blocked['note']}"
         data['blocked'] = dict(blocked, reason=StopReason.HUMAN_DECISION,
                                question={'person': None, 'text': text, 'comment': None})
         data['board']['asked'], data['board_status'] = True, BoardStatus.REFINEMENT
     trouble = write_board(cfg, data)
-    if giving_up(data):
+    if is_being_given_up(data):
         print(f"REPORT_PENDING {data['story']} is not given up on the board yet")
         sys.exit(11 if trouble == 'BOARD_REFUSED' else 9)
 
@@ -1316,7 +1141,7 @@ def write_result(cfg, data, tests):
         fh.write(text)
     reported = (data.get('result') or {}).get('reported') or {}
     data['result'] = {'file': path, 'at': now(), 'reported': reported}
-    log(data, 'result')
+    add_to_history(data, 'result')
     return f'RESULT {path}'
 
 
@@ -1328,15 +1153,15 @@ def main(argv=None, cfg=None, pull=None):
         with refusing_unknown_status():
             look(cfg, args)
         return
-    with locked(cfg), refusing_unknown_status():
+    with records_locked(cfg), refusing_unknown_status():
         out = ''
         try:
             if args.cmd == 'open':
                 data = do_open(cfg, args)
                 out, code = f'OPENED {args.story} branch={args.branch}', 0
             else:
-                data = read_story(cfg, args.story)
-                if giving_up(data) and args.cmd != 'close':
+                data = read_record(cfg, args.story)
+                if is_being_given_up(data) and args.cmd != 'close':
                     give_up(cfg, data)
                 if data.get('state') in CLOSED and args.cmd != 'ack':
                     sys.exit(f"REFUSED {args.story} is closed ({closed_as(data)}): new work is a new Story")
@@ -1351,18 +1176,18 @@ def main(argv=None, cfg=None, pull=None):
                         sys.exit(11)
                 out, code = apply(cfg, args, data, pull or (lambda n: github_pull(cfg, n)))
                 set_stage(data)
-                write_story(cfg, data)
+                write_record(cfg, data)
             trouble = write_board(cfg, data)
         except StoryStopped as stopped:
-            stop(data, StopReason.REFINEMENT, stopped.found)
+            begin_stop(data, StopReason.REFINEMENT, stopped.found)
             if args.cmd == 'verify':
                 data.pop('verify_sent', None)     # this request does not go out
             set_stage(data)
-            write_story(cfg, data)
+            write_record(cfg, data)
             code, trouble = 11, None
         except StoryLost as lost:
             end(data, lost.how, lost.found)
-            write_story(cfg, data)
+            write_record(cfg, data)
             out, code, trouble = f'{lost.how.upper()} {args.story} {lost.found}', 12, None
         if next_step(cfg, data)[0] == 'DISARM':
             print(f'DISARM run KIT/bin/devloop merge_gate --story {args.story} --disarm now: auto-merge is still on')

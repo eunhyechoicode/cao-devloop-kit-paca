@@ -52,7 +52,8 @@ from shared.team.roles import TeamRole
 from shared.cao.api import Cao, CaoError  # noqa: E402
 from shared.github.api import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
-from shared.story.records import Claims, ClaimState, now, open_stories
+from shared.story.claims import Claims, ClaimState
+from shared.story.records import now, open_stories
 from commands.team import ROLE_ORDER
 from shared.settings import load
 from services.paca_receiver.choose import choose_next_story

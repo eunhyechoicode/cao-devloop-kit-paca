@@ -45,7 +45,7 @@ from shared.team.roles import TeamRole
 from shared.story.flow import closed_as
 from shared.story.status import CLOSED, StoryState
 from commands.merge_gate import EXIT, Decision, required_contexts
-from shared.story.records import open_stories
+from shared.story.records import open_stories, records, unreadable_record
 from shared.write_file import write_in_one_step
 from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
@@ -59,15 +59,7 @@ GATE_SECONDS = 120
 # ---------------------------------------------------------------------------------------
 def story_records(cfg):
     """{key: record} of every Story, also of those that ended. An unreadable one is left out."""
-    out, sdir = {}, os.path.join(cfg['state_dir'], 'stories')
-    for name in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
-        if name.endswith('.json'):
-            try:
-                with open(os.path.join(sdir, name)) as fh:
-                    out[name[:-5]] = json.load(fh)
-            except (OSError, ValueError):
-                continue
-    return out
+    return {key: data for key, data in records(cfg).items() if data != unreadable_record(key)}
 
 
 def ask_gate(cfg, story, dry_run):

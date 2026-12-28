@@ -25,7 +25,7 @@ from services.paca_receiver.handover import clearing_can_go_on, take_next_cleari
 from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.settings import load
-from shared.story.records import Claims  # noqa: E402
+from shared.story.claims import Claims  # noqa: E402
 from shared.team.installed_profiles import installed_profile
 from shared.team.record import read_team
 

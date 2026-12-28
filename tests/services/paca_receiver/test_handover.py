@@ -7,7 +7,7 @@ from unittest import mock
 
 from shared.cao.api import CaoError  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
-from shared.story.records import Claims  # noqa: E402
+from shared.story.claims import Claims  # noqa: E402
 from tests.helpers.paca import CONDUCTOR, DANA, STATUS, task, uid
 from tests.helpers.receiver import BoardCase, Killed, Passes
 
