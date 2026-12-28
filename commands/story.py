@@ -104,32 +104,29 @@ the same write and exits 4: no further fix is recorded until a person allows mor
 left for the conductor is its final check for that person (FINAL_CHECK).
 """
 import argparse
-import json
 import os
 import sys
-from contextlib import contextmanager
 
-from commands.clearing import drop as drop_clearing
+from commands.story_commands.board import give_up, reading, write_first
+from commands.story_commands.look import do_human, do_list, do_next, do_show, do_stats
+from commands.story_commands.run import (STEPS_BEFORE, finish_giving_up, refuse_closed, refusing_unknown_status,
+                                         run_command, save)
+from commands.story_commands.start import do_describe, do_open
+from shared.leaks import scan_text
+from shared.paca.api import Paca
 from shared.paca.links import for_github
+from shared.paca.statuses import BoardStatus
 from shared.settings import board_on, load
-from shared.settings_check import check_paca, check_receiver, require_valid
-from shared.paca.api import Paca, PacaError
-from shared.story.claims import Claims, ClaimState, Refused
-from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, UnknownStatus, acting, armed_on_head, classify,
-                               closed_as, compare_links, compare_story, is_human, next_step, not_admitted, on_board,
-                               open_before_merge, open_human, result_text, set_board_status, status_name,
-                               stopped_on_board, taken_by_person, timing, verify_rows, work_snapshot)
-from shared.story.read_board import (StoryLost, StoryStopped, TaskChanged, find_answer, is_set_back, names_of,
-                                     read_before_write, read_story, read_subtasks_and_status)
-from shared.story.records import add_to_history, now, read_record, records_dir, records_locked, write_record
+from shared.story.flow import (REPORT_STEPS, STATUS_JOB, acting, armed_on_head, classify, compare_links, compare_story,
+                               is_human, on_board, open_before_merge, open_human, result_text, status_name,
+                               stopped_on_board, taken_by_person, verify_rows, work_snapshot)
+from shared.story.read_board import (TaskChanged, find_answer, is_set_back, names_of, read_before_write, read_story,
+                                     read_subtasks_and_status)
+from shared.story.records import add_to_history, now, write_record
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner,
                                  TaskSource, TaskStatus, Verdict)
-from shared.story.stops import (begin_stop, end_stop, end_without_merge, is_being_given_up, open_question,
-                                stop_besides_refinement)
+from shared.story.stops import begin_stop, end_stop, end_without_merge, open_question, stop_besides_refinement
 from shared.story.write_board import due_writes, write_what_is_due
-from shared.leaks import scan_text
-from shared.paca.roles import check_roles
-from shared.paca.statuses import BoardStatus
 from shared.team.roles import Job, Lane, TeamRole
 
 
@@ -167,24 +164,6 @@ def stop_at_limit(data, what):
 
 
 # ---------------------------------------------------------------- what a person changed on the board
-
-@contextmanager
-def reading(key):
-    """Around every read of the board: when it fails, the command ends before anything is recorded."""
-    try:
-        yield
-    except PacaError as exc:
-        sys.exit(f'PACA_UNREADABLE {key}: {exc}\nhint: nothing was recorded; try again')
-
-
-@contextmanager
-def refusing_unknown_status():
-    """Around a command: a task whose status is none ends it with one line."""
-    try:
-        yield
-    except UnknownStatus as exc:
-        sys.exit(f'UNKNOWN_STATUS {exc}')
-
 
 def take_repairs(cfg, data):
     """For `resume`: take over what a person changed on a subtask because Paca `refused` the write to it. Only two
@@ -324,60 +303,6 @@ def end_refinement(cfg, data):
     print(f"RESUMED {data['story']} reason=REFINEMENT")
 
 
-# ---------------------------------------------------------------- taking a Story
-
-def admitted(cfg, args):
-    """The Story as Paca has it, after checking that it may start. Exits when it may not."""
-    with reading(args.story):
-        paca = Paca(cfg)
-        members, story = paca.members(), paca.task(args.story)
-        blockers = paca.blockers(story['id'])
-    try:
-        check_roles(cfg['paca']['members'], members)
-    except PacaError as exc:
-        sys.exit(f'configuration_error: {exc}')
-    why = not_admitted(cfg, story, members, blockers)
-    if why:
-        claims = Claims(cfg)
-        with claims.locked():
-            claims.drop(args.story)   # nothing started, so it may be handed over again later
-        sys.exit(f'NOT_ADMITTED {args.story} {why}')
-    return story
-
-
-def do_open(cfg, args):
-    board = board_on(cfg)
-    require_valid(cfg, board)
-    unfinished = check_paca(cfg)[1] if board else []
-    if unfinished:   # an empty name would be the status of a blocker that the key may not read
-        sys.exit(f'configuration_error: {unfinished[0]}')
-    if read_record(cfg, args.story, must_exist=False):
-        sys.exit(f'EXISTS {args.story}\nhint: use `devloop story next` to resume it')
-    story = admitted(cfg, args) if board else None
-    story_id, seen = (story['id'], on_board(story)) if story else (None, {})
-    data = {'story': args.story, 'summary': args.summary, 'branch': args.branch,
-            'base_sha': args.base_sha, 'state': StoryState.TASKS, 'tasks': [], 'pr': None,
-            'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
-            'why': args.why or '', 'criteria': list(args.criterion), 'board_status': BoardStatus.IN_PROGRESS,
-            'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': seen}}
-    add_to_history(data, 'open')
-    claims = Claims(cfg)
-    with claims.locked():
-        try:
-            claims.check(args.story, story_id)
-            if board and not any(check_receiver(cfg)) and not claims.given():    # one of another Story is ACTIVE
-                raise Refused(f'NOT_HANDED_OVER {args.story}: leave it on the board in Todo with you as its only '
-                              'assignee and end your turn. The receiver hands it over with DEVLOOP DISPATCH after the '
-                              'sessions are cleared. Only when a person says so, run '
-                              '`KIT/bin/devloop clearing skip --by WHO` before that: then it comes without a clearing')
-        except Refused as exc:
-            sys.exit(f'REFUSED {exc}')
-        drop_clearing(cfg)      # one that waits half-way must not go on after this Story
-        write_record(cfg, data)
-        claims.put(args.story, story_id, ClaimState.ACCEPTED)
-    return data
-
-
 # ---------------------------------------------------------------- the Story's subtasks
 
 def new_task(key, summary, kind='Task', source=TaskSource.AGENT, owner=TaskOwner.AI, after_merge=False,
@@ -485,44 +410,13 @@ def parser():
     return ap
 
 
-def look(cfg, args):
-    if args.cmd == 'list':
-        for name in sorted(os.listdir(records_dir(cfg))):
-            if name.endswith('.json'):
-                d = read_record(cfg, name[:-5])
-                done = sum(1 for t in d['tasks'] if t['status'] == TaskStatus.DONE)
-                stopped = f" blocked={d['blocked']['reason']}" if d.get('blocked') else ''
-                print(f"{d['story']} state={d['state']} tasks={done}/{len(d['tasks'])} pr={d.get('pr')} "
-                      f"branch={d['branch']}{stopped}")
-        return
-    d = read_record(cfg, args.story)
-    if args.cmd == 'show':
-        print(json.dumps(d, indent=2, ensure_ascii=False))
-    elif args.cmd == 'next':
-        print(' '.join(x for x in next_step(cfg, d) if x))
-    elif args.cmd == 'stats':
-        minutes, rows = timing(d)
-        steps = lambda row: ' '.join(f'{step}={row[step]:.1f}' for step in STEPS)
-        print(f"STATS {d['story']} minutes={minutes:.1f} reviews_failed={sum(len(r['failed']) for r in rows)}")
-        for r in rows:
-            print(f"{r['key']} {steps(r)} failed={','.join(r['failed']) or '-'} summary={r['summary']}")
-        print(f"TOTAL {steps({step: sum(r[step] for r in rows) for step in STEPS})}")
-    else:
-        rows = [t for t in d['tasks'] if is_human(t)]
-        for t in rows:
-            when = 'after-merge' if t.get('after_merge') else 'before-merge'
-            print(f"HUMAN {t['key']} {when} status={t['status']} summary={t['summary']}")
-        if not rows:
-            print('NO_HUMAN_TASKS')
-
-
 def github_pull(cfg, number):
     from shared.github.api import GitHubApp
     return GitHubApp(cfg).get(f'pulls/{number}')
 
 
-def apply(cfg, args, data, pull):
-    """Change the record for one command. Returns (line to print, exit code)."""
+def apply(cfg, args, data):
+    """Change the record for a command without a function of its own yet. Returns (line to print, exit code)."""
     cmd = args.cmd
     if cmd == 'add-task':
         if any(t['key'] == args.task for t in data['tasks']):
@@ -544,6 +438,9 @@ def apply(cfg, args, data, pull):
     if cmd == 'sync':
         if not board_on(cfg):
             return 'SYNC_SKIPPED the board is off', 0
+        if stopped_on_board(data):
+            end_refinement(cfg, data)
+        write_first(cfg, data)
         with reading(args.story):
             linked, shown = read_subtasks_and_status(cfg, data)
         found = do_sync(cfg, data, linked, shown)
@@ -635,14 +532,6 @@ def apply(cfg, args, data, pull):
                                        'report': args.report, 'by': by, 'at': now()}
         add_to_history(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head, by=by)
         return f'REVIEW {args.task} {args.stage}={args.verdict}', 0
-
-    if cmd == 'describe':
-        if args.why is not None:
-            data['why'] = args.why
-        if args.criterion:
-            data['criteria'] = list(args.criterion)
-        add_to_history(data, 'describe')
-        return f"DESCRIBED {args.story} criteria={len(data.get('criteria') or [])}", 0
 
     if cmd == 'pr':
         if data.get('pr') and data['pr'] != args.number:
@@ -762,7 +651,7 @@ def apply(cfg, args, data, pull):
                 + (f" waiting_for={','.join(left)}" if left else '')), 0
 
     if cmd == 'merged':
-        seen = pull(data['pr'])
+        seen = args.pull(data['pr'])
         if not seen.get('merged'):
             sys.exit(f"NOT_MERGED pr={data['pr']} state={seen.get('state')}")
         if not data.get('merged'):
@@ -792,6 +681,8 @@ def apply(cfg, args, data, pull):
         return f'REPORTED {args.story} {args.step}', 0
 
     if cmd == 'close':
+        if args.result == StoryState.MERGED:
+            write_first(cfg, data)
         left = open_human(data)
         if args.result == StoryState.ABANDONED and data.get('merged'):
             sys.exit(f'REFUSED {args.story} is merged: finish its report instead')
@@ -828,22 +719,6 @@ def apply(cfg, args, data, pull):
     raise AssertionError(cmd)
 
 
-def give_up(cfg, data):
-    """Bring the end to the board, and exit when that is not through. Only then the Story is closed: until
-    then it stays stopped, for a reason that no approval lifts at the merge gate."""
-    if not is_being_given_up(data):
-        blocked = data['blocked'] = stop_besides_refinement(data) or data['blocked']
-        end_stop(cfg, data)
-        text = f"The team gives this Story up. {blocked['reason']}: {blocked['note']}"
-        data['blocked'] = dict(blocked, reason=StopReason.HUMAN_DECISION,
-                               question={'person': None, 'text': text, 'comment': None})
-        data['board']['asked'], data['board_status'] = True, BoardStatus.REFINEMENT
-    trouble = write_what_is_due(cfg, data)
-    if is_being_given_up(data):
-        print(f"REPORT_PENDING {data['story']} is not given up on the board yet")
-        sys.exit(11 if trouble == 'BOARD_REFUSED' else 9)
-
-
 def write_result(cfg, data, tests):
     if not data.get('merged'):
         sys.exit(f"REFUSED {data['story']} is not merged: run devloop story merged first")
@@ -874,59 +749,28 @@ def write_result(cfg, data, tests):
     return f'RESULT {path}'
 
 
+# Each command's function, in the order of the arguments above.
+COMMANDS = {
+    'open': do_open, 'describe': do_describe,
+    'add-task': apply, 'sync': apply, 'planned': apply, 'drop-task': apply, 'task': apply, 'review': apply,
+    'pr': apply, 'docs': apply, 'verify': apply, 'pr-result': apply, 'ack': apply,
+    'block': apply, 'resume': apply,
+    'merged': apply, 'result': apply, 'reported': apply, 'close': apply,
+    'show': do_show, 'next': do_next, 'human': do_human, 'stats': do_stats, 'list': do_list}
+# These take no lock and write nothing. Every other one runs with the steps of run_command() around it.
+ONLY_LOOK = ('show', 'next', 'human', 'stats', 'list')
+# What run_command() leaves out: `open` makes the record and writes it itself, a closed Story still takes an `ack`, and
+# `close` is what gives a Story up.
+LEAVES_OUT = {'open': (*STEPS_BEFORE, save), 'ack': (refuse_closed,), 'close': (finish_giving_up,)}
+
+
 def main(argv=None, cfg=None, pull=None):
     """`cfg` and `pull` are only passed by the tests; a real run reads the settings and GitHub."""
     args = parser().parse_args(argv)
-    cfg = cfg or load()
-    if args.cmd in ('list', 'show', 'next', 'human', 'stats'):
+    cfg, do = cfg or load(), COMMANDS[args.cmd]
+    args.pull = pull or (lambda number: github_pull(cfg, number))
+    if args.cmd in ONLY_LOOK:
         with refusing_unknown_status():
-            look(cfg, args)
+            do(cfg, args)
         return
-    with records_locked(cfg), refusing_unknown_status():
-        out = ''
-        try:
-            if args.cmd == 'open':
-                data = do_open(cfg, args)
-                out, code = f'OPENED {args.story} branch={args.branch}', 0
-            else:
-                data = read_record(cfg, args.story)
-                if is_being_given_up(data) and args.cmd != 'close':
-                    give_up(cfg, data)
-                if data.get('state') in CLOSED and args.cmd != 'ack':
-                    sys.exit(f"REFUSED {args.story} is closed ({closed_as(data)}): new work is a new Story")
-                if board_on(cfg) and not data.get('story_id') and data['state'] not in CLOSED:
-                    sys.exit(f'REFUSED {args.story} was opened with the board off: Paca does not have it\n'
-                             'hint: set paca.enabled to false until it is closed')
-                if args.cmd == 'sync' and board_on(cfg) and stopped_on_board(data):
-                    end_refinement(cfg, data)
-                if args.cmd == 'sync' or args.cmd == 'close' and args.result == StoryState.MERGED:
-                    # These look at the board: first what is missing there.
-                    if write_what_is_due(cfg, data) == 'BOARD_REFUSED':
-                        sys.exit(11)
-                out, code = apply(cfg, args, data, pull or (lambda n: github_pull(cfg, n)))
-                set_board_status(data)
-                write_record(cfg, data)
-            trouble = write_what_is_due(cfg, data)
-        except StoryStopped as stopped:
-            begin_stop(data, StopReason.REFINEMENT, stopped.found)
-            if args.cmd == 'verify':
-                data.pop('verify_sent', None)     # this request does not go out
-            set_board_status(data)
-            write_record(cfg, data)
-            code, trouble = 11, None
-        except StoryLost as lost:
-            end_without_merge(data, lost.how, lost.found)
-            write_record(cfg, data)
-            out, code, trouble = f'{lost.how.upper()} {args.story} {lost.found}', 12, None
-        if next_step(cfg, data)[0] == 'DISARM':
-            print(f'DISARM run KIT/bin/devloop merge_gate --story {args.story} --disarm now: auto-merge is still on')
-        if stopped_on_board(data):
-            print(f"BLOCKED {args.story} reason=REFINEMENT {data['blocked']['note']}")
-            if ' to=' in out or out.startswith('VERIFY '):
-                out = f'RECORDED {args.story} hand nothing over now: `next` says what to send when the Story goes on'
-        # The conductor's last action, for devloop-pr-watch's "conductor idle without acting" check.
-        with open(os.path.join(cfg['state_dir'], 'conductor-last-action'), 'w') as fh:
-            fh.write(now() + '\n')
-    if out:     # not when the command was not done
-        print(out)
-    sys.exit(code or (11 if trouble == 'BOARD_REFUSED' else 0))
+    run_command(cfg, args, do, LEAVES_OUT.get(args.cmd, ()))
