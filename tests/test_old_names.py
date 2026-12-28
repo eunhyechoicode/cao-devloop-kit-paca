@@ -37,7 +37,7 @@ ON_PURPOSE = {
     'docs/guide-ko.md': STEPS,
     'docs/compared-with-super-agent.md': ('a folder of the other project', ['pr-watch']),
     'shared/old_pr_watch.py': ('it looks for the old program and says how to stop it',
-                               ['devloop-watch', 'pr-watch', 'devloop-watch', 'devloop-watch']),
+                               ['devloop-watch', 'pr-watch', 'devloop-watch']),
     'shared/team/roles.py': ('the jobs', ["'developer'", "'reviewer'", "'filter'"]),
     'shared/story/status.py': ('the status of a task and the stage of a review', ["'filter'", "'filter'"]),
     'shared/story/flow.py': ('the status of a task', ['`filter`']),
