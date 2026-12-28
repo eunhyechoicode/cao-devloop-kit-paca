@@ -55,23 +55,23 @@ bug = "Bug"
 
 # The agents as members of the project: each member's id, a UUID in small letters.
 [paca.members]
-conductor = ""
-developer = ""
-developer_hard = ""
-reviewer = ""
-reviewer_hard = ""
-filter = ""
-filter_hard = ""
+devloop-conductor = ""
+devloop-developer = ""
+devloop-developer-hard = ""
+devloop-reviewer = ""
+devloop-reviewer-hard = ""
+devloop-filter = ""
+devloop-filter-hard = ""
 
 # The accounts of these members, by the account's own id, which is another one. The policies of the roles need them.
 [paca.accounts]
-conductor = ""
-developer = ""
-developer_hard = ""
-reviewer = ""
-reviewer_hard = ""
-filter = ""
-filter_hard = ""
+devloop-conductor = ""
+devloop-developer = ""
+devloop-developer-hard = ""
+devloop-reviewer = ""
+devloop-reviewer-hard = ""
+devloop-filter = ""
+devloop-filter-hard = ""
 analyst = ""  # may stay empty
 
 # Where the kit receives Paca's webhooks: docs/paca-webhook-plugin.md. The files: an absolute path or ~/.
@@ -99,13 +99,13 @@ approvers = []  # GitHub logins of people with write access; not owner_login and
 
 # Each agent's clone of the repository: an absolute path or ~/. The conductor only reads in its own.
 [clones]
-conductor = ""
-developer = ""
-developer_hard = ""
-reviewer = ""
-reviewer_hard = ""
-filter = ""
-filter_hard = ""
+devloop-conductor = ""
+devloop-developer = ""
+devloop-developer-hard = ""
+devloop-reviewer = ""
+devloop-reviewer-hard = ""
+devloop-filter = ""
+devloop-filter-hard = ""
 
 # The names of the checks on GitHub. All but ci are set by the kit.
 [checks]
@@ -128,15 +128,18 @@ enabled = false
 
 [agent_tools.semble]
 enabled = true
-roles = ["developer", "developer_hard", "reviewer", "reviewer_hard", "filter", "filter_hard"]  # not the conductor
+roles = [  # not the conductor
+  "devloop-developer", "devloop-developer-hard", "devloop-reviewer", "devloop-reviewer-hard", "devloop-filter",
+  "devloop-filter-hard",
+]
 
 [agent_tools.chunkhound]
 enabled = false
-roles = ["developer", "developer_hard"]  # not the conductor
+roles = ["devloop-developer", "devloop-developer-hard"]  # not the conductor
 
 [agent_tools.agentsview]
 enabled = true
-roles = ["conductor"]  # the conductor alone
+roles = ["devloop-conductor"]  # the conductor alone
 
 # Past a number of rounds the Story stops and a person decides.
 [limits]
@@ -156,64 +159,64 @@ max_changed_lines = 1500  # lines added and removed; a larger pull request waits
 #   label     the model's name in reports and records
 #   effort    the reasoning effort: "low", "medium", "high" or "xhigh", for claude_code also "max"; "" means the
 #             model's default, as does no effort in either file
-#   workdir   the folder it starts in; {kit} is the kit's folder, {clones.developer} is that setting
-[team.conductor]
+#   workdir   the folder it starts in; {kit} is the kit's folder, {clones.devloop-developer} is that setting
+[team.devloop-conductor]
 profile = "devloop_conductor"
 provider = "claude_code"
 model = "claude-fable-5-2"
 label = "Claude Fable 5.2"
 workdir = "{kit}"
 
-[team.developer]
+[team.devloop-developer]
 profile = "devloop_developer"
 provider = "claude_code"
 model = "claude-opus-5-5"
 label = "Claude Opus 5.5"
 effort = "medium"
-workdir = "{clones.developer}"
+workdir = "{clones.devloop-developer}"
 
-[team.developer_hard]
+[team.devloop-developer-hard]
 profile = "devloop_developer_hard"
 template = "devloop_developer"
 provider = "claude_code"
 model = "claude-opus-5-5"
 label = "Claude Opus 5.5"
 effort = "xhigh"
-workdir = "{clones.developer_hard}"
+workdir = "{clones.devloop-developer-hard}"
 
-[team.reviewer]
+[team.devloop-reviewer]
 profile = "devloop_reviewer"
 provider = "codex"
 model = "gpt-6.3-astra"
 label = "GPT-6.3-Astra"
 effort = "medium"
-workdir = "{clones.reviewer}"
+workdir = "{clones.devloop-reviewer}"
 
-[team.reviewer_hard]
+[team.devloop-reviewer-hard]
 profile = "devloop_reviewer_hard"
 template = "devloop_reviewer"
 provider = "codex"
 model = "gpt-6.3-astra"
 label = "GPT-6.3-Astra"
 effort = "high"
-workdir = "{clones.reviewer_hard}"
+workdir = "{clones.devloop-reviewer-hard}"
 
-[team.filter]
+[team.devloop-filter]
 profile = "devloop_filter"
 provider = "claude_code"
 model = "claude-sonnet-5-5"
 label = "Claude Sonnet 5.5"
 effort = "low"
-workdir = "{clones.filter}"
+workdir = "{clones.devloop-filter}"
 
-[team.filter_hard]
+[team.devloop-filter-hard]
 profile = "devloop_filter_hard"
 template = "devloop_filter"
 provider = "claude_code"
 model = "claude-opus-5-5"
 label = "Claude Opus 5.5"
 effort = "medium"
-workdir = "{clones.filter_hard}"
+workdir = "{clones.devloop-filter-hard}"
 
 # pr-watch, which looks at the pull requests and the agents.
 [watch]

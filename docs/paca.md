@@ -15,7 +15,7 @@ has seen.
 | | Does | Never does |
 |---|---|---|
 | You, a person of the project | ask for Stories, approve drafts, answer questions, do the tasks assigned to you, approve exceptional pull requests on GitHub | — |
-| `conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
+| `devloop-conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
 | the other six roles | code, reviews, filters. On the board they are only assignees: they show who has a task now | read or write the board |
 | paca-receiver, a program | [clears the agents' sessions](#the-sessions-are-cleared-before-each-story) before the next Story; tells the conductor of that Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge; [starts a draft](#drafts) when the Analyst reports your approval | change anything else on the board |
 | pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |

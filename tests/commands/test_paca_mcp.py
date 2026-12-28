@@ -119,9 +119,9 @@ class WrapperTest(PacaCase):
             ('update_task', dict(draft, description='text'), 'description is not taken'),
             ('update_task', dict(draft, statusId=STATUS['Done']), 'statusId has to be the id of todo'),
             ('update_task', dict(draft, statusId=REFINEMENT), 'statusId has to be the id of todo'),
-            ('update_task', dict(draft, assigneeId=DEVELOPER), 'assigneeId has to be the id of conductor'),
-            ('update_task', dict(draft, assigneeId=DANA), 'assigneeId has to be the id of conductor'),
-            ('update_task', dict(draft, assigneeId=None), 'assigneeId has to be the id of conductor'),
+            ('update_task', dict(draft, assigneeId=DEVELOPER), 'assigneeId has to be the id of devloop-conductor'),
+            ('update_task', dict(draft, assigneeId=DANA), 'assigneeId has to be the id of devloop-conductor'),
+            ('update_task', dict(draft, assigneeId=None), 'assigneeId has to be the id of devloop-conductor'),
             ('create_task', dict(new, statusId=STATUS['Done']), 'statusId has to be the id of todo or refinement'),
             ('create_task', dict(story, statusId=REFINEMENT), 'assigneeId is not taken'),
             ('create_task', dict(new, assigneeId=CONDUCTOR), 'typeId is missing'),
@@ -223,7 +223,7 @@ class ProfileTest(unittest.TestCase):
         for on in (True, False):
             cfg['paca']['enabled'] = on
             for role in cfg['team']:
-                has = on and role == 'conductor'
+                has = on and role == 'devloop-conductor'
                 tools, names, servers = self.head(cfg, role)
                 self.assertEqual(tools, common + [f'@paca/{tool}' for tool in TOOLS] * has, role)
                 self.assertEqual(names, ['cao-mcp-server'] + ['paca'] * has, role)

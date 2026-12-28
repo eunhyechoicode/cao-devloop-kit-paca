@@ -103,8 +103,8 @@ class StoryCase(PacaCase):
     def open(self, code=0):
         return self.st('open', '--summary', 'Login', '--branch', f'story/{S}-login', '--base-sha', sha(1), code=code)
 
-    def do_task(self, key, n):
-        self.st('task', '--task', key, '--status', 'implementing', '--lane', 'normal')
+    def do_task(self, key, n, lane='normal'):
+        self.st('task', '--task', key, '--status', 'implementing', '--lane', lane)
         self.st('task', '--task', key, '--status', 'review', '--base', sha(n - 1), '--head', sha(n))
         self.st('review', '--task', key, '--stage', 'review', '--verdict', 'PASS', '--head', sha(n), '--report', 'r')
         self.st('task', '--task', key, '--status', 'filter')

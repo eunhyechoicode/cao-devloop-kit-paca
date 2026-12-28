@@ -1,6 +1,8 @@
-"""`devloop workplace convert`: the JSON file of an older kit becomes TOML. Each value here is made up."""
+"""`devloop workplace convert`: the JSON file of an older kit becomes TOML, and each agent gets its new name. Each value
+here is made up."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -13,8 +15,12 @@ from unittest import mock
 from commands.workplace import by_path, convert, toml_text
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.settings import toml_name
+from shared.team.roles import TeamRole
+from tests.helpers.old_kit import with_old_names
 
 OLD, NEW, BACKUP = 'workplace.local.json', 'workplace.local.toml', 'workplace.local.json.old'
+TEAM = 'state/team.json'
+AGENTS = {'session': 'cao-devloop', 'roles': {role: {'id': f't{n}'} for n, role in enumerate(TeamRole)}}
 MADE_UP = {
     '_note': 'Grüße 😀\n"quoted" \\ back\tslash', '_about': 'v0',
     '_my "note" für a.b': {'c d': 'v1', 'e.f': {'g': 'v2'}}, '_my "note" für a': 'v3',
@@ -25,6 +31,19 @@ MADE_UP = {
     'merge_policy': {'approvers': []},
     'repo': 'acme/app', 'owner_login': '', 'paused': True,
 }
+CONVERTED = {**MADE_UP, 'paca': {**MADE_UP['paca'], 'members': {'devloop-filter': '4a4a4a4a'}},
+             'agent_tools': {'semble': {'roles': ['devloop-developer-hard', 'devloop-filter-hard']}, 'agentsview': {}}}
+# What a person has put into the file of an older kit, beside its example.
+OF_ONES_OWN = '''
+[team.devloop-reviewer-hard]  # as developer_hard has it
+workdir = "{clones.devloop-reviewer-hard}/zq7"
+
+[agent_tools.semble]
+roles = [
+  "devloop-developer",  # only the "developer" and
+  'devloop-filter-hard',
+]
+'''
 
 
 class ConvertTest(unittest.TestCase):
@@ -42,9 +61,10 @@ class ConvertTest(unittest.TestCase):
         (self.kit / OLD).write_text(json.dumps(settings))
 
     def files(self):
-        return {path.name: (path.lstat().st_mode & 0o777, path.lstat().st_mtime_ns,
-                            os.readlink(path) if path.is_symlink() else path.read_bytes())
-                for path in self.kit.iterdir() if path.is_symlink() or path.is_file()}
+        return {str(path.relative_to(self.kit)): (
+                    path.lstat().st_mode & 0o777, path.lstat().st_mtime_ns,
+                    os.readlink(path) if path.is_symlink() else path.read_bytes())
+                for path in self.kit.rglob('*') if path.is_symlink() or path.is_file()}
 
     def run_it(self, command, code):
         done = subprocess.run([sys.executable, ROOT / 'bin' / 'devloop', 'workplace', command], text=True,
@@ -70,14 +90,17 @@ class ConvertTest(unittest.TestCase):
             self.assertIn(word, said)
 
     def test_every_value_is_kept_and_a_second_run_changes_nothing(self):
+        (self.kit / TEAM).write_text(with_old_names(json.dumps(AGENTS)))
         before, said = self.files(), self.convert()
         after = self.files()
+        del before[TEAM]
+        self.assertEqual(json.loads(after.pop(TEAM)[2]), AGENTS)
         self.assertEqual(json.dumps(tomllib.loads(after[NEW][2].decode()), sort_keys=True),
-                         json.dumps(MADE_UP, sort_keys=True))
+                         json.dumps(CONVERTED, sort_keys=True))
         self.assertEqual((after.pop(NEW)[0], after.pop(BACKUP)), (0o600, before.pop(OLD)))
         self.assertEqual(after, before)
         self.assertEqual(said.splitlines()[0].removeprefix('CONVERTED ').split(', '),
-                         [toml_name(path) for path in by_path(MADE_UP)])
+                         [toml_name(path) for path in by_path(CONVERTED)])
         self.assertIn('task_prefix = "KLMN"  # one to ten capital letters and digits\n', (self.kit / NEW).read_text())
         after = self.files()
         self.assertEqual(self.convert()[:8], 'ALREADY ')
@@ -95,7 +118,7 @@ class ConvertTest(unittest.TestCase):
             (self.kit / BACKUP).unlink()
         self.old({'paca': {'url': None, 'web_url': 'x://y'}, 'team': {'filter': {'effort': None}},
                   'limits': [{'z9': 8}]})
-        self.refused(': paca.url, team.filter.effort, limits\n', 'take the key out', '"effort": ""')
+        self.refused(': paca.url, team.devloop-filter.effort, limits\n', 'take the key out', '"effort": ""')
         self.old({'repo': 'acme\x7fapp'})
         self.refused('unusual characters')
         self.old({'repo': 'acme/app'})
@@ -103,6 +126,50 @@ class ConvertTest(unittest.TestCase):
         self.refused('line 1, column 20')
         (self.kit / OLD).unlink()
         self.refused('workplace.local.example.toml')
+
+    def with_toml(self, change=lambda text: text):
+        """The kit has a workplace.local.toml and a team already, and both have the old names of the agents."""
+        (self.kit / OLD).unlink(missing_ok=True)
+        text = (ROOT / 'workplace.local.example.toml').read_text()
+        text = re.sub('= "(the id of .*)?"', '= "zq7"', text) + OF_ONES_OWN
+        (self.kit / NEW).write_text(change(with_old_names(text)))
+        (self.kit / NEW).chmod(0o640)
+        (self.kit / TEAM).write_text(with_old_names(json.dumps(AGENTS)))
+        self.settings = {'a value': 'zq7'}
+        return text
+
+    def test_the_agents_get_their_new_names_and_nothing_else_changes(self):
+        text = self.with_toml()
+        before, said = self.files(), self.convert()
+        after = self.files()
+        self.assertEqual((after.pop(NEW)[::2], after.pop(f'{NEW}.old')), ((0o600, text.encode()), before.pop(NEW)))
+        del before[TEAM]
+        self.assertEqual(json.loads(after.pop(TEAM)[2]), AGENTS)
+        self.assertEqual(after, before)
+        for line in ('clones.developer_hard -> clones.devloop-developer-hard',
+                     'team.reviewer_hard.workdir: {clones.reviewer_hard} -> {clones.devloop-reviewer-hard}',
+                     'agent_tools.semble.roles: filter_hard -> devloop-filter-hard'):
+            self.assertIn(f'RENAMED {line}\n', said)
+        self.assertEqual((said.count('RENAMED '), said.count('\n')), (3 * 7 + 4, 3 * 7 + 5))
+        after = self.files()
+        self.assertEqual(self.convert()[:8], 'ALREADY ')
+        self.assertEqual(self.files(), after)
+        self.run_it('show', 0)
+
+    def test_when_the_agents_get_no_new_names(self):
+        self.with_toml()
+        record = self.kit / 'state' / 'stories' / 'K-1.json'
+        record.write_text('{"state": "tasks"}')
+        self.refused('K-1 is not closed', 'hint: close it first, with the kit from before the update')
+        record.unlink()
+        (self.kit / f'{NEW}.old').symlink_to('nothing')
+        self.refused(f'{NEW}.old is there already')
+        (self.kit / f'{NEW}.old').unlink()
+        for change in (lambda text: text + '[team.devloop-reviewer-hard]\nlabel = "zq7"\n',         # both names
+                       lambda text: text.replace('\nfilter_hard = ', '\n"filter_hard" = '),
+                       lambda text: 'team.filter = { label = "zq7" }\n' + text):
+            self.with_toml(change)
+            self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.devloop-filter-hard\n')
 
     def test_a_file_with_the_name_of_a_temporary_one_stays_as_it_is(self):
         there, before = self.kit / f'{NEW}.tmp', self.files()[OLD]
@@ -112,7 +179,7 @@ class ConvertTest(unittest.TestCase):
             self.convert()
             after = self.files()
             self.assertEqual((after[NEW][0], after[BACKUP], after[there.name]), (0o600, before, occupied))
-            self.assertEqual(tomllib.loads(after[NEW][2].decode()), MADE_UP)
+            self.assertEqual(tomllib.loads(after[NEW][2].decode()), CONVERTED)
             for path in (there, self.kit / NEW):
                 path.unlink()
             (self.kit / BACKUP).rename(self.kit / OLD)
@@ -129,7 +196,7 @@ class ConvertTest(unittest.TestCase):
 
     def test_a_value_of_ones_own_in_the_old_shared_file_is_not_lost(self):
         # The last workplace.json had these settings, but for two that came later and one that is gone.
-        shared = tomllib.loads((ROOT / 'workplace.toml').read_text())
+        shared = tomllib.loads(with_old_names((ROOT / 'workplace.toml').read_text()))
         del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
         shared['paca']['version'] = 'v0.24.0'
         self.assertEqual(len(by_path(shared)), 141, 'a new setting: it was not in that file, so NOT_COMPARED needs it')
@@ -141,8 +208,9 @@ class ConvertTest(unittest.TestCase):
         shared['team']['conductor']['effort'] = None        # TOML has none
         del shared['team']['developer']['effort']
         (self.kit / 'workplace.json').write_text(json.dumps(shared))
-        self.refused(': paca_receiver.port, doc_tasks.board_links, limits.max_changed_lines, team.conductor.effort, '
-                     'mine.a, team.developer.effort\n', 'delete workplace.json', '"effort": ""')
+        self.refused(': paca_receiver.port, doc_tasks.board_links, limits.max_changed_lines, '
+                     'team.devloop-conductor.effort, mine.a, team.devloop-developer.effort\n',
+                     'delete workplace.json', '"effort": ""')
         (self.kit / 'workplace.json').write_text(shipped)       # as it was shipped it is no obstacle: it has an _about,
         self.convert()                                          # and so has this file of the machine
         for name in (NEW, BACKUP):

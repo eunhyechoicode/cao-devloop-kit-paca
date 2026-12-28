@@ -22,9 +22,9 @@ Each job but the conductor's exists twice, and a task runs in one lane from star
 
 | Job | normal lane | hard lane |
 |---|---|---|
-| developer | `developer`: Opus 5.5, medium | `developer_hard`: Opus 5.5, xhigh |
-| reviewer | `reviewer`: GPT-6.3-Astra, medium | `reviewer_hard`: GPT-6.3-Astra, high |
-| filter | `filter`: Sonnet 5.5, low | `filter_hard`: Opus 5.5, medium |
+| developer | `devloop-developer`: Opus 5.5, medium | `devloop-developer-hard`: Opus 5.5, xhigh |
+| reviewer | `devloop-reviewer`: GPT-6.3-Astra, medium | `devloop-reviewer-hard`: GPT-6.3-Astra, high |
+| filter | `devloop-filter`: Sonnet 5.5, low | `devloop-filter-hard`: Opus 5.5, medium |
 
 The conductor chooses the lane when it splits the Story. A task is hard when it is risky (state
 between calls, time or order, money or points, code it is given to call), spread out (it joins more
@@ -32,7 +32,7 @@ code than can be read in a few minutes), touches security, or can lose or double
 task is normal; when the conductor cannot tell, it is hard. After
 `limits.hard_lane_after_fixes` fixes of a normal task its reviews and filters are done by the hard lane,
 and its fixes stay with the developer who wrote it.
-The pull request's build and test and every `ADVICE` go to `reviewer_hard`.
+The pull request's build and test and every `ADVICE` go to `devloop-reviewer-hard`.
 
 ## The order
 
@@ -40,7 +40,7 @@ The pull request's build and test and every `ADVICE` go to `reviewer_hard`.
 flowchart LR
     S[split:<br/>tasks and lanes] --> AP[conductor reads the code,<br/>writes the approach]
     AP --> Q{risky?}
-    Q -- yes --> A[reviewer_hard: what breaks<br/>this design?] --> T
+    Q -- yes --> A[devloop-reviewer-hard: what breaks<br/>this design?] --> T
     Q -- no --> T[TASK]
     T --> D[the lane's developer writes,<br/>then breaks the code<br/>to prove the tests]
     D --> R1{review}
@@ -106,10 +106,10 @@ a time.
 | hard tasks pass at once, with little to find | the same rule, the other way: the hard lane is several times slower |
 | most blockers are about tests | the `Proved:` line of `DONE`: did the developer break the right thing? |
 | many rounds, only nits left | the section "Blocker or nit", in the reviewer's and the filter's playbooks |
-| `review` takes the most time | the reviewer's reasoning effort, `team.reviewer.effort` or `team.reviewer_hard.effort` in `workplace.toml` |
-| the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.filter.effort` |
-| `filter` takes long or misses what the report names | `team.filter.effort` one level up |
-| developers depart from the approach often | the conductor reads too little before it writes: `clones.conductor`, and section 4, step 1 of its playbook |
+| `review` takes the most time | the reviewer's reasoning effort, `team.devloop-reviewer.effort` or `team.devloop-reviewer-hard.effort` in `workplace.toml` |
+| the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.devloop-filter.effort` |
+| `filter` takes long or misses what the report names | `team.devloop-filter.effort` one level up |
+| developers depart from the approach often | the conductor reads too little before it writes: `clones.devloop-conductor`, and section 4, step 1 of its playbook |
 | changes larger than their task, new options or layers | the "Keep it small" rules in `agents/profiles/devloop_developer.md.tmpl`; the acceptance points of the split |
 | pull requests near the limit | smaller Stories, before a higher `limits.max_changed_lines`: past it, a person looks |
 | the code has outgrown reading | `agent_tools.chunkhound.enabled`, and `MAP` questions |

@@ -107,7 +107,7 @@ class AgentToolsTest(unittest.TestCase):
         self.assertNotIn('semble', own)
 
     def test_a_codex_conductor_gets_the_file_codex_reads(self):
-        self.cfg['team']['conductor']['provider'] = 'codex'
+        self.cfg['team']['devloop-conductor']['provider'] = 'codex'
         self.setup_machine()
         self.assertIn('agentsview', self.get('AGENTS.override.md', self.kit))
 
@@ -229,15 +229,16 @@ class AgentToolsTest(unittest.TestCase):
         with mock.patch('sys.argv', ['devloop agent_tools', 'show', '--role', 'filter_hrd']), \
                 contextlib.redirect_stderr(io.StringIO()) as answer, self.assertRaises(SystemExit):
             main()
-        self.assertIn("invalid choice: 'filter_hrd', maybe you meant 'filter_hard'? (choose from 'conductor', "
-                      "'developer', 'developer_hard', 'filter', 'filter_hard', 'reviewer', 'reviewer_hard')\n",
+        self.assertIn("invalid choice: 'filter_hrd', maybe you meant 'devloop-filter-hard'? (choose from "
+                      "'devloop-conductor', 'devloop-developer', 'devloop-developer-hard', 'devloop-filter', "
+                      "'devloop-filter-hard', 'devloop-reviewer', 'devloop-reviewer-hard')\n",
                       answer.getvalue())
 
     def test_settings_that_make_no_sense_are_errors(self):
         self.assertEqual(table_problems(self.cfg, 'agent_tools')[0], [])
         bad = copy.deepcopy(self.cfg)
-        bad['agent_tools']['agentsview']['roles'] = ['conductor', 'filter']
-        bad['agent_tools']['semble']['roles'] = ['conductor']
+        bad['agent_tools']['agentsview']['roles'] = ['devloop-conductor', 'devloop-filter']
+        bad['agent_tools']['semble']['roles'] = ['devloop-conductor']
         bad['agent_tools']['grepper'] = {'enabled': True}
         for on in (True, False):        # also while the tools are off
             bad['agent_tools']['enabled'] = on

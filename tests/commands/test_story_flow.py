@@ -75,8 +75,9 @@ class AdmissionTest(StoryCase):
 
     def test_every_role_is_a_service_account_of_the_project(self):
         members = self.cfg['paca']['members']
-        for role, wrong, words in (('conductor', DANA, 'of the kind human'), ('filter_hard', HELPER, 'of the kind agent'),
-                                   ('reviewer', uid(99), 'no member of it')):
+        for role, wrong, words in (('devloop-conductor', DANA, 'of the kind human'),
+                                   ('devloop-filter-hard', HELPER, 'of the kind agent'),
+                                   ('devloop-reviewer', uid(99), 'no member of it')):
             right, members[role] = members[role], wrong
             self.refused(f'configuration_error: paca 0: paca.members.{role} has to be', words)
             members[role] = right
@@ -351,7 +352,7 @@ class LinkTest(StoryCase):
 
     def test_a_subtask_of_a_person_and_a_role_at_once_stops_the_loop(self):
         self.open()
-        self.cfg['paca']['members']['filter_hard'] = uid(78)                # a role that left: a person, by the rule
+        self.cfg['paca']['members']['devloop-filter-hard'] = uid(78)       # a role that left: a person, by the rule
         self.add('APPAI-457', who=[DEVELOPER, DANA])                        # not recorded yet
         self.stops_until('ASSIGNEE_CONFLICT APPAI-457', lambda: self.give('APPAI-457', DEVELOPER))
         self.give('APPAI-457', CONDUCTOR, uid(77))                          # recorded
@@ -703,7 +704,7 @@ class StopTest(StoryCase):
         self.assertEqual(self.record()['blocked']['at'], '2030-01-01T00:00:00Z')      # a new stop, a new alert
         self.assertEqual(self.record()['tasks'][0]['rounds'], 3)
         self.st('resume', '--note', 'two more', '--more-rounds', '2')
-        self.assertIn('to=developer', self.st('task', '--task', 'APPAI-457', '--status', 'fixing'))
+        self.assertIn('to=devloop-developer', self.st('task', '--task', 'APPAI-457', '--status', 'fixing'))
         self.assertEqual(self.record()['tasks'][0]['rounds'], 4)
 
     def test_the_pull_request_round_limit_stops_the_story_too(self):
@@ -783,7 +784,8 @@ class StopTest(StoryCase):
         self.assertNotIn('review=', self.next())
         self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
         self.st(*task, 'filter')
-        self.assertIn('status=filter rounds=0 lane=normal to=filter review=FAIL', self.next())   # also after a restart
+        self.assertIn('status=filter rounds=0 lane=normal to=devloop-filter review=FAIL',
+                      self.next())      # also after a restart
         self.st('review', '--task', 'APPAI-457', '--stage', 'filter', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
         self.assertIn('review=FAIL filter=FAIL', self.next())
         self.assertIn('rounds=1', self.st(*task, 'fixing'))
@@ -838,7 +840,7 @@ class AskTest(StoryCase):
 
     def test_a_question_shows_on_the_story_and_the_status_stays(self):
         self.ask()
-        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])
         self.assertEqual((self.status(), self.on_story()), ('In Progress', [DANA, CONDUCTOR]))
         asked = self.question()
         self.assertEqual((asked['person'], asked['comment']), (DANA, self.server.activities[456][0]['id']))
@@ -866,7 +868,7 @@ class AskTest(StoryCase):
                 self.assertIn(f'answer={name}', self.st('resume', '--note', 'n', *args))
                 kind = next(e for e in self.record()['history'] if e['event'] == 'resume')['answer']
                 self.assertTrue(kind == f'comment {made}' if made else kind.startswith(name), kind)
-                self.assertEqual(self.written(), [] if name == 'left' else [(S, 'conductor')])
+                self.assertEqual(self.written(), [] if name == 'left' else [(S, 'devloop-conductor')])
                 self.assertEqual((self.on_story(), self.record()['blocked']), ([CONDUCTOR], None))
 
     def test_what_is_no_answer(self):
@@ -896,7 +898,8 @@ class AskTest(StoryCase):
 
     def test_a_question_that_paca_refuses_says_so_and_is_asked_later(self):
         for kind, what, done in (('comment', f'{S} was to have the question to {DANA}', []),
-                                 ('add', f'{S} was to have the assignee conductor and {DANA}', [(S, self.QUESTION)])):
+                                 ('add', f'{S} was to have the assignee devloop-conductor and {DANA}',
+                                  [(S, self.QUESTION)])):
             with self.subTest(kind):
                 self.setUp()
                 self.failing(kind, (403, b'forbidden'))
@@ -907,7 +910,7 @@ class AskTest(StoryCase):
                 self.works()
                 self.written()
                 self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))   # asks, and does not go on
-                self.assertEqual(done + self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+                self.assertEqual(done + self.written(), [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])
                 self.assertNotIn('not_asked', self.next())
 
     def test_a_person_paca_does_not_take_off_is_a_stop(self):
@@ -915,7 +918,7 @@ class AskTest(StoryCase):
         self.comment(DANA)
         self.failing('off', (403, b'forbidden'))
         self.assertIn(f'BLOCKED {S} reason=INFRASTRUCTURE', self.st('resume', '--note', 'n', code=11))
-        self.assertIn(f'note={S} was to have the assignee conductor: paca 403', self.next())
+        self.assertIn(f'note={S} was to have the assignee devloop-conductor: paca 403', self.next())
         self.works()
         self.st('resume', '--note', 'n')
         self.assertEqual(self.on_story(), [CONDUCTOR])
@@ -946,7 +949,7 @@ class AskTest(StoryCase):
             self.works()
             self.server.activities[456][0]['actor_id'] = DEVELOPER    # the key may be another account's
             again()
-            self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+            self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])
             self.assertNotIn(self.question()['comment'], (None, old))
             self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))
 
@@ -969,7 +972,7 @@ class AskTest(StoryCase):
         with mock.patch.object(Paca, 'add_comment', cut_off), self.assertRaises(KeyboardInterrupt):
             self.ask()
         self.st('ack', '--note', 'n')
-        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])
 
     def still_there(self):
         """Dana answered, and Paca refused to take them off."""
@@ -1023,7 +1026,7 @@ class AskTest(StoryCase):
                 if leaves:
                     self.give(S, CONDUCTOR)
                     self.st('ack', '--note', 'n')
-                    self.assertEqual(self.written(), [(S, 'conductor', 'Lee')])
+                    self.assertEqual(self.written(), [(S, 'devloop-conductor', 'Lee')])
                 self.comment(LEE)
                 self.assertNotIn('BOARD', self.st('resume', '--note', 'n'))
                 self.assertEqual(self.on_story(), [CONDUCTOR])
@@ -1071,7 +1074,7 @@ class AskTest(StoryCase):
         self.st('resume', '--note', 'n', '--answered-in-chat')
         self.works()
         self.ask(LEE, 'which size')
-        self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size'), (S, 'conductor', 'Lee')])
+        self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size'), (S, 'devloop-conductor', 'Lee')])
 
     def test_a_person_added_without_an_answer_from_paca(self):
         for act, code in ((lambda: self.comment(DANA), 0), (lambda: self.give(S, CONDUCTOR), 11)):
@@ -1080,7 +1083,7 @@ class AskTest(StoryCase):
                 self.add_lost()
                 act()                                                 # to leave may also be an add that was not done
                 self.st('resume', '--note', 'n', code=code)
-                self.assertEqual(self.written(), [] if code else [(S, 'conductor')])
+                self.assertEqual(self.written(), [] if code else [(S, 'devloop-conductor')])
                 self.st('resume', '--note', 'n', *(['--answered-in-chat'] if code else []), code=0 if code else 1)
                 self.assertEqual((self.on_story(), self.written()), ([CONDUCTOR], []))
 
@@ -1098,12 +1101,12 @@ class AskTest(StoryCase):
                     self.assertIn('--answered-in-chat', out)
                 self.assertEqual(self.record(), before)
                 self.ask()                                                   # the same one is no second one
-                self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+                self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])
                 self.comment(DANA)
                 self.st('resume', '--note', 'n')
                 self.written()
                 self.ask(LEE, 'which size')
-                self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size'), (S, 'conductor', 'Lee')])
+                self.assertEqual(self.written(), [(S, 'HUMAN_DECISION: which size'), (S, 'devloop-conductor', 'Lee')])
                 self.assertIn('REFUSED', self.st('resume', '--note', 'n', code=1))   # that answered the first
 
     def lost(self, how, found, *cmd):
@@ -1220,7 +1223,8 @@ class AskTest(StoryCase):
                 self.ask() if asks else self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
                 self.written()
                 self.assertIn(f'CLOSED {S} abandoned', self.give_up())
-                self.assertEqual(self.written(), [(S, self.GIVEN_UP)] + [(S, 'conductor')] * asks + [(S, 'Refinement')])
+                self.assertEqual(self.written(),
+                                 [(S, self.GIVEN_UP), *[(S, 'devloop-conductor')] * asks, (S, 'Refinement')])
                 self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
                 self.assertEqual((self.record()['blocked'], self.next()), (None, 'CLOSED abandoned'))
                 self.assertIn('is closed (abandoned)', self.st('sync', code=1))
@@ -1278,7 +1282,8 @@ class AskTest(StoryCase):
 
     def test_giving_up_stops_at_a_write_that_paca_refuses(self):
         for kind, asks, what, done in (
-                ('comment', True, 'the comment that the team gives it up', 0), ('off', True, 'the assignee conductor', 1),
+                ('comment', True, 'the comment that the team gives it up', 0),
+                ('off', True, 'the assignee devloop-conductor', 1),
                 ('off', False, "the status 'Refinement'", 1)):
             with self.subTest(what):
                 self.setUp()
@@ -1349,7 +1354,7 @@ class AskTest(StoryCase):
                 self.assertIn(f'BOARD_REFUSED {changed}', self.st(*then, code=11))
                 self.written()
                 self.ask(code=11)
-                self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+                self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])
                 self.assertNotIn('not_asked', self.next())
                 self.give(S, CONDUCTOR) if changed == S else self.comment(DANA)
                 self.st('ack', '--note', 'n', code=11)                               # who left is not added again
@@ -1375,10 +1380,10 @@ class AskTest(StoryCase):
 
     def test_whatever_finds_a_persons_refinement_stops_and_writes_nothing(self):
         bug = ('task', '--task', 'APPAI-458', '--status', 'implementing', '--lane', 'normal')
-        for cmd, later in ((('sync',), []), (bug, [('APPAI-458', 'In Progress'), ('APPAI-458', 'developer')]),
+        for cmd, later in ((('sync',), []), (bug, [('APPAI-458', 'In Progress'), ('APPAI-458', 'devloop-developer')]),
                            (('verify', '--head', sha(20)), [(S, 'Review')]),
                            (('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk', '--ask', DANA),
-                            [(S, self.QUESTION), (S, 'Dana', 'conductor')])):
+                            [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])):
             with self.subTest(cmd[0]):
                 self.setUp()
                 self.build()
@@ -1421,7 +1426,8 @@ class AskTest(StoryCase):
         self.add('APPAI-458', 'Bug')
         self.st('sync')
         self.st(*task, 'implementing', '--lane', 'normal')
-        for step, to in ((('review', '--base', sha(20), '--head', sha(21)), 'reviewer'), (('filter',), 'filter')):
+        for step, to in ((('review', '--base', sha(20), '--head', sha(21)), 'devloop-reviewer'),
+                         (('filter',), 'devloop-filter')):
             self.stopped()
             out = self.st(*task, *step)
             self.hands_nothing_over(out)
@@ -1448,7 +1454,7 @@ class AskTest(StoryCase):
                     self.assertNotIn('question', json.dumps(self.record()['blocked']))
                     self.assertIn('is stopped on the board', self.st('resume', '--note', 'n', code=1))
                     self.go_on()
-                self.assertEqual((self.record()['blocked'], self.written()), (None, [(S, 'conductor')]))
+                self.assertEqual((self.record()['blocked'], self.written()), (None, [(S, 'devloop-conductor')]))
         self.stopped()
         self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'disk full')
         self.assertIn('reason=REFINEMENT', self.next())
@@ -1496,7 +1502,7 @@ class AskTest(StoryCase):
             self.st('resume', '--note', 'n', code=11)
             self.assertEqual(self.written(), [])
         self.ask()                                                    # it was never posted: this one takes its place
-        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'conductor')])
+        self.assertEqual(self.written(), [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])
         self.cfg['paca']['enabled'] = False
         self.assertIn('REFUSED --ask needs the board', self.ask(code=1))
 
@@ -1551,24 +1557,24 @@ class WriteTest(StoryCase):
         self.st('sync')
         self.st('planned')
         self.assertEqual(self.written(), [])                                # nothing has started
-        for key, lane, hard in (('APPAI-457', 'normal', ''), ('APPAI-458', 'hard', '_hard')):
+        for key, lane, hard in (('APPAI-457', 'normal', ''), ('APPAI-458', 'hard', '-hard')):
             step = lambda status, *args: self.st('task', '--task', key, '--status', status, *args)
             review = lambda stage, verdict: self.st('review', '--task', key, '--stage', stage, '--verdict', verdict,
                                                     '--head', sha(2), '--report', 'r')
             self.assertEqual(step('implementing', '--lane', lane),
-                             f'TASK {key} status=implementing rounds=0 to=developer{hard}\n')
-            self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'developer' + hard)])
+                             f'TASK {key} status=implementing rounds=0 to=devloop-developer{hard}\n')
+            self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'devloop-developer' + hard)])
             for rounds in range(3):
                 step('review', '--base', sha(1), '--head', sha(2))
-                lane = '_hard' if rounds == 2 else hard                     # after two fixes the hard lane looks
-                self.assertEqual(self.written(), [(key, 'Review'), (key, 'reviewer' + lane)])
+                lane = '-hard' if rounds == 2 else hard                     # after two fixes the hard lane looks
+                self.assertEqual(self.written(), [(key, 'Review'), (key, 'devloop-reviewer' + lane)])
                 review('review', 'PASS')
                 step('filter')
-                self.assertEqual(self.written(), [(key, 'filter' + lane)])
+                self.assertEqual(self.written(), [(key, 'devloop-filter' + lane)])
                 review('filter', 'PASS' if rounds == 2 else 'FAIL')
                 if rounds < 2:
                     step('fixing')
-                    self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'developer' + hard)])
+                    self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'devloop-developer' + hard)])
             self.assertEqual(step('done'), f'TASK {key} status=done rounds=2\n')
             self.assertEqual(self.written(), [(key, 'Done')])               # it keeps the assignee it has
             self.st('sync')
@@ -1587,7 +1593,7 @@ class WriteTest(StoryCase):
         self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'hard')
         self.shows('Todo')
         self.st('sync')
-        self.shows('In Progress', 'developer_hard')
+        self.shows('In Progress', 'devloop-developer-hard')
 
     def test_a_persons_subtask_is_never_written(self):
         self.open()
@@ -1613,31 +1619,32 @@ class WriteTest(StoryCase):
         self.assertTrue(self.next().startswith('NEXT APPAI-457 status=review'))
         self.assertIn('BOARD_BEHIND', self.st('ack', '--note', 'n'))
         self.server.instead = None
-        self.shows('In Progress', 'developer')
+        self.shows('In Progress', 'devloop-developer')
         self.assertNotIn('BOARD', self.st('ack', '--note', 'n'))
-        self.shows('Review', 'reviewer')
-        self.assertEqual(self.written(), [('APPAI-457', 'Review'), ('APPAI-457', 'reviewer')])
+        self.shows('Review', 'devloop-reviewer')
+        self.assertEqual(self.written(), [('APPAI-457', 'Review'), ('APPAI-457', 'devloop-reviewer')])
         self.st('ack', '--note', 'n')
         self.assertEqual(self.written(), [])
 
     def test_a_write_whose_answer_was_lost_is_not_made_twice(self):
-        for role in ('reviewer', 'filter'):
+        for role in ('devloop-reviewer', 'devloop-filter'):
             with self.subTest(role):
                 self.setUp()
                 self.started()
                 self.server.lose = lambda paca: None
                 self.assertIn('the outcome of this write is unknown', self.to_review())
                 self.assertEqual(self.written(), [('APPAI-457', 'Review')])
-                self.assertIn('was to have the assignee reviewer', self.st('ack', '--note', 'n'))
-                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
-                if role == 'filter':                                        # the work goes on while Paca is away
+                self.assertIn('was to have the assignee devloop-reviewer', self.st('ack', '--note', 'n'))
+                self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
+                if role == 'devloop-filter':                                # the work goes on while Paca is away
                     self.server.instead = (503, b'down')
                     self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS',
                             '--head', sha(2), '--report', 'r')
                     self.st('task', '--task', 'APPAI-457', '--status', 'filter')
                 self.server.lose = self.server.instead = None
                 self.st('sync')
-                self.assertEqual(self.written(), [] if role == 'reviewer' else [('APPAI-457', 'filter')])
+                self.assertEqual(self.written(),
+                                 [] if role == 'devloop-reviewer' else [('APPAI-457', 'devloop-filter')])
                 self.shows('Review', role)
 
     def test_a_write_that_was_answered_is_settled(self):
@@ -1656,11 +1663,11 @@ class WriteTest(StoryCase):
                 self.setUp()
                 self.started()
                 with mock.patch.object(Paca, 'set_assignees', side_effect=error):
-                    self.assertIn('BOARD_BEHIND APPAI-457 was to have the assignee reviewer', self.to_review())
+                    self.assertIn('BOARD_BEHIND APPAI-457 was to have the assignee devloop-reviewer', self.to_review())
                 self.assertEqual(self.written(), [('APPAI-457', 'Review')])
-                self.shows('Review', 'developer')
+                self.shows('Review', 'devloop-developer')
                 self.st('ack', '--note', 'n')
-                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+                self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
 
     def test_a_command_that_ends_in_the_middle_of_a_write_leaves_it_to_the_next(self):
         real = Paca.set_status
@@ -1668,7 +1675,7 @@ class WriteTest(StoryCase):
         def cut_off(*args):
             real(*args)
             raise KeyboardInterrupt
-        for then, left in ((('ack', '--note', 'n'), ('APPAI-457', 'reviewer')),
+        for then, left in ((('ack', '--note', 'n'), ('APPAI-457', 'devloop-reviewer')),
                            (('task', '--task', 'APPAI-457', '--status', 'fixing'), ('APPAI-457', 'In Progress'))):
             with self.subTest(then):
                 self.setUp()
@@ -1680,12 +1687,12 @@ class WriteTest(StoryCase):
                 self.assertEqual(self.written(), [left])
 
     def test_a_task_a_person_changed_is_never_moved(self):
-        reviewer = self.cfg['paca']['members']['reviewer']
+        reviewer = self.cfg['paca']['members']['devloop-reviewer']
         theirs = ((lambda: self.move('APPAI-457', 'Todo'), "has status 'Todo', assigned to Developer"),
                   (lambda: self.move('APPAI-457', 'Review'), "has status 'Review', assigned to Developer"),   # not our Review
                   (lambda: self.give('APPAI-457', DANA), "has status 'In Progress', assigned to Dana Kim"),
                   # Not the first half of ours: the status goes first.
-                  (lambda: self.give('APPAI-457', reviewer), "has status 'In Progress', assigned to reviewer"))
+                  (lambda: self.give('APPAI-457', reviewer), "has status 'In Progress', assigned to devloop-reviewer"))
         for away in (False, True):
             for change, found in theirs:
                 with self.subTest(found, away=away):
@@ -1709,7 +1716,7 @@ class WriteTest(StoryCase):
                     self.move('APPAI-457', 'In Progress')
                     self.give('APPAI-457', DEVELOPER)
                     self.assertNotIn('BOARD', self.st('resume', '--note', 'put right'))
-                    self.shows('Review', 'reviewer')
+                    self.shows('Review', 'devloop-reviewer')
                     self.st('sync')
                     self.assertTrue(self.next().startswith('NEXT APPAI-457 status=review'))
 
@@ -1733,10 +1740,11 @@ class WriteTest(StoryCase):
         self.server.lose = lambda paca: None                                # now the answer to the second write
         self.st('resume', '--note', 'put right')
         self.server.lose = None
-        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+        self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
         self.give('APPAI-457', DEVELOPER)
-        reviewer = self.cfg['paca']['members']['reviewer']
-        self.assertIn(f'set its assignee to reviewer ({reviewer}) alone to go on', self.st('ack', '--note', 'n', code=11))
+        reviewer = self.cfg['paca']['members']['devloop-reviewer']
+        self.assertIn(f'set its assignee to devloop-reviewer ({reviewer}) alone to go on',
+                      self.st('ack', '--note', 'n', code=11))
         self.give('APPAI-457', reviewer)
         self.st('resume', '--note', 'put right')
         self.assertEqual((self.written(), self.record()['blocked']), ([], None))
@@ -1745,7 +1753,7 @@ class WriteTest(StoryCase):
         self.lost_review()
         self.change('APPAI-457', title='New')
         self.st('ack', '--note', 'n')
-        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+        self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
 
     def test_the_end_of_another_stop_does_not_settle_a_lost_answer(self):
         back = lambda: self.move('APPAI-457', 'In Progress')
@@ -1769,7 +1777,7 @@ class WriteTest(StoryCase):
                 self.assertEqual(self.written(), [])
                 self.move('APPAI-457', 'Review')
                 self.st('resume', '--note', 'put right')
-                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+                self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
 
     def test_nothing_comes_between_the_look_and_the_write(self):
         for write, before in (('set_status', []), ('set_assignees', [('APPAI-457', 'Review')])):
@@ -1833,21 +1841,22 @@ class WriteTest(StoryCase):
         self.move('APPAI-457', 'Todo')
         self.st('sync')
         self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
-        self.shows('In Progress', 'developer')
+        self.shows('In Progress', 'devloop-developer')
 
     def test_the_stop_names_the_field_that_is_written(self):
         self.started()
         self.to_review()
         self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
         self.give('APPAI-457', DANA)
-        self.assertIn('BOARD_REFUSED APPAI-457 was to have the assignee filter: ',
+        self.assertIn('BOARD_REFUSED APPAI-457 was to have the assignee devloop-filter: ',
                       self.st('task', '--task', 'APPAI-457', '--status', 'filter', code=11))
 
     def test_a_refused_write_stops_the_story(self):
         for answer, reason, words in (((403, b'forbidden'), 'INFRASTRUCTURE', 'paca 403: forbidden'),
                                       ((412, b'{}'), 'HUMAN_DECISION', 'paca 412: nothing was changed'),
                                       ((409, b'a blocker is open'), 'INFRASTRUCTURE', 'paca 409: a blocker is open')):
-            for write, what in (('set_status', "the status 'Review'"), ('set_assignees', 'the assignee reviewer')):
+            for write, what in (('set_status', "the status 'Review'"),
+                                ('set_assignees', 'the assignee devloop-reviewer')):
                 with self.subTest(answer, write=write):
                     self.setUp()
                     self.started()
@@ -1863,7 +1872,7 @@ class WriteTest(StoryCase):
                     self.assertEqual(self.record()['tasks'][0]['status'], 'review')
                     self.server.instead, self.server.meanwhile = None, lambda: None
                     self.st('resume', '--note', 'settled')
-                    self.shows('Review', 'reviewer')
+                    self.shows('Review', 'devloop-reviewer')
 
     def refuse(self, step, write='set_status', status=403):
         """Paca refuses this kind of write in that step, and would take it afterwards."""
@@ -1911,7 +1920,7 @@ class WriteTest(StoryCase):
                 self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
                 self.put_right(parent_task_id=was['parent_task_id'], task_type_id=was['task_type_id'])
                 self.st('resume', '--note', 'put right')
-                self.shows('In Progress', 'developer')
+                self.shows('In Progress', 'devloop-developer')
 
     def test_a_subtask_of_the_team_that_is_changed_after_a_refusal_is_a_conflict(self):
         for write, status in (('set_status', 'In Progress'), ('set_assignees', 'Review')):
@@ -1969,7 +1978,7 @@ class WriteTest(StoryCase):
                     self.conflict('the team left it with', 'sync')
                     self.conflict('the team left it with') if moved else self.st('resume', '--note', 'n')
                 if not moved:
-                    self.shows('In Progress', 'developer')
+                    self.shows('In Progress', 'devloop-developer')
 
     def test_a_repair_does_not_hide_what_happened_to_the_story(self):
         for change, code, words in ((lambda: self.give(S, DANA), 12, 'TAKEN_OVER'),
@@ -2105,7 +2114,7 @@ class KeepTest(StoryCase):
     def test_a_subtasks_status_stays_until_the_next_step(self):
         self.changed()
         self.assertIn(f"KEPT {self.K} status='Backlog' word=the user in chat", self.keep(self.K))
-        self.assertEqual(self.written(), [(self.K, 'reviewer')])                   # the other field goes on
+        self.assertEqual(self.written(), [(self.K, 'devloop-reviewer')])                   # the other field goes on
         kept = self.record()['tasks'][0]['board']['kept']
         self.assertEqual((kept['status'], kept['word']), ('Backlog', 'the user in chat'))
         [event] = [e for e in self.record()['history'] if e['event'] == 'keep']
@@ -2116,7 +2125,7 @@ class KeepTest(StoryCase):
         self.st('review', '--task', self.K, '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
         self.assertEqual(self.written(), [])
         self.st('task', '--task', self.K, '--status', 'filter')
-        self.assertEqual(self.written(), [(self.K, 'Review'), (self.K, 'filter')])
+        self.assertEqual(self.written(), [(self.K, 'Review'), (self.K, 'devloop-filter')])
         self.assertNotIn('kept', self.record()['tasks'][0]['board'])
 
     def test_the_storys_status_stays_until_its_own_changes_and_the_gate_waits(self):
@@ -2294,7 +2303,7 @@ class KeepTest(StoryCase):
         self.st('task', '--task', self.K, '--status', 'done', code=11)
         self.written()
         self.stays(self.K, 'only one person alone on an unfinished subtask can stay')
-        self.give(self.K, self.cfg['paca']['members']['filter'])
+        self.give(self.K, self.cfg['paca']['members']['devloop-filter'])
         self.move(self.K, 'Backlog')
         self.stays(self.K, "its work is done, and the board has to say so; set it to 'Review' again")
         self.move(self.K, 'Done')                                                  # with both verdicts it may
@@ -2316,7 +2325,7 @@ class KeepTest(StoryCase):
         self.assertIn('KEPT', self.keep(self.K))                                   # the stop under it is there still
         self.move(S, 'In Progress')
         self.st('sync')
-        self.assertEqual((self.written(), self.status(self.K)), ([(self.K, 'reviewer')], 'Backlog'))
+        self.assertEqual((self.written(), self.status(self.K)), ([(self.K, 'devloop-reviewer')], 'Backlog'))
 
     def test_the_storys_own_status_under_a_refinement(self):
         self.story_changed()
@@ -2336,7 +2345,7 @@ class KeepTest(StoryCase):
         self.assertIn("it has status 'Todo'", self.record()['blocked']['note'])
         self.assertEqual((self.written(), 'KEPT ' in out.replace('NOT_KEPT ', '')), ([], False))
         self.keep(self.K)
-        self.assertEqual((self.written(), self.status(self.K)), ([(self.K, 'reviewer')], 'Todo'))
+        self.assertEqual((self.written(), self.status(self.K)), ([(self.K, 'devloop-reviewer')], 'Todo'))
         self.st('review', '--task', self.K, '--stage', 'review', '--verdict', 'PASS', '--head', sha(2), '--report', 'r')
         self.move(self.K, 'Backlog')                                               # after it was kept: as ever
         self.assertIn("the team left it with status 'Todo'",
@@ -2353,7 +2362,7 @@ class KeepTest(StoryCase):
         self.assertIn('BOARD_REFUSED', self.st('resume', '--note', 'n', code=11))
         self.assertIn(f'is not stopped over a change of {S}', self.keep(S, code=1))
         self.keep(self.K)
-        self.assertEqual(self.written(), [(self.K, 'reviewer')])
+        self.assertEqual(self.written(), [(self.K, 'devloop-reviewer')])
         self.assertNotIn('refused', self.record()['tasks'][0]['board'])
 
     def test_an_assignee_without_an_answer_is_settled_first(self):
@@ -2363,8 +2372,8 @@ class KeepTest(StoryCase):
         self.move(self.K, 'Backlog')
         self.st('ack', '--note', 'n', code=11)
         self.written()
-        reviewer = self.cfg['paca']['members']['reviewer']
-        self.stays(self.K, f'set its assignees to reviewer ({reviewer})')
+        reviewer = self.cfg['paca']['members']['devloop-reviewer']
+        self.stays(self.K, f'set its assignees to devloop-reviewer ({reviewer})')
         self.give(self.K, reviewer)
         self.assertIn('NOT_KEPT', self.keep(self.K, code=11))
         self.keep(self.K)

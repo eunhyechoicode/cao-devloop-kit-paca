@@ -7,7 +7,7 @@ KIT="$(cd "$(dirname "$0")/.." && pwd)"
 W=(python3 "$KIT/bin/devloop" workplace get)
 REPO="$("${W[@]}" repo)"; OWNER="$("${W[@]}" owner_login)"
 EMAIL="${DEVLOOP_GIT_EMAIL:-$(gh api "users/$OWNER" --jq '"\(.id)+\(.login)@users.noreply.github.com"')}"
-for role in conductor developer developer_hard reviewer reviewer_hard filter filter_hard; do
+for role in $("${W[@]}" clones | python3 -c 'import json, sys; print(*json.load(sys.stdin))'); do
   dir="$("${W[@]}" "clones.$role")"
   if [ -z "$dir" ]; then echo "SKIP $role: clones.$role is empty"; continue; fi
   if [ -d "$dir/.git" ]; then echo "KEEP $role $dir"; continue; fi

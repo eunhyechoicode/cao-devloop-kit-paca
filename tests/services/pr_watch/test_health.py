@@ -17,7 +17,7 @@ from shared.store import Store  # noqa: E402
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900, 'renotify_seconds': 1800,
           'poll_error_limit': 5}
-ROLES = {'conductor': 'c0', 'developer': 'd0', 'filter': 'r1', 'reviewer': 'x2'}
+ROLES = {'devloop-conductor': 'c0', 'devloop-developer': 'd0', 'devloop-filter': 'r1', 'devloop-reviewer': 'x2'}
 
 
 def ago(minutes):
@@ -50,71 +50,72 @@ class HealthTest(unittest.TestCase):
 
     def test_gone_is_reported_at_once(self):
         findings, _ = evaluate(terminals={'d0': None})
-        self.assertEqual(kinds(findings), [('developer', 'gone', 'conductor')])
+        self.assertEqual(kinds(findings), [('devloop-developer', 'gone', 'devloop-conductor')])
 
     def test_conductor_problems_go_to_the_user(self):
         findings, _ = evaluate(terminals={'c0': None})
-        self.assertEqual(kinds(findings), [('conductor', 'gone', 'user')])
+        self.assertEqual(kinds(findings), [('devloop-conductor', 'gone', 'user')])
         findings, _ = evaluate(terminals={'c0': term('waiting_user_answer')})
-        self.assertEqual(kinds(findings), [('conductor', 'waiting_user', 'user')])
+        self.assertEqual(kinds(findings), [('devloop-conductor', 'waiting_user', 'user')])
 
     def test_waiting_user_and_error(self):
         findings, _ = evaluate(terminals={'r1': term('waiting_user_answer'), 'x2': term('error')})
-        self.assertEqual(kinds(findings), [('filter', 'waiting_user', 'conductor'),
-                                           ('reviewer', 'error', 'conductor')])
+        self.assertEqual(kinds(findings), [('devloop-filter', 'waiting_user', 'devloop-conductor'),
+                                           ('devloop-reviewer', 'error', 'devloop-conductor')])
 
     def test_idle_without_report_after_ten_minutes(self):
-        inbox = {'developer': [msg('c0', 12)]}
+        inbox = {'devloop-developer': [msg('c0', 12)]}
         findings, _ = evaluate(terminals={'d0': term('idle', active=11)}, inbox_to=inbox)
-        self.assertEqual(kinds(findings), [('developer', 'idle_no_report', 'conductor')])
+        self.assertEqual(kinds(findings), [('devloop-developer', 'idle_no_report', 'devloop-conductor')])
         self.assertIn('TASK K-2', findings[0]['detail'])
 
     def test_idle_not_yet_ten_minutes(self):
-        inbox = {'developer': [msg('c0', 12)]}
+        inbox = {'devloop-developer': [msg('c0', 12)]}
         findings, _ = evaluate(terminals={'d0': term('completed', active=5)}, inbox_to=inbox)
         self.assertEqual(findings, [])
 
     def test_reply_clears_idle_check(self):
-        inbox = {'developer': [msg('c0', 30)]}
-        replies = {'developer': [msg('d0', 20, text='DONE K-2')]}
+        inbox = {'devloop-developer': [msg('c0', 30)]}
+        replies = {'devloop-developer': [msg('d0', 20, text='DONE K-2')]}
         findings, _ = evaluate(terminals={'d0': term('idle', active=20)}, inbox_to=inbox, inbox_from=replies)
         self.assertEqual(findings, [])
 
     def test_messages_from_others_do_not_count_as_requests(self):
-        inbox = {'developer': [msg('devloop-watch', 30)]}
+        inbox = {'devloop-developer': [msg('devloop-watch', 30)]}
         findings, _ = evaluate(terminals={'d0': term('idle', active=30)}, inbox_to=inbox)
         self.assertEqual(findings, [])
 
     def test_processing_stall_needs_unchanged_output_for_fifteen_minutes(self):
-        snaps = {'reviewer': {'gen': 5, 'status': 'processing', 'since': ago(16)}}
+        snaps = {'devloop-reviewer': {'gen': 5, 'status': 'processing', 'since': ago(16)}}
         findings, new = evaluate(terminals={'x2': term('processing', gen=5)}, snaps=snaps)
-        self.assertEqual(kinds(findings), [('reviewer', 'processing_stall', 'conductor')])
-        self.assertEqual(new['reviewer']['since'], ago(16))
+        self.assertEqual(kinds(findings), [('devloop-reviewer', 'processing_stall', 'devloop-conductor')])
+        self.assertEqual(new['devloop-reviewer']['since'], ago(16))
 
     def test_processing_with_new_output_resets_the_clock(self):
-        snaps = {'reviewer': {'gen': 5, 'status': 'processing', 'since': ago(30)}}
+        snaps = {'devloop-reviewer': {'gen': 5, 'status': 'processing', 'since': ago(30)}}
         findings, new = evaluate(terminals={'x2': term('processing', gen=6)}, snaps=snaps)
         self.assertEqual(findings, [])
-        self.assertEqual(new['reviewer']['since'], NOW.isoformat())
+        self.assertEqual(new['devloop-reviewer']['since'], NOW.isoformat())
 
     def test_pending_delivery_while_idle(self):
-        inbox = {'filter': [msg('c0', 11, status='pending')]}
+        inbox = {'devloop-filter': [msg('c0', 11, status='pending')]}
         findings, _ = evaluate(terminals={'r1': term('idle', active=40)}, inbox_to=inbox)
-        self.assertEqual(kinds(findings), [('filter', 'delivery_stuck', 'conductor')])
+        self.assertEqual(kinds(findings), [('devloop-filter', 'delivery_stuck', 'devloop-conductor')])
 
     def test_conductor_idle_without_acting(self):
-        inbox = {'conductor': [msg('d0', 15, text='DONE K-2 base=a head=b')]}
+        inbox = {'devloop-conductor': [msg('d0', 15, text='DONE K-2 base=a head=b')]}
         findings, _ = evaluate(terminals={'c0': term('idle', active=14)}, inbox_to=inbox)
-        self.assertEqual(kinds(findings), [('conductor', 'idle_no_action', 'user')])
+        self.assertEqual(kinds(findings), [('devloop-conductor', 'idle_no_action', 'user')])
 
     def test_conductor_that_dispatched_is_fine(self):
-        inbox = {'conductor': [msg('d0', 15, text='DONE K-2')], 'filter': [msg('c0', 14, text='REVIEW K-2')]}
+        inbox = {'devloop-conductor': [msg('d0', 15, text='DONE K-2')],
+                 'devloop-filter': [msg('c0', 14, text='REVIEW K-2')]}
         findings, _ = evaluate(terminals={'c0': term('idle', active=14), 'r1': term('processing')},
                                inbox_to=inbox)
         self.assertEqual(findings, [])
 
     def test_conductor_ack_counts_as_action(self):
-        inbox = {'conductor': [msg('devloop-watch', 15, text='DEVLOOP WATCH')]}
+        inbox = {'devloop-conductor': [msg('devloop-watch', 15, text='DEVLOOP WATCH')]}
         findings, _ = evaluate(terminals={'c0': term('idle', active=14)}, inbox_to=inbox,
                                last_action=NOW - timedelta(minutes=13))
         self.assertEqual(findings, [])
@@ -257,7 +258,7 @@ class ArmedStoryTest(unittest.TestCase):
 
     def tick(self, github=TimeoutError('timed out'), cao_read=TimeoutError('timed out'), deliver=((True, None),), took=True):
         """One tick without CAO's status and GitHub: (the wakes given to CAO, the titles of the user's alerts)."""
-        team = {'session': 's', 'roles': {'conductor': {'id': 'c0'}}}
+        team = {'session': 's', 'roles': {'devloop-conductor': {'id': 'c0'}}}
         with mock.patch('services.pr_watch.watch.read_team', return_value=team), \
                 mock.patch('services.pr_watch.watch.Cao') as cao, \
                 mock.patch('services.pr_watch.watch.notify_user', return_value=took) as notify, \

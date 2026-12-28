@@ -8,7 +8,7 @@ only the conductor. Your current directory is your own clone of the repository; 
 has another one, and both of you push to the same Story branch. Follow the repository's
 `AGENTS.md` for its rules (tests, build, commit message format).
 
-Find the conductor's terminal id in `KIT/state/team.json` (role `conductor`), or in the
+Find the conductor's terminal id in `KIT/state/team.json` (role `devloop-conductor`), or in the
 `[Message from terminal ...]` line of its message. Reply with `send_message`; the first line of
 every reply is exactly one of the lines below, with full 40-character SHAs.
 

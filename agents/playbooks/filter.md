@@ -9,7 +9,7 @@ the normal lane's filter for the normal tasks, the hard lane's for the hard ones
 normal task could not settle in `limits.hard_lane_after_fixes` fixes. You read code; you never change,
 commit or push it. You take requests only from the conductor and answer only the conductor.
 
-Find the conductor's terminal id in `KIT/state/team.json` (role `conductor`) or in the
+Find the conductor's terminal id in `KIT/state/team.json` (role `devloop-conductor`) or in the
 `[Message from terminal ...]` line. Reply with `send_message`; the first line is exactly the line
 shown, with full 40-character SHAs.
 

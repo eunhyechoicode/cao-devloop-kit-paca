@@ -24,10 +24,10 @@ CAO는 에이전트를 띄우고 서로 메시지를 주고받게 하는 프로�
 | 누구 | 하는 일 |
 |---|---|
 | 사람 | Story를 부탁하고, 초안을 승인하고, 질문에 답합니다. 자기에게 배정된 작업을 합니다 |
-| 지휘자(`conductor`) | 사람과 이야기합니다. Story를 하위 작업(subtask)으로 나누어 맡기고, 완성된 PR(풀 리퀘스트)이 Story의 기준에 맞는지 확인합니다 |
-| 개발자(`developer`, `developer_hard`) | 코드를 쓰고 고칩니다 |
-| 리뷰어(`reviewer`, `reviewer_hard`) | 커밋마다 코드를 검토합니다. PR의 빌드와 테스트는 `reviewer_hard`가 합니다 |
-| 선별자(`filter`, `filter_hard`) | 리뷰어의 지적을 하나씩 확인해서 맞는 것만 남깁니다 |
+| 지휘자(`devloop-conductor`) | 사람과 이야기합니다. Story를 하위 작업(subtask)으로 나누어 맡기고, 완성된 PR(풀 리퀘스트)이 Story의 기준에 맞는지 확인합니다 |
+| 개발자(`devloop-developer`, `devloop-developer-hard`) | 코드를 쓰고 고칩니다 |
+| 리뷰어(`devloop-reviewer`, `devloop-reviewer-hard`) | 커밋마다 코드를 검토합니다. PR의 빌드와 테스트는 `devloop-reviewer-hard`가 합니다 |
+| 선별자(`devloop-filter`, `devloop-filter-hard`) | 리뷰어의 지적을 하나씩 확인해서 맞는 것만 남깁니다 |
 
 이름에 `_hard`가 붙은 에이전트는 어려운 작업을 맡습니다. 어느 쪽에 맡길지는 지휘자가 정합니다.
 지휘자가 아닌 여섯은 보드를 읽지도 바꾸지도 않습니다. 보드에는 담당자(assignee)로만 나타납니다.
@@ -241,7 +241,7 @@ auto-merge가 켜져 있으면 키트가 끕니다. 다만 다음에 확인할 �
 
 ## 머지와 결과
 
-하위 작업이 모두 끝나면 팀이 PR을 엽니다. `reviewer_hard`가 빌드하고 테스트합니다.
+하위 작업이 모두 끝나면 팀이 PR을 엽니다. `devloop-reviewer-hard`가 빌드하고 테스트합니다.
 지휘자는 `Acceptance criteria`를 하나씩 확인합니다.
 머지해도 되는지는 에이전트가 아니라 코드(`commands/merge_gate.py`)가 정합니다. 조건이 모두 맞으면 GitHub의 auto-merge가 머지합니다.
 

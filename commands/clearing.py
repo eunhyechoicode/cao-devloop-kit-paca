@@ -68,7 +68,7 @@ from enum import StrEnum
 
 from shared.team.clearing_state import RUNS, ClearingState
 from shared.team.record import read_team
-from shared.team.roles import Provider, TeamRole
+from shared.team.roles import OLD_NAMES, Provider, TeamRole
 from shared.cao.api import READY, CaoError
 from shared.story.records import now, open_stories
 from commands.team import ROLE_ORDER
@@ -235,7 +235,9 @@ def clear_one(cfg, cao, row, role, agent, printed):
                 return f'no sign within {WAIT} seconds that the session was emptied'
             step(cfg, row, role, SessionStep.EMPTY)
         cao.type_in(agent['id'], QUESTION.format(row['id']))
-        answer = re.compile(rf"^\W*{row['id']}\s+{role}\W*$", re.MULTILINE | re.IGNORECASE)
+        # The text of a profile from before the new names still gives the old one. DEV-236 takes this away.
+        names = '|'.join([role, *(old for old, new in OLD_NAMES.items() if new == role)])
+        answer = re.compile(rf"^\W*{row['id']}\s+({names})\W*$", re.MULTILINE | re.IGNORECASE)
         if not ready(cao, agent['id'], lambda seen: answer.search(cao.last_message(agent['id']))):
             return f'did not name its role within {WAIT} seconds'
     except CaoError as exc:
