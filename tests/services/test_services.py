@@ -112,7 +112,7 @@ class ServicesTest(unittest.TestCase):
     def test_two_kits_beside_each_other(self):
         self.own_tmux()
         for name in PROGRAMS:
-            self.addCleanup(shutil.rmtree, shutil.copytree(self.kit, f'{self.kit}-#S-{name}'))
+            self.addCleanup(shutil.rmtree, shutil.copytree(self.kit, f'{self.kit}-#Sé-{name}'))
         (self.kit / 'link').symlink_to(self.kit)
         with ThreadPoolExecutor() as pool:
             list(pool.map(self.beside_another_kit, PROGRAMS))
@@ -120,10 +120,10 @@ class ServicesTest(unittest.TestCase):
     def own_tmux(self):
         tmux = self.kit / 'own' / 'tmux'        # start.sh finds this one first: a server without the user's settings
         tmux.parent.mkdir()
-        tmux.write_text(f'#!/bin/sh\n[ "$FAILS" = "$1" ] && exit 1\n'
+        tmux.write_text('#!/bin/sh\nfor look in $FAILS; do case "$*" in *"$look"*) exit 1; esac; done\n'
                         f'exec {shutil.which("tmux")} -L test -f /dev/null "$@"\n')
         tmux.chmod(0o755)
-        self.env.update(PATH=f"{tmux.parent}:{self.env['PATH']}", TMUX_TMPDIR=str(self.kit))
+        self.env.update(PATH=f"{tmux.parent}:{self.env['PATH']}", TMUX_TMPDIR=str(self.kit), LC_ALL='C')
         self.addCleanup(self.run_words, tmux, 'kill-server')
 
     def run_words(self, *words, **env):
@@ -157,7 +157,7 @@ class ServicesTest(unittest.TestCase):
         """The program of the first kit runs, a stand-in; the second kit has the same names, and then its own."""
         *_, variable, default = PROGRAMS[name]
         table = {'pr_watch': 'watch'}.get(name, name)
-        tmux, second = self.kit / 'own' / 'tmux', Path(f'{self.kit}-#S-{name}')
+        tmux, second = self.kit / 'own' / 'tmux', Path(f'{self.kit}-#Sé-{name}')
         settings = tomllib.loads((second / 'workplace.local.toml').read_text())
 
         def start_sh(word, kit=second, **env):
@@ -172,8 +172,9 @@ class ServicesTest(unittest.TestCase):
             self.assertEqual((code, out.splitlines()[0]), (1, f'OTHER_KIT {default} runs from {self.kit}, which is not '
                                                               'this kit: nothing was started or stopped'))
             self.assertIn(f' {table}.name in workplace.local.toml. ', out)
-        for word in ('start', 'status', 'stop'):
-            self.assertEqual(start_sh(word, FAILS='display-message')[0], 1)
+            for fails in ('display-message', 'has-session'):
+                self.assertEqual(start_sh(word, FAILS=fails)[0], 1)
+        self.assertEqual(start_sh('stop', FAILS='display-message has-session'), (0, f'NOT_RUNNING {default}\n'))
         self.assertIn(default, sessions())
         settings.setdefault(table, {})['name'] = f'my-{name}'       # what the hint says
         (second / 'workplace.local.toml').write_text(toml_text(settings))

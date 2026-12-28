@@ -8,8 +8,9 @@ set -euo pipefail
 KIT="$(cd "$(dirname "$0")/../.." && pwd)"
 NAME="${DEVLOOP_PACA_RECEIVER_SESSION:-$(python3 "$KIT/bin/devloop" workplace get paca_receiver.name)}"
 # Each start.sh gives its session the folder of its kit, with ## for a #, which tmux reads as a format.
-FOLDER="$(tmux display-message -p -t "=$NAME:" '#{session_path}' 2>/dev/null || true)"
-if [ ! "$FOLDER" -ef "$KIT" ] && tmux has-session -t "=$NAME" 2>/dev/null; then
+# Without -u and a UTF-8 locale tmux prints a _ for each letter such as é.
+FOLDER="$(tmux -u display-message -p -t "=$NAME:" '#{session_path}' 2>/dev/null || true)"
+if [ ! "$FOLDER" -ef "$KIT" ] && { [ -n "$FOLDER" ] || tmux has-session -t "=$NAME" 2>/dev/null; }; then
   echo "OTHER_KIT $NAME runs from ${FOLDER:-a folder that tmux does not name}${FOLDER:+, which is not this kit}:" \
     "nothing was started or stopped"
   echo "hint: give this kit's program a name of its own, paca_receiver.name in workplace.local.toml." \
@@ -29,7 +30,8 @@ case "${1:-start}" in
     tail -n 5 "$KIT/state/devloop-paca-receiver/log.md" 2>/dev/null || true
     ;;
   stop)
-    tmux kill-session -t "=$NAME" 2>/dev/null && echo "STOPPED $NAME" || echo "NOT_RUNNING $NAME"
+    [ "$FOLDER" -ef "$KIT" ] && tmux kill-session -t "=$NAME" 2>/dev/null \
+      && echo "STOPPED $NAME" || echo "NOT_RUNNING $NAME"
     ;;
   *) echo "usage: $0 [start|status|stop]"; exit 2 ;;
 esac
