@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.workplace import PACA_NAMES  # noqa: E402
+from shared.settings import PACA_NAMES
 from tests.helpers.receiver import SECRET, certificate, settings
 from tests.helpers.paca import PROJECT, uid
 # The folder in services/: the folder in state/, what the log says after each start, why a second one ends, and the

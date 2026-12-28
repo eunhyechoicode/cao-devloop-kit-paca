@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from commands.workplace import repo_parts
+from shared.settings import repo_parts
 
 API = 'https://api.github.com'
 UA = 'cao-devloop-kit'

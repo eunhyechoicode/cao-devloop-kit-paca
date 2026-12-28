@@ -38,7 +38,7 @@ from shared.paca.api import Paca, PacaError
 from shared.paca.key import read_key
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
-from commands.workplace import board_on, load, require_valid
+from shared.settings import board_on, load, require_valid
 
 PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
           'NODE_EXTRA_CA_CERTS')

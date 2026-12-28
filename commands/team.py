@@ -27,7 +27,8 @@ import urllib.parse
 from shared.team.installed_profiles import file_that_is_gone
 from shared.team.record import team_file
 from shared.team.roles import TeamRole
-from commands.workplace import load, render, template_path, cao_token, dotted
+from commands.workplace import render, template_path
+from shared.settings import cao_token, dotted, load
 from shared.cao.api import Cao, CaoError
 
 ROLE_ORDER = tuple(TeamRole)

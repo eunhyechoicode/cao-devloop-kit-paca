@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 
-from commands.workplace import load
+from shared.settings import load
 from shared.kit_folder import KIT_FOLDER
 from shared.story.flow import acting
 from shared.story.status import ReviewStage, Verdict

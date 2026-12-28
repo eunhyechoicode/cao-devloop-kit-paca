@@ -19,11 +19,11 @@ result belongs to.
 """
 from datetime import datetime
 
-from commands.workplace import board_on, lane_role
 from shared.paca.statuses import BoardStatus
+from shared.settings import board_on
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, TaskOwner, TaskStatus,
                                  Verdict)
-from shared.team.roles import Job, Lane, TeamRole
+from shared.team.roles import Job, Lane, TeamRole, lane_role
 
 TASK_TO_BOARD = {TaskStatus.TODO: BoardStatus.TODO, TaskStatus.IMPLEMENTING: BoardStatus.IN_PROGRESS,
                  TaskStatus.FIXING: BoardStatus.IN_PROGRESS, TaskStatus.REVIEW: BoardStatus.REVIEW,

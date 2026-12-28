@@ -12,7 +12,8 @@ import unittest
 
 from shared.kit_folder import KIT_FOLDER
 from commands.paca_mcp import TOOLS  # noqa: E402
-from commands.workplace import PACA_VERSION, load, problems, render, template_path  # noqa: E402
+from commands.workplace import render, template_path
+from shared.settings import PACA_VERSION, load, problems
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TYPE, PacaCase, uid
 
 ROOT = str(KIT_FOLDER)

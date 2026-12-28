@@ -1,5 +1,5 @@
 {
-  "_about": "Shared, non-secret defaults. Put your own values in workplace.local.json next to this file (git-ignored); it is deep-merged on top. Every script reads both through commands/workplace.py.",
+  "_about": "Shared, non-secret defaults. Put your own values in workplace.local.json next to this file (git-ignored); it is deep-merged on top. Every script reads both through shared/settings.py.",
   "repo": "your-org/your-repo",
   "owner_login": "your-login",
   "base_branch": "main",

@@ -50,8 +50,8 @@ A reviewer checks new names against these rules.
 - **A helper that several test files use goes to `tests/helpers/`**, into the file for what it stands in for, such as
   `PacaCase` in `tests/helpers/paca.py`. No test file imports from another test file.
 - **Imports go in one direction:** `commands/`, `services/` and `setup/` import from `shared/`, and `shared/` from
-  none of them. Not everywhere yet: `shared/` still imports `workplace` and `leak_check` from `commands/`. The
-  refactoring of the big files ends that, and the test for the direction comes with it.
+  none of them; `tests/test_imports.py` checks it. One import is left: `shared/alerts.py` still imports `leak_check`
+  from `commands/`. The refactoring of the big files ends that.
 - **Folder names have `_`**, so that Python can import them.
 - **A fixed set of words is an enum**, a `StrEnum` that is defined once: `task['status'] == TaskStatus.DONE`, not
   `== 'done'`. It stands beside the thing it describes, in `shared/` only when two or more files outside use it.

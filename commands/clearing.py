@@ -72,7 +72,7 @@ from shared.team.roles import TeamRole
 from shared.cao.api import READY, CaoError
 from shared.story.records import now, open_stories
 from commands.team import ROLE_ORDER
-from commands.workplace import load
+from shared.settings import load
 
 # What differs between the programs: the command that empties a session.
 CLEAR = {'claude_code': '/clear', 'codex': '/clear'}

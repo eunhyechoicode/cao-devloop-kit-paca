@@ -26,7 +26,7 @@ import subprocess
 import sys
 
 from commands.leak_check import scan_text
-from commands.workplace import CLONE_ROLES, agent_tools_on, load, tool_problems
+from shared.settings import CLONE_ROLES, agent_tools_on, load, tool_problems
 from shared.team.roles import TeamRole
 
 START = '<!-- devloop-tools:start'

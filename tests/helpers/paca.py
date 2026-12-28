@@ -10,7 +10,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from shared.paca.api import Paca, PacaError
-from commands.workplace import PACA_NAMES
+from shared.settings import PACA_NAMES
 
 KEY = 'paca-key-3f9a7c'
 

@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from commands.workplace import cao_token, dotted
+from shared.settings import cao_token, dotted
 
 READY = ('idle', 'completed')       # CAO's words for a terminal that is ready for input
 
