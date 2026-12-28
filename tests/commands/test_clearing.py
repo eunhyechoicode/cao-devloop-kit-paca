@@ -313,6 +313,7 @@ class ClearingTest(Seven, BoardCase):
         for step, why, cause in (
                 ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='devloop-reviewer-hard')),
                 ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='reviewer_hard')),
+                ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='reviewer')),
                 ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='agent')),
                 ('sending', no_sign, lambda: setattr(self.cao, 'sleeps', lambda: stuck('/clear'))),
                 ('empty', no_role, lambda: setattr(self.cao, 'sleeps', lambda: stuck('This is'))),

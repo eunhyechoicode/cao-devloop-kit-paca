@@ -19,7 +19,7 @@ OLD = f"(?:{'|'.join(OLD_NAMES)})"
 # conductor, developer, reviewer and filter are words too: in a sentence they say what an agent does. So they count only
 # where a name stands. A name with _ is no word and counts anywhere.
 AS_A_NAME = re.compile('|'.join((
-    rf"(?<![\w-])(?:devloop_{OLD}|{'|'.join(name for name in OLD_NAMES if '_' in name)})(?![\w-])",
+    rf"(?<![\w-])(?:devloop_{OLD}(?:-[0-9a-f]{{4}})?|{'|'.join(name for name in OLD_NAMES if '_' in name)})(?![\w-])",
     rf'''(?P<quote>["'`]){OLD}(?P=quote)''',
     rf'(?<![\w-])(?:team|clones|members|accounts|roles)[ \t]*\.[ \t]*{OLD}(?![\w-])',
     # to=filter, and --role filter, also with the name on the next line, where a backslash may end the first.
@@ -64,8 +64,8 @@ class OldNamesTest(unittest.TestCase):
                  'agents/playbooks/all.md': ('to=reviewer, --role  filter, --role \\\n  conductor',
                                              ['to=reviewer', 'role  filter', 'role \\\n  conductor']),
                  'docs/안내.md': ('`filter = ""`, `--role\nreviewer`, 어려운 작업은 developer_hard가 합니다\n'
-                                'devloop_filter_hard는',
-                                ['filter =', 'role\nreviewer', 'developer_hard', 'devloop_filter_hard'])}
+                                'devloop_filter_hard-82de는',
+                                ['filter =', 'role\nreviewer', 'developer_hard', 'devloop_filter_hard-82de'])}
         for name, (text, _) in files.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_text(text, encoding='utf-8')

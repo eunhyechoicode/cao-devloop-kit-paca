@@ -368,6 +368,7 @@ JSON 파일이 `workplace.local.toml` 옆에 아직 있으면 다 끝난 것입�
 **프로필을 설치하거나 팀을 다시 시작하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부를 때, 그리고 팀이 설정과 다른 이름의 프로필로 돌고 있을 때 키트가 알아챕니다.
 그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄 가운데 하나를 보여 줍니다. 둘째 줄이면 `bin/devloop team status`도 멈춥니다.
 예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다.
+`workplace convert`가 `ALREADY`라고 했다면 `state/team.json`에 에이전트의 예전 이름이 남아 있을 수 있습니다. 그러면 알림에는 `a Story waits, but the conductor is not running`이라고 나옵니다. 이때도 Story는 시작되지 않고, `bin/devloop team up`은 `OLD_SESSION` 줄을 보여 줍니다.
 
 ```
 OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install

@@ -161,11 +161,29 @@ class InstalledProfilesTest(unittest.TestCase):
                                  'team up')
             self.assertEqual((file.read_bytes(), self.calls.exists(), {call[0] for call in cao.mock_calls}),
                              (before, False, {'', '().session_terminals'}))
+            for lost in ('', '{"session": "cao-devloop", "roles": {}}'):    # the record does not know the agent
+                file.write_text(lost)
+                for argv in (['up'], ['up', '--add-missing'], ['status']):
+                    self.assertIn('OLD_SESSION', self.team(*argv))
+                self.assertEqual(file.read_text(), lost)
+            file.write_bytes(before)
             cao.return_value.session_terminals.return_value = [         # that session is closed, a new one is there
                 {'id': f'new{n}', 'agent_profile': str(role)} for n, role in enumerate(ROLE_ORDER)]
             self.assertTrue(self.team('up').startswith('UP_ALREADY '))
         now = json.loads(file.read_text())['roles']
         self.assertEqual({agent['profile'] for agent in now.values()}, set(ROLE_ORDER))
+
+    def test_when_the_settings_name_another_session_than_the_record(self):
+        """There an old name counts, and in the recorded one only an agent of the record: another kit can be there."""
+        (self.kit / 'workplace.local.toml').write_text('[paca]\nenabled = false\n[cao]\nsession = "mine"\n')
+        with mock.patch('commands.team.Cao') as cao:
+            for name, session, terminal, said in ((str, 'cao-mine', 'unknown', 'OLD_SESSION '),
+                                                  (old_profile, 'cao-devloop', 't0', 'OLD_SESSION '),
+                                                  (str, 'cao-devloop', 'unknown', 'session cao-mine\n')):
+                self.record(name)       # in cao-devloop
+                there = {session: [{'id': terminal, 'agent_profile': old_profile(ROLE_ORDER[0])}]}
+                cao.return_value.session_terminals.side_effect = lambda asked: there.get(asked, [])
+                self.assertEqual(self.team('status')[:len(said)], said)
 
     def test_an_install_names_the_old_profiles_of_this_kit_and_deletes_none(self):
         self.assertNotIn('NOT_USED', self.install(False))
@@ -186,6 +204,8 @@ class InstalledProfilesTest(unittest.TestCase):
         self.calls.unlink()
         self.assertEqual(self.team('install'), 'REFUSED K-1 is not closed: run this command between two Stories\nhint: '
                                                'close it first, with the kit and the settings from before the update')
+        (self.kit / 'state' / 'team.json').write_text('')
+        self.assertIn('REFUSED K-1', self.team('install'))
         self.assertFalse(self.calls.exists())
 
 

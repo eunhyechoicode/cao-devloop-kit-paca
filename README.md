@@ -373,7 +373,9 @@ that names `bin/devloop workplace convert`. So do the receiver and pr-watch, and
 profile names a file that is gone, and when the team runs with other profiles than the settings name. Then
 `bin/devloop team up` starts nothing and prints one of the lines below; `bin/devloop team status` stops with the second
 one too. While the old team still runs, the clearing before a Story stops too: the user gets an alert with the same
-words after `<KEY> waits, and no session is cleared:`.
+words after `<KEY> waits, and no session is cleared:`. When `workplace convert` said `ALREADY`, `state/team.json` can
+still have the agents' old names: the alert is `a Story waits, but the conductor is not running` then, no Story starts
+either, and `bin/devloop team up` says `OLD_SESSION`.
 
 ```
 OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install

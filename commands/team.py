@@ -18,7 +18,7 @@ installed profile names a file of the kit that is gone: `install` puts that righ
 
 While agents run that were started with other profiles than the settings name now, `up` and `status` stop and
 change nothing: `up` would start a second team beside them, and `status` would lose them from state/team.json.
-`install` refuses then while a Story is open.
+`install` refuses then while a Story is open, and also when state/team.json names no agent.
 """
 import argparse
 import json
@@ -77,7 +77,7 @@ def do_render(cfg):
 
 
 def do_install(cfg):
-    if other_profiles(cfg):
+    if other_profiles(cfg) or not (read_team(cfg) or {}).get('roles'):      # or nobody knows what the team runs with
         refuse_with_open_story(cfg)
     for path in do_render(cfg):
         res = subprocess.run([cao_cli(), 'install', path], capture_output=True, text=True, env=cli_env(cfg))
@@ -95,7 +95,9 @@ def do_install(cfg):
 
 def stop_beside_other_profiles(cfg, cao):
     old = other_profiles(cfg)
-    if old and any(t['id'] in old for t in cao.session_terminals(read_team(cfg)['session'])):
+    # An old name in the session itself counts too: the record can lack an agent, or be of an earlier team.
+    if (old and any(t['id'] in old for t in cao.session_terminals(read_team(cfg)['session']))
+            or any(t.get('agent_profile') in OLD_PROFILES for t in cao.session_terminals(session_name(cfg)))):
         sys.exit(f'OLD_SESSION {OTHER_PROFILES}')
 
 
