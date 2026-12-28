@@ -118,7 +118,7 @@ from shared.story.claims import Claims, ClaimState, Refused
 from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, UnknownStatus, acting, armed_on_head, classify,
                                closed_as, compare_links, compare_story, is_human, next_step, not_admitted, on_board,
                                open_before_merge, open_human, result_text, set_board_status, status_name,
-                               stopped_on_board, taken_by_person, timing, unfinished, verify_rows, work_snapshot)
+                               stopped_on_board, taken_by_person, timing, verify_rows, work_snapshot)
 from shared.story.read_board import (StoryLost, StoryStopped, TaskChanged, find_answer, is_set_back, names_of,
                                      read_before_write, read_story, read_subtasks_and_status)
 from shared.story.records import add_to_history, now, read_record, records_dir, records_locked, write_record
