@@ -1,0 +1,139 @@
+"""Brings the settings of an older kit over, for `devloop workplace convert`: from JSON to TOML, and each agent and its
+profile to the new name. Library only."""
+import json
+import os
+import re
+import sys
+import tomllib
+
+from setup.update.toml_text import by_path, toml_text
+from shared.settings import NO_TOML_FILES, OLD_REFERENCE, deep_merge, old_names, toml_name, with_new_names
+from shared.story.records import refuse_with_open_story
+from shared.team.record import read_team, team_file
+from shared.team.roles import OLD_NAMES, OLD_PROFILES, TeamRole
+from shared.write_file import write_in_one_step
+
+NO_EFFORT = 'For a role that is to have no effort, where workplace.toml has one, write "effort": ""'
+
+# What only one of the two shared files has: the settings that came after the last workplace.json, and those that went.
+# They are no change by a person, so convert() does not stop at them. A later new setting is added here.
+NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit', 'paca_receiver.name', 'watch.name',
+                'paca.version', *(f'team.{role}.template' for role in TeamRole))
+
+
+def rename_in_team_file(cfg):
+    """Give each agent its new name in state/team.json: the agents and devloop-pr-watch look up a terminal there by the
+    role."""
+    if record := read_team(cfg):
+        record['roles'] = {OLD_NAMES.get(name, name): agent for name, agent in record['roles'].items()}
+        with open(team_file(cfg), 'w') as fh:       # as save_team() does, so the file keeps its mode
+            json.dump(record, fh, indent=2)
+
+
+def old_name_in(line, table):
+    """The pattern that finds an old name of an agent or of its profile in this line of a TOML table, as the kit's own
+    files write it."""
+    old = '|'.join(OLD_NAMES)
+    if line.lstrip().startswith('['):
+        return rf'(?<=\[team\.)({old})(?=\])'
+    if table in ('clones', 'paca.members', 'paca.accounts'):
+        return rf'(?<![\w-])({old})(?=\s*=)'
+    if table.startswith('agent_tools.'):
+        return rf'(?<=["\'])({old})(?=["\'])'
+    if line.split('=')[0].strip() == 'profile':
+        return rf'(?<=["\'])({'|'.join(OLD_PROFILES)})(?=["\'])'
+    return OLD_REFERENCE
+
+
+def text_with_new_names(text):
+    """The text of a workplace.local.toml with the new name of each agent and of its profile, all else as it was, the
+    comments too. A name that is written in another way stays: rename_agents() notices it."""
+    lines, table, new = [], '', {**OLD_NAMES, **OLD_PROFILES}
+    for line in text.splitlines(keepends=True):
+        setting, mark, comment = line.partition('#')
+        if head := re.match(r'\s*\[(.+)\]', setting):
+            table = head[1]
+        lines.append(re.sub(old_name_in(setting, table), lambda found: new[found[0]], setting) + mark + comment)
+    return ''.join(lines)
+
+
+def rename_agents(kit, cfg):
+    """Give each agent its new name in workplace.local.toml and state/team.json, and its profile in the first. It prints
+    names of keys, of agents and of profiles, never another value."""
+    file = os.path.join(kit, 'workplace.local.toml')
+    with open(file, newline='') as fh:
+        text = fh.read()
+    settings = tomllib.loads(text)
+    found = [f'{old} -> {new}' for old, new in old_names(settings)]
+    if not found:
+        print('ALREADY workplace.local.toml is there and has the names of this kit: nothing was changed')
+        return
+    refuse_with_open_story(cfg)
+    if os.path.lexists(file + '.old'):
+        sys.exit('REFUSED workplace.local.toml.old is there already: move it away')
+    text = text_with_new_names(text)
+    try:
+        same = tomllib.loads(text) == with_new_names(settings) and not any(old_names(tomllib.loads(text)))
+    except tomllib.TOMLDecodeError:         # the old name and the new one are both there
+        same = False
+    if not same:
+        sys.exit('REFUSED this command does not know how one of these is written, or it is there with both names. '
+                 'Change them by hand:\n' + '\n'.join(found))
+    rename_in_team_file(cfg)
+    os.link(file, file + '.old')            # not renamed: the settings are there at every moment
+    write_in_one_step(file, text, 0o600)
+    print('\n'.join(f'RENAMED {line}' for line in found) + '\nKEPT the old file as workplace.local.toml.old')
+
+
+def convert(kit):
+    """Bring the settings of an older kit over: write workplace.local.toml from its workplace.local.json, or give the
+    agents their new names in the one that is there. It prints names of keys and never a value: a key pasted into the
+    wrong setting must not be printed."""
+    cfg = {'state_dir': os.path.join(kit, 'state')}
+    new, old, backup, shared, example, old_shared = (os.path.join(kit, f'workplace.{end}') for end in (
+        'local.toml', 'local.json', 'local.json.old', 'toml', 'local.example.toml', 'json'))
+    if os.path.exists(new):
+        return rename_agents(kit, cfg)
+    if not (os.path.exists(shared) and os.path.exists(example)):
+        sys.exit(NO_TOML_FILES)
+    if not os.path.exists(old):
+        sys.exit('REFUSED there is no workplace.local.json\n'
+                 'hint: copy workplace.local.example.toml to workplace.local.toml and put your own values into it')
+    refuse_with_open_story(cfg)
+    if os.path.lexists(backup):     # also a link to nothing
+        sys.exit('REFUSED workplace.local.json.old is there already: move it away')
+    try:
+        with open(old) as fh:
+            settings = json.load(fh)
+    except json.JSONDecodeError as exc:
+        sys.exit(f'REFUSED workplace.local.json is not JSON: line {exc.lineno}, column {exc.colno}')
+    settings = with_new_names(settings)
+    if both := [f'{was} and {name}' for was, name in old_names(settings)]:
+        sys.exit(f"REFUSED one agent is there with its old name and its new one, take one out: {', '.join(both)}")
+    try:
+        with open(example) as fh:
+            text = toml_text(settings, fh.read())
+    except ValueError as exc:
+        sys.exit(f'REFUSED a setting is a text, a number, true, false or a list of texts, never null: {exc}\n'
+                 f'hint: take the key out, then the value of workplace.toml counts. {NO_EFFORT}')
+    if os.path.exists(old_shared):
+        with open(old_shared) as fh, open(shared, 'rb') as toml:
+            files = with_new_names(json.load(fh)), tomllib.load(toml)
+        # Each value as its JSON text: for Python false is equal to 0, and 1 to 1.0.
+        before, now = ({toml_name(path): json.dumps(value)
+                        for path, value in by_path(deep_merge(file, settings)).items()} for file in files)
+        if other := [name for name in {**before, **now} if name not in ('_about', *NOT_COMPARED)
+                     and before.get(name) != now.get(name)]:
+            sys.exit(f"REFUSED workplace.json and workplace.toml differ: {', '.join(other)}\n"
+                     'hint: put a value of your own into workplace.local.json, delete workplace.json, convert again; '
+                     f'for the others the value of workplace.toml counts then. {NO_EFFORT}')
+    try:
+        same = tomllib.loads(text) == settings
+    except tomllib.TOMLDecodeError:
+        same = False
+    if not same:
+        sys.exit('REFUSED the TOML would not say the same as workplace.local.json: look for unusual characters in it')
+    rename_in_team_file(cfg)
+    write_in_one_step(new, text, 0o600)
+    os.rename(old, backup)
+    print(f"CONVERTED {', '.join(map(toml_name, by_path(settings)))}\nKEPT the old file as workplace.local.json.old")

@@ -10,7 +10,7 @@ from datetime import timedelta
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.workplace import toml_text
+from setup.update.toml_text import toml_text
 from services.paca_receiver.handover import read_board_and_hand_over
 from shared.clock import utcnow
 from shared.store import Store

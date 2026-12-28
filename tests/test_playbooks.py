@@ -33,7 +33,8 @@ OLD_STOPS = {'README.md': 2, 'docs/guide-ko.md': 2}     # before the update each
 OLD_SETTINGS = re.compile(r'workplace(?:\.local)?(?:\.example)?\.json(?!\.old)')
 NAME_OLD_SETTINGS = {
     '.gitignore': 'an old file that is still there holds the values of an install',
-    'commands/workplace.py': 'the converter reads the old files',
+    'commands/workplace.py': 'its help says which old file `convert` reads',
+    'setup/update/convert_settings.py': 'the converter reads the old files',
     'shared/settings.py': 'it stops when only the old files are there',
     'shared/settings_check.py': 'the check names one that is left over',
     'tests/commands/test_workplace.py': 'the test of the converter',

@@ -18,6 +18,7 @@ import fcntl
 import json
 import os
 import secrets
+import sys
 from contextlib import contextmanager
 from enum import StrEnum
 
@@ -59,6 +60,12 @@ def records(cfg):
 def open_stories(cfg):
     """The records of the Stories this machine has not finished."""
     return {key: data for key, data in records(cfg).items() if data.get('state') not in CLOSED}
+
+
+def refuse_with_open_story(cfg):
+    if stories := open_stories(cfg):
+        sys.exit(f"REFUSED {', '.join(stories)} is not closed: run this command between two Stories\n"
+                 'hint: close it first, with the kit and the settings from before the update')
 
 
 def record_of(found, key, story_id):

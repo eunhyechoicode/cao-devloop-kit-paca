@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.workplace import toml_text
+from setup.update.toml_text import toml_text
 from services.paca_receiver.board_reader import board_reader_loop, start_board_reader
 from services.paca_receiver.receiver import MAX_WAITING_EVENTS, IncomingRequestServer
 from services.paca_receiver.request_handler import IncomingRequestHandler  # only for the patches of names in that file
