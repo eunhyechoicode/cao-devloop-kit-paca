@@ -35,7 +35,7 @@ from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_f
 from shared.team.roles import OLD_PROFILES, TeamRole
 from commands.workplace import refuse_with_open_story, render, template_path
 from shared.settings import board_on, cao_token, dotted, load, require_valid
-from shared.story.records import open_stories
+from shared.story.records import now, open_stories
 from shared.cao.api import Cao, CaoError
 
 ROLE_ORDER = tuple(TeamRole)
@@ -134,7 +134,7 @@ def save_team(cfg, cao):
             roles[role] = {'id': found[0]['id'], 'profile': spec['profile'], 'provider': spec['provider'],
                            'model': spec['model'], 'label': spec['label'], 'effort': spec.get('effort') or ''}
     os.makedirs(cfg['state_dir'], exist_ok=True)
-    data = {'session': session_name(cfg), 'roles': roles, 'saved_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+    data = {'session': session_name(cfg), 'roles': roles, 'saved_at': now()}
     with open(team_file(cfg), 'w') as fh:
         json.dump(data, fh, indent=2)
     return data

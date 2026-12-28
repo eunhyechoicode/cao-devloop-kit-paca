@@ -3,6 +3,7 @@ import json
 import os
 
 from shared.clock import utcnow
+from shared.write_file import write_in_one_step
 
 
 class Store:
@@ -24,12 +25,7 @@ class Store:
             return default
 
     def write(self, name, data):
-        tmp = self.path(name) + '.tmp'
-        with open(tmp, 'w') as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, self.path(name))
+        write_in_one_step(self.path(name), json.dumps(data, indent=2, ensure_ascii=False))
 
     def log(self, line):
         with open(self.path('log.md'), 'a') as fh:

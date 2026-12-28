@@ -26,7 +26,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import tomllib
 
 from shared.kit_folder import KIT_FOLDER
@@ -35,6 +34,7 @@ from shared.settings import (ACCOUNTS, NO_TOML_FILES, OLD_REFERENCE, PACA_NAMES,
 from shared.story.records import open_stories
 from shared.team.record import read_team, team_file
 from shared.team.roles import OLD_NAMES, OLD_PROFILES, Job, Lane, Provider, TeamRole, lane_role
+from shared.write_file import write_in_one_step
 
 
 def effort_block(spec, indent=''):
@@ -216,19 +216,6 @@ NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit'
                 'paca.version', *(f'team.{role}.template' for role in TeamRole))
 
 
-def write_local(kit, text):
-    """Write workplace.local.toml, for its owner alone, in one step."""
-    file, tmp = tempfile.mkstemp(prefix='workplace.local.toml.', dir=kit)       # a new one, never a file that is there
-    try:
-        with open(file, 'w') as fh:
-            os.fchmod(file, 0o600)
-            fh.write(text)
-        os.replace(tmp, os.path.join(kit, 'workplace.local.toml'))
-    except BaseException:
-        os.unlink(tmp)
-        raise
-
-
 def rename_in_team_file(cfg):
     """Give each agent its new name in state/team.json: the agents and devloop-pr-watch look up a terminal there by the
     role."""
@@ -289,7 +276,7 @@ def rename_agents(kit, cfg):
                  'Change them by hand:\n' + '\n'.join(found))
     rename_in_team_file(cfg)
     os.link(file, file + '.old')            # not renamed: the settings are there at every moment
-    write_local(kit, text)
+    write_in_one_step(file, text, 0o600)
     print('\n'.join(f'RENAMED {line}' for line in found) + '\nKEPT the old file as workplace.local.toml.old')
 
 
@@ -348,7 +335,7 @@ def convert(kit):
     if not same:
         sys.exit('REFUSED the TOML would not say the same as workplace.local.json: look for unusual characters in it')
     rename_in_team_file(cfg)
-    write_local(kit, text)
+    write_in_one_step(new, text, 0o600)
     os.rename(old, backup)
     print(f"CONVERTED {', '.join(map(toml_name, by_path(settings)))}\nKEPT the old file as workplace.local.json.old")
 

@@ -58,6 +58,7 @@ import urllib.parse
 import urllib.request
 from enum import StrEnum
 
+from shared.paca.key import read_key
 from shared.settings import UUID
 
 TIMEOUT = 20      # seconds, for one request
@@ -97,10 +98,17 @@ class Paca:
         self._key = None
         self._open = urllib.request.build_opener(_NoRedirect).open
 
+    def key(self):
+        """The key of paca.key_file. It is read once, and again after Paca refused it."""
+        try:
+            self._key = self._key or read_key(self.paca['key_file'])
+        except OSError as exc:
+            raise PacaError(0, exc) from None
+        return self._key
+
     def _call(self, method, path, body=None, version=None, base=None, **params):
         """The `data` of Paca's answer. With a version, the request holds only for that one."""
-        from shared.paca.key import read_key    # not at the top: key.py needs PacaError, which this file defines
-        key = self._key = self._key or read_key(self.paca['key_file'])
+        key = self.key()
         url = (base or self.base) + path + ('?' + urllib.parse.urlencode(params) if params else '')
         headers = {'Accept': 'application/json', 'X-API-Key': key}
         data = None

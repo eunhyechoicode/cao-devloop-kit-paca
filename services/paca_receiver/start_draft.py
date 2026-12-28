@@ -94,7 +94,11 @@ def read_start_secret(cfg):
     if not receiver.get('start_secret_file'):
         return None
     secret = read_secret(receiver, 'start_secret_file')
-    if secret in (read_secret(receiver), read_private(cfg['paca']['key_file'])):
+    try:
+        others = read_secret(receiver), read_private(cfg['paca']['key_file'])
+    except OSError as exc:
+        raise PacaError(0, exc) from None
+    if secret in others:
         raise PacaError(0, "paca_receiver.start_secret_file needs a secret of its own, not the webhook's and not the "
                            "conductor's key")
     return secret

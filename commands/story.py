@@ -117,6 +117,7 @@ from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, TASK_TO_BOARD, U
                                armed_on_head, classify, closed_as, compare_links, compare_story, is_human, next_step,
                                not_admitted, on_board, open_before_merge, open_human, relevant, result_text, status_of,
                                stopped_on_board, timing, verify_rows, work_snapshot)
+from shared.leaks import scan_text
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.roles import check_roles
 from shared.paca.statuses import BoardStatus
@@ -124,6 +125,7 @@ from shared.story.records import Claims, ClaimState, Refused, now
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner,
                                  TaskSource, TaskStatus, Verdict)
 from shared.team.roles import Job, Lane, TeamRole
+from shared.write_file import write_in_one_step
 
 
 def stories_dir(cfg):
@@ -176,13 +178,7 @@ def read_story(cfg, key, must_exist=True):
 
 
 def write_story(cfg, data):
-    path = story_path(cfg, data['story'])
-    tmp = path + '.tmp'
-    with open(tmp, 'w') as fh:
-        json.dump(data, fh, indent=2, ensure_ascii=False)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    write_in_one_step(story_path(cfg, data['story']), json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def find_task(data, key):
@@ -1293,7 +1289,6 @@ def give_up(cfg, data):
 
 
 def write_result(cfg, data, tests):
-    from commands.leak_check import scan_text
     if not data.get('merged'):
         sys.exit(f"REFUSED {data['story']} is not merged: run devloop story merged first")
     left = open_human(data)

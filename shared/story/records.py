@@ -21,8 +21,9 @@ import secrets
 from contextlib import contextmanager
 from enum import StrEnum
 
-from shared.clock import utcnow
+from shared.clock import time_text, utcnow
 from shared.story.status import CLOSED
+from shared.write_file import write_in_one_step
 
 
 class ClaimState(StrEnum):
@@ -36,7 +37,7 @@ class Refused(RuntimeError):
 
 
 def now():
-    return utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
+    return time_text(utcnow())
 
 
 def records(cfg):
@@ -95,12 +96,7 @@ class Claims:
                 raise Refused(f'state_corrupt:{self.path}:{exc}') from None
 
     def _write(self, rows):
-        tmp = self.path + '.tmp'
-        with open(tmp, 'w') as fh:
-            json.dump(rows, fh, indent=2, ensure_ascii=False)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, self.path)
+        write_in_one_step(self.path, json.dumps(rows, indent=2, ensure_ascii=False))
 
     def given(self):
         """The claims of the Stories that were handed over and have no record yet."""

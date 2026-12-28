@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 
 from shared.settings import error_line, wrong_settings
+from shared.write_file import write_in_one_step
 
 API = 'https://api.github.com'
 UA = 'cao-devloop-kit'
@@ -100,11 +101,7 @@ class GitHubApp:
 
     def _save_cache(self, data):
         os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
-        tmp = self.cache_path + '.tmp'
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, 'w') as fh:
-            json.dump(data, fh)
-        os.replace(tmp, self.cache_path)
+        write_in_one_step(self.cache_path, json.dumps(data), 0o600)
 
     def session(self):
         cached = self._load_cache()

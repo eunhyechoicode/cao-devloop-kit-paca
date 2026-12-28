@@ -5,7 +5,7 @@ import subprocess
 import sys
 import urllib.request
 
-from commands.leak_check import scan_text
+from shared.leaks import scan_text
 from shared.github.api import GitHubApp
 from shared.settings import board_links, for_github
 

@@ -17,7 +17,7 @@ user account. No dependencies: the App JWT is signed with the `openssl` CLI.
   devloop gh_app issue    --title TEXT --body-file FILE          (reuses an open issue with the same title)
   devloop gh_app get      PATH [--paginate]                       (read-only; prints JSON)
 
-Every body is leak-checked before it is sent (commands/leak_check.py); a hit refuses the call.
+Every body is leak-checked before it is sent (shared/leaks.py); a hit refuses the call.
 The installation token is cached in state/gh-app-token.json (mode 0600) and never printed.
 """
 import argparse
@@ -26,7 +26,7 @@ import sys
 import urllib.parse
 
 from shared.settings import load
-from commands.leak_check import scan_text
+from shared.leaks import scan_text
 from shared.github.api import GitHubApp, GitHubError
 
 

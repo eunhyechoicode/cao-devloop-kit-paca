@@ -73,6 +73,7 @@ from shared.cao.api import READY, CaoError
 from shared.story.records import now, open_stories
 from commands.team import ROLE_ORDER
 from shared.settings import load
+from shared.write_file import write_in_one_step
 
 # What differs between the programs: the command that empties a session.
 CLEAR = {Provider.CLAUDE_CODE: '/clear', Provider.CODEX: '/clear'}
@@ -113,11 +114,7 @@ def state(cfg):
         fcntl.flock(lock, fcntl.LOCK_EX)
         data = read(cfg)
         yield data
-        with open(path + '.tmp', 'w') as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(path + '.tmp', path)
+        write_in_one_step(path, json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def change(cfg, **values):

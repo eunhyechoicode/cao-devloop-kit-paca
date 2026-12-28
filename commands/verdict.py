@@ -28,7 +28,7 @@ from shared.kit_folder import KIT_FOLDER
 from shared.story.flow import acting
 from shared.story.status import ReviewStage, Verdict
 from shared.team.roles import Job, TeamRole
-from commands.leak_check import scan_text
+from shared.leaks import scan_text
 
 
 def gh_app(*args):
