@@ -2,11 +2,11 @@
 Story away, stopped it with the status Refinement and set that back, or did their own task after the merge. Library
 only.
 
-next_notice() reads the board and writes nothing. What each of these is, is commands/story.py's own rule (find_answer(),
-the_story(), is_set_back() and compare_links()): the conductor runs `devloop story`, which looks again and decides, so a
-notice that turns out wrong costs one command. An answer is a comment by somebody whom Paca lists as a human member of
-the project now. The author is the one in Paca's list of comments; what a webhook says of who acted plays no part. Of
-a comment only the id is told.
+next_notice() reads the board and writes nothing. What each of these is, is shared/story/read_board.py's rule
+(find_answer(), read_story(), is_set_back()) or compare_links(): the conductor runs `devloop story`, which looks again
+and decides, so a notice that turns out wrong costs one command. An answer is a comment by somebody whom Paca lists as a
+human member of the project now. The author is the one in Paca's list of comments; what a webhook says of who acted
+plays no part. Of a comment only the id is told.
 
 Assumed, because the trial did not show it:
 - A Story that was deleted is answered with TASK_NOT_FOUND (14 in shared/paca/api.py). The receiver does not use the
@@ -17,8 +17,8 @@ Assumed, because the trial did not show it:
 from collections import namedtuple
 
 from shared.story.flow import compare_links, open_human, stopped_on_board  # noqa: E402
-from commands.story import StoryLost, StoryStopped, find_answer, is_set_back, subtasks, the_story  # noqa: E402
 from shared.paca.statuses import BoardStatus
+from shared.story.read_board import StoryLost, StoryStopped, find_answer, is_set_back, read_story, read_subtasks
 from shared.story.records import open_stories  # noqa: E402
 from shared.story.status import TaskStatus
 from shared.story.stops import open_question
@@ -37,7 +37,7 @@ def tasks_done_after_merge(cfg, record, paca, story):
     open_task_keys = [t['key'] for t in open_human(record) if t.get('after_merge')] if record.get('merged') else []
     if not open_task_keys or stopped_on_board(record):
         return []
-    changed = compare_links(cfg, record, subtasks(paca, story))['changed']
+    changed = compare_links(cfg, record, read_subtasks(paca, story))['changed']
     return [key for key in open_task_keys if changed.get(key, {}).get('status') == TaskStatus.DONE]
 
 
@@ -49,7 +49,7 @@ def next_notice(cfg, record, paca):
         return None
     key, asked, synced = record['story'], open_question(record), (record.get('links') or {}).get('at')
     try:
-        story = the_story(cfg, record, paca)
+        story = read_story(cfg, record, paca)
         if is_set_back(cfg, record, story):
             return Notice(f'back {synced}', f'DEVLOOP BACK story={key}',
                           'A person set the status back. Run devloop story sync for this Story, which looks at the '

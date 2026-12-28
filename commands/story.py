@@ -113,20 +113,23 @@ from commands.clearing import drop as drop_clearing
 from shared.paca.links import for_github
 from shared.settings import board_on, load
 from shared.settings_check import check_paca, check_receiver, require_valid
-from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, TASK_TO_BOARD, UnknownStatus, acting,
-                               armed_on_head, classify, closed_as, compare_links, compare_story, is_human, next_step,
-                               not_admitted, on_board, open_before_merge, open_human, relevant, result_text, status_of,
-                               stopped_on_board, task_under_way, timing, verify_rows, work_snapshot)
-from shared.leaks import scan_text
-from shared.paca.api import Paca, PacaError, WriteOutcome
-from shared.paca.roles import check_roles
-from shared.paca.statuses import BoardStatus
+from shared.paca.api import Paca, PacaError
 from shared.story.claims import Claims, ClaimState, Refused
+from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, UnknownStatus, acting, armed_on_head, classify,
+                               closed_as, compare_links, compare_story, is_human, next_step, not_admitted, on_board,
+                               open_before_merge, open_human, result_text, set_board_status, status_name,
+                               stopped_on_board, taken_by_person, timing, verify_rows, work_snapshot)
+from shared.story.read_board import (StoryLost, StoryStopped, TaskChanged, find_answer, is_set_back, names_of,
+                                     read_before_write, read_story, read_subtasks_and_status)
 from shared.story.records import add_to_history, now, read_record, records_dir, records_locked, write_record
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner,
                                  TaskSource, TaskStatus, Verdict)
-from shared.story.stops import (begin_stop, end_stop, has_unposted_question, is_being_given_up, open_question,
+from shared.story.stops import (begin_stop, end_stop, end_without_merge, is_being_given_up, open_question,
                                 stop_besides_refinement)
+from shared.story.write_board import due_writes, write_what_is_due
+from shared.leaks import scan_text
+from shared.paca.roles import check_roles
+from shared.paca.statuses import BoardStatus
 from shared.team.roles import Job, Lane, TeamRole
 
 
@@ -141,25 +144,6 @@ def on_task_commit(task, stage):
     """The stage's verdict was given on the task's present base and head."""
     seen = (task.get('reviews') or {}).get(stage)
     return bool(seen) and all(seen.get(k) == task.get(k) for k in ('base', 'head'))
-
-
-def set_stage(data):
-    """The status the work has reached, worked out from the record after every command. The Story is in
-    Review when no task is under way and the last thing that counts is a verify, or a result that is
-    no FAIL; what counts besides is an AI task that was done, because it brings new commits. Otherwise
-    it is In Progress. A stopped Story keeps the status it has and remembers where it goes on. After
-    the merge only `reported` moves it, and a closed one stays where it is."""
-    if data.get('merged') or data['state'] in CLOSED:
-        return
-    last = next((e for e in reversed(data['history']) if e['event'] in ('verify', 'pr-result')
-                 or e['event'] == 'task' and e['status'] == TaskStatus.DONE and e['owner'] == TaskOwner.AI),
-                {'event': 'open'})
-    checked = last['event'] in ('verify', 'pr-result') and last.get('verdict') != Verdict.FAIL
-    board_status = BoardStatus.REVIEW if checked and not task_under_way(data) else BoardStatus.IN_PROGRESS
-    if data.get('blocked'):
-        data['blocked']['resume'] = board_status
-    else:
-        data['board_status'] = board_status
 
 
 def limit_check(cfg, data, name, value):
@@ -182,280 +166,7 @@ def stop_at_limit(data, what):
             f"KIT/bin/devloop story block --story {data['story']} --reason RETRY_LIMIT --note \"<your final check>\"")
 
 
-# ---------------------------------------------------------------- what is due on the board
-
-def status_name(cfg, key):
-    return cfg['paca']['statuses'][key]
-
-
-def missing(board, due):
-    """The field to write next, or None, in the order of `due`."""
-    return next((field for field in due if due[field] != board['seen'][field]), None)
-
-
-def due_writes(cfg, data):
-    """[(key, its `board`, what has to be there, the role that has it now or None)] where the board is not
-    known to be up to the record. For a done task only the status counts. A person's task is never here,
-    nor one that has not started or has left the Story; one that no sync has seen has no `board`, and
-    `next` asks for the sync. The Story's assignees count from its first question on. It comes first, and
-    they do: a question goes out, and the person is taken off again, also when a person changed a subtask or
-    the Story's status. Only a write of that status without an answer, when somebody changed the Story since,
-    holds them back. When the team gives the Story up, its subtasks stay as they are. A status that a person
-    `kept` is due as it is."""
-    asked, members = open_question(data), cfg['paca']['members']
-    items = [(t['key'], t, TASK_TO_BOARD[status_of(t)]) for t in data['tasks'] if not is_being_given_up(data)
-             and not is_human(t) and t['status'] != TaskStatus.TODO and t.get('board') and not t.get('detached')]
-    rows = []
-    for key, item, board_status in [(data['story'], data, data['board_status'])] + items:
-        role, due = None, {'status': status_name(cfg, board_status)}
-        if item is data and 'asked' in item['board']:
-            who = [asked['person']] if asked and asked['person'] else []
-            role = ' and '.join([TeamRole.CONDUCTOR] + who)
-            due = {'assignees': sorted([members[TeamRole.CONDUCTOR]] + who), **due}
-        elif item is not data and board_status != BoardStatus.DONE:
-            role = acting(cfg, item, STATUS_JOB[item['status']])
-            due['assignees'] = [members[role]]
-        if 'kept' in item['board']:
-            due['status'] = item['board']['seen']['status']
-        if is_being_given_up(data) or 'sent' in item['board'] or missing(item['board'], due) \
-                or item is data and has_unposted_question(data):
-            rows.append((key, item['board'], due, role))
-    return rows
-
-
-def named(paca, ids):
-    try:
-        names = {m['id']: f"{m['name']} ({m['id']})" for m in paca.members()}
-    except PacaError:
-        names = {}      # what was found counts without the names too
-    return ', '.join(names.get(i, i) for i in ids) or 'nobody'
-
-
-class StoryLost(Exception):
-    """The Story is no longer the team's: `how` it was lost, and what was `found`."""
-
-    def __init__(self, how, found):
-        super().__init__(found)
-        self.how, self.found = how, found
-
-
-class StoryStopped(StoryLost):
-    """It is the team's still, but a person stopped it on the board, and the record does not know yet."""
-
-
-class Changed(PacaError):
-    """A person changed a task that the team was to write. `found` is how it is now, None when it is no work item of
-    the Story any more."""
-
-    def __init__(self, why, found):
-        super().__init__(0, why, WriteOutcome.CONFLICT)
-        self.found = found
-
-
-def the_story(cfg, data, paca):
-    """The Story as Paca has it now, for every read of it after `open`. Raises StoryLost when a person took
-    the conductor off it, or when Paca does not have it any more. Any other 404 says nothing about the Story.
-    Raises StoryStopped when it is in Refinement and neither the team's giving up nor a known stop explains that."""
-    try:
-        story = paca.task(data['story'])
-    except PacaError as exc:
-        if exc.status == 404 and 'TASK_NOT_FOUND' in str(exc):
-            raise StoryLost(StoryEnd.DELETED, 'Paca has no such task any more') from None
-        raise
-    if cfg['paca']['members'][TeamRole.CONDUCTOR] not in story['assignees']:
-        raise StoryLost(StoryEnd.TAKEN_OVER,
-                        f"it is assigned to {named(paca, story['assignees'])}, no longer to the conductor")
-    refinement = status_name(cfg, BoardStatus.REFINEMENT)
-    if story['status'] == refinement and data['board_status'] != BoardStatus.REFINEMENT \
-            and not stopped_on_board(data):
-        raise StoryStopped(BoardStatus.REFINEMENT,
-                           f'a person set it to {refinement!r} on the board; it goes on when a person '
-                           f"sets it to {data['board']['seen']['status']!r} again")
-    return story
-
-
-def is_set_back(cfg, data, story):
-    """Has the person who stopped the Story set its status back: to the one the team left, or the one it is due?"""
-    return stopped_on_board(data) and story['status'] in (data['board']['seen']['status'],
-                                                          status_name(cfg, data['board_status']))
-
-
-def look_again(cfg, data, paca, key, board, due, field):
-    """Read a task before a write to it, and return it: that write is then bound to its version. The
-    task has to be as the team left it: as `seen`, or as the one write whose answer is missing (`sent`)
-    leaves it, which is then taken over. As `seen`, but with another version than the kept one, that
-    write may have been taken back: a conflict, like anything else. Changes that cancel out are none.
-    Before a write to a subtask the Story is read too, because it has to be the team's still.
-
-    On the Story a person may do two things: bring its assignees to what is due, and leave it to the
-    conductor alone, as long as that can be no answer to the question: it is not posted, or the team did not
-    try yet to add the person who is asked. And its status only has to be as the team left it for a write of
-    the status; when the team gives the Story up, it may also be in Refinement already."""
-    story, seen, sent = the_story(cfg, data, paca), board['seen'], board.get('sent')
-    task = story if key == data['story'] else paca.task(key)
-    found, why, left = on_board(task), None, seen
-    if key == data['story']:
-        asked, alone = open_question(data), found['assignees'] == [cfg['paca']['members'][TeamRole.CONDUCTOR]]
-        no_answer = asked and (has_unposted_question(data) or not sent and asked['person'] not in seen['assignees'])
-        if found['assignees'] == due.get('assignees') or alone and no_answer:
-            seen['assignees'] = found['assignees']
-            if sent and sent['field'] == 'assignees':
-                sent = None
-        if is_being_given_up(data) and found['status'] == due['status']:
-            seen['status'] = found['status']
-            if sent and sent['field'] == 'status':
-                sent = None
-        if field != 'status':
-            left = dict(seen, status=found['status'])
-    if key != data['story'] and task['parent'] != data['story_id']:
-        why, found = f"it is no longer a subtask of {data['story']}", None
-    elif key != data['story'] and not relevant(cfg, [task]):
-        why, found = f"its type is {task['type'] or 'none'} now, so it is no work item", None
-    elif sent and found == dict(left, **{sent['field']: sent['value']}):
-        seen[sent['field']] = sent['value']
-    elif found != left:
-        why = (f"it has status {found['status']!r}, assigned to {named(paca, found['assignees'])}; the team left it "
-               f"with status {seen['status']!r}, assigned to {named(paca, seen['assignees'])}")
-    elif sent and sent['version'] != task['version']:
-        right = (f"status to {sent['value']!r}" if sent['field'] == 'status' else
-                 f"assignee to {named(paca, sent['value'])} alone")
-        why = f'the last write to it has no answer, and the task was changed since; set its {right} to go on'
-    if why:
-        raise Changed(why, found)
-    board.pop('sent', None)
-    return task
-
-
-def write_field(cfg, data, paca, key, board, field, value, task):
-    """One write. The record holds it as `sent` from just before until its outcome is known, and a 403 as `refused`
-    until the next try."""
-    write = {'status': paca.set_status, 'assignees': paca.set_assignees}[field]
-    board['sent'] = {'field': field, 'value': value, 'version': task['version']}
-    board.pop('refused', None)
-    write_record(cfg, data)
-    try:
-        write(key, value, task['status'], task['assignees'], task['version'])
-        board['seen'][field] = value
-    except PacaError as exc:
-        if exc.outcome != WriteOutcome.UNKNOWN:
-            del board['sent']
-        if exc.status == 403:
-            board['refused'] = True
-        raise
-    del board['sent']
-
-
-def question_in(asked, comments):
-    """The id of the question's comment, or None when it is not posted. After a lost answer it is the comment
-    with its text that was not there `before` the first try."""
-    return asked['comment'] or next((c['id'] for c in comments if 'before' in asked and
-                                     c['id'] not in asked['before'] and c['content'] == {'text': asked['text']}), None)
-
-
-def ask(cfg, data, paca, board, due):
-    """Post the question on the Story, if it is not there yet. The person counts as on the Story only when
-    they are added or found there after this: who left before has not answered it. An earlier try that gets
-    through only after this look for its comment leaves the text there twice: Paca knows no key for one."""
-    asked = open_question(data)
-    the_story(cfg, data, paca)      # before its comments: those of a deleted one cannot be read
-    if asked['person'] and asked['person'] not in [m['id'] for m in paca.members() if m['kind'] == 'human']:
-        raise PacaError(0, f"{asked['person']} is no human member of the project", WriteOutcome.CONFLICT)
-    comments = paca.comments(data['story'])
-    asked['comment'] = question_in(asked, comments)
-    if not asked['comment']:
-        look_again(cfg, data, paca, data['story'], board, due, 'question')
-        asked['before'] = [c['id'] for c in comments]
-        board['seen']['assignees'] = [a for a in board['seen']['assignees'] if a != asked['person']]
-        write_record(cfg, data)
-        asked['comment'] = paca.add_comment(data['story'], asked['text'])
-    asked['at'] = now()
-
-
-def find_answer(cfg, data, paca, named=None):
-    """The id of the question's comment, and what answers it on the board, or None: a comment by a human member
-    after that one (Paca lists the newest first), or that the asked person, once added, is off the Story. One
-    without the conductor is taken over, whatever else was said. For `resume` and the receiver. With the id of a
-    comment, `named`, only that one is an answer, and it says whose it is."""
-    asked, people = open_question(data), [m['id'] for m in paca.members() if m['kind'] == 'human']
-    on_story, comments = the_story(cfg, data, paca)['assignees'], paca.comments(data['story'])
-    ids, own = [c['id'] for c in comments], question_in(asked, comments)
-    if own not in ids:
-        return own, None
-    for comment in comments[:ids.index(own)]:
-        if comment['author'] in people and named in (None, comment['id']):
-            whose = f" of {comment['author_name']} ({comment['author']})" if named else ''
-            return own, f"comment {comment['id']}{whose}"
-    if named:
-        return own, None
-    added = asked['person'] in data['board']['seen']['assignees']
-    return own, 'left the Story' if added and asked['person'] not in on_story else None
-
-
-def seen_taken(data):
-    """{key: on_board()} of the subtasks that a sync found taken by a person, for the stop that is open. What was seen
-    first stays until the stop ends, because a person's word is about that. {} without a stop."""
-    return (data.get('links') or {}).get('taken', {}) if data.get('blocked') else {}
-
-
-def write_board(cfg, data):
-    """Write to Paca what is due by the record, which is saved already, one field at a time. The first write
-    that fails ends it. Returns None, BOARD_BEHIND or BOARD_REFUSED.
-
-    The way out of every stop here is to put the task right on the board, as the note says, and then
-    `resume`. After a lost answer nothing tells a write that was taken back from one that was not done
-    and an edit of, say, the title: then a person sets that one field by hand. While a person has the Story
-    stopped on the board nothing is written; what is due then is made up after `sync` ended that stop."""
-    if not board_on(cfg) or data['state'] in CLOSED or stopped_on_board(data):
-        return None
-    for item, step in [(data, data['board_status'])] + [(t, t['status']) for t in data['tasks']]:
-        if (item.get('board') or {}).get('kept', {'step': step})['step'] != step:
-            del item['board']['kept']       # the work took its next step
-            write_record(cfg, data)
-    for key, board, due, role in due_writes(cfg, data):
-        asked = open_question(data) if key == data['story'] else None
-        last = is_being_given_up(data)      # it is given up only when one more look finds nothing left to write
-        while last or 'sent' in board or missing(board, due) or asked and has_unposted_question(data):
-            field = 'question' if asked and has_unposted_question(data) else missing(board, due) or 'status'
-            try:
-                paca = Paca(cfg)
-                if field == 'question':
-                    ask(cfg, data, paca, board, due)
-                else:
-                    last = last and bool(missing(board, due))
-                    task = look_again(cfg, data, paca, key, board, due, field)
-                    if missing(board, due) == field:      # the look may have settled it
-                        write_field(cfg, data, paca, key, board, field, due[field], task)
-                if asked:
-                    asked.pop('failed', None)
-                write_record(cfg, data)
-            except PacaError as exc:
-                what = (f"the status {due['status']!r}" if field == 'status' else f'the assignee {role}'
-                        if field == 'assignees' else f"the question to {asked['person']}" if asked['person']
-                        else 'the comment that the team gives it up')
-                note = f'{key} was to have {what}: {exc}'
-                if asked and (field != 'status' or is_being_given_up(data)):
-                    asked['failed'] = note
-                refused = exc.outcome == WriteOutcome.CONFLICT or 400 <= exc.status < 500
-                print(f'BOARD_REFUSED {note}' if refused else
-                      f'BOARD_BEHIND {note}\nhint: the next command tries again')
-                first = seen_taken(data)
-                # A stop that is there keeps its own question. Giving up asks none, so it says what is in the way.
-                if refused and (not data.get('blocked') or is_being_given_up(data)):
-                    begin_stop(data, StopReason.HUMAN_DECISION if exc.outcome else StopReason.INFRASTRUCTURE, note)
-                    set_stage(data)
-                    print(f"BLOCKED {data['story']} reason={data['blocked']['reason']}")
-                if isinstance(exc, Changed):
-                    found = first.get(key, exc.found)
-                    if key == data['story'] and found['assignees'] == board['seen']['assignees']:
-                        found = {'status': found['status']}     # the team changes the others itself, to ask a person
-                    data['blocked'].setdefault('changed', {'key': key, 'found': found})
-                write_record(cfg, data)
-                return 'BOARD_REFUSED' if refused else 'BOARD_BEHIND'
-    if is_being_given_up(data):
-        end(data, StoryEnd.GIVEN_UP, open_question(data)['text'])
-        write_record(cfg, data)
-    return None
-
+# ---------------------------------------------------------------- what a person changed on the board
 
 @contextmanager
 def reading(key):
@@ -490,78 +201,117 @@ def take_repairs(cfg, data):
             board['seen'] = found
 
 
-def keep(cfg, data, key, word):
-    """For `resume --keep`: the status that a person gave the Story or a subtask stays, on their `word`. Only the
-    change that the Story stopped over, as the stop has it, or a sync, when one found the subtask `taken` first.
-    It is then what the team left, and `kept` until the task's own status, or the Story's, changes in the record. A
-    subtask that is assigned to one person alone, and not done, becomes theirs, as a sync takes over one that was
-    not started; its commits then count for no review, so the gate names them. Exits when it cannot stay. Returns
-    None, or the line for a task that was changed again: the Story is then stopped over that."""
-    stopped, whole = stop_besides_refinement(data).get('changed') or {}, key == data['story']
-    if stopped.get('key') != key and key in seen_taken(data):
-        stopped = {'key': key, 'found': seen_taken(data)[key]}
-    if stopped.get('key') != key:
-        sys.exit(f"REFUSED {data['story']} is not stopped over a change of {key}\n"
-                 'hint: run devloop story sync, or devloop story resume without --keep: they name what is in the way')
-    item, paca = data if whole else find_task(data, key), Paca(cfg)
-    board, step = item['board'], data['blocked']['resume'] if whole else item['status']
-    done = data['blocked']['resume'] == BoardStatus.DONE if whole else item['status'] == TaskStatus.DONE
-    due = {'assignees': [cfg['paca']['members'][TeamRole.CONDUCTOR]]} if 'asked' in board else {}
-    with reading(key):
-        try:
-            look_again(cfg, data, paca, key, board, due, 'status')
-            sys.exit(f'REFUSED {key} is as the team left it: run devloop story resume without --keep')
-        except Changed as exc:
-            found, why, no = exc.found, str(exc), None
-        kinds, sent = {m['id']: m['kind'] for m in paca.members()}, board.get('sent') or {}
-        left = sent['value'] if sent.get('field') == 'assignees' else board['seen']['assignees']
-        takes = found and not done and [kinds.get(a) for a in found['assignees']] == ['human']
-        if not found:
-            no = f'{why}; undo that, or run devloop story drop-task when a person says that it goes'
-        elif found['assignees'] not in (left, board['seen']['assignees'] if whole else left) and not takes:
-            _, both = classify(cfg, {'assignees': {a: kinds.get(a) for a in found['assignees']}})
-            no = (f"it {both or 'has other assignees, and only one person alone on an unfinished subtask can stay'}; "
-                  f'set its assignees to {named(paca, left)}')
-        elif not found['status']:
-            no = 'it has no status; give it one'
-        elif whole and found['status'] == status_name(cfg, BoardStatus.REFINEMENT):
-            no = 'a Story in Refinement is stopped; devloop story sync ends that when a person has set the status back'
-        elif found['status'] == status_name(cfg, BoardStatus.DONE) and not done:
-            no = (f"Done comes from {'the merge' if whole else 'the review and the filter of its commit'}; give it "
-                  'another status' + ('' if whole else ', and Done again when it is their task in the record' if takes
-                                      else ', or take it off the Story when nobody wants it'))
-        elif done and found['status'] != status_name(cfg, BoardStatus.DONE):
-            no = (f"its work is done, and the board has to say so; set it to {board['seen']['status']!r} again and run "
-                  'devloop story resume without --keep')
-    if no:
-        sys.exit(f'REFUSED {key} cannot stay like this: {no}')
-    state = {'status': found['status']} if whole else found     # the Story's assignees are the team's own here
-    if state != stopped['found']:
-        end_stop(cfg, data)
-        begin_stop(data, StopReason.HUMAN_DECISION, f'{key} was changed again: {why}')
-        stop_besides_refinement(data)['changed'] = {'key': key, 'found': state}
-        return f'NOT_KEPT {key} was changed again since the Story stopped: {why}'
-    if takes:
-        item.update(owner=TaskOwner.HUMAN, status=TaskStatus.TODO,
-                    board={'seen': found, 'taken': {'word': word, 'at': now()}})
-        add_to_history(data, 'keep', task=key, field='assignees', value=found['assignees'], word=word)
-        print(f"KEPT {key} owner=human assigned to {named(paca, found['assignees'])} word={word}")
+def change_to_keep(data, key):
+    """How the task was found when the Story stopped over a person's change of it: as the stop has it, or a sync, when
+    one found the subtask taken by a person first. Exits when the Story is not stopped over a change of this task."""
+    changed, taken = stop_besides_refinement(data).get('changed') or {}, taken_by_person(data)
+    if changed.get('key') == key:
+        return changed['found']
+    if key in taken:
+        return taken[key]
+    sys.exit(f"REFUSED {data['story']} is not stopped over a change of {key}\n"
+             'hint: run devloop story sync, or devloop story resume without --keep: they name what is in the way')
+
+
+def read_change(cfg, data, paca, key, board):
+    """(how the task is now, or None when it is no work item any more; what is changed). Exits when it is as the team
+    left it."""
+    fields = {'assignees': [cfg['paca']['members'][TeamRole.CONDUCTOR]]} if 'asked' in board else {}
+    try:
+        read_before_write(cfg, data, paca, key, board, fields, 'status')
+    except TaskChanged as exc:
+        return exc.found, str(exc)
+    sys.exit(f'REFUSED {key} is as the team left it: run devloop story resume without --keep')
+
+
+def why_assignees_cannot_stay(cfg, paca, board, found, kinds, is_story):
+    """Why the assignees are not those that the team left, or wanted by a write without an answer, or None."""
+    sent = board.get('sent') or {}
+    left = sent['value'] if sent.get('field') == 'assignees' else board['seen']['assignees']
+    if found['assignees'] in (left, board['seen']['assignees'] if is_story else left):
         return None
+    _, both = classify(cfg, {'assignees': {a: kinds.get(a) for a in found['assignees']}})
+    return (f"it {both or 'has other assignees, and only one person alone on an unfinished subtask can stay'}; "
+            f'set its assignees to {names_of(paca, left)}')
+
+
+def why_status_cannot_stay(cfg, board, found, is_done, is_story, becomes_theirs):
+    """Why the status that a person gave the task contradicts the record, or None."""
+    done = status_name(cfg, BoardStatus.DONE)
+    if not found['status']:
+        return 'it has no status; give it one'
+    if is_story and found['status'] == status_name(cfg, BoardStatus.REFINEMENT):
+        return 'a Story in Refinement is stopped; devloop story sync ends that when a person has set the status back'
+    if found['status'] == done and not is_done:
+        return (f"Done comes from {'the merge' if is_story else 'the review and the filter of its commit'}; give it "
+                'another status' + ('' if is_story else ', and Done again when it is their task in the record'
+                                    if becomes_theirs else ', or take it off the Story when nobody wants it'))
+    if is_done and found['status'] != done:
+        return (f"its work is done, and the board has to say so; set it to {board['seen']['status']!r} again and run "
+                'devloop story resume without --keep')
+    return None
+
+
+def hand_to_person(data, item, paca, found, word):
+    """The subtask becomes the task of the person who took it. Its commits then count for no review, so the gate names
+    them."""
+    key = item['key']
+    item.update(owner=TaskOwner.HUMAN, status=TaskStatus.TODO,
+                board={'seen': found, 'taken': {'word': word, 'at': now()}})
+    add_to_history(data, 'keep', task=key, field='assignees', value=found['assignees'], word=word)
+    print(f"KEPT {key} owner=human assigned to {names_of(paca, found['assignees'])} word={word}")
+
+
+def keep_status(data, key, board, found, step, word):
+    """The status is then what the team left, and `kept` until the task's own status, or the Story's, changes in the
+    record."""
     board['seen'].update(found)
     for mark in ('sent', 'refused'):
         board.pop(mark, None)
     board['kept'] = {'status': found['status'], 'word': word, 'at': now(), 'step': step}
-    if whole:
+    if key == data['story']:
         data['board_status'] = step
     add_to_history(data, 'keep', task=key, field='status', value=found['status'], word=word)
     print(f"KEPT {key} status={found['status']!r} word={word}")
+
+
+def keep(cfg, data, key, word):
+    """For `resume --keep`: the status that a person gave the Story or a subtask stays, on their `word`. Only the
+    change that the Story stopped over. A subtask that is assigned to one person alone, and not done, becomes theirs, as
+    a sync takes over one that was not started. Exits when it cannot stay. Returns None, or the line for a task that was
+    changed again: the Story is then stopped over that."""
+    stopped_over, is_story = change_to_keep(data, key), key == data['story']
+    item, paca = data if is_story else find_task(data, key), Paca(cfg)
+    board, step = item['board'], data['blocked']['resume'] if is_story else item['status']
+    is_done = data['blocked']['resume'] == BoardStatus.DONE if is_story else item['status'] == TaskStatus.DONE
+    with reading(key):
+        found, change = read_change(cfg, data, paca, key, board)
+        kinds = {m['id']: m['kind'] for m in paca.members()}
+    if not found:
+        sys.exit(f'REFUSED {key} cannot stay like this: {change}; undo that, or run devloop story drop-task when a '
+                 'person says that it goes')
+    becomes_theirs = not is_done and [kinds.get(a) for a in found['assignees']] == ['human']
+    why_not = (None if becomes_theirs else why_assignees_cannot_stay(cfg, paca, board, found, kinds, is_story)) \
+        or why_status_cannot_stay(cfg, board, found, is_done, is_story, becomes_theirs)
+    if why_not:
+        sys.exit(f'REFUSED {key} cannot stay like this: {why_not}')
+    state = {'status': found['status']} if is_story else found     # the Story's assignees are the team's own here
+    if state != stopped_over:
+        end_stop(cfg, data)
+        begin_stop(data, StopReason.HUMAN_DECISION, f'{key} was changed again: {change}')
+        stop_besides_refinement(data)['changed'] = {'key': key, 'found': state}
+        return f'NOT_KEPT {key} was changed again since the Story stopped: {change}'
+    if becomes_theirs:
+        hand_to_person(data, item, paca, found, word)
+    else:
+        keep_status(data, key, board, found, step, word)
     return None
 
 
 def end_refinement(cfg, data):
     """End the stop of a person who has set the status back. A stop under it is then the one that is open."""
     with reading(data['story']):
-        story = the_story(cfg, data, Paca(cfg))
+        story = read_story(cfg, data, Paca(cfg))
     if not is_set_back(cfg, data, story):
         return
     board = data['board']
@@ -630,19 +380,6 @@ def do_open(cfg, args):
 
 # ---------------------------------------------------------------- the Story's subtasks
 
-def subtasks(paca, story):
-    """The Story's direct subtasks, each with the kinds of its assignees."""
-    kinds = {m['id']: m['kind'] for m in paca.members()}
-    return [dict(x, assignees={a: kinds.get(a) for a in x['assignees']}) for x in paca.subtasks(story['id'])]
-
-
-def read_links(cfg, data):
-    """(the Story's subtasks(); its own status)"""
-    paca = Paca(cfg)
-    story = the_story(cfg, data, paca)
-    return subtasks(paca, story), story['status']
-
-
 def new_task(key, summary, kind='Task', source=TaskSource.AGENT, owner=TaskOwner.AI, after_merge=False,
              status=TaskStatus.TODO, lane=None):
     return {'key': key, 'summary': summary, 'type': kind, 'source': source, 'status': status,
@@ -673,7 +410,7 @@ def do_sync(cfg, data, linked, shown):
     for line in found['problems']:
         print(line)
     data['sync_due'] = bool(found['problems'])
-    data['links'] = {'at': now(), 'ok': not found['problems'], 'taken': {**found['taken'], **seen_taken(data)}}
+    data['links'] = {'at': now(), 'ok': not found['problems'], 'taken': {**found['taken'], **taken_by_person(data)}}
     add_to_history(data, 'sync', new=[i['key'] for i in found['new']], problems=found['problems'])
     waits, left = data.get('blocked') or {}, [t['key'] for t in open_human(data)]
     if waits.get('reason') == StopReason.AFTER_MERGE and left:
@@ -808,7 +545,7 @@ def apply(cfg, args, data, pull):
         if not board_on(cfg):
             return 'SYNC_SKIPPED the board is off', 0
         with reading(args.story):
-            linked, shown = read_links(cfg, data)
+            linked, shown = read_subtasks_and_status(cfg, data)
         found = do_sync(cfg, data, linked, shown)
         if found['problems']:
             return f"SYNC_PROBLEMS {len(found['problems'])}", 10
@@ -997,7 +734,7 @@ def apply(cfg, args, data, pull):
             if comment and not answer['answer']:
                 sys.exit(f'REFUSED comment {comment} is none by a human member on {args.story} after the question')
             if not answer['answer']:
-                trouble = write_board(cfg, data)       # the question itself may not be there yet
+                trouble = write_what_is_due(cfg, data)       # the question itself may not be there yet
                 print(f'REFUSED {args.story} waits for an answer: no human member commented on it after the '
                       f"question, and {asked['person']} did not leave it to the conductor\n"
                       'hint: --answered-in-chat when the answer came in chat', file=sys.stderr)
@@ -1076,7 +813,7 @@ def apply(cfg, args, data, pull):
                 print(f"REPORT_PENDING {','.join(due)} not on the board yet")
                 sys.exit(9)
             with reading(args.story):
-                status = the_story(cfg, data, Paca(cfg))['status']
+                status = read_story(cfg, data, Paca(cfg))['status']
             if status != status_name(cfg, BoardStatus.DONE):
                 print(f'REPORT_PENDING {args.story} is {status} on the board')
                 sys.exit(9)
@@ -1086,17 +823,9 @@ def apply(cfg, args, data, pull):
         elif board_on(cfg):
             give_up(cfg, data)
         else:
-            end(data, StoryEnd.GIVEN_UP, (data.get('blocked') or {}).get('note'))
+            end_without_merge(data, StoryEnd.GIVEN_UP, (data.get('blocked') or {}).get('note'))
         return f'CLOSED {args.story} {args.result}', 0
     raise AssertionError(cmd)
-
-
-def end(data, how, found):
-    """The Story ends without a merge: the team gave it up, a person took it over, or Paca no longer has it.
-    `state` is `abandoned` for all three, the word that the merge gate, devloop-pr-watch and devloop-paca-receiver
-    know."""
-    data.update(state=StoryState.ABANDONED, blocked=None, ended={'how': how, 'found': found, 'at': now()})
-    add_to_history(data, 'close', result=StoryState.ABANDONED, how=how)
 
 
 def give_up(cfg, data):
@@ -1109,7 +838,7 @@ def give_up(cfg, data):
         data['blocked'] = dict(blocked, reason=StopReason.HUMAN_DECISION,
                                question={'person': None, 'text': text, 'comment': None})
         data['board']['asked'], data['board_status'] = True, BoardStatus.REFINEMENT
-    trouble = write_board(cfg, data)
+    trouble = write_what_is_due(cfg, data)
     if is_being_given_up(data):
         print(f"REPORT_PENDING {data['story']} is not given up on the board yet")
         sys.exit(11 if trouble == 'BOARD_REFUSED' else 9)
@@ -1172,21 +901,21 @@ def main(argv=None, cfg=None, pull=None):
                     end_refinement(cfg, data)
                 if args.cmd == 'sync' or args.cmd == 'close' and args.result == StoryState.MERGED:
                     # These look at the board: first what is missing there.
-                    if write_board(cfg, data) == 'BOARD_REFUSED':
+                    if write_what_is_due(cfg, data) == 'BOARD_REFUSED':
                         sys.exit(11)
                 out, code = apply(cfg, args, data, pull or (lambda n: github_pull(cfg, n)))
-                set_stage(data)
+                set_board_status(data)
                 write_record(cfg, data)
-            trouble = write_board(cfg, data)
+            trouble = write_what_is_due(cfg, data)
         except StoryStopped as stopped:
             begin_stop(data, StopReason.REFINEMENT, stopped.found)
             if args.cmd == 'verify':
                 data.pop('verify_sent', None)     # this request does not go out
-            set_stage(data)
+            set_board_status(data)
             write_record(cfg, data)
             code, trouble = 11, None
         except StoryLost as lost:
-            end(data, lost.how, lost.found)
+            end_without_merge(data, lost.how, lost.found)
             write_record(cfg, data)
             out, code, trouble = f'{lost.how.upper()} {args.story} {lost.found}', 12, None
         if next_step(cfg, data)[0] == 'DISARM':

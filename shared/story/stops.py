@@ -1,6 +1,6 @@
 """The stop of a Story, `blocked` in its record: how it begins and ends, and the question to a person that waits in it.
-shared/story/status.py has the reasons, StopReason. These functions change the record that they are given and write no
-file. Library only.
+Also the end of a Story without a merge. shared/story/status.py has the reasons, StopReason. These functions change the
+record that they are given and write no file. Library only.
 
 A Story stops once at a time, with one exception: a person sets it to Refinement on the board while it is stopped
 already. The stop for that lies over the other one, which waits in it as `under`.
@@ -10,7 +10,7 @@ import sys
 from shared.paca.statuses import BoardStatus
 from shared.story.flow import stopped_on_board, task_under_way
 from shared.story.records import add_to_history, now
-from shared.story.status import StopReason
+from shared.story.status import StopReason, StoryState
 from shared.team.roles import TeamRole
 
 
@@ -62,7 +62,7 @@ def begin_stop(data, reason, note, person=None):
     since = (earlier.get('at') if earlier.get('reason') == reason else None) or now()
     blocked = {
         'reason': reason, 'note': note, 'at': since,
-        'resume': BoardStatus.DONE,   # after the merge nothing is built again; before it, set_stage says where
+        'resume': BoardStatus.DONE,   # after the merge nothing is built again; before it, set_board_status says where
         'step': earlier.get('step') or (f"{task['key']}:{task['status']}" if task else
                                         ('after-merge' if data.get('merged') else 'pr' if data.get('pr') else 'tasks')),
         'task': task['key'] if task else None,
@@ -87,3 +87,11 @@ def end_stop(cfg, data):
     if question and seen['assignees'] == conductor_alone:
         seen['assignees'] = sorted(conductor_alone + [question['person']])
     set_stop_besides_refinement(data, None)
+
+
+def end_without_merge(data, how, found):
+    """The Story ends without a merge: the team gave it up, a person took it over, or Paca no longer has it.
+    `state` is `abandoned` for all three, the word that the merge gate, devloop-pr-watch and devloop-paca-receiver
+    know."""
+    data.update(state=StoryState.ABANDONED, blocked=None, ended={'how': how, 'found': found, 'at': now()})
+    add_to_history(data, 'close', result=StoryState.ABANDONED, how=how)

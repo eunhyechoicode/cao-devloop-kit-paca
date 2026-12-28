@@ -1268,7 +1268,8 @@ class AskTest(StoryCase):
         self.assertIn(f'TAKEN_OVER {S}', self.give_up(code=12))
         self.setUp()
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
-        with mock.patch('commands.story.end', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch('shared.story.write_board.close_given_up', side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
             self.give_up()                                                 # all is written, and there it ended
         back()
         self.assertIn(f'BOARD_REFUSED {S}', self.give_up(code=11))
@@ -2470,6 +2471,15 @@ class KeepTest(StoryCase):
         self.to_review(code=11)
         self.st('sync', code=11)
         self.assertIn(f'KEPT {self.K} owner=human', self.keep(self.K, word))
+
+    def test_a_stop_remembers_what_is_there_now_not_what_a_sync_saw_before_it(self):
+        self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+        self.started()
+        self.give(self.K, DANA)
+        self.st('sync', code=10)                                                   # no stop is open
+        self.give(self.K, LEE)
+        self.to_review(code=11)
+        self.assertIn(f'KEPT {self.K} owner=human assigned to Lee', self.keep(self.K))
 
     def test_a_subtask_that_is_given_back_has_the_round_limit_it_had(self):
         step = 'task', '--task', self.K, '--status'
