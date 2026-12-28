@@ -5,7 +5,7 @@
 A finding is a dict: {role, terminal, kind, detail, route}. `route` is 'conductor' for a worker
 and 'user' for the conductor itself (the conductor cannot be asked to fix itself).
 
-Kinds and when they fire (thresholds come from workplace.json "watch"):
+Kinds and when they fire (thresholds come from workplace.toml "watch"):
   gone              the role's terminal is not in the session any more        at once
   waiting_user      status waiting_user_answer (a prompt only a human can answer) at once
   error             status error                                               at once

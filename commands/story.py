@@ -98,7 +98,7 @@ board, no command names a teammate to send work to, and only `sync` ends this st
 back. Another stop that is open, such as a question, waits under it, and `resume` ends that one alone.
 
 Every write to the record is atomic and locked, and appends to the Story's history. A round counter that
-passes its limit (workplace.json limits) prints LIMIT_EXCEEDED, stops the Story with RETRY_LIMIT in
+passes its limit (workplace.toml limits) prints LIMIT_EXCEEDED, stops the Story with RETRY_LIMIT in
 the same write and exits 4: no further fix is recorded until a person allows more rounds. What is
 left for the conductor is its final check for that person (FINAL_CHECK).
 """

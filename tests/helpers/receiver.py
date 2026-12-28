@@ -5,10 +5,12 @@ import hmac
 import json
 import os
 import subprocess
+import tomllib
 from datetime import timedelta
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
+from commands.workplace import toml_text
 from services.paca_receiver.handover import read_board_and_hand_over
 from shared.clock import utcnow
 from shared.store import Store
@@ -92,8 +94,8 @@ class Passes:
             json.dump({'session': 'devloop', 'roles': {'conductor': {'id': 'c1'}}}, fh)
 
     def pause(self, paused):
-        with open(os.path.join(self.cfg['kit'], 'workplace.json'), 'w') as fh:
-            json.dump({'paused': paused}, fh)
+        with open(os.path.join(self.cfg['kit'], 'workplace.toml'), 'w') as fh:
+            fh.write(toml_text({'paused': paused}))
 
     def look(self):
         """One pass, and what it says that a clearing waits for."""
@@ -129,8 +131,8 @@ class BoardCase(PacaCase):
 
     def setUp(self):
         super().setUp()
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            paca = json.load(fh)['paca']
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            paca = tomllib.load(fh)['paca']
         self.cfg = {'paca': dict(paca, **self.board('DEV', 8)), 'state_dir': os.path.join(self.dir, 'state')}
         self.gh = GitHub()
 

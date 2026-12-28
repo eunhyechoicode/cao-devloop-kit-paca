@@ -12,10 +12,12 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
+from commands.workplace import toml_text
 from services.paca_receiver.board_reader import board_reader_loop, start_board_reader
 from services.paca_receiver.receiver import MAX_WAITING_EVENTS, IncomingRequestServer
 from services.paca_receiver.request_handler import IncomingRequestHandler  # only for the patches of names in that file
@@ -258,13 +260,13 @@ class ServerTest(unittest.TestCase):
 
     def run_it(self, project=PROJECT, **changes):
         """The receiver as a process, with the settings of this test."""
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            shared = json.load(fh)
-        with open(os.path.join(self.dir, 'workplace.json'), 'w') as fh:
-            json.dump({name: shared[name] for name in ('paca', 'paca_receiver', 'team', 'clones')}, fh)
-        with open(os.path.join(self.dir, 'workplace.local.json'), 'w') as fh:
-            json.dump({'paca': dict(self.PACA, project_id=project),
-                       'paca_receiver': dict(self.cfg['paca_receiver'], port=self.port, **changes)}, fh)
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            shared = tomllib.load(fh)
+        with open(os.path.join(self.dir, 'workplace.toml'), 'w') as fh:
+            fh.write(toml_text({name: shared[name] for name in ('paca', 'paca_receiver', 'team', 'clones')}))
+        with open(os.path.join(self.dir, 'workplace.local.toml'), 'w') as fh:
+            fh.write(toml_text({'paca': dict(self.PACA, project_id=project),
+                                'paca_receiver': dict(self.cfg['paca_receiver'], port=self.port, **changes)}))
         res = subprocess.Popen([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'paca_receiver'], text=True,
                                env=dict(os.environ, DEVLOOP_KIT=self.dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(res.communicate)

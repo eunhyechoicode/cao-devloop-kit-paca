@@ -9,7 +9,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 
 FILES = ('agents/playbooks/*.md', 'agents/profiles/*.tmpl',
          'bin/devloop', 'commands/*.py', 'shared/**/*.py', 'services/**/*.py', 'setup/*.py',
-         'workplace.json', 'tests/**/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',
+         'workplace.toml', 'tests/**/*.py', 'README.md', 'AGENTS.md', 'docs/*.md', 'docs/*.svg',
          'setup/paca_policies/README.md')
 EXAMPLES = ('test_playbooks.py', 'test_installed_profiles.py')     # they have old forms on purpose
 TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')

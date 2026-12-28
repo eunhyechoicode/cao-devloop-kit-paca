@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from shared.kit_folder import KIT_FOLDER as ROOT
+from commands.workplace import toml_text
 from shared.settings import PACA_NAMES
 from tests.helpers.receiver import SECRET, certificate, settings
 from tests.helpers.paca import PROJECT, uid
@@ -34,13 +35,13 @@ class ServicesTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.kit)
         for folder in ('bin', 'commands', 'services', 'shared'):
             shutil.copytree(ROOT / folder, self.kit / folder, ignore=shutil.ignore_patterns('__pycache__'))
-        shutil.copy(ROOT / 'workplace.json', self.kit)
+        shutil.copy(ROOT / 'workplace.toml', self.kit)
         certificate(self.kit)
         (self.kit / 'secret_file').write_text(SECRET)
         (self.kit / 'secret_file').chmod(0o600)
         with socket.create_server(('127.0.0.1', 0)) as free:
             receiver = settings(self.kit, port=free.getsockname()[1])['paca_receiver']
-        (self.kit / 'workplace.local.json').write_text(json.dumps({
+        (self.kit / 'workplace.local.toml').write_text(toml_text({
             'paca': {'url': 'http://127.0.0.1:1', 'project_id': PROJECT, 'key_file': '/nowhere', 'task_prefix': 'DEV',
                      'members': {role: uid(300 + i) for i, role in enumerate(PACA_NAMES['members'])}},
             'paca_receiver': receiver}))

@@ -6,7 +6,7 @@ the Story's pull request opens, from the conductor's Story record and the review
   devloop story_doc check --story KEY --into DIR          exit 0 when every "What changed" is written,
                                                           every page exists and nothing leaks
 
-Settings (workplace.json `doc_tasks`): `enabled`, `dir` (default `doc-tasks`), `board_links` (default
+Settings (workplace.toml `doc_tasks`): `enabled`, `dir` (default `doc-tasks`), `board_links` (default
 false; true links the Story and its tasks to Paca, which puts Paca's address into the repository).
 
 Layout, inside the repository at DIR:

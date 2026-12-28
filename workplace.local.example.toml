@@ -1,0 +1,75 @@
+# The settings of your install. Copy this file to workplace.local.toml, which git ignores, and fill it in.
+# Each value here takes the place of the one in workplace.toml, which has all settings and says what they are.
+# No secret belongs here, only the name of a file or of an environment variable that holds it.
+
+repo = "your-login/your-repo"  # as owner/name
+owner_login = "your-login"  # the GitHub account that opens the pull requests
+
+[cao]
+api = "http://127.0.0.1:9889"
+token_env_file = "~/.config/cao/local.env"  # a file with a line CAO_AUTH_LOCAL_TOKEN=token
+
+# docs/github-app.md
+[github_app]
+app_id = "1234567"
+private_key_path = "~/.config/devloop/github-app.private-key.pem"  # mode 600
+
+# docs/paca.md
+[paca]
+url = "the address of your Paca, such as https://paca.example.com"  # the address that the kit calls
+web_url = "the address that people open, such as https://board.example.com; empty when it is the same"
+project_id = "the id in the address of the project's pages"  # a UUID in small letters
+key_file = "~/.config/devloop/paca-conductor.key"  # the API key of the conductor's account, mode 600
+task_prefix = "the project's task ID prefix, such as DEV"  # one to ten capital letters and digits
+
+# The ids of the members in the project, once the accounts are members of it.
+[paca.members]
+conductor = ""
+developer = ""
+developer_hard = ""
+reviewer = ""
+reviewer_hard = ""
+filter = ""
+filter_hard = ""
+
+# The ids of the accounts themselves: other ones than the members' ids.
+[paca.accounts]
+conductor = "the id of the account for conductor"
+developer = "the id of the account for developer"
+developer_hard = "the id of the account for developer_hard"
+reviewer = "the id of the account for reviewer"
+reviewer_hard = "the id of the account for reviewer_hard"
+filter = "the id of the account for filter"
+filter_hard = "the id of the account for filter_hard"
+analyst = ""  # may stay empty
+
+# docs/paca-webhook-plugin.md
+[paca_receiver]
+address = ""  # the IPv4 address of one interface that Paca reaches
+cert_file = "~/.config/devloop/receiver.cert.pem"
+key_file = "~/.config/devloop/receiver.key.pem"
+secret_file = "~/.config/devloop/receiver.secret"  # the webhook's signing secret, mode 600
+start_secret_file = ""  # the secret of the Analyst's tool, mode 600; empty: it can start no draft
+
+[doc_tasks]
+board_links = false  # true: links to the board, and with them Paca's address, may stand on GitHub
+
+[merge_policy]
+approvers = ["a-colleague"]  # GitHub logins of people with write access; not owner_login and no bot
+
+# docs/agent-tools.md
+[agent_tools]
+enabled = false
+
+[agent_tools.chunkhound]
+enabled = false
+
+# One clone of the repository for each agent; setup/clones.sh makes them.
+[clones]
+conductor = "~/work/devloop/conductor"
+developer = "~/work/devloop/developer"
+developer_hard = "~/work/devloop/developer-hard"
+reviewer = "~/work/devloop/reviewer"
+reviewer_hard = "~/work/devloop/reviewer-hard"
+filter = "~/work/devloop/filter"
+filter_hard = "~/work/devloop/filter-hard"

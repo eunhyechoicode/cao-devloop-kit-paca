@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 import threading
+import tomllib
 import unittest
 from unittest import mock
 
@@ -199,8 +200,8 @@ class NoBoardTest(StoryCase):
 
     def setUp(self):
         super().setUp()
-        with open(os.path.join(ROOT, 'workplace.local.example.json')) as fh:
-            self.cfg['paca'].update(json.load(fh)['paca'], enabled=False)
+        with open(os.path.join(ROOT, 'workplace.local.example.toml'), 'rb') as fh:
+            self.cfg['paca'].update(tomllib.load(fh)['paca'], enabled=False)
         for name in [name for name, value in vars(Paca).items() if callable(value)]:
             patch = mock.patch.object(Paca, name, side_effect=AssertionError(f'Paca.{name} was called'))
             patch.start()

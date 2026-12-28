@@ -1,10 +1,10 @@
 import contextlib
 import copy
 import io
-import json
 import os
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 
@@ -30,8 +30,8 @@ class AgentToolsTest(unittest.TestCase):
         self.kit = os.path.join(self.tmp.name, 'kit')
         os.makedirs(os.path.join(self.repo, '.git'))
         os.makedirs(self.kit)
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            self.cfg = json.load(fh)
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            self.cfg = tomllib.load(fh)
         self.cfg['kit'] = self.kit
         self.cfg['agent_tools']['enabled'] = True
         self.cfg['agent_tools']['chunkhound']['enabled'] = True
@@ -59,8 +59,8 @@ class AgentToolsTest(unittest.TestCase):
         return code, out.getvalue()
 
     def test_the_kit_ships_with_it_switched_off_and_chunkhound_apart(self):
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            shipped = json.load(fh)['agent_tools']
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            shipped = tomllib.load(fh)['agent_tools']
         self.assertFalse(shipped['enabled'])
         self.assertFalse(shipped['chunkhound']['enabled'])
 

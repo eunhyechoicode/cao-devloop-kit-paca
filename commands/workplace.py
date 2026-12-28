@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One place for this install's values: workplace.json deep-merged with workplace.local.json.
+"""One place for this install's values: workplace.toml deep-merged with workplace.local.toml.
 
   devloop workplace show                 print the merged, non-secret values
   devloop workplace get <dotted.key>     print one value (JSON for objects)
@@ -10,6 +10,8 @@
                                          fill a {{TOKEN}} profile template for one team role
   devloop workplace policies             fill the policies of the kit's Paca roles with the ids of paca.accounts,
                                          into state/paca-policies (see setup/paca_policies/README.md)
+  devloop workplace convert              write workplace.local.toml from the workplace.local.json of an older kit,
+                                         which stays as workplace.local.json.old; between two Stories
 
 Every other script imports load() from shared/settings.py, so the kit has exactly one config reader.
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name
@@ -21,8 +23,12 @@ import json
 import os
 import re
 import sys
+import tomllib
 
-from shared.settings import ACCOUNTS, PACA_NAMES, board_on, dotted, load, problems, require_valid, task_link
+from shared.kit_folder import KIT_FOLDER
+from shared.settings import (ACCOUNTS, PACA_NAMES, _merge, board_on, dotted, load, problems, require_valid,
+                             task_link)
+from shared.story.records import open_stories
 from shared.team.roles import Lane, TeamRole
 
 
@@ -140,6 +146,106 @@ def public_view(cfg):
     return view
 
 
+def by_name(settings, table=''):
+    """{dotted name: value} of all settings; a table is among them only when it is empty."""
+    out = {}
+    for key, value in settings.items():
+        out.update(by_name(value, f'{table}{key}.') if isinstance(value, dict) and value else {table + key: value})
+    return out
+
+
+def toml_text(settings, example=''):
+    """`settings` as TOML. What `example`, a TOML file of this kit, has too comes in its order and with its comments,
+    the rest after it. ValueError names the keys with a value of a kind that no setting has, such as null."""
+    values = by_name(settings)
+    if other := [name for name, value in values.items() if not (
+            isinstance(value, (str, int, float)) or value == {}
+            or isinstance(value, list) and all(isinstance(item, str) for item in value))]:
+        raise ValueError(', '.join(other))
+    tables = {}
+    for name, value in values.items():
+        table, _, key = name.rpartition('.')
+        if value == {}:
+            tables[name] = {}
+        else:
+            tables.setdefault(table, {})[key] = value
+    comments, above, table = {}, [], ''     # {(table, key): (the lines above it, the words beside it)}
+    for line in example.splitlines():
+        if line.startswith('#'):
+            above.append(line)
+            continue
+        if line.startswith('['):
+            table = line[1:-1]
+            comments[table, ''] = above, ''
+        elif line:
+            comments[table, line.partition(' = ')[0]] = above, line.partition('  # ')[2]
+        above = []
+    order = list(comments)
+
+    def place(*name):
+        return order.index(name) if name in comments else len(order)
+
+    lines = []
+    for table in sorted(tables, key=lambda table: (table != '', place(table, ''))):     # first what is in no table
+        if table:
+            lines += ['', *comments.get((table, ''), ([], ''))[0], f'[{table}]']
+        for key in sorted(tables[table], key=lambda key: place(table, key)):
+            above, beside = comments.get((table, key), ([], ''))
+            line = f'{key} = {json.dumps(tables[table][key], ensure_ascii=False)}'      # TOML writes these as JSON does
+            if beside and len(f'{line}  # {beside}') > 120:
+                above, beside = [*above, f'# {beside}'], ''
+            lines += [*above, f'{line}  # {beside}' if beside else line]
+    return '\n'.join(lines).lstrip('\n') + '\n'
+
+
+def convert(kit):
+    """Write workplace.local.toml from the workplace.local.json of an older kit. It prints names of keys and never a
+    value: a key pasted into the wrong setting must not be printed."""
+    new, old, backup, shared, example, old_shared = (os.path.join(kit, f'workplace.{end}') for end in (
+        'local.toml', 'local.json', 'local.json.old', 'toml', 'local.example.toml', 'json'))
+    if os.path.exists(new):
+        print('ALREADY workplace.local.toml is there: nothing was changed')
+        return
+    if not os.path.exists(old):
+        sys.exit('REFUSED there is no workplace.local.json\n'
+                 'hint: for a new install copy workplace.local.example.toml to workplace.local.toml')
+    if stories := open_stories({'state_dir': os.path.join(kit, 'state')}):
+        sys.exit(f"REFUSED {', '.join(stories)} is not closed: convert between two Stories")
+    if os.path.exists(backup):
+        sys.exit('REFUSED workplace.local.json.old is there already: move it away')
+    try:
+        with open(old) as fh:
+            settings = json.load(fh)
+    except json.JSONDecodeError as exc:
+        sys.exit(f'REFUSED workplace.local.json is not JSON: line {exc.lineno}, column {exc.colno}')
+    try:
+        with open(example) as fh:
+            text = toml_text(settings, fh.read())
+    except ValueError as exc:
+        sys.exit(f'REFUSED a setting is a text, a number, true, false or a list of texts, never null: {exc}\n'
+                 'hint: take the key out, then the value of workplace.toml counts. For a role without an effort, where '
+                 'workplace.toml has one, wait for the release that can say "no effort"')
+    if os.path.exists(old_shared):
+        with open(old_shared) as fh:
+            before = by_name(_merge(json.load(fh), settings))
+        with open(shared, 'rb') as fh:
+            now = by_name(_merge(tomllib.load(fh), settings))
+        if lost := [name for name, value in before.items() if name != '_about' and now.get(name) != value]:
+            sys.exit(f"REFUSED workplace.json has other values than workplace.toml: {', '.join(lost)}\n"
+                     'hint: put a value of your own into workplace.local.json, delete workplace.json, convert again')
+    try:
+        same = tomllib.loads(text) == settings
+    except tomllib.TOMLDecodeError:
+        same = False
+    if not same:
+        sys.exit('REFUSED the TOML would not say the same as workplace.local.json: look for unusual characters in it')
+    with open(os.open(new + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as fh:
+        fh.write(text)
+    os.replace(new + '.tmp', new)
+    os.rename(old, backup)
+    print(f"CONVERTED {', '.join(by_name(settings))}\nKEPT the old file as workplace.local.json.old")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -153,12 +259,18 @@ def main():
     r.add_argument('out')
     r.add_argument('--role', required=True)
     sub.add_parser('policies')
+    sub.add_parser('convert')
     args = ap.parse_args()
+    if args.cmd == 'convert':       # before load(), which stops when there is only the old file
+        return convert(os.environ.get('DEVLOOP_KIT') or str(KIT_FOLDER))
     cfg = load()
     if args.cmd == 'show':
         print(json.dumps(public_view(cfg), indent=2, ensure_ascii=False))
     elif args.cmd == 'check':
         errors, warnings = problems(cfg, board_on(cfg))
+        warnings += [f'{name} is left over: only the TOML files are read. Delete it when they have all that you need'
+                     for name in ('workplace.json', 'workplace.local.json')
+                     if os.path.exists(os.path.join(cfg['kit'], name))]
         for line in errors:
             print(f'ERROR {line}')
         for line in warnings:

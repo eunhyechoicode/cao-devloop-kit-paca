@@ -14,7 +14,7 @@
   devloop agent_tools show --role ROLE
                                      what one role is told right now
 
-Settings: `agent_tools` in workplace.json (docs/agent-tools.md). Which role gets which tool decides
+Settings: `agent_tools` in workplace.toml (docs/agent-tools.md). Which role gets which tool decides
 the file: the developers, the reviewers and the filters work in a clone and read the repository's
 AGENTS.md, the conductor works in the kit folder. Nothing here installs, updates or runs a search.
 """
@@ -236,7 +236,7 @@ def do_write(cfg, repo):
     absent = [tool for tool in versions if not versions[tool]]
     if absent:
         sys.exit(f"REFUSED not installed here: {', '.join(absent)}\n"
-                 'hint: install it, or switch it off under agent_tools in workplace.local.json')
+                 'hint: install it, or switch it off under agent_tools in workplace.local.toml')
     new = section(cfg, CLONE_ROLES, versions)
     try:
         text = replaced(read(agents), new)
