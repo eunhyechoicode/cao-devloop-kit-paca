@@ -1,9 +1,12 @@
 """The texts of the kit call each command through bin/devloop, and only commands that exist: what the agents read, and
 what the commands and programs print and say of themselves."""
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 
@@ -35,6 +38,8 @@ NAME_OLD_SETTINGS = {
     'tests/commands/test_workplace.py': 'the test of the converter',
     'tests/shared/settings_before_toml.json': 'the old shared file as it was, to compare with',
     'tests/shared/test_settings.py': 'the test of the stop'}
+# What a person may still have at the root of the kit after an update: the two old files and the backup.
+LEFT_OVER = {f'workplace.{end}' for end in ('json', 'local.json', 'local.json.old')}
 
 
 def is_old(name):
@@ -61,6 +66,17 @@ def commands_named(text):
     return re.findall(r"""\bdevloop +(?:['"]\n +f?['"])?(?!(?:conductor|developer|reviewer|filter)\b)([\w-]+)""", text)
 
 
+def files_with_old_settings(folder):
+    """The files of the folder that name an old settings file, also in their own name. One that is LEFT_OVER counts only
+    when git tracks it."""
+    def listed(*which):
+        return set(subprocess.run(['git', 'ls-files', '-z', *which], cwd=folder, capture_output=True, text=True,
+                                  check=True).stdout.split('\0'))
+    names = listed('--cached') | listed('--others', '--exclude-standard') - LEFT_OVER
+    return {name for name in names if (folder / name).is_file() and OLD_SETTINGS.search(
+        f"{name} {(folder / name).read_text(encoding='utf-8', errors='replace')}")}
+
+
 class PlaybooksTest(unittest.TestCase):
     def test_no_command_is_called_by_its_file(self):
         self.assertEqual([(place, name) for place, text in TEXTS.items() for name in old_forms(text)], [])
@@ -73,10 +89,20 @@ class PlaybooksTest(unittest.TestCase):
                           if name not in COMMANDS], [])
 
     def test_the_old_settings_files_are_named_only_on_purpose(self):
-        listed = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT,
-                                capture_output=True, text=True, check=True).stdout.split('\0')
-        self.assertEqual({name for name in listed if (ROOT / name).is_file() and OLD_SETTINGS.search(
-            f"{name} {(ROOT / name).read_text(encoding='utf-8', errors='replace')}")}, set(NAME_OLD_SETTINGS))
+        self.assertEqual(files_with_old_settings(ROOT), set(NAME_OLD_SETTINGS))
+
+    def test_an_old_settings_file_that_is_left_over_is_no_old_name(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        subprocess.run(['git', 'init', '-q'], cwd=folder, check=True)
+        (folder / 'docs').mkdir()
+        old = 'workplace.' + 'json'     # in two parts, because this file is read too
+        documents = {'docs/설정.md', f'docs/{old}'}
+        for name in LEFT_OVER | documents:
+            (folder / name).write_text(f'Put it into {old}.', encoding='utf-8')
+        self.assertEqual(files_with_old_settings(folder), documents)
+        subprocess.run(['git', 'add', *LEFT_OVER], cwd=folder, check=True)
+        self.assertEqual(files_with_old_settings(folder), documents | LEFT_OVER)
 
     def test_what_is_an_old_form_and_what_names_a_command(self):
         self.assertEqual(old_forms('KIT/bin/story.py open, `story.py block`, commands/none.py, commands/story.py, '

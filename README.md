@@ -343,8 +343,12 @@ edits a file of the kit by hand.
 
 These steps are for all the moves together: one restart is enough.
 
-**If step 2 is forgotten**, `bin/devloop team up` starts nothing and prints the line below. While the old team
-still runs, the clearing before a Story stops too: the user gets an alert with the same words after `<KEY> waits, and no session is cleared:`.
+**If the conversion in step 2 is forgotten**, each command that reads the settings stops with a `configuration_error` that
+names `bin/devloop workplace convert`. So do the receiver and pr-watch, and no alert comes. Go on with step 2 then.
+
+**If the installation of the profiles is forgotten**, the kit notices it only when an installed profile names a file that
+is gone. Then `bin/devloop team up` starts nothing and prints the line below. While the old team still runs, the clearing
+before a Story stops too: the user gets an alert with the same words after `<KEY> waits, and no session is cleared:`.
 
 ```
 OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install
