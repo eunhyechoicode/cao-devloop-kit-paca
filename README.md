@@ -57,7 +57,8 @@ The same, as text:
 **Two lanes.** The conductor puts each task in one lane, and that lane's developer, reviewer and
 filter do it. A task is hard when it keeps state, depends on time or order, moves money or points,
 touches security, can lose data, or joins many parts of the code; when the conductor cannot tell, it
-is hard. A normal task that needed two fixes has its later reviews and filters done by the hard lane.
+is hard. A normal task that needed `limits.hard_lane_after_fixes` fixes has its later reviews and
+filters done by the hard lane.
 
 Models and reasoning effort are set per role in [`workplace.toml`](workplace.toml) (`team.<role>.model`,
 `team.<role>.effort`). CAO starts each CLI with `--model` and reports whether it was honored

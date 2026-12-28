@@ -9,6 +9,8 @@ from commands.leak_check import scan_text
 from shared.github.api import GitHubApp
 from shared.settings import board_links, for_github
 
+WEBHOOK_TIMEOUT_SECONDS = 15
+
 
 def notify_user(cfg, store, title, body, dry_run=False, link=''):
     """Alert the human directly: an issue by the App that @-mentions the owner (GitHub sends the
@@ -42,7 +44,7 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
         try:
             req = urllib.request.Request(url, data=json.dumps({'text': f'{title}\n{direct}'}).encode(),
                                          headers={'Content-Type': 'application/json'}, method='POST')
-            urllib.request.urlopen(req, timeout=15).read()
+            urllib.request.urlopen(req, timeout=WEBHOOK_TIMEOUT_SECONDS).read()
             sent.append('webhook')
         except Exception as exc:  # noqa: BLE001 - any failure is just logged
             sent.append(f'webhook_failed:{type(exc).__name__}')

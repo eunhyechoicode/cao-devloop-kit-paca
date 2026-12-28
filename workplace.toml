@@ -23,7 +23,7 @@ app_id = ""
 private_key_path = ""  # the file with the App's private key, mode 600
 bot_login = ""  # the App's login, such as my-app[bot], which cannot be an approver
 
-# The board: docs/paca.md. This release supports Paca v0.24.0 alone, so leave version and paca.mcp as they are.
+# The board: docs/paca.md. This release supports Paca v0.24.0 alone, so leave paca.mcp as it is.
 [paca]
 enabled = true  # false: the kit works without a board and needs no other value of paca and paca_receiver
 url = ""  # Paca's address for the kit, http or https, without a login
@@ -31,7 +31,6 @@ web_url = ""  # Paca's address for people; empty: the same as url
 project_id = ""  # the id in the address of the project's pages
 key_file = ""  # the file with the API key of the conductor's account, mode 600; an absolute path or ~/
 task_prefix = ""  # the project's task ID prefix: one to ten capital letters and digits
-version = "v0.24.0"
 
 # Paca's MCP server, which gives the conductor its board tools.
 [paca.mcp]
@@ -88,6 +87,7 @@ start_secret_file = ""  # the file with the secret of the Analyst's tool, mode 6
 max_body_bytes = 1048576  # a larger webhook is refused
 max_age_seconds = 300  # an older webhook is refused; a request to start a draft also when it is that far ahead
 read_interval_seconds = 600  # the board is read again after this time, also when no webhook comes
+read_error_limit = 3  # an alert comes after so many failed reads of the board in a row
 open_within_seconds = 900  # you are told when the conductor has not opened a Story this long after it got it
 
 # When a pull request merges, and who approves the ones that need a person.
@@ -141,6 +141,9 @@ roles = ["conductor"]  # the conductor alone
 # Past a number of rounds the Story stops and a person decides.
 [limits]
 task_review_rounds = 3  # times that a task may be sent back after a review
+# After so many fixes of a normal task the hard lane does its later reviews and filters; the fixes stay with the
+# developer who wrote it. Change it between two Stories.
+hard_lane_after_fixes = 2
 pr_fix_rounds = 3  # times that the build and test of the pull request may fail
 final_review_rounds = 2  # times that the conductor's acceptance review may ask for changes
 max_changed_lines = 1500  # lines added and removed; a larger pull request waits for an approver

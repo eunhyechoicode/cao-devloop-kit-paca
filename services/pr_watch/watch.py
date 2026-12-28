@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pr-watch: the kit's only poll. Zero model tokens. Every interval (5 min by default) it
+"""pr-watch: the kit's only poll. Zero model tokens. Every watch.interval_seconds it
 
   1. has the merge gate decide again for every Story whose auto-merge is on, also when the Story has ended;
      the gate turns it off when it must not stay on (`devloop merge_gate --guard`),
@@ -30,7 +30,7 @@ import subprocess
 import sys
 import time
 
-from shared.settings import board_on, load, task_link
+from shared.settings import board_on, load, table_problems, task_link
 from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubApp, GitHubError
 from shared.alerts import notify_user
@@ -47,7 +47,9 @@ from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
 
 SENDER = 'devloop-watch'
-GATE_SECONDS = 120      # for one Story: one look must not hang on it, and the next one tries again
+# For one Story: one look must not hang on it, and the next one tries again. Longer than the gate's LOCK_SECONDS and
+# GH_TIMEOUT_SECONDS together, or it would cut off a gate that only waits.
+GATE_SECONDS = 120
 
 
 # ---------------------------------------------------------------------------------------
@@ -225,13 +227,12 @@ def due(alerts, key, now, renotify):
 # ---------------------------------------------------------------------------------------
 def tick(cfg, store, dry_run=False):
     now = utcnow()
-    wcfg = cfg.get('watch', {})
-    renotify = wcfg.get('renotify_seconds', 1800)
+    wcfg = cfg['watch']
+    renotify = wcfg['renotify_seconds']
     counters = store.read('counters.json', {'github_errors': 0, 'cao_errors': 0})
     alerts = store.read('alerts.json', {})
     team = read_team(cfg)
     lines, user_alerts, active = [], [], set()
-    cao = Cao(cfg)
 
     # 1. Armed pull requests, before anything that can fail ------------------------------
     keys, new = armed_stories(cfg, store, alerts, counters, now, renotify, dry_run)
@@ -241,6 +242,7 @@ def tick(cfg, store, dry_run=False):
         user_alerts.append((key, title, body))
 
     # 2. Agent health -------------------------------------------------------------------
+    cao = Cao(cfg)      # not before the gate was asked: a wrong setting makes it fail
     conductor_id = None
     if not team or not team.get('roles'):
         store.log('no state/team.json yet: run bin/devloop team up')
@@ -307,7 +309,7 @@ def tick(cfg, store, dry_run=False):
     except (GitHubError, OSError, SystemExit) as exc:     # OSError: GitHub hangs, or hangs up
         counters['github_errors'] += 1
         store.log(f'GitHub poll failed ({counters["github_errors"]}): {exc}')
-        if counters['github_errors'] >= wcfg.get('poll_error_limit', 5):
+        if counters['github_errors'] >= wcfg['poll_error_limit']:
             key = 'watch:github_errors'
             active.add(key)
             if due(alerts, key, now, renotify):
@@ -353,13 +355,16 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
     cfg = load()
+    errors, _ = table_problems(cfg, 'watch')
+    if errors:
+        sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
     store = Store(cfg, 'watch')
     if args.cmd == 'test-notify':
         notify_user(cfg, store, '[devloop] pr-watch test alert',
                     'This is a test of the direct alert channel. Close this issue when you have seen it.')
         print('sent; see state/watch/log.md')
         return
-    interval = int(cfg.get('watch', {}).get('interval_seconds', 300))
+    interval = cfg['watch']['interval_seconds']
     if args.cmd == 'once' and args.dry_run:
         # A dry run reads everything and changes nothing, so it may run next to the loop.
         lines, alerts = tick(cfg, store, dry_run=True)

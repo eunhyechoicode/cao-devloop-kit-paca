@@ -81,7 +81,8 @@ from shared.story.flow import compare_links, compare_story
 from shared.story.status import CLOSED, StopReason, StoryState, TaskOwner, TaskStatus
 from shared.settings import GateMode, board_on, load, problems
 
-LOCK_SECONDS = 10
+LOCK_SECONDS = 10            # for the lock on the records
+GH_TIMEOUT_SECONDS = 60      # for one command of gh
 
 
 class Decision(StrEnum):
@@ -295,7 +296,7 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
 
     # 6. The exceptions that need a person.
     lines = int(pr.get('additions') or 0) + int(pr.get('deletions') or 0)
-    cap = int(cfg.get('limits', {}).get('max_changed_lines') or 1500)
+    cap = cfg['limits']['max_changed_lines']
     reasons = [f'size:lines={lines},cap={cap}'] if lines > cap else []
     if marked_for_approval(cfg, label_events):
         reasons.append('label')
@@ -435,7 +436,8 @@ def set_policy_check(cfg, branch, head, decision, detail):
 
 def gh_pr(cfg, what, *args):
     try:     # `devloop story` waits while the gate runs
-        out = subprocess.run(['gh', 'pr', *args, '-R', cfg['repo']], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(['gh', 'pr', *args, '-R', cfg['repo']], capture_output=True, text=True,
+                             timeout=GH_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         sys.exit(f'FAILED {what}: gh gave no answer')
     if out.returncode != 0:

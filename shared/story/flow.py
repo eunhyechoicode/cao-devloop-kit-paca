@@ -31,9 +31,6 @@ TASK_TO_BOARD = {TaskStatus.TODO: BoardStatus.TODO, TaskStatus.IMPLEMENTING: Boa
 # The job that has the task at each status; the lane says which of the two agents does it.
 STATUS_JOB = {TaskStatus.TODO: Job.DEVELOPER, TaskStatus.IMPLEMENTING: Job.DEVELOPER,
               TaskStatus.FIXING: Job.DEVELOPER, TaskStatus.REVIEW: Job.REVIEWER, TaskStatus.FILTER: Job.FILTER}
-# A normal-lane task that needed this many fixes has its later reviews and filters done by the hard
-# lane. The fixes stay with the developer who wrote the task.
-HARDER_AFTER_FIXES = 2
 REPORT_STEPS = ('field', 'comment')
 STARTS = (BoardStatus.BACKLOG, BoardStatus.TODO)      # where a Story may start
 
@@ -135,10 +132,12 @@ def status_of(task):
     return task['status']
 
 
-def acting(task, job):
-    """The role that does `job` (developer, reviewer or filter) for the task now."""
+def acting(cfg, task, job):
+    """The role that does `job` (developer, reviewer or filter) for the task now. A normal-lane task that needed
+    limits.hard_lane_after_fixes fixes has its later reviews and filters done by the hard lane. The fixes stay with the
+    developer who wrote the task."""
     lane = task.get('lane') or Lane.NORMAL
-    if job != Job.DEVELOPER and task.get('rounds', 0) >= HARDER_AFTER_FIXES:
+    if job != Job.DEVELOPER and task.get('rounds', 0) >= cfg['limits']['hard_lane_after_fixes']:
         lane = Lane.HARD
     return lane_role(job, lane)
 
@@ -151,8 +150,8 @@ def verdicts(task):
 
 
 def next_step(cfg, data):
-    """(word, detail): the one thing to do next. It depends only on the record, so a conductor
-    that starts again in the middle of a Story goes on from the right place."""
+    """(word, detail): the one thing to do next. It depends only on the record and the settings, so a
+    conductor that starts again in the middle of a Story goes on from the right place."""
     word, detail = _next(cfg, data)
     if data.get('armed') and not data.get('merged') and word not in ('ARMED', 'SYNC_FIRST'):
         return 'DISARM', (f"run KIT/bin/devloop merge_gate --story {data['story']} --disarm, then: "
@@ -205,7 +204,7 @@ def _next(cfg, data):
         if is_human(task):
             return 'WAIT_HUMAN', f"{task['key']} summary={task['summary']}"
         return 'NEXT', (f"{task['key']} status={task['status']} rounds={task['rounds']} "
-                        f"lane={task.get('lane') or '-'} to={acting(task, STATUS_JOB[status_of(task)])} "
+                        f"lane={task.get('lane') or '-'} to={acting(cfg, task, STATUS_JOB[status_of(task)])} "
                         f"{verdicts(task)}summary={task['summary']}")
     if not data.get('pr'):
         return 'ALL_DONE', ''

@@ -25,7 +25,7 @@ from services.paca_receiver.request_handler import IncomingRequestHandler, tls_c
 from services.paca_receiver.signed_request import read_secret
 from services.paca_receiver.start_draft import read_start_secret, start_path
 
-MAX_WAITING_EVENTS = 100    # board events that may wait for the board reader
+MAX_WAITING_EVENTS = 100    # board events that may wait for the board reader; one read answers them all
 
 
 class IncomingRequestServer(ThreadingHTTPServer):

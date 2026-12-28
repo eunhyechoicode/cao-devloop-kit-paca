@@ -32,6 +32,8 @@ from shared.settings import board_on, cao_token, dotted, load, require_valid
 from shared.cao.api import Cao, CaoError
 
 ROLE_ORDER = tuple(TeamRole)
+LAUNCH_TIMEOUT_SECONDS = 180    # until CAO shows the agent that was launched
+ADD_TIMEOUT_SECONDS = 600       # for one agent that is added: CAO answers when it is ready
 
 
 def session_name(cfg):
@@ -109,7 +111,7 @@ def set_group(cfg, cao, terminal_id):
         print(f'WARN group not set on {terminal_id}: {exc}')
 
 
-def wait_for(cfg, cao, profile, seconds=180):
+def wait_for(cfg, cao, profile, seconds=LAUNCH_TIMEOUT_SECONDS):
     deadline = time.time() + seconds
     while time.time() < deadline:
         found = current(cfg, cao).get(profile)
@@ -159,7 +161,7 @@ def do_up(cfg, add_missing):
         try:
             term = cao.post(f'/sessions/{sess}/terminals:operator',
                             params={'agent_profile': spec['profile'], 'working_directory': spec['workdir']},
-                            timeout=600)
+                            timeout=ADD_TIMEOUT_SECONDS)
         except CaoError as exc:
             sys.exit(f'FAILED add {role}: {exc}')
         set_group(cfg, cao, term['id'])

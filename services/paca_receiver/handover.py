@@ -58,7 +58,6 @@ from services.paca_receiver.choose import choose_next_story
 from services.paca_receiver.notices import Notice, next_notice
 
 SENDER = 'devloop-receiver'
-FAILURES = 3      # passes that failed in a row, before the user is told
 SAVE = ('The sessions of the whole team, yours too, are cleared before the next Story starts. Save now what only this '
         'session knows: planning that is not on the board as a draft Story in Refinement without an assignee, and each '
         'standing instruction of the user with KIT/bin/devloop clearing note TEXT. Then run KIT/bin/devloop clearing '
@@ -112,7 +111,7 @@ def read_board_and_hand_over(cfg, store, notify=notify_user):
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - SystemExit: GitHubApp without its settings
         failures += 1
         store.log(f'the pass failed ({failures} in a row): {exc}')
-        if failures >= FAILURES:
+        if failures >= cfg['paca_receiver']['read_error_limit']:
             alerts.tell_user_once('failing', 'no Story can be handed over',
                                   f'{failures} reads in a row failed: {str(exc)[:200]}. No new Story starts, and '
                                   'the conductor may not hear of an answer or a stop on the board.')

@@ -11,10 +11,10 @@ Kinds and when they fire (thresholds come from workplace.toml "watch"):
   error             status error                                               at once
   delivery_stuck    a message to it is still pending while it sits idle        idle_no_report
   idle_no_report    a worker is idle/completed, the conductor's last request
-                    to it has no reply yet                                      idle_no_report (10 min)
+                    to it has no reply yet                                      idle_no_report
   idle_no_action    the conductor is idle/completed, a message reached it and
-                    it neither dispatched nor recorded an ack since             idle_no_report (10 min)
-  processing_stall  status processing, but its output has not changed          processing_stall (15 min)
+                    it neither dispatched nor recorded an ack since             idle_no_report
+  processing_stall  status processing, but its output has not changed          processing_stall
   status_unknown    status unknown for longer than the stall limit             processing_stall
 """
 from datetime import datetime, timezone
@@ -71,8 +71,8 @@ def evaluate(roles, terminals, inbox_to, inbox_from_role, last_action, snapshots
     now:              aware datetime
     limits:           {'idle_no_report_seconds', 'processing_stall_seconds'}
     """
-    idle_limit = limits.get('idle_no_report_seconds', 600)
-    stall_limit = limits.get('processing_stall_seconds', 900)
+    idle_limit = limits['idle_no_report_seconds']
+    stall_limit = limits['processing_stall_seconds']
     conductor_id = roles.get(conductor_role)
     findings, new_snaps = [], {}
 

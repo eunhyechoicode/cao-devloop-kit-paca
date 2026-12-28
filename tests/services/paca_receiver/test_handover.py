@@ -260,6 +260,10 @@ class HandOverTest(Passes, BoardCase):
             self.assertEqual(self.handed(), ['DEV-8'])
             self.cao.messages.clear()
             Claims(self.cfg).drop('DEV-8')
+        self.cfg['paca_receiver']['read_error_limit'] = 1
+        paca(True)
+        self.look()
+        self.told('1 reads in a row failed')
         with open(self.store.path('log.md')) as fh:
             self.assertIn('the pass failed (4 in a row): paca 503: down', fh.read())
 

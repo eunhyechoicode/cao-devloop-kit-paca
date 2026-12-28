@@ -277,7 +277,7 @@ members' ids, the receiver's address, the Analyst's account. The paths are examp
 | `paca.statuses`, `paca.types` | the names on your board, when you use others |
 | `paca.members` | the seven members' ids |
 | `paca.accounts` | the seven accounts' ids, and the Analyst's |
-| `paca.version`, `paca.mcp` | the supported release and its MCP server: [leave them](#the-supported-version) |
+| `paca.mcp` | the MCP server of the supported release: [leave it](#the-supported-version) |
 | `paca_receiver` | where the receiver listens, its files and its limits: [the table](paca-webhook-plugin.md#the-receivers-settings) |
 | `paca_receiver.start_secret_file` | the file with the secret of [the Analyst's tool](paca-analyst.md#let-it-start-a-draft-that-you-approve). Empty: the Analyst can start no draft |
 | `paca_receiver.read_interval_seconds` | 600: the receiver reads the board at least this often, also when a webhook got lost |
@@ -410,9 +410,8 @@ assignee. It is no draft then, and it never starts again.
 
 ## The supported version
 
-One release: **v0.24.0**, with the plugin paca-plugin-webhook v0.2.1. `bin/devloop workplace check` accepts no other
-`paca.version`, and `bin/devloop check` says when the server runs another. So a newer Paca needs a change of the
-kit first. What to compare with the new release before that:
+One release: **v0.24.0**, with the plugin paca-plugin-webhook v0.2.1. `bin/devloop check` says when the server
+runs another. So a newer Paca needs a change of the kit first. What to compare with the new release before that:
 
 - the numbered assumptions at the head of `shared/paca/api.py`, and those in `commands/paca_mcp.py` (the names and the fields of
   the MCP server's tools) and in `services/paca_receiver/board_webhook.py` (the form of a webhook);

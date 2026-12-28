@@ -202,6 +202,10 @@ def toml_text(settings, example=''):
 
 NO_EFFORT = 'For a role that is to have no effort, where workplace.toml has one, write "effort": ""'
 
+# What only one of the two shared files has: the settings that came after the last workplace.json, and one that went.
+# They are no change by a person, so convert() does not stop at them. A later new setting is added here.
+NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit', 'paca.version')
+
 
 def convert(kit):
     """Write workplace.local.toml from the workplace.local.json of an older kit. It prints names of keys and never a
@@ -237,7 +241,8 @@ def convert(kit):
         # Each value as its JSON text: for Python false is equal to 0, and 1 to 1.0.
         before, now = ({toml_name(path): json.dumps(value) for path, value in by_path(_merge(file, settings)).items()}
                        for file in files)
-        if other := [name for name in {**before, **now} if name != '_about' and before.get(name) != now.get(name)]:
+        if other := [name for name in {**before, **now} if name not in ('_about', *NOT_COMPARED)
+                     and before.get(name) != now.get(name)]:
             sys.exit(f"REFUSED workplace.json and workplace.toml differ: {', '.join(other)}\n"
                      'hint: put a value of your own into workplace.local.json, delete workplace.json, convert again; '
                      f'for the others the value of workplace.toml counts then. {NO_EFFORT}')

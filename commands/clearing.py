@@ -76,8 +76,10 @@ from shared.settings import load
 
 # What differs between the programs: the command that empties a session.
 CLEAR = {Provider.CLAUDE_CODE: '/clear', Provider.CODEX: '/clear'}
-QUIET = 3       # seconds without output, before a session counts as ready
-WAIT = 120      # seconds for a session to be empty, and for its answer
+QUIET = 3       # seconds without output, before a session counts as ready: longer than the 2 of CAO, see above
+# Seconds for a session to be empty, and for its answer. Under two times QUIET no session would ever count as ready, and
+# the receiver reads no board while it waits.
+WAIT = 120
 QUESTION = ('This is the kit, which has just cleared your session; it is no task. Which role do you have in the team? '
             'Answer here, without a tool and without a message, in one line: {} and then the name of your role, '
             'exactly as your profile gives it.')

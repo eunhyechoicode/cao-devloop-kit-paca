@@ -84,7 +84,6 @@ SETTINGS = {
         'project_id': Text(UUID, "the project's id (a UUID in small letters)"),
         'key_file': ABSOLUTE_PATH,
         'task_prefix': Text(r'[A-Z0-9]{1,10}', 'one to ten capital letters and digits'),
-        'version': Text(re.escape(PACA_VERSION), f'{PACA_VERSION}, the one supported release'),
         'mcp': {
             'runner': Text(r'\S.*', 'the program that runs a package, such as npx'),
             'package': Text(r'(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*', "the package's name without a version"),
@@ -108,6 +107,7 @@ SETTINGS = {
         'max_body_bytes': FROM_1,
         'max_age_seconds': FROM_1,
         'read_interval_seconds': FROM_1,
+        'read_error_limit': FROM_1,
         'open_within_seconds': FROM_1,
     },
     'merge_policy': {
@@ -136,6 +136,7 @@ SETTINGS = {
     },
     'limits': {
         'task_review_rounds': FROM_0,
+        'hard_lane_after_fixes': FROM_1,
         'pr_fix_rounds': FROM_0,
         'final_review_rounds': FROM_0,
         'max_changed_lines': FROM_1,
@@ -276,6 +277,7 @@ RENAMED = {
     'clones.codex_reviewer': 'clones.reviewer',
     'checks.task_review_1': 'checks.task_filter (one review, then the filter)',
     'checks.task_review_2': 'checks.task_review',
+    'paca.version': 'nothing in its place, delete it',
 }
 
 

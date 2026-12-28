@@ -174,7 +174,7 @@ class WorkplaceTest(unittest.TestCase):
         for name, value in (('url', 'paca.example.org'), ('url', 'https://me:secret@paca.example.org'),
                             ('url', 'https://paca.example.org/?key=secret'), ('url', 'https://:123'),
                             ('url', 'https://paca.example.org:secret'), ('project_id', 'secret'),
-                            ('key_file', 'secret'), ('version', 'secret'), ('version', 'v9.99.9')):
+                            ('key_file', 'secret')):
             errors, warnings = self.paca(**{name: value})
             self.assertEqual((len(errors), warnings), (1, []), value)
             self.assertIn(f'paca.{name} must be ', errors[0])
@@ -183,7 +183,8 @@ class WorkplaceTest(unittest.TestCase):
                          ["paca.members.filter must be a member's id (a UUID in small letters) (workplace.toml)"])
         for name in (['Bug'], '  '):
             self.assertEqual(self.paca(types={'bug': name})[0], ['paca.types.bug must be a name (workplace.toml)'])
-        self.assertIn(PACA_VERSION, self.paca(version='v9.99.9')[0][0])
+        self.assertEqual(self.paca(version=PACA_VERSION)[0],
+                         ['paca.version is from an older kit: use nothing in its place, delete it (workplace.toml)'])
         for url in ('http://127.0.0.1:3000', 'http://[::1]:3000/paca/', 'https://paca.example.org/sub'):
             self.assertEqual(self.paca(url=url), ([], []), url)
 
@@ -276,7 +277,8 @@ class WorkplaceTest(unittest.TestCase):
                              ('key_file', ('secret', 7)), ('secret_file', ('secret', 7)),
                              ('start_secret_file', ('secret', 7)),
                              ('max_body_bytes', ('secret', 0, 1.5)), ('max_age_seconds', ('secret', -1)),
-                             ('read_interval_seconds', ('secret', 0)), ('open_within_seconds', ('secret', 0))):
+                             ('read_interval_seconds', ('secret', 0)), ('open_within_seconds', ('secret', 0)),
+                             ('read_error_limit', ('secret', 0))):
             for value in values:
                 errors, warnings = self.receiver(**{name: value})
                 self.assertEqual((len(errors), warnings), (1, []), (name, value))

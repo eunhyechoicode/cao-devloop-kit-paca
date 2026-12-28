@@ -40,6 +40,7 @@ RELEASE = f'https://github.com/Paca-AI/paca-plugin-webhook/releases/download/{VE
 REDIRECT = 'release-assets.githubusercontent.com'
 CHECKSUMS, MANIFEST = 'checksums.txt', 'webhook-plugin-manifest.tar.gz'
 FILES = ('webhook-backend-wasm.tar.gz', 'webhook-frontend-dist.tar.gz', 'webhook-migrations.tar.gz', MANIFEST)
+DOWNLOAD_TIMEOUT_SECONDS = 60       # for one file
 
 
 class OnlyGitHub(urllib.request.HTTPRedirectHandler):
@@ -52,7 +53,7 @@ class OnlyGitHub(urllib.request.HTTPRedirectHandler):
 
 def fetch(name):
     try:
-        with urllib.request.build_opener(OnlyGitHub).open(RELEASE + name, timeout=60) as answer:
+        with urllib.request.build_opener(OnlyGitHub).open(RELEASE + name, timeout=DOWNLOAD_TIMEOUT_SECONDS) as answer:
             return answer.read()
     except (OSError, http.client.HTTPException) as exc:
         if isinstance(exc, urllib.error.HTTPError):

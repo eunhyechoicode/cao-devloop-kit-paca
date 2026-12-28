@@ -79,9 +79,9 @@ Each job looks first at one question. It is a focus, not a fence: whoever sees a
 
 The hard lane thinks longer and costs more (`team` in `devloop workplace show` has each model and effort).
 You choose the lane when you split the Story (section 3). `devloop story next` and `devloop story task` print
-`to=<role>`: send the message to that role and to no other. After the second fix of a normal-lane
-task its review and filter go to the hard lane (`to=` says so); its fixes stay with the developer
-who wrote it. `VERIFY` and `ADVICE` always go to `reviewer_hard`, `OPEN_PR` and `REFRESH_DOCS` to
+`to=<role>`: send the message to that role and to no other. After `limits.hard_lane_after_fixes`
+fixes of a normal-lane task its review and filter go to the hard lane (`to=` says so); its fixes stay
+with the developer who wrote it. `VERIFY` and `ADVICE` always go to `reviewer_hard`, `OPEN_PR` and `REFRESH_DOCS` to
 `developer`.
 
 Terminal ids: `cat KIT/state/team.json` (by role).

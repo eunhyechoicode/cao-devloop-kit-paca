@@ -122,14 +122,19 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(self.files(), before)      # its own temporary file is gone
 
     def test_a_kit_without_the_toml_files_is_told_to_get_them(self):
-        shutil.copy(ROOT / 'tests' / 'shared' / 'settings_before_toml.json', self.kit / 'workplace.json')
+        (self.kit / 'workplace.json').write_text('{}')
         (self.kit / 'workplace.toml').unlink()
         for command in ('convert', 'show'):
             self.assertRegex(self.run_it(command, 1), '^configuration_error: .*\n.* workplace.toml and .* convert`\n$')
 
     def test_a_value_of_ones_own_in_the_old_shared_file_is_not_lost(self):
-        shipped = (ROOT / 'tests' / 'shared' / 'settings_before_toml.json').read_text()
-        shared = json.loads(shipped)
+        # The last workplace.json had these settings, but for two that came later and one that is gone.
+        shared = tomllib.loads((ROOT / 'workplace.toml').read_text())
+        del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
+        shared['paca']['version'] = 'v0.24.0'
+        self.assertEqual(len(by_path(shared)), 141, 'a new setting: it was not in that file, so NOT_COMPARED needs it')
+        shared['_about'] = 'v0'
+        shipped = json.dumps(shared)
         shared.update(repo='other/repo', mine={'a': 'b9'})      # the file of this machine has another repo
         shared['limits']['max_changed_lines'] = 777
         shared['doc_tasks']['board_links'], shared['paca_receiver']['port'] = 0, 9890.0     # false and 9890 in TOML
