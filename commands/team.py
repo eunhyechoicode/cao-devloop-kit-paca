@@ -34,6 +34,7 @@ from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_f
 from shared.team.roles import OLD_PROFILES, TeamRole
 from commands.workplace import refuse_with_open_story, render, template_path
 from shared.settings import board_on, cao_token, dotted, load, require_valid
+from shared.story.records import open_stories
 from shared.cao.api import Cao, CaoError
 
 ROLE_ORDER = tuple(TeamRole)
@@ -77,8 +78,11 @@ def do_render(cfg):
 
 
 def do_install(cfg):
-    if other_profiles(cfg) or not (read_team(cfg) or {}).get('roles'):      # or nobody knows what the team runs with
+    if other_profiles(cfg):
         refuse_with_open_story(cfg)
+    if not (read_team(cfg) or {}).get('roles') and (stories := open_stories(cfg)):
+        sys.exit(f"REFUSED {', '.join(stories)} is not closed, and state/team.json names no agent\n"
+                 'hint: run bin/devloop team status first; when all seven are GONE there, bin/devloop team up')
     for path in do_render(cfg):
         res = subprocess.run([cao_cli(), 'install', path], capture_output=True, text=True, env=cli_env(cfg))
         tail = (res.stdout + res.stderr).strip().splitlines()[-1:] or ['']

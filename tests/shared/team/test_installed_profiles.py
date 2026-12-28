@@ -205,8 +205,14 @@ class InstalledProfilesTest(unittest.TestCase):
         self.assertEqual(self.team('install'), 'REFUSED K-1 is not closed: run this command between two Stories\nhint: '
                                                'close it first, with the kit and the settings from before the update')
         (self.kit / 'state' / 'team.json').write_text('')
-        self.assertIn('REFUSED K-1', self.team('install'))
+        self.assertEqual(self.team('install'), 'REFUSED K-1 is not closed, and state/team.json names no agent\nhint: '
+                         'run bin/devloop team status first; when all seven are GONE there, bin/devloop team up')
         self.assertFalse(self.calls.exists())
+        with mock.patch('commands.team.Cao') as cao:        # one agent is found, so the record names it
+            cao.return_value.session_terminals.return_value = [{'id': 't0', 'agent_profile': str(ROLE_ORDER[0])}]
+            cao.return_value.terminal.return_value = {'status': 'idle'}
+            self.team('status')
+        self.assertIn('INSTALL ', self.team('install'))
 
 
 if __name__ == '__main__':
