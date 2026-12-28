@@ -18,6 +18,11 @@ class RunCommandTest(StoryCase):
         self.open()
         self.assertIsNotNone(last_action(self.cfg))
 
+    def test_describe_replaces_the_reason_and_the_criteria(self):
+        self.open()
+        self.assertEqual(self.st('describe', '--why', 'new', '--criterion', 'one'), 'DESCRIBED APPAI-456 criteria=1\n')
+        self.assertEqual((self.record()['why'], self.record()['criteria']), ('new', ['one']))
+
 
 if __name__ == '__main__':
     unittest.main()
