@@ -23,9 +23,10 @@ AS_A_NAME = re.compile('|'.join((
     rf'''(?P<quote>["'`]){OLD}(?P=quote)''',
     rf'(?<![\w-])(?:team|clones|members|accounts|roles)[ \t]*\.[ \t]*{OLD}(?![\w-])',
     # to=filter, and --role filter, also with the name on the next line, where a backslash may end the first.
-    rf'(?<!\w)(?:role(?:[ \t]+|[ \t]*\\?\n[ \t]*)|(?:role|roles|to|by|route)=){OLD}(?![\w-])',
+    rf'(?<!\w)(?:(?<=--)role(?:[ \t]+|[ \t]*\\?\n[ \t]*)|(?:role|roles|to|by|route)=){OLD}(?![\w-])',
     # A key in TOML, also in front of another as in filter.effort, in backticks or behind #; an argument in Python.
-    rf'(?:^|(?<=[{{(,`#]))[ \t]*{OLD}(?:[ \t]*\.[ \t]*[\w-]+)*[ \t]*=(?!=)')), re.M | re.A)
+    # filter=PASS and filter=3.1 are none: the kit prints a verdict and the minutes of a step so.
+    rf'(?:^|(?<=[{{(,`#]))[ \t]*{OLD}(?:[ \t]*\.[ \t]*[\w-]+)*[ \t]*=(?!=|PASS\b|FAIL\b|\d+\.)')), re.M | re.A)
 # {file: (what these words are there, each word as it is found)}
 ON_PURPOSE = {
     'shared/team/roles.py': ('the jobs', ["'developer'", "'reviewer'", "'filter'"]),
@@ -70,9 +71,10 @@ class OldNamesTest(unittest.TestCase):
 
     def test_what_is_no_name(self):
         for text in ('The conductor asks the reviewer, and "the filter" answers.', '`--stage filter`', 'filter == 1',
-                     'the last role\n\nfilter it', '`review=FAIL filter=PASS`', '`FIX` filter `PASS`',
-                     'agents/playbooks/conductor.md', 'devloop_developer_hard', '`devloop-developer-hard`',
-                     'to=devloop-filter', 'team.devloop-reviewer.effort', '~/work/devloop/developer'):
+                     'the agents in that role\nfilter it', '`filter=PASS`', 'filter=FAIL', 'filter=3.1',
+                     '`FIX` filter `PASS`', 'agents/playbooks/conductor.md', 'devloop_developer_hard',
+                     '`devloop-developer-hard`', 'to=devloop-filter', 'team.devloop-reviewer.effort',
+                     '~/work/devloop/developer'):
             self.assertNotRegex(text, AS_A_NAME)
 
 
