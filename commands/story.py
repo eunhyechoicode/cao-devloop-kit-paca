@@ -346,7 +346,7 @@ def due_writes(cfg, data):
             role = ' and '.join([TeamRole.CONDUCTOR] + who)
             due = {'assignees': sorted([members[TeamRole.CONDUCTOR]] + who), **due}
         elif item is not data and board_status != BoardStatus.DONE:
-            role = acting(item, STATUS_JOB[item['status']])
+            role = acting(cfg, item, STATUS_JOB[item['status']])
             due['assignees'] = [members[role]]
         if 'kept' in item['board']:
             due['status'] = item['board']['seen']['status']
@@ -1016,14 +1016,15 @@ def apply(cfg, args, data, pull):
             if data.get('pr') and not is_human(task):
                 data['pr_head'] = task['head']   # earlier verify and final results no longer count
         log(data, 'task', task=args.task, status=args.status, head=args.head, owner=task['owner'])
-        to = '' if is_human(task) or args.status == TaskStatus.DONE else f" to={acting(task, STATUS_JOB[args.status])}"
+        to = '' if is_human(task) or args.status == TaskStatus.DONE else (
+            f" to={acting(cfg, task, STATUS_JOB[args.status])}")
         return f"TASK {args.task} status={args.status} rounds={task['rounds']}{to}", code
 
     if cmd == 'review':
         task = find_task(data, args.task)
         if task.get('head') and args.head != task['head']:
             sys.exit(f"STALE review for {args.task}: head {args.head[:12]} != task head {task['head'][:12]}")
-        by = acting(task, Job.REVIEWER if args.stage == ReviewStage.REVIEW else Job.FILTER)
+        by = acting(cfg, task, Job.REVIEWER if args.stage == ReviewStage.REVIEW else Job.FILTER)
         task['reviews'][args.stage] = {'verdict': args.verdict, 'base': task.get('base'), 'head': args.head,
                                        'report': args.report, 'by': by, 'at': now()}
         log(data, 'review', task=args.task, stage=args.stage, verdict=args.verdict, head=args.head, by=by)

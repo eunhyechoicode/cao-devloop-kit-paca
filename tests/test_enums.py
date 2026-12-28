@@ -65,7 +65,7 @@ TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus,
 # A function -> (the position of the argument, its enum), such as stop(data, reason, ...).
 CALLS = {'stop': (1, StopReason), 'end': (1, StoryEnd), 'StoryLost': (0, StoryEnd), 'StoryStopped': (0, BoardStatus),
          'status_name': (1, BoardStatus), 'last_result': (1, PullRequestStage), 'on_task_commit': (1, ReviewStage),
-         'new_task': (3, TaskSource), 'acting': (1, Job), 'name_of': (1, TeamRole), 'accounts': (0, TeamRole),
+         'new_task': (3, TaskSource), 'acting': (2, Job), 'name_of': (1, TeamRole), 'accounts': (0, TeamRole),
          'render': (2, TeamRole), 'tools_for': (1, TeamRole), 'section': (1, TeamRole),
          'step': (3, SessionStep), 'claims.put': (2, ClaimState), 'PacaError': (2, WriteOutcome),
          'super().__init__': (2, WriteOutcome)}
@@ -175,7 +175,8 @@ class EnumTest(unittest.TestCase):
                        "statuses['done']", "data['board_status'] = 'done'", "asked, board_status = True, 'done'",
                        "task.get('owner', 'ai')", "STARTS = ('todo', x)", "STORY_MOVES = {x: ('review',)}",
                        "[stage for stage in ('review', x)]", "STATUS_JOB = {x: 'filter'}", "args.lane == 'hard'",
-                       "conf['members']['conductor']", "acting(task, 'filter')", "acting(task, ReviewStage.FILTER)",
+                       "conf['members']['conductor']", "acting(cfg, task, 'filter')",
+                       "acting(cfg, task, ReviewStage.FILTER)",
                        "EXIT['HOLD']", "def decide(): return 'DENY', 'paused'", "cur['checks'].get(name) == 'success'",
                        "decision == Verdict.PASS", "exc.outcome != 'unknown'", "raise PacaError(0, why, 'conflict')",
                        "cfg.get('mode') == 'observe'", "spec['provider'] == 'codex'", "CLEAR = {'codex': x}",

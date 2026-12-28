@@ -17,6 +17,8 @@ from shared.settings import error_line, wrong_settings
 
 API = 'https://api.github.com'
 UA = 'cao-devloop-kit'
+REQUEST_TIMEOUT_SECONDS = 30
+TOKEN_LEFT_SECONDS = 300     # a kept token that ends sooner is not used any more
 
 
 class GitHubError(RuntimeError):
@@ -39,7 +41,7 @@ def _request(method, url, token, body=None, accept='application/vnd.github+json'
         headers['Content-Type'] = 'application/json'
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as resp:
             raw = resp.read()
             return (json.loads(raw) if raw else None), resp.headers
     except urllib.error.HTTPError as exc:
@@ -77,7 +79,7 @@ class GitHubApp:
 
     # Auth -----------------------------------------------------------------------------
     def _jwt(self):
-        now = int(time.time())
+        now = int(time.time())       # GitHub takes a token of ten minutes at most: 60 back, 540 ahead
         head = _b64(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode())
         claim = _b64(json.dumps({'iat': now - 60, 'exp': now + 540, 'iss': self.app_id}).encode())
         signing = f'{head}.{claim}'.encode()
@@ -89,7 +91,8 @@ class GitHubApp:
         try:
             with open(self.cache_path) as fh:
                 data = json.load(fh)
-            if data.get('repo') == f'{self.owner}/{self.name}' and data.get('expires_epoch', 0) - time.time() > 300:
+            left = data.get('expires_epoch', 0) - time.time()
+            if data.get('repo') == f'{self.owner}/{self.name}' and left > TOKEN_LEFT_SECONDS:
                 return data
         except (OSError, ValueError):
             pass

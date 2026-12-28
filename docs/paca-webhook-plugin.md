@@ -101,4 +101,5 @@ board.
 | `cert_file`, `key_file`, `secret_file` | none | absolute paths; the secret's file has mode 0600 |
 | `max_body_bytes`, `max_age_seconds` | 1048576, 300 | a larger or an older webhook is refused |
 | `read_interval_seconds` | 600 | the board is read at least this often, also without a webhook |
+| `read_error_limit` | 3 | you are told after so many failed reads of the board in a row |
 | `open_within_seconds` | 900 | you are told when the conductor has not opened a Story this long after it got it |

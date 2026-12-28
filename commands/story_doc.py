@@ -227,7 +227,7 @@ def task_page(cfg, story, task, kept):
                if base and head else commit_link(cfg, head))
     seen = task.get('reviews') or {}
     labels = {stage: who(cfg, seen.get(stage, {}).get('by')
-                         or acting(task, Job.REVIEWER if stage == ReviewStage.REVIEW else Job.FILTER))
+                         or acting(cfg, task, Job.REVIEWER if stage == ReviewStage.REVIEW else Job.FILTER))
               for stage, _ in STAGES}
     passed = cleared({s: seen[s].get('verdict') for s, _ in STAGES if seen.get(s, {}).get('head') == head})
     result = f"{task.get('status')}" + (f", the reviews passed on `{head[:7]}`" if passed and head else '')
@@ -244,7 +244,7 @@ def task_page(cfg, story, task, kept):
         f"| Fix rounds | {task.get('rounds', 0)} |",
         f'| Commits | {commits} |',
         f"| Lane | {task.get('lane') or '—'} |",
-        f"| Developer | {who(cfg, acting(task, Job.DEVELOPER)) or '—'} |",
+        f"| Developer | {who(cfg, acting(cfg, task, Job.DEVELOPER)) or '—'} |",
         f"| Review | {labels[ReviewStage.REVIEW] or '—'} |",
         f"| Filter | {labels[ReviewStage.FILTER] or '—'} |",
         '',

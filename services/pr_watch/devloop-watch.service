@@ -4,7 +4,7 @@
 #   systemctl --user daemon-reload && systemctl --user enable --now devloop-watch
 #   loginctl enable-linger "$USER"     # keep it running after you log out
 [Unit]
-Description=cao-devloop-kit pr-watch (GitHub and agent health, every 5 minutes)
+Description=cao-devloop-kit pr-watch (GitHub and agent health)
 After=network-online.target
 
 [Service]

@@ -1,8 +1,5 @@
-"""The settings in TOML against main's settings before TOML, how they are read, and what the check refuses.
-settings_before_toml.json and settings_example_before_toml.json are what the kit shipped as JSON, unchanged: no program
-reads them. They and the two tests that compare with them go when the settings are done."""
+"""The settings in TOML: the values that came from the code, how they are read, and what the check refuses."""
 import ast
-import json
 import re
 import shutil
 import tempfile
@@ -24,23 +21,18 @@ DEFAULTS = (
     ('cao.session', 'commands/team.py', "'cao.session') or "),
     ('cao.group', 'commands/team.py', "'cao.group') or "),
     ('doc_tasks.dir', 'commands/story_doc.py', "get('dir') or "),
-    ('limits.max_changed_lines', 'commands/merge_gate.py', "get('max_changed_lines') or "),
-    ('watch.interval_seconds', 'services/pr_watch/watch.py', "get('interval_seconds', "),
-    ('watch.renotify_seconds', 'services/pr_watch/watch.py', "get('renotify_seconds', "),
-    ('watch.poll_error_limit', 'services/pr_watch/watch.py', "get('poll_error_limit', "),
-    ('watch.idle_no_report_seconds', 'services/pr_watch/health.py', "get('idle_no_report_seconds', "),
-    ('watch.processing_stall_seconds', 'services/pr_watch/health.py', "get('processing_stall_seconds', "),
 )
+# What stood in the code too, or only there, and what it was there.
+WERE_IN_THE_CODE = {
+    'limits.hard_lane_after_fixes': 2, 'limits.max_changed_lines': 1500, 'paca_receiver.read_error_limit': 3,
+    'watch.interval_seconds': 300, 'watch.renotify_seconds': 1800, 'watch.poll_error_limit': 5,
+    'watch.idle_no_report_seconds': 600, 'watch.processing_stall_seconds': 900}
 
 
 class SettingsFilesTest(unittest.TestCase):
-    def test_every_value_is_that_of_main_before_toml(self):
-        for new, old in (('workplace.toml', 'settings_before_toml.json'),
-                         ('workplace.local.example.toml', 'settings_example_before_toml.json')):
-            before = json.loads((ROOT / 'tests' / 'shared' / old).read_text())
-            before.pop('_about', None)      # the comment at the head of the file now
-            now = tomllib.loads((ROOT / new).read_text())
-            self.assertEqual(*(json.dumps(settings, indent=1, sort_keys=True) for settings in (now, before)), new)
+    def test_a_value_that_was_in_the_code_is_the_same_in_the_settings(self):
+        shipped = tomllib.loads((ROOT / 'workplace.toml').read_text())
+        self.assertEqual({setting: dotted(shipped, setting) for setting in WERE_IN_THE_CODE}, WERE_IN_THE_CODE)
 
     def test_the_defaults_in_the_code_are_the_shipped_values(self):
         shipped = tomllib.loads((ROOT / 'workplace.toml').read_text())
@@ -82,6 +74,7 @@ VALUES = (
     ('agent_tools.semble.roles', [[], ['filter']], [['conductor'], 'filter']),
     ('limits.pr_fix_rounds', [0, 2 ** 63 - 1, 2 ** 63], [-1, 1.0, '1']),
     ('limits.max_changed_lines', [1, 2 ** 63 - 1, 2 ** 63], [0, '1500']),
+    ('limits.hard_lane_after_fixes', [1], [0]),
     ('team.filter.provider', ['claude_code', 'codex'], ['claude', '']),
     ('team.filter.effort', ['', 'max'], ['High', 'ultra', 1]),
     ('team.reviewer.effort', ['', 'ultra'], ['X-High']),

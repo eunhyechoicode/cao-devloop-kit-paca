@@ -42,6 +42,7 @@ from shared.settings import board_on, load, require_valid
 
 PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
           'NODE_EXTRA_CA_CERTS')
+LAST_ERRORS_SECONDS = 5     # for the last lines of errors of a server that has ended
 
 TOOLS = ('list_tasks', 'get_task', 'get_task_by_number', 'search_tasks', 'list_task_links', 'list_task_activities',
          'list_docs', 'read_doc', 'search_docs', 'list_task_statuses', 'list_task_types', 'list_project_members',
@@ -161,5 +162,5 @@ def main():
             result['tools'] = [tool for tool in result['tools'] if tool['name'] in TOOLS]
         send(sys.stdout.buffer, message)
     code = server.wait()
-    log.join(5)
+    log.join(LAST_ERRORS_SECONDS)
     os._exit(code)                                    # the other thread may still be reading stdin

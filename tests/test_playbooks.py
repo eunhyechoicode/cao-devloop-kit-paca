@@ -36,7 +36,6 @@ NAME_OLD_SETTINGS = {
     'commands/workplace.py': 'the converter reads the old files, and `check` names one that is left over',
     'shared/settings.py': 'it stops when only the old files are there',
     'tests/commands/test_workplace.py': 'the test of the converter',
-    'tests/shared/settings_before_toml.json': 'the old shared file as it was, to compare with',
     'tests/shared/test_settings.py': 'the test of the stop'}
 # What a person may still have at the root of the kit after an update: the two old files and the backup.
 LEFT_OVER = {f'workplace.{end}' for end in ('json', 'local.json', 'local.json.old')}

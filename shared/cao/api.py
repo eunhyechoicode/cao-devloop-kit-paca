@@ -11,6 +11,7 @@ import urllib.request
 from shared.settings import cao_token, dotted
 
 READY = ('idle', 'completed')       # CAO's words for a terminal that is ready for input
+REQUEST_TIMEOUT_SECONDS = 20
 
 
 class CaoError(RuntimeError):
@@ -21,7 +22,7 @@ class CaoError(RuntimeError):
 
 
 class Cao:
-    def __init__(self, cfg, timeout=20):
+    def __init__(self, cfg, timeout=REQUEST_TIMEOUT_SECONDS):
         self.base = (dotted(cfg, 'cao.api') or 'http://127.0.0.1:9889').rstrip('/')
         self.token = cao_token(cfg)
         self.timeout = timeout

@@ -29,8 +29,9 @@ Each job but the conductor's exists twice, and a task runs in one lane from star
 The conductor chooses the lane when it splits the Story. A task is hard when it is risky (state
 between calls, time or order, money or points, code it is given to call), spread out (it joins more
 code than can be read in a few minutes), touches security, or can lose or double data. Every other
-task is normal; when the conductor cannot tell, it is hard. After the second fix of a normal task its
-reviews and filters are done by the hard lane, and its fixes stay with the developer who wrote it.
+task is normal; when the conductor cannot tell, it is hard. After
+`limits.hard_lane_after_fixes` fixes of a normal task its reviews and filters are done by the hard lane,
+and its fixes stay with the developer who wrote it.
 The pull request's build and test and every `ADVICE` go to `reviewer_hard`.
 
 ## The order
@@ -56,7 +57,7 @@ flowchart LR
 | The developer **proves the tests**: break the code for a moment, see the test fail, restore | tests that pass whatever the code does |
 | The reviewer and the filter share one definition of **blocker and nit** | a round spent on wording, or a gap that one lets pass and the other does not |
 | After every review the **filter** weighs the report on the same commit: keeps each blocker it can reach, drops the rest with a written reason | a fix round spent on a blocker that does not hold |
-| A normal task **moves up** after two fixes | a hard task that looked easy, going round in the lane that could not settle it |
+| A normal task **moves up** after `limits.hard_lane_after_fixes` fixes | a hard task that looked easy, going round in the lane that could not settle it |
 | Every role keeps the change **as small as the task**: the developer builds nothing the task does not use; code nothing uses is a blocker; a request for more than the task needs is no finding; the filter drops it | options, layers and abstractions nobody asked for, and fix rounds spent on them |
 | The branch is **measured** after every task | a pull request that is too large when it is finished, and tests left out to save lines |
 | The conductor's **acceptance review** names, for each criterion of the Story, the code that does it and the test that would fail without it | a pull request whose tasks all passed and that still does not do what the person asked |
@@ -101,7 +102,7 @@ a time.
 | You see | Try |
 |---|---|
 | the filter fails most | clearer acceptance points in the split; the task is too large; the approach named the wrong place |
-| normal tasks often need the hard lane after two fixes | the lane rule in the conductor's playbook (section 3): those tasks were hard from the start |
+| normal tasks often need the hard lane after `limits.hard_lane_after_fixes` fixes | the lane rule in the conductor's playbook (section 3): those tasks were hard from the start |
 | hard tasks pass at once, with little to find | the same rule, the other way: the hard lane is several times slower |
 | most blockers are about tests | the `Proved:` line of `DONE`: did the developer break the right thing? |
 | many rounds, only nits left | the section "Blocker or nit", in the reviewer's and the filter's playbooks |

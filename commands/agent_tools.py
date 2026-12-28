@@ -37,6 +37,7 @@ IMPORT = '@AGENTS.md'
 ROLE_NAMES = {TeamRole.CONDUCTOR: 'the conductor', **{role: f"the {role.split('_')[0]}" for role in CLONE_ROLES}}
 # The file the conductor's CLI reads in the kit folder. Neither is ever committed.
 CONDUCTOR_FILE = {Provider.CLAUDE_CODE: 'CLAUDE.local.md', Provider.CODEX: 'AGENTS.override.md'}
+TOOL_TIMEOUT_SECONDS = 60       # for a search tool's --version, and for its --help
 
 INTRO = """## Finding code
 
@@ -141,7 +142,7 @@ def version(tool):
     if not shutil.which(tool):
         return ''
     try:
-        res = subprocess.run([tool, '--version'], capture_output=True, text=True, timeout=60)
+        res = subprocess.run([tool, '--version'], capture_output=True, text=True, timeout=TOOL_TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
         return 'unknown'
     found = re.search(r'\d+(?:\.\d+)+', res.stdout + res.stderr)
@@ -280,7 +281,7 @@ def do_setup(cfg):
 
 def help_text(tool, command):
     try:
-        res = subprocess.run([tool, *command, '--help'], capture_output=True, text=True, timeout=60)
+        res = subprocess.run([tool, *command, '--help'], capture_output=True, text=True, timeout=TOOL_TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
         return ''
     return res.stdout + res.stderr

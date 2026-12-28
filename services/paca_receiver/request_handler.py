@@ -21,7 +21,7 @@ CONNECTION_TIMEOUT_SECONDS = 10     # for one connection, from the handshake to 
 
 class IncomingRequestHandler(BaseHTTPRequestHandler):
     def handle(self):
-        self.reply_by = time.monotonic() + CONNECTION_TIMEOUT_SECONDS - 2
+        self.reply_by = time.monotonic() + CONNECTION_TIMEOUT_SECONDS - 2     # 2 seconds to send it
         hang_up_timer = threading.Timer(CONNECTION_TIMEOUT_SECONDS, self.hang_up)
         hang_up_timer.daemon = True
         hang_up_timer.start()

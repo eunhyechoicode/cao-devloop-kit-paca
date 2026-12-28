@@ -15,7 +15,8 @@ from shared.github.api import GitHubError  # noqa: E402
 from shared.store import Store  # noqa: E402
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
-LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900}
+LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900, 'renotify_seconds': 1800,
+          'poll_error_limit': 5}
 ROLES = {'conductor': 'c0', 'developer': 'd0', 'filter': 'r1', 'reviewer': 'x2'}
 
 
@@ -170,7 +171,8 @@ class ArmedStoryTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.cfg = {'kit': 'kit', 'state_dir': tmp.name, 'owner_login': 'owner', 'base_branch': 'main'}
+        self.cfg = {'kit': 'kit', 'state_dir': tmp.name, 'owner_login': 'owner', 'base_branch': 'main',
+                    'watch': LIMITS}
         os.mkdir(os.path.join(tmp.name, 'stories'))
         self.store, self.alerts, self.counters, self.now = Store(self.cfg, 'watch'), {}, {}, NOW
         self.asked, self.answer = [], (0, 'WAIT already_armed\n', '')
@@ -327,7 +329,7 @@ class NotifyTest(unittest.TestCase):
                 mock.patch('services.pr_watch.watch.open_stories', return_value={'K-1': {'blocked': {
                     'reason': 'HUMAN_DECISION', 'note': note, 'at': 'x', 'step': 'tasks', 'pr': None}}}):
             cfg = {'kit': 'kit', 'state_dir': tmp, 'owner_login': 'owner', 'base_branch': 'main',
-                   'watch': {'notify_webhook_env': 'HOOK', 'notify_command': 'say'},
+                   'watch': {**LIMITS, 'notify_webhook_env': 'HOOK', 'notify_command': 'say'},
                    'paca': {'enabled': True, 'web_url': web}, 'doc_tasks': {'board_links': switch}}
             tick(cfg, Store(cfg, 'watch'))
         self.assertEqual(len(got), 3)

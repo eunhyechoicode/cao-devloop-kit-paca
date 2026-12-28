@@ -22,6 +22,7 @@ import sys
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+ANSWER_TIMEOUT_SECONDS = 15     # longer than the receiver's own CONNECTION_TIMEOUT_SECONDS, which is 10
 FAULTS = (OSError, http.client.HTTPException, ValueError)
 TOOL = {
     'name': 'start_draft',
@@ -56,7 +57,7 @@ def start(args, env=os.environ):
             raise ValueError
         trust = ssl.create_default_context(cafile=env.get('DEVLOOP_START_CERT_FILE') or None)
         trust.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN     # as Python 3.13 does: the named one is enough alone
-        conn = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=15, context=trust)  # it takes 10
+        conn = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=ANSWER_TIMEOUT_SECONDS, context=trust)
     except FAULTS:
         return ('Nothing was sent: the tool is not set up on this machine. Tell the person that DEVLOOP_START_URL, '
                 'DEVLOOP_START_SECRET_FILE or DEVLOOP_START_CERT_FILE is not right.')

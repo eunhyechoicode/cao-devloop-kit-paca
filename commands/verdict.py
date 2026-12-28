@@ -76,7 +76,7 @@ def task_actor(cfg, story, task_key, stage):
     task = next((t for t in read_story(cfg, story)['tasks'] if t['key'] == task_key), None)
     if not task:
         sys.exit(f'NO_TASK {task_key} in {story}')
-    return acting(task, Job.REVIEWER if stage == ReviewStage.REVIEW else Job.FILTER)
+    return acting(cfg, task, Job.REVIEWER if stage == ReviewStage.REVIEW else Job.FILTER)
 
 
 def pr_head(pr):
