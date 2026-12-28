@@ -284,6 +284,14 @@ class ArmedStoryTest(unittest.TestCase):
         self.assertEqual(alerts, ['[devloop] K-1: auto-merge is not on any more'])
         self.assertEqual(self.tick()[0], [wake])                  # the conductor gets it when CAO answers again
 
+    def test_a_wrong_cao_setting_does_not_keep_the_gate_from_looking(self):
+        for name in ('api', 'token_env', 'token_env_file'):
+            self.cfg['cao'], self.asked = {name: ['x']}, []
+            with mock.patch.dict('os.environ', CAO_AUTH_LOCAL_TOKEN=''), \
+                    self.assertRaises((AttributeError, TypeError)):
+                tick(self.cfg, self.store)
+            self.assertEqual(self.asked, [['K-1', '--guard']], name)
+
     def test_an_alert_that_no_channel_took_is_sent_again(self):
         self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z', 'why': 'HOLD x'})
         sent = [sum('any more' in title for title in self.tick(took=took)[1]) for took in (False, False, True, True)]

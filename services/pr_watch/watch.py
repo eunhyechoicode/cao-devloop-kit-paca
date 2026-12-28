@@ -233,7 +233,6 @@ def tick(cfg, store, dry_run=False):
     alerts = store.read('alerts.json', {})
     team = read_team(cfg)
     lines, user_alerts, active = [], [], set()
-    cao = Cao(cfg)
 
     # 1. Armed pull requests, before anything that can fail ------------------------------
     keys, new = armed_stories(cfg, store, alerts, counters, now, renotify, dry_run)
@@ -243,6 +242,7 @@ def tick(cfg, store, dry_run=False):
         user_alerts.append((key, title, body))
 
     # 2. Agent health -------------------------------------------------------------------
+    cao = Cao(cfg)      # not before the gate was asked: a wrong setting makes it fail
     conductor_id = None
     if not team or not team.get('roles'):
         store.log('no state/team.json yet: run bin/devloop team up')
@@ -355,15 +355,15 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
     cfg = load()
+    errors, _ = table_problems(cfg, 'watch')
+    if errors:
+        sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
     store = Store(cfg, 'watch')
     if args.cmd == 'test-notify':
         notify_user(cfg, store, '[devloop] pr-watch test alert',
                     'This is a test of the direct alert channel. Close this issue when you have seen it.')
         print('sent; see state/watch/log.md')
         return
-    errors, _ = table_problems(cfg, 'watch')
-    if errors:
-        sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
     interval = cfg['watch']['interval_seconds']
     if args.cmd == 'once' and args.dry_run:
         # A dry run reads everything and changes nothing, so it may run next to the loop.

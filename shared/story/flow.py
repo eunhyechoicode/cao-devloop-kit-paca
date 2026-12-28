@@ -150,8 +150,8 @@ def verdicts(task):
 
 
 def next_step(cfg, data):
-    """(word, detail): the one thing to do next. It depends only on the record, so a conductor
-    that starts again in the middle of a Story goes on from the right place."""
+    """(word, detail): the one thing to do next. It depends only on the record and the settings, so a
+    conductor that starts again in the middle of a Story goes on from the right place."""
     word, detail = _next(cfg, data)
     if data.get('armed') and not data.get('merged') and word not in ('ARMED', 'SYNC_FIRST'):
         return 'DISARM', (f"run KIT/bin/devloop merge_gate --story {data['story']} --disarm, then: "
