@@ -16,7 +16,6 @@ from unittest import mock
 from tests.helpers.cao import Cao
 from tests.helpers.receiver import BoardCase, Killed, Passes, settings
 from tests.helpers.github import GitHub
-from tests.helpers.old_kit import with_old_names
 from tests.helpers.paca import uid
 from tests.helpers.story import ROOT, S, StoryCase, sha
 from commands.clearing import QUESTION, Waits, ask, clear, main, read, safe, state, use_skip  # noqa: E402
@@ -108,7 +107,8 @@ class Seven(Passes):
     def fresh(self):
         """Seven sessions after a Story, and no clearing yet."""
         self.cao = Sessions()
-        self.team({role: {'id': s['id'], 'provider': 'codex' if 'devloop-reviewer' in role else 'claude_code'}
+        self.team({role: {'id': s['id'], 'profile': f'the_{role}',
+                          'provider': 'codex' if 'devloop-reviewer' in role else 'claude_code'}
                    for role, s in self.cao.all.items()})
         with state(self.cfg) as data:
             data.clear()
@@ -313,6 +313,7 @@ class ClearingTest(Seven, BoardCase):
         for step, why, cause in (
                 ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='devloop-reviewer-hard')),
                 ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='reviewer_hard')),
+                ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='reviewer')),
                 ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='agent')),
                 ('sending', no_sign, lambda: setattr(self.cao, 'sleeps', lambda: stuck('/clear'))),
                 ('empty', no_role, lambda: setattr(self.cao, 'sleeps', lambda: stuck('This is'))),
@@ -546,20 +547,25 @@ class BeforeAStoryTest(Seven, BoardCase):
             self.cao.messages.clear()
 
     def old_profile_stops_it(self):
-        """Until it is installed anew no step is taken, and the user is told once."""
+        """Until it is installed anew, and the team runs with it, no step is taken, and the user is told once."""
         def progress():
             return read(self.cfg), list(self.cao.typed), self.sent()
         before, profile = progress(), Path(self.cfg['state_dir'], 'agent-store', f'the_{LAST}.md')
         profile.parent.mkdir(exist_ok=True)
-        profile.write_text('Read `KIT/docs/gone.md` now.')
-        for terminals, waits in ((['t0'], 'install'), ([], None), (['t0'], 'install')):
-            self.cao.terminals = terminals
-            self.assertEqual((self.look(), self.goes_on('install'), progress()), (waits, False, before))
-        problem = (f'the installed profile of {LAST} names docs/gone.md, which is not in the kit: '
-                   'run bin/devloop team install')
-        self.told(f'DEV-8 waits, and no session is cleared: {problem}.', 'the conductor is not running')
-        self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
+        for problem, name, text in (
+                (f'the installed profile of {LAST} names docs/gone.md, which is not in the kit: '
+                 'run bin/devloop team install', f'the_{LAST}', 'Read `KIT/docs/gone.md` now.'),
+                ('the team runs with other profiles than the settings name: close its session in CAO, then run '
+                 'bin/devloop team install and bin/devloop team up', LAST, '')):
+            profile.write_text(text)
+            self.cfg['team'][LAST]['profile'] = name
+            for terminals, waits in ((['t0'], 'install'), ([], None), (['t0'], 'install')):
+                self.cao.terminals = terminals
+                self.assertEqual((self.look(), self.goes_on('install'), progress()), (waits, False, before))
+            self.told(f'DEV-8 waits, and no session is cleared: {problem}.', 'the conductor is not running')
+            self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
         profile.write_text('Read `KIT/workplace.toml` now.')
+        self.cfg['team'][LAST]['profile'] = f'the_{LAST}'
         self.assertTrue(self.goes_on('install'))
 
     def test_an_old_profile_stops_each_step(self):
@@ -655,16 +661,15 @@ class FromChatTest(Seven, StoryCase):
         self.assertNotEqual(read(self.cfg)['clearing']['id'], number)
 
 
-class OldProfilesTest(Seven, StoryCase):
-    """A kit after its update, but nobody installed the profiles again: their names and their texts are those of before,
-    and so are the windows. DEV-236 takes this away."""
+class ShippedProfilesTest(Seven, StoryCase):
+    """A team as `devloop team up` starts it, with the names that the settings and the profiles have."""
     take_next_clearing_step = staticmethod(take_next_clearing_step)
 
     def start(self, profile):
         """CAO starts an agent, which knows of its role what its profile says."""
         text = Path(installed_profile(profile)).read_text()
         role = next(role for role in ROLE_ORDER if self.cfg['team'][role]['profile'] == profile)
-        self.cao.all[role]['role'] = re.search(r'(\w+)\W+of a fixed seven-agent team', text)[1]
+        self.cao.all[role]['role'] = re.search(r'([\w-]+)\W+of a fixed seven-agent team', text)[1]
         self.windows.append({'id': self.cao.all[role]['id'], 'agent_profile': profile})
         return self.windows[-1]
 
@@ -682,7 +687,6 @@ class OldProfilesTest(Seven, StoryCase):
         for role, spec in self.cfg['team'].items():
             spec['workdir'] = self.dir
             text = render(self.cfg, template_path(self.cfg, role), role)
-            text = with_old_names(text).replace(' (role `conductor`)', '')      # which the conductor's did not have
             Path(installed_profile(spec['profile'])).write_text(text)
         self.cao.session_terminals = lambda name: self.windows
         self.cao.patch = mock.Mock()

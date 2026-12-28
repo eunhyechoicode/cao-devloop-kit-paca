@@ -13,3 +13,15 @@ def read_team(cfg):
             return json.load(fh)
     except (OSError, ValueError):
         return None
+
+
+OTHER_PROFILES = ('the team runs with other profiles than the settings name: close its session in CAO, then run '
+                  'bin/devloop team install and bin/devloop team up')
+
+
+def other_profiles(cfg):
+    """{terminal: profile} of each agent in the record that was started with another profile than the settings name now,
+    as before an update of the kit that gave the profiles new names."""
+    agents = (read_team(cfg) or {}).get('roles') or {}
+    return {agent['id']: agent['profile'] for role, agent in agents.items()
+            if agent['profile'] != cfg['team'].get(role, {}).get('profile')}     # an older kit has other roles too

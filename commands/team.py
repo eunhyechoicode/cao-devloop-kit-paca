@@ -3,7 +3,8 @@
 conductor, and a developer, a reviewer and a filter for each of the two lanes (normal, hard).
 
   devloop team render    fill agents/profiles/*.md.tmpl into work/profiles/ (one per role)
-  devloop team install   render, then `cao install` each profile (affects NEW terminals only)
+  devloop team install   render, then `cao install` each profile (affects NEW terminals only), and name the profiles
+                         that this kit used before; nothing is deleted
   devloop team up        launch the missing team ONCE; if the full team already runs, change nothing
   devloop team up --add-missing
                          the session exists but a role is gone: add only that role (asks nothing else)
@@ -14,6 +15,10 @@ This kit never deletes, replaces or re-creates an agent on its own. `up` refuses
 session that is partly there unless you pass --add-missing, and nothing else in the kit creates
 terminals: no assign, no handoff, no workflows, no flows. It also stops, before anything else, when an
 installed profile names a file of the kit that is gone: `install` puts that right.
+
+While agents run that were started with other profiles than the settings name now, `up` and `status` stop and
+change nothing: `up` would start a second team beside them, and `status` would lose them from state/team.json.
+`install` refuses then while a Story is open, and also when state/team.json names no agent.
 """
 import argparse
 import json
@@ -24,11 +29,12 @@ import sys
 import time
 import urllib.parse
 
-from shared.team.installed_profiles import file_that_is_gone
-from shared.team.record import team_file
-from shared.team.roles import TeamRole
-from commands.workplace import render, template_path
+from shared.team.installed_profiles import file_that_is_gone, is_installed_for
+from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_file
+from shared.team.roles import OLD_PROFILES, TeamRole
+from commands.workplace import refuse_with_open_story, render, template_path
 from shared.settings import board_on, cao_token, dotted, load, require_valid
+from shared.story.records import open_stories
 from shared.cao.api import Cao, CaoError
 
 ROLE_ORDER = tuple(TeamRole)
@@ -72,12 +78,31 @@ def do_render(cfg):
 
 
 def do_install(cfg):
+    if other_profiles(cfg):
+        refuse_with_open_story(cfg)
+    if not (read_team(cfg) or {}).get('roles') and (stories := open_stories(cfg)):
+        sys.exit(f"REFUSED {', '.join(stories)} is not closed, and state/team.json names no agent\n"
+                 'hint: run bin/devloop team status first; when all seven are GONE there, bin/devloop team up')
     for path in do_render(cfg):
         res = subprocess.run([cao_cli(), 'install', path], capture_output=True, text=True, env=cli_env(cfg))
         tail = (res.stdout + res.stderr).strip().splitlines()[-1:] or ['']
         print(f"INSTALL {os.path.basename(path)} rc={res.returncode} {tail[0][:160]}")
         if res.returncode != 0:
             sys.exit(1)
+    old = [name for name in OLD_PROFILES if is_installed_for(name, cfg['kit'])]
+    for name in old:
+        print(f'NOT_USED {name}')
+    if old:
+        print('hint: this kit starts no agent with these profiles any more, and nothing was deleted. When the old '
+              'session is closed and no other kit needs one, `cao profile remove <name>` removes it')
+
+
+def stop_beside_other_profiles(cfg, cao):
+    old = other_profiles(cfg)
+    # An old name in the session itself counts too: the record can lack an agent, or be of an earlier team.
+    if (old and any(t['id'] in old for t in cao.session_terminals(read_team(cfg)['session']))
+            or any(t.get('agent_profile') in OLD_PROFILES for t in cao.session_terminals(session_name(cfg)))):
+        sys.exit(f'OLD_SESSION {OTHER_PROFILES}')
 
 
 def current(cfg, cao):
@@ -126,6 +151,7 @@ def do_up(cfg, add_missing):
     if problem:
         sys.exit(f'OLD_PROFILE {problem}')
     cao = Cao(cfg)
+    stop_beside_other_profiles(cfg, cao)
     sess = session_name(cfg)
     have = current(cfg, cao)
     missing = [r for r in ROLE_ORDER if cfg['team'][r]['profile'] not in have]
@@ -172,6 +198,7 @@ def do_up(cfg, add_missing):
 
 def do_status(cfg):
     cao = Cao(cfg)
+    stop_beside_other_profiles(cfg, cao)
     data = save_team(cfg, cao)
     print(f"session {data['session']}")
     for role in ROLE_ORDER:

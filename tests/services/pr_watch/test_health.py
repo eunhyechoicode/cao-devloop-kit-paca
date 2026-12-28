@@ -266,6 +266,7 @@ class ArmedStoryTest(unittest.TestCase):
             cao.return_value.session_terminals.side_effect = cao_read
             cao.return_value.deliver.side_effect = deliver
             tick(self.cfg, self.store)
+        self.bodies = [c.args[3] for c in notify.call_args_list]
         return [c.args[2] for c in cao.return_value.deliver.call_args_list], [c.args[2] for c in notify.call_args_list]
 
     def test_the_tick_tells_the_conductor_and_the_user_also_without_github(self):
@@ -278,6 +279,11 @@ class ArmedStoryTest(unittest.TestCase):
                 self.assertIn('\n- GATE not_checked: K-1 pr#7', wake)
                 self.assertEqual(alerts, ['[devloop] K-1: auto-merge is on and the gate cannot check it'])
                 self.assertEqual(self.tick(github, cao), ([], ['[devloop] pr-watch cannot reach the CAO server']))
+
+    def test_the_alert_names_the_conductor_as_its_window_does(self):
+        self.answer = (0, 'WAIT already_armed', '')
+        self.assertEqual(self.tick(cao_read=lambda session: []), ([], ['[devloop] the conductor needs attention']))
+        self.assertIn('devloop-conductor (c0) is `gone`: ', self.bodies[0])
 
     def test_a_cao_that_hangs_does_not_keep_the_alert_from_the_user(self):
         self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z', 'why': 'HOLD x'})

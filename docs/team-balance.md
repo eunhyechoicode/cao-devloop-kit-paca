@@ -110,7 +110,7 @@ a time.
 | the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.devloop-filter.effort` |
 | the filter takes long or misses what the report names | `team.devloop-filter.effort` one level up |
 | developers depart from the approach often | the conductor reads too little before it writes: `clones.devloop-conductor`, and section 4, step 1 of its playbook |
-| changes larger than their task, new options or layers | the "Keep it small" rules in `agents/profiles/devloop_developer.md.tmpl`; the acceptance points of the split |
+| changes larger than their task, new options or layers | the "Keep it small" rules in `agents/profiles/devloop-developer.md.tmpl`; the acceptance points of the split |
 | pull requests near the limit | smaller Stories, before a higher `limits.max_changed_lines`: past it, a person looks |
 | the code has outgrown reading | `agent_tools.chunkhound.enabled`, and `MAP` questions |
 

@@ -1,7 +1,9 @@
 """shared/team/installed_profiles.py: the files that a profile names are there, and `devloop team up` stops when one is
-gone. The kit is a copy in a folder with a space, and `cao` a stand-in with a home of its own: no real CAO is asked."""
+gone; and what `devloop team` does while agents run that were started with other profiles. The kit is a copy in a folder
+with a space, and `cao` a stand-in with a home of its own: no real CAO is asked."""
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -16,9 +18,14 @@ from commands.team import ROLE_ORDER, do_install, main  # noqa: E402
 from commands.workplace import toml_text
 from shared.settings import load
 from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile  # noqa: E402
+from tests.helpers.old_kit import with_old_names
 
 FOLDERS = 'agents|bin|commands|docs|services|setup|shared|tests'
 KIT = '/srv/a kit'
+
+
+def old_profile(role):
+    return with_old_names(f'profile="{role}"').split('"')[1]
 
 
 class FilesNamedTest(unittest.TestCase):
@@ -69,8 +76,26 @@ class InstalledProfilesTest(unittest.TestCase):
 
     def install(self, board):
         (self.kit / 'workplace.local.toml').write_text(toml_text({'paca': {'enabled': board}}))
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
             do_install(load())
+        return out.getvalue()
+
+    def team(self, *argv):
+        """What the command prints, or the line with which it ends."""
+        with mock.patch.object(sys, 'argv', ['devloop team', *argv]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            try:
+                main()
+            except SystemExit as end:
+                return end.code
+        return out.getvalue()
+
+    def record(self, name):
+        """The team that `up` wrote down, with this name for the profile of each agent."""
+        roles = {str(role): {'id': f't{n}', 'profile': name(role)} for n, role in enumerate(ROLE_ORDER)}
+        (self.kit / 'state' / 'stories').mkdir(parents=True, exist_ok=True)
+        (self.kit / 'state' / 'team.json').write_text(json.dumps({'session': 'cao-devloop', 'roles': roles}))
+        return [{'id': agent['id'], 'agent_profile': agent['profile']} for agent in roles.values()]
 
     def gone(self, role, name):
         return f'the installed profile of {role} names {name}, which is not in the kit: run bin/devloop team install'
@@ -94,7 +119,7 @@ class InstalledProfilesTest(unittest.TestCase):
 
     def test_a_conductor_from_before_the_launcher_is_found_with_the_board_off_too(self):
         self.install(True)
-        profile = self.store / 'devloop_conductor.md'
+        profile = self.store / 'devloop-conductor.md'
         fresh = profile.read_text()
         old = fresh.replace('/bin/devloop\n    args: [paca_mcp]', '/bin/paca_mcp.py\n    args: []')
         self.assertNotEqual(old, fresh)
@@ -104,7 +129,7 @@ class InstalledProfilesTest(unittest.TestCase):
 
     def test_team_up_stops_before_anything_else(self):
         self.install(False)
-        profile = self.store / 'devloop_conductor.md'
+        profile = self.store / 'devloop-conductor.md'
         profile.write_text(profile.read_text().replace('KIT/agents/playbooks/', 'KIT/playbooks/'))
         self.calls.unlink()
         running = [{'id': spec['profile'], 'agent_profile': spec['profile']} for spec in load()['team'].values()]
@@ -122,6 +147,72 @@ class InstalledProfilesTest(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 main()
             self.assertTrue(out.getvalue().startswith('UP_ALREADY '))
+
+    def test_beside_agents_with_other_profiles_nothing_is_started_and_the_record_stays(self):
+        self.install(False)
+        file, old = self.kit / 'state' / 'team.json', self.record(old_profile)
+        before = file.read_bytes()
+        self.calls.unlink()
+        with mock.patch('commands.team.Cao') as cao:
+            cao.return_value.session_terminals.return_value = old[-1:]       # one of them is enough
+            for argv in (['up'], ['up', '--add-missing'], ['status']):
+                self.assertEqual(self.team(*argv), 'OLD_SESSION the team runs with other profiles than the settings '
+                                 'name: close its session in CAO, then run bin/devloop team install and bin/devloop '
+                                 'team up')
+            self.assertEqual((file.read_bytes(), self.calls.exists(), {call[0] for call in cao.mock_calls}),
+                             (before, False, {'', '().session_terminals'}))
+            for lost in ('', '{"session": "cao-devloop", "roles": {}}'):    # the record does not know the agent
+                file.write_text(lost)
+                for argv in (['up'], ['up', '--add-missing'], ['status']):
+                    self.assertIn('OLD_SESSION', self.team(*argv))
+                self.assertEqual(file.read_text(), lost)
+            file.write_bytes(before)
+            cao.return_value.session_terminals.return_value = [         # that session is closed, a new one is there
+                {'id': f'new{n}', 'agent_profile': str(role)} for n, role in enumerate(ROLE_ORDER)]
+            self.assertTrue(self.team('up').startswith('UP_ALREADY '))
+        now = json.loads(file.read_text())['roles']
+        self.assertEqual({agent['profile'] for agent in now.values()}, set(ROLE_ORDER))
+
+    def test_when_the_settings_name_another_session_than_the_record(self):
+        """There an old name counts, and in the recorded one only an agent of the record: another kit can be there."""
+        (self.kit / 'workplace.local.toml').write_text('[paca]\nenabled = false\n[cao]\nsession = "mine"\n')
+        with mock.patch('commands.team.Cao') as cao:
+            for name, session, terminal, said in ((str, 'cao-mine', 'unknown', 'OLD_SESSION '),
+                                                  (old_profile, 'cao-devloop', 't0', 'OLD_SESSION '),
+                                                  (str, 'cao-devloop', 'unknown', 'session cao-mine\n')):
+                self.record(name)       # in cao-devloop
+                there = {session: [{'id': terminal, 'agent_profile': old_profile(ROLE_ORDER[0])}]}
+                cao.return_value.session_terminals.side_effect = lambda asked: there.get(asked, [])
+                self.assertEqual(self.team('status')[:len(said)], said)
+
+    def test_an_install_names_the_old_profiles_of_this_kit_and_deletes_none(self):
+        self.assertNotIn('NOT_USED', self.install(False))
+        (self.kit.parent / 'link').symlink_to(self.kit)
+        for name, kit in (('devloop_filter', self.kit), ('devloop_filter_hard', self.kit.parent / 'link'),
+                          ('devloop_developer', self.kit.parent / 'another kit'), ('my_own', self.kit)):
+            (self.store / f'{name}.md').write_text(f'Kit:\n`{kit}` (`KIT`).')
+        *_, first, second, hint = self.install(False).splitlines()
+        self.assertEqual([first, second], ['NOT_USED devloop_filter', 'NOT_USED devloop_filter_hard'])
+        self.assertIn('nothing was deleted', hint)
+        self.assertEqual(len(list(self.store.iterdir())), 7 + 4)
+
+    def test_with_an_open_story_no_other_profiles_are_installed(self):
+        self.record(str)
+        (self.kit / 'state' / 'stories' / 'K-1.json').write_text('{"state": "tasks"}')
+        self.install(False)                     # the profiles that the team runs with: as ever
+        self.record(old_profile)
+        self.calls.unlink()
+        self.assertEqual(self.team('install'), 'REFUSED K-1 is not closed: run this command between two Stories\nhint: '
+                                               'close it first, with the kit and the settings from before the update')
+        (self.kit / 'state' / 'team.json').write_text('')
+        self.assertEqual(self.team('install'), 'REFUSED K-1 is not closed, and state/team.json names no agent\nhint: '
+                         'run bin/devloop team status first; when all seven are GONE there, bin/devloop team up')
+        self.assertFalse(self.calls.exists())
+        with mock.patch('commands.team.Cao') as cao:        # one agent is found, so the record names it
+            cao.return_value.session_terminals.return_value = [{'id': 't0', 'agent_profile': str(ROLE_ORDER[0])}]
+            cao.return_value.terminal.return_value = {'status': 'idle'}
+            self.team('status')
+        self.assertIn('INSTALL ', self.team('install'))
 
 
 if __name__ == '__main__':

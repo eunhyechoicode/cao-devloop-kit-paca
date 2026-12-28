@@ -6,4 +6,5 @@ from shared.team.roles import OLD_NAMES
 
 def with_old_names(text):
     old = {str(role): name for name, role in OLD_NAMES.items()}
-    return re.sub('|'.join(sorted(old, reverse=True)), lambda found: old[found[0]], text)       # the longer one first
+    return re.sub(f"""(profile"? *[=:] *["'])?({'|'.join(sorted(old, reverse=True))})""",       # the longer one first
+                  lambda found: (f'{found[1]}devloop_' if found[1] else '') + old[found[2]], text)

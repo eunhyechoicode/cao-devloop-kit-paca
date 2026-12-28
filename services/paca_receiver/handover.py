@@ -19,8 +19,9 @@ read_board_and_hand_over() returns, and clearing_can_go_on() sees on this machin
 worth it. A clearing that failed, or that the conductor
 refused, is not tried again for this Story: the user's mark (`devloop clearing skip`) lets the Story go. When there is
 no Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later. None of these
-steps is taken while an installed profile names a file of the kit that is gone (installed_profiles.py). The log has a
-line for each session at the end; a stop right after the last step loses these, and state/clearing.json has them still.
+steps is taken while an installed profile names a file of the kit that is gone (installed_profiles.py), or while the
+team runs with other profiles than the settings name. The log has a line for each session at the end; a stop right after
+the last step loses these, and state/clearing.json has them still.
 
 The user is told of a cause once, and again only when it was gone meanwhile (state/paca-receiver/alerts.json).
 An alert that no channel took is sent again at the next pass.
@@ -46,7 +47,7 @@ from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.team.clearing_state import RUNS, ClearingState
 from shared.team.installed_profiles import file_that_is_gone
-from shared.team.record import read_team  # noqa: E402
+from shared.team.record import OTHER_PROFILES, other_profiles, read_team  # noqa: E402
 from shared.team.roles import TeamRole
 from shared.cao.api import Cao, CaoError  # noqa: E402
 from shared.github.api import GitHubApp  # noqa: E402
@@ -68,7 +69,7 @@ SAVE = ('The sessions of the whole team, yours too, are cleared before the next 
 
 class ClearingWaitsFor(StrEnum):
     """What has to come before the next step of a clearing."""
-    INSTALL = 'install'             # the user installs the profiles again
+    INSTALL = 'install'             # the user installs the profiles again, or starts the team with them
     ANSWER = 'answer'               # the conductor's
     SAFE = 'safe'                   # a moment in which the sessions may be cleared
     MARK = 'mark'                   # the user's, of `devloop clearing skip`
@@ -162,13 +163,18 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
                       'Read the Story on the board and run devloop story open for it')
 
 
+def old_profiles_problem(cfg):
+    """'' when the team runs with the settings' profiles and each file that these name is there, else what to do."""
+    return OTHER_PROFILES if other_profiles(cfg) else file_that_is_gone(cfg, ROLE_ORDER)
+
+
 def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
     """Takes the next step of the clearing before this Story. '' when the Story may be handed over now, else what that
     waits for, as ClearingWaitsFor."""
-    problem = file_that_is_gone(cfg, ROLE_ORDER)
+    problem = old_profiles_problem(cfg)
     if problem:
         store.log(f'{key} waits: {problem}')
-        alerts.tell_user_once(f'profile:{problem}', f'{key} was not started: an installed profile is old',
+        alerts.tell_user_once(f'profile:{problem}', f'{key} was not started: the profiles are old',
                               f'{key} waits, and no session is cleared: {problem}.')
         return ClearingWaitsFor.INSTALL
     clearing_file = read_clearing(cfg)
@@ -227,7 +233,7 @@ def report_waiting_story(cfg, store, alerts, key, reason):
 def clearing_can_go_on(cfg, waits_for):
     """Is there a next step for a clearing that read_board_and_hand_over() said waits? Asks neither Paca nor GitHub."""
     if waits_for == ClearingWaitsFor.INSTALL:
-        return not file_that_is_gone(cfg, ROLE_ORDER)
+        return not old_profiles_problem(cfg)
     clearing_file = read_clearing(cfg)
     if 'skip' in clearing_file or (waits_for == ClearingWaitsFor.ANSWER and
                                    clearing_file.get('clearing', {}).get('state') != ClearingState.ASKED):

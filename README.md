@@ -311,8 +311,8 @@ The commands moved from `bin/` to `commands/`, pr-watch and the receiver to `ser
 playbooks and the Analyst to folders of `agents/`, and `clones.sh` and the policies to `setup/`. The old paths are gone.
 What was started or installed before its move still uses them: each installed profile for its playbook, the
 conductor's for its board tools too, a running pr-watch for the merge gate and for `gh_app`, and an installed unit for
-its program. The seven agents have new names too, such as `devloop-developer-hard`: an old one in your settings stops
-every program that reads them until step 2 is done.
+its program. The seven agents have new names too, such as `devloop-developer-hard`, and so have their profiles and
+windows in CAO: an old one in your settings stops every program that reads them until step 2 is done.
 
 So update between two Stories: the last one is closed, no pull request waits for its merge, and no Story is about to
 start. One is, while `state/clearing.json` is there and its `state` is `asked`, `saved` or `clearing`: update after that
@@ -330,12 +330,14 @@ only when step 2 says so.
    `workplace.local.json.old` or `workplace.local.toml.old`. When it says `REFUSED` and names what to change by hand,
    first copy the file that you will change, then change it and run the command again.
    Right after it run `bin/devloop workplace check`, because a setting that passed before can be refused now.
-   Then install the profiles again: `bin/devloop team install`. If you use the
+   Then install the profiles again: `bin/devloop team install`. It prints `NOT_USED <name>` for each old profile of this
+   kit that is still there under its old name, and deletes none. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
 3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` leaves a running agent as it is.
    What only the conductor's session knows is gone then. Start the team again: `bin/devloop team up`. An agent that runs
-   keeps the text of its old profile until then.
+   keeps the text of its old profile until then. Now you may remove each profile that step 2 named as `NOT_USED`, when
+   no other kit needs it: `cao profile remove <name>`.
 4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. With the units,
    look first: `grep ExecStart ~/.config/systemd/user/devloop-*.service`. When both lines name `bin/devloop`, only start
    them: `systemctl --user start devloop-watch devloop-paca-receiver`. When not, the copies have the old path: install
@@ -352,10 +354,12 @@ only when step 2 says so.
 These steps are for all the moves and the new names together: one restart is enough.
 
 **If a Story is still open**, put the kit's code back to the version from before the update; your settings stay as they
-are. Start the two programs again, let the Story end, and begin with step 1. When your settings have to change, step 2
-says `REFUSED <KEY> is not closed`, and every command that reads them stops until it is done. So if auto-merge is on for
-the Story's pull request, go back at once or turn auto-merge off on GitHub: until then neither pr-watch nor
-`bin/devloop merge_gate --story <KEY> --disarm` can do it, and GitHub may merge it.
+are. When step 2 has changed them already, put the `.old` file back in their place too. Start the two programs again,
+let the Story end, and begin with step 1. Step 2 says `REFUSED <KEY> is not closed` when your settings have to change,
+and `team install` says so when only the names of the profiles do. In the first case every command that reads the
+settings stops until step 2 is done. So if auto-merge is on for the Story's pull request, go back at once or turn
+auto-merge off on GitHub: until then neither pr-watch nor `bin/devloop merge_gate --story <KEY> --disarm` can do it, and
+GitHub may merge it.
 
 **If the command was cut off**, run it again. When it says `REFUSED workplace.local.toml.old is there already`, your
 settings are still the old ones and whole: move that file away and run it once more. When the JSON file is still there
@@ -365,16 +369,23 @@ over, and you may keep it as the backup.
 **If the conversion was needed and forgotten**, each command that reads the settings stops with a `configuration_error`
 that names `bin/devloop workplace convert`. So do the receiver and pr-watch, and no alert comes. Go on with step 2 then.
 
-**If the installation of the profiles is forgotten**, the kit notices it only when an installed profile names a file that
-is gone. Then `bin/devloop team up` starts nothing and prints the line below. While the old team still runs, the clearing
-before a Story stops too: the user gets an alert with the same words after `<KEY> waits, and no session is cleared:`.
+**If the installation of the profiles or the new start of the team is forgotten**, the kit notices it when an installed
+profile names a file that is gone, and when the team runs with other profiles than the settings name. Then
+`bin/devloop team up` starts nothing and prints one of the lines below; `bin/devloop team status` stops with the second
+one too. While the old team still runs, the clearing before a Story stops too: the user gets an alert with the same
+words after `<KEY> waits, and no session is cleared:`. When `workplace convert` said `ALREADY`, `state/team.json` can
+still have the agents' old names: the alert is `a Story waits, but the conductor is not running` then, no Story starts
+either, and `bin/devloop team up` says `OLD_SESSION`.
 
 ```
 OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install
+OLD_SESSION the team runs with other profiles than the settings name: close its session in CAO, then run bin/devloop team install and bin/devloop team up
 ```
 
-Close the team's session first, then do the steps 2 and 3. With the session open, the Story would go on after the
-install with agents that still have the old text: the check reads the installed files, not what a running agent knows.
+Close the team's session first, then do the steps 2 and 3. With the session open, the Story could go on after the
+install with agents that still have the old text: the check reads the installed files and the names of the profiles, not
+what a running agent knows. When the old session is closed and the new profiles are not installed, `bin/devloop team up`
+says `FAILED launch devloop-conductor`: do step 2 then, and start the team.
 
 **What stays as it is**, because it is a copy or stands outside the kit's files:
 
@@ -408,7 +419,7 @@ install with agents that still have the old text: the check reads the installed 
 | `commands/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
 | `commands/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
 | `commands/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
-| `shared/` | code that several commands and programs import: `store.py` (the records and the log of one program in `state/`), `clock.py` (the time now), `kit_folder.py` (the folder of this kit), `settings.py` (reads the settings and checks them), `team/record.py` (reads the record of the running team), `team/installed_profiles.py` (finds an installed profile that names a file of the kit which is gone), `team/roles.py` (the lanes, the jobs and the seven roles), `team/clearing_state.py` (how far a clearing of the sessions is), `alerts.py` (alerts the user), `private_file.py` (reads a file that only its owner may read), `paca/key.py` (reads the key for Paca), `paca/roles.py` (checks that each member named in `paca.members` is a service account of the project), `paca/statuses.py` (the board's statuses in the kit's words), `cao/api.py` (the client for CAO), `github/checks.py` (the results of checks in the kit's words), `story/records.py` (which Stories this machine works on), `story/status.py` (the fixed words of a Story's record), and `story/flow.py`, `paca/api.py`, `github/api.py` and `github/approvals.py`, which are named above |
+| `shared/` | code that several commands and programs import: `store.py` (the records and the log of one program in `state/`), `clock.py` (the time now), `kit_folder.py` (the folder of this kit), `settings.py` (reads the settings and checks them), `team/record.py` (reads the record of the running team, and whether it runs with other profiles than the settings name), `team/installed_profiles.py` (finds an installed profile that names a file of the kit which is gone), `team/roles.py` (the lanes, the jobs and the seven roles), `team/clearing_state.py` (how far a clearing of the sessions is), `alerts.py` (alerts the user), `private_file.py` (reads a file that only its owner may read), `paca/key.py` (reads the key for Paca), `paca/roles.py` (checks that each member named in `paca.members` is a service account of the project), `paca/statuses.py` (the board's statuses in the kit's words), `cao/api.py` (the client for CAO), `github/checks.py` (the results of checks in the kit's words), `story/records.py` (which Stories this machine works on), `story/status.py` (the fixed words of a Story's record), and `story/flow.py`, `paca/api.py`, `github/api.py` and `github/approvals.py`, which are named above |
 | `services/` | the two programs that run all the time, each with its `start.sh` and its systemd unit; they are the next two rows |
 | `services/paca_receiver/` | `receiver.py` is the server and puts the parts together; `request_handler.py` answers each request; `board_webhook.py` checks a webhook of Paca; `start_draft.py` checks a request to start a draft, and starts it; `signed_request.py` has what these two checks share; `board_reader.py` says when the board is read; `handover.py` has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `receiver_log.py` writes the log |
 | `services/pr_watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |

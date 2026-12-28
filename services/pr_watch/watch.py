@@ -282,7 +282,7 @@ def tick(cfg, store, dry_run=False):
                 continue
             if f['route'] == 'user':
                 user_alerts.append((key, '[devloop] the conductor needs attention',
-                                    f"The conductor ({f['terminal']}) is `{f['kind']}`: {f['detail']}. "
+                                    f"{f['role']} ({f['terminal']}) is `{f['kind']}`: {f['detail']}. "
                                     f"Open its window in session `{team['session']}`, or the CAO web UI, and check it. "
                                     f'pr-watch will not restart or replace it.{open_story_note(cfg)}'))
             else:

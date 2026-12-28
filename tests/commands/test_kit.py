@@ -334,7 +334,7 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_what_uses_a_provider_refuses_an_unknown_one(self):
         self.local('[cao]\napi = "http://127.0.0.1:1"\n[team.devloop-filter]\nprovider = "claude"\n')  # no CAO is there
-        profile = os.path.join(self.kit, 'agents', 'profiles', 'devloop_filter.md.tmpl')
+        profile = os.path.join(self.kit, 'agents', 'profiles', 'devloop-filter.md.tmpl')
         for command in (('team', 'render'), ('team', 'status'), ('agent_tools', 'show', '--role', 'devloop-conductor'),
                         ('workplace', 'render', profile, os.path.join(self.kit, 'out.md'), '--role', 'devloop-filter')):
             res = self.run_it(*command)

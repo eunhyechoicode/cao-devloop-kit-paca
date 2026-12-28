@@ -29,13 +29,16 @@ MADE_UP = {
     'agent_tools': {'semble': {'roles': ['developer_hard', 'filter_hard']}, 'agentsview': {}},
     'watch': {'notify_command': "tee '~/x'  # y", 'interval_seconds': 4711},
     'merge_policy': {'approvers': []},
+    'team': {'reviewer': {'profile': 'devloop_reviewer', 'label': 'devloop_reviewer'}},
     'repo': 'acme/app', 'owner_login': '', 'paused': True,
 }
 CONVERTED = {**MADE_UP, 'paca': {**MADE_UP['paca'], 'members': {'devloop-filter': '4a4a4a4a'}},
+             'team': {'devloop-reviewer': {'profile': 'devloop-reviewer', 'label': 'devloop_reviewer'}},
              'agent_tools': {'semble': {'roles': ['devloop-developer-hard', 'devloop-filter-hard']}, 'agentsview': {}}}
 # What a person has put into the file of an older kit, beside its example.
 OF_ONES_OWN = '''
 [team.devloop-reviewer-hard]  # as developer_hard has it
+profile = "devloop-reviewer-hard"  # not "devloop_reviewer"
 workdir = "{clones.devloop-reviewer-hard}/{team.devloop-filter.workdir}/zq7"
 
 [agent_tools.semble]
@@ -154,9 +157,10 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(after, before)
         for line in ('clones.developer_hard -> clones.devloop-developer-hard',
                      'team.reviewer_hard.workdir: filter -> devloop-filter',
+                     'team.reviewer_hard.profile: devloop_reviewer_hard -> devloop-reviewer-hard',
                      'agent_tools.semble.roles: filter_hard -> devloop-filter-hard'):
             self.assertIn(f'RENAMED {line}\n', said)
-        self.assertEqual((said.count('RENAMED '), said.count('\n')), (3 * 7 + 5, 3 * 7 + 6))
+        self.assertEqual((said.count('RENAMED '), said.count('\n')), (3 * 7 + 6, 3 * 7 + 7))
         after = self.files()
         self.assertEqual(self.convert()[:8], 'ALREADY ')
         self.assertEqual(self.files(), after)
@@ -166,7 +170,7 @@ class ConvertTest(unittest.TestCase):
         self.with_toml()
         record = self.kit / 'state' / 'stories' / 'K-1.json'
         record.write_text('{"state": "tasks"}')
-        self.refused('K-1 is not closed', 'hint: close it first, with the kit from before the update')
+        self.refused('K-1 is not closed', 'hint: close it first, with the kit and the settings from before the update')
         record.unlink()
         (self.kit / f'{NEW}.old').symlink_to('nothing')
         self.refused(f'{NEW}.old is there already')
@@ -206,10 +210,12 @@ class ConvertTest(unittest.TestCase):
             self.assertRegex(self.run_it(command, 1), '^configuration_error: .*\n.* workplace.toml and .* convert`\n$')
 
     def test_a_value_of_ones_own_in_the_old_shared_file_is_not_lost(self):
-        # The last workplace.json had these settings, but for two that came later and one that is gone.
+        # The last workplace.json had these settings, but for two that came later and those that are gone.
         shared = tomllib.loads(with_old_names((ROOT / 'workplace.toml').read_text()))
         del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
         shared['paca']['version'] = 'v0.24.0'
+        for job in ('developer', 'reviewer', 'filter'):
+            shared['team'][f'{job}_hard']['template'] = f'devloop_{job}'
         self.assertEqual(len(by_path(shared)), 141, 'a new setting: it was not in that file, so NOT_COMPARED needs it')
         shared['_about'] = 'v0'
         shipped = json.dumps(shared)

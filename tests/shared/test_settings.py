@@ -153,12 +153,17 @@ class SettingsCheckTest(unittest.TestCase):
                                  [line.format(f'{table}.{old}', f'{table}.{new}')])
             for text in (f'{{clones.{old}}}/zq7', f'{{team.{old}.workdir}}/zq7'):
                 self.assertEqual(said(('team', new, 'workdir'), text), [line.format(f'team.{new}.workdir: {old}', new)])
+            self.assertEqual(said(('team', new, 'profile'), f'devloop_{old}'),
+                             [line.format(f'team.{new}.profile: devloop_{old}', new)])
+            line_of_template, = self.with_value(('team', new, 'template'), f'devloop_{old}')
+            self.assertEqual(line_of_template, f'team.{new}.template is from an older kit: use nothing in its place, '
+                                               'delete it (workplace.local.toml)')
         self.assertEqual(said(('agent_tools', 'semble', 'roles'), ['devloop-filter', 'filter_hard', 'zq7', 'reviewer']),
                          [line.format(f'agent_tools.semble.roles: {old}', NEW_NAMES[old])
                           for old in ('filter_hard', 'reviewer')])
 
     def test_a_key_that_is_missing_or_unknown_is_named_with_its_file(self):
-        self.shared = re.sub('^(poll_error_limit|template) = .*\n', '', self.shared, flags=re.M)
+        self.shared = re.sub('^(poll_error_limit|effort) = .*\n', '', self.shared, flags=re.M)
         self.assertEqual(self.errors({}),
                          ['watch.poll_error_limit is missing: it must be a whole number from 1 (workplace.toml)'])
         self.shared = (ROOT / 'workplace.toml').read_text().replace('url = ""', 'ulr = ""', 1)
