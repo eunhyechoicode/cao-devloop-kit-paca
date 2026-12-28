@@ -51,8 +51,9 @@ NAME = Text(r'.*\S.*', 'a text that is not empty')
 PATH = Text(r'.*', 'the path of a file')
 ABSOLUTE_PATH = Text(r'/.+', 'an absolute path')
 ABSOLUTE_PATH_OR_EMPTY = Text(r'(/.+)?', 'an absolute path, or empty')
-ADDRESS = r'https?://(\[[^\s/?#@]+\]|[^\s/?#@:]+)(:[0-9]+)?(/[^\s?#@]*)?'
-ADDRESS_WORDS = 'an http(s) address with a host, without a login, query or fragment; a port is a number'
+PORT = r'0*(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[0-9]{1,4})'
+ADDRESS = rf'https?://(\[[^\s/?#@]+\]|[^\s/?#@:]+)(:{PORT})?(/[^\s?#@]*)?'
+ADDRESS_WORDS = 'an http(s) address with a host, without a login, query or fragment; a port is a number up to 65535'
 UUID = r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 OCTET = r'(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
 
@@ -64,7 +65,7 @@ SETTINGS = {
     'mode': GateMode,
     'paused': SWITCH,
     'cao': {
-        'api': Text(f'({ADDRESS})?', ADDRESS_WORDS),
+        'api': Text(f'(?i:{ADDRESS})?', ADDRESS_WORDS),      # also HTTP://
         'token_env': ANY_TEXT,
         'token_env_file': PATH,
         'session': ANY_TEXT,
@@ -239,13 +240,6 @@ def load(kit=None):
     return cfg
 
 
-def repo_parts(cfg):
-    owner, _, name = cfg['repo'].partition('/')
-    if not owner or not name:
-        sys.exit(f"configuration_error: repo must be 'owner/name', got {cfg['repo']!r}")
-    return owner, name
-
-
 def cao_token(cfg):
     """The CAO server token, from the named env var or from an env file. Never printed."""
     name = dotted(cfg, 'cao.token_env') or 'CAO_AUTH_LOCAL_TOKEN'
@@ -344,25 +338,35 @@ def wrong_settings(cfg, table, rows=SETTINGS, path=()):
         if key not in table:
             if key not in MAY_BE_MISSING:
                 yield here, f'is missing: it must be {in_words(row)}'
-        elif not fits(row, value):
-            if value == '' and isinstance(row, (Text, range)) and here[0] in BOARD and here[1] != 'mcp':
-                yield here, ''
-            else:
-                unknown_word = f', not {value!r}' if isinstance(row, type) and isinstance(value, str) else ''
-                yield here, f'must be {in_words(row)}{unknown_word}'
-        elif isinstance(row, dict):
-            yield from wrong_settings(cfg, value, row, here)
+            continue
+        if fits(row, value):
+            if isinstance(row, dict):
+                yield from wrong_settings(cfg, value, row, here)
+            continue
+        if value == '' and isinstance(row, (Text, range)) and here[0] in BOARD and here[1] != 'mcp':
+            yield here, ''
+            continue
+        unknown_word = f', not {value!r}' if isinstance(row, type) and isinstance(value, str) else ''
+        yield here, f'must be {in_words(row)}{unknown_word}'
 
 
 def error_line(cfg, path, what):
     return f"{toml_name(path)} {what} ({file_of(cfg, path) or 'workplace.toml'})"
 
 
+def has_row(path):
+    """Is there a setting or a table of this name?"""
+    rows = SETTINGS
+    for key in path[:-1]:
+        rows = rows[key]
+    return path[-1] in rows
+
+
 def table_problems(cfg, *tables):
     """(errors, the names of what is not filled in yet) of these tables. No line repeats a value, except a word that is
     not in an enum: a key pasted into the wrong setting must not be printed."""
     found = [(path, what) for path, what in wrong_settings(cfg, cfg)
-             if path[0] in tables and (path[:2] != ('paca', 'mcp') or board_on(cfg))]
+             if path[0] in tables and (path[:2] != ('paca', 'mcp') or board_on(cfg) or not has_row(path))]
     return ([error_line(cfg, path, what) for path, what in found if what],
             [toml_name(path[1:]) for path, what in found if not what])
 
@@ -416,7 +420,8 @@ def account_problems(cfg):
     matters to write_policies() alone."""
     ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in ACCOUNTS}
     used = [*ids.values(), *(dotted(cfg, f'paca.members.{role}') for role in PACA_NAMES['members'])]
-    return [f"paca.accounts.{role} must be an account's id that is there once: it is not the account's id as a member"
+    return [error_line(cfg, ('paca', 'accounts', role),
+                       "must be an account's id that is there once: it is not the account's id as a member")
             for role, value in ids.items() if value and used.count(value) > 1]
 
 
@@ -425,8 +430,8 @@ def receiver_problems(cfg):
     errors, empty = table_problems(cfg, 'paca_receiver')
     if dotted(cfg, 'paca_receiver.address') == '0.0.0.0' \
             and dotted(cfg, 'paca_receiver.listen_on_every_interface') is False:
-        errors.append('paca_receiver.address means every interface of this machine: name one, or set '
-                      'paca_receiver.listen_on_every_interface to true')
+        errors.append(error_line(cfg, ('paca_receiver', 'address'), 'means every interface of this machine: name one, '
+                                 'or set paca_receiver.listen_on_every_interface to true'))
     return errors, [f"paca_receiver is unfinished, empty: {', '.join(empty)}"] if empty else []
 
 
@@ -460,6 +465,9 @@ def problems(cfg, board=True):
             errors += found[0]
             warnings += found[1]
         errors += account_problems(cfg)
+    else:       # a name that has no row is wrong with the board off too
+        errors += [error_line(cfg, path, what) for path, what in wrong_settings(cfg, cfg)
+                   if path[0] in BOARD and not has_row(path)]
     if os.environ.get('CLAUDE_CODE_EFFORT_LEVEL'):
         warnings.append('CLAUDE_CODE_EFFORT_LEVEL is set here: in an agent it wins over the effort '
                         'in team.<role>.effort')

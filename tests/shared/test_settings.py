@@ -66,8 +66,9 @@ VALUES = (
     ('base_branch', ['x'], ['', '  ', 1]),
     ('mode', ['act', 'observe'], ['obsevre', 'Act', '', True]),
     ('paused', [True, False], ['false', '', 0, 1]),
-    ('cao.api', ['http://127.0.0.1:9889', ''], ['127.0.0.1:9889']),
+    ('cao.api', ['http://127.0.0.1:65535', 'HTTP://a', 'Http://a', ''], ['127.0.0.1:9889', 'http://a:65536']),
     ('cao.group', [[], ['a', 'b']], ['a', ['']]),
+    ('paca.url', ['https://a:65535'], ['https://a:65536', 'HTTPS://a']),
     ('github_app.app_id', ['', '12', 12], [True, 1.5]),
     ('paca_receiver.port', [1, 65535], [0, 65536, 9890.0, True, '9890']),
     ('paca_receiver.address', ['0.0.0.1', '255.249.199.10'], ['256.0.0.1', '1.2.3', '01.2.3.4', '1.2.3.4\n']),
@@ -93,11 +94,11 @@ class SettingsCheckTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.kit)
         self.shared = (ROOT / 'workplace.toml').read_text()
 
-    def errors(self, local):
+    def errors(self, local, board=True):
         """What the check says to these settings of a machine."""
         (self.kit / 'workplace.toml').write_text(self.shared)
         (self.kit / 'workplace.local.toml').write_text(toml_text(local))
-        return problems(load(str(self.kit)))[0]
+        return problems(load(str(self.kit)), board)[0]
 
     def with_value(self, path, value):
         for key in reversed(path):
@@ -131,6 +132,12 @@ class SettingsCheckTest(unittest.TestCase):
             for line in lines + [line for path in tables if value != {} for line in self.with_value(path, value)]:
                 shown = isinstance(value, str) and line.split()[0].rpartition('.')[2] in ('mode', 'provider')
                 self.assertEqual(('zq7' in line, '47117' in line), (shown, False), line)
+
+    def test_with_the_board_off_its_unknown_keys_are_named_and_its_wrong_values_are_not(self):
+        paca = {'enabled': False, 'enabeld': True, 'url': 'x', 'mcp': {'runer': 'x', 'version': 'x'}}
+        errors = self.errors({'paca': paca, 'paca_receiver': {'prot': 1, 'port': 'x'}}, board=False)
+        self.assertEqual([line.partition(' is no setting of this kit')[0] for line in errors],
+                         ['paca.enabeld', 'paca.mcp.runer', 'paca_receiver.prot'])
 
     def test_a_key_that_is_missing_or_unknown_is_named_with_its_file(self):
         self.shared = re.sub('^(poll_error_limit|template) = .*\n', '', self.shared, flags=re.M)

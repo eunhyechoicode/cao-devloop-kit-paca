@@ -584,26 +584,30 @@ class WrongSettingTest(unittest.TestCase):
         """(what gh was asked to do with auto-merge, what the gate says)"""
         kit, asked, out = tempfile.mkdtemp(), [], io.StringIO()
         self.addCleanup(shutil.rmtree, kit)
-        shutil.copy(ROOT / 'workplace.toml', kit)
         key, record = Path(kit, 'made-up.pem'), Path(kit, 'state', 'stories', 'K-1.json')
+        self.record = record
         key.write_text('made up')
+        shared = (ROOT / 'workplace.toml').read_text()
+        for name, value in (('app_id', '1'), ('private_key_path', key)):
+            shared = shared.replace(f'{name} = ""', f'{name} = "{value}"', 1)
+        Path(kit, 'workplace.toml').write_text(shared)
+        Path(kit, 'workplace.local.toml').write_text(settings)
         record.parent.mkdir(parents=True)
         record.write_text(json.dumps({'story': 'K-1', 'state': 'pr', 'pr': 7, 'tasks': [], 'log': [],
                                       'armed': {'head': HEAD} if armed else None}))
-        Path(kit, 'workplace.local.toml').write_text(
-            f'repo = "o/r"\n{settings}\n[github_app]\napp_id = "1"\nprivate_key_path = "{key}"\n')
         pull = pr(auto_merge={'merge_method': 'squash'} if armed else None)
         with mock.patch.dict(os.environ, DEVLOOP_KIT=kit), contextlib.redirect_stdout(out), \
                 mock.patch('shared.github.api.GitHubApp.get', return_value=pull), \
                 mock.patch('commands.merge_gate.gh_pr', side_effect=lambda cfg, what, *args: asked.append(args[2])), \
                 mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', 'K-1', flag]), \
-                self.assertRaises(SystemExit):
+                self.assertRaises(SystemExit) as stop:
             main()
-        return asked, out.getvalue()
+        return asked, out.getvalue() + (stop.exception.code if isinstance(stop.exception.code, str) else '')
 
     def test_auto_merge_goes_off_and_never_on(self):
         for settings, words in (('mode = "obsevre"', 'mode must be "act" or "observe", not \'obsevre\''),
                                 ('clones = "x"', 'clones must be a table'),      # load() goes on with it
+                                ('github_app.bot_login = ["x"]', 'github_app.bot_login must be a text'),
                                 ('limits.pr_fix_rounds = "3"', 'limits.pr_fix_rounds must be a whole number from 0')):
             for flag in ('--arm', '--rearm', '--guard'):
                 self.assertEqual(self.gate(flag, settings),
@@ -611,6 +615,17 @@ class WrongSettingTest(unittest.TestCase):
                                                       'DISARMED pr=7\n'))
                 self.assertEqual(self.gate(flag, settings, armed=False)[0], [])
             self.assertEqual(self.gate('--disarm', settings), (['--disable-auto'], 'DISARMED pr=7\n'))
+
+    def test_what_the_app_needs_is_named_and_the_record_stays_armed(self):
+        for settings, words in (('repo = "zq7"', 'repo must be owner/name'),
+                                ('repo = ["zq7"]', 'repo must be owner/name'),
+                                ('github_app = ["zq7"]', 'github_app must be a table'),
+                                ('github_app.private_key_path = ["zq7"]',
+                                 'github_app.private_key_path must be the path of a file')):
+            for flag in ('--arm', '--rearm', '--guard', '--disarm'):
+                self.assertEqual(self.gate(flag, settings),
+                                 ([], f'configuration_error: {words} (workplace.local.toml)'))
+                self.assertEqual(json.loads(self.record.read_text())['armed'], {'head': HEAD})
 
 
 class GateCommandTest(unittest.TestCase):

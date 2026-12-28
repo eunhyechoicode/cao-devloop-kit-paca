@@ -260,6 +260,8 @@ class WorkplaceTest(unittest.TestCase):
         errors, _ = self.receiver(address='0.0.0.0')
         self.assertEqual(len(errors), 1)
         self.assertIn('every interface', errors[0])
+        self.assertEqual(self.receiver(address='0.0.0.0', listen_on_every_interface='no')[0],
+                         ['paca_receiver.listen_on_every_interface must be true or false (workplace.local.toml)'])
         self.assertEqual(self.receiver(address='0.0.0.0', listen_on_every_interface=True), ([], []))
 
     def test_receiver_settings_that_are_not_filled_in_are_a_warning(self):
