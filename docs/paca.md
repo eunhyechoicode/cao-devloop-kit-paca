@@ -237,7 +237,8 @@ accounts' ids come in step 2.
    a `WARN` line one that is still empty.
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `bin/devloop check` also compares the settings with the project: the statuses, the types, the members and the
-   release.
+   release. A `WARN` line of it names an agent whose account has another display name in Paca; it stops nothing,
+   because the ids decide.
 8. **The team and devloop-pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`,
    then `bin/devloop team up`, then `services/pr_watch/start.sh` (or the unit beside it). Without devloop-pr-watch no
    alert comes when a Story stops.
