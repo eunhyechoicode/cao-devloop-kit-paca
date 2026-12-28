@@ -34,9 +34,9 @@ CAO는 에이전트를 띄우고 서로 메시지를 주고받게 하는 프로�
 
 팀 옆에서 프로그램 두 개가 돕습니다. 둘 다 보드를 바꾸지 않습니다.
 
-- `paca-receiver`는 다음에 할 Story와 사람의 답을 지휘자에게 알려 줍니다.
+- `devloop-paca-receiver`는 다음에 할 Story와 사람의 답을 지휘자에게 알려 줍니다.
   사람이 Story를 넘겨받거나, 멈추거나, 다시 진행시킨 것과 머지한 뒤에 할 일을 마친 것도 알려 줍니다.
-- `pr-watch`는 GitHub와 에이전트를 지켜봅니다. 일이 생기면 지휘자를 깨우거나 사람에게 알림을 보냅니다.
+- `devloop-pr-watch`는 GitHub와 에이전트를 지켜봅니다. 일이 생기면 지휘자를 깨우거나 사람에게 알림을 보냅니다.
 
 분석가(Analyst)라는 에이전트를 Paca에 따로 둘 수도 있습니다.
 Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, 코드는 쓰지 않습니다([paca-analyst.md](paca-analyst.md)).
@@ -104,7 +104,7 @@ Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, �
 ### Story를 시작하기 전에 세션을 비웁니다
 
 앞 Story의 내용이 다음 Story에 섞이지 않도록, 다음 Story를 시작하기 직전에 에이전트 일곱 명의 세션을 모두 비웁니다.
-`paca-receiver`가 이 일을 합니다. 앞 Story가 완전히 끝나고, 일하는 에이전트도 기다리는 메시지나 질문도 없을 때만 비웁니다.
+`devloop-paca-receiver`가 이 일을 합니다. 앞 Story가 완전히 끝나고, 일하는 에이전트도 기다리는 메시지나 질문도 없을 때만 비웁니다.
 
 - **남는 것.** 비우기 전에 지휘자가 저장합니다. 앞으로 할 일의 계획은 보드에 초안으로 남깁니다.
   "항상 이렇게 해 주세요" 같은 부탁은 팀이 돌아가는 컴퓨터의 메모 파일에 적어 두고, 다음 Story를 시작할 때 다시 읽습니다.
@@ -129,7 +129,7 @@ Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, �
 분석가가 쓴 초안에는 세 번째 방법이 있습니다. 설치한 사람이 [분석가의 도구](paca-analyst.md#let-it-start-a-draft-that-you-approve)를 연결해 둔 경우입니다.
 
 - **분석가와의 채팅으로:** 분석가에게 초안의 키를 말하고 시작하라고 합니다.
-  그러면 `paca-receiver`가 초안을 확인해 Todo로 옮기고 지휘자를 담당자로 넣습니다. Story에는 분석가가 승인을 전했다는 댓글이 남습니다.
+  그러면 `devloop-paca-receiver`가 초안을 확인해 Todo로 옮기고 지휘자를 담당자로 넣습니다. Story에는 분석가가 승인을 전했다는 댓글이 남습니다.
   댓글 쓰기가 실패해도 Story는 시작된 상태입니다.
 
 사람이 쓴 초안은 보드에서만 승인할 수 있습니다. 초안에 댓글을 다는 것은 승인이 아닙니다.
@@ -212,7 +212,7 @@ Story가 다시 진행되면 질문을 받은 사람은 담당자에서 빠집�
 
 **진행 중인 Story를 멈출 때.** 상태를 **Refinement**로 바꾸고, 담당자인 지휘자는 그대로 둡니다.
 일하고 있던 에이전트는 하던 일을 마치고, 팀은 새 일을 시작하지 않습니다.
-다시 진행시키려면 상태를 원래대로 되돌립니다. 어떤 상태였는지는 지휘자의 채팅과 `pr-watch`의 알림에 적혀 있습니다.
+다시 진행시키려면 상태를 원래대로 되돌립니다. 어떤 상태였는지는 지휘자의 채팅과 `devloop-pr-watch`의 알림에 적혀 있습니다.
 멈출 때도 다시 진행시킬 때도 채팅으로 따로 말하지 않아도 됩니다. 다만 팀이 질문해 둔 것이 있으면 답은 해야 합니다.
 auto-merge가 켜져 있으면 키트가 끕니다. 다만 다음에 확인할 때에야 끄기 때문에, 그 전에 머지될 수 있습니다.
 사람이 GitHub에서 직접 끄면, 나중에 팀이 그 커밋을 머지해도 되는지 묻습니다. 이 질문에는 채팅으로 답해야 합니다.
@@ -259,7 +259,7 @@ auto-merge가 켜져 있으면 키트가 끕니다. 다만 다음에 확인할 �
 
 ## 팀이 멈췄을 때
 
-팀이 멈추면 지휘자가 채팅으로 이유를 말합니다. `pr-watch`는 `owner_login`에 적힌 사람에게 알림을 한 번 보냅니다.
+팀이 멈추면 지휘자가 채팅으로 이유를 말합니다. `devloop-pr-watch`는 `owner_login`에 적힌 사람에게 알림을 한 번 보냅니다.
 알림은 그 사람을 언급한 GitHub 이슈입니다. 멈춘 이유와 필요한 일이 적혀 있습니다.
 
 | 이유 | 팀이 기다리는 것 |
@@ -288,7 +288,7 @@ Story에 단 답, GitHub의 승인, 머지한 뒤에 할 일을 Done으로 바�
 ### 세션을 비우지 못해 Story가 기다릴 때
 
 일곱 세션을 모두 비워야 다음 Story가 시작됩니다. 그러지 못하면 `owner_login`에 적힌 사람이 알림을 받습니다.
-기다림 알림은 원인이 바뀌어도 한 번만 오므로, 최신 원인은 `state/paca-receiver/log.md`에서 확인합니다(실패 알림은 따로 옵니다).
+기다림 알림은 원인이 바뀌어도 한 번만 오므로, 최신 원인은 `state/devloop-paca-receiver/log.md`에서 확인합니다(실패 알림은 따로 옵니다).
 
 | 알림 제목 | 뜻과 할 일 |
 |---|---|
@@ -311,20 +311,22 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 
 ## 키트를 업데이트할 때
 
-명령 파일이 `bin/`에서 `commands/`로, `pr-watch`와 `paca-receiver`가 `services/`로 옮겨졌습니다.
+명령 파일이 `bin/`에서 `commands/`로, `devloop-pr-watch`와 `devloop-paca-receiver`가 `services/`로 옮겨졌습니다.
 프로필의 틀, 에이전트의 지침서(playbook), 분석가는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
 그런데 옮겨지기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
-설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
+설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `devloop-pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
 에이전트 일곱의 이름도 `devloop-developer-hard`처럼 바뀌었고, CAO에 있는 프로필과 창의 이름도 같습니다. 설정에 예전 이름이 있으면 2번을 마칠 때까지 설정을 읽는 프로그램이 모두 멈춥니다.
 
 그래서 Story와 Story 사이에 업데이트합니다. 앞 Story가 완전히 끝났고, 머지를 기다리는 PR이 없고, 곧 시작될 Story도 없을 때입니다.
 `state/clearing.json` 파일이 있고 그 안의 `state`가 `asked`, `saved`, `clearing` 가운데 하나이면 곧 Story가 시작됩니다. 이때는 그 Story가 끝난 뒤에 업데이트합니다.
-차례를 기다리는 Story가 있으면, 앞 Story가 아직 진행 중일 때 `paca-receiver`를 멈춥니다. 그러면 다음 Story가 이어서 시작되지 않습니다. 그동안 보드에서 답하거나 멈춘 것은 지휘자에게 직접 말합니다.
+차례를 기다리는 Story가 있으면, 앞 Story가 아직 진행 중일 때 `devloop-paca-receiver`를 멈춥니다. 그러면 다음 Story가 이어서 시작되지 않습니다. 그동안 보드에서 답하거나 멈춘 것은 지휘자에게 직접 말합니다.
 키트 폴더에서 아래 순서대로 합니다. 파일은 2번에서 고치라고 할 때만 손으로 고칩니다.
 
 1. 업데이트하기 전에 두 프로그램을 멈춥니다: `pr-watch/start.sh stop`, `paca-receiver/start.sh stop`.
    유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
-   `services/`가 이미 있는 키트라면, 업데이트하기 전이든 후든 그 대신 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로 멈춥니다. 세션 이름은 같습니다.
+   `services/`가 이미 있는 키트라면 그 대신 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로 멈춥니다.
+   세션과 유닛 `devloop-watch`의 이름은 이제 `devloop-pr-watch`입니다. 이미 새 이름을 쓰는 키트라면 그 이름으로 멈춥니다. 새 `start.sh stop`은 예전 이름의 프로그램을 찾지 못합니다.
+   예전 것이 아직 돌고 있으면 2번에서 `OLD_PROGRAM devloop-watch`로 시작하는 줄이 멈추는 방법을 알려 주고, 새 프로그램은 시작되지 않습니다.
 2. 키트 폴더를 업데이트하고, 설정을 새 키트에 맞게 바꿉니다: `bin/devloop workplace convert`.
    설정이 JSON이든 TOML이든 명령은 같습니다. 이미 맞으면 아무것도 바꾸지 않습니다.
    이 명령은 `workplace.local.toml`을 새 이름으로 쓰고 `state/team.json`의 이름도 바꿉니다. 화면에는 이름만 보여 줍니다.
@@ -341,15 +343,17 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    이제 2번에서 `NOT_USED`로 나온 프로필은 다른 키트가 쓰지 않으면 지워도 됩니다: `cao profile remove <name>`.
 4. 두 프로그램을 다시 시작합니다: `services/pr_watch/start.sh`, `services/paca_receiver/start.sh`.
    유닛으로 돌린다면 먼저 `grep ExecStart ~/.config/systemd/user/devloop-*.service`로 확인합니다.
-   두 줄 모두 `bin/devloop`을 부르면 시작만 합니다: `systemctl --user start devloop-watch devloop-paca-receiver`.
-   그렇지 않으면 예전 경로가 적힌 복사본이므로, 다시 설치하고 시작합니다.
+   `devloop-pr-watch.service`와 `devloop-paca-receiver.service`가 둘 다 있고 `bin/devloop`을 부르면 시작만 합니다:
+   `systemctl --user start devloop-pr-watch devloop-paca-receiver`.
+   그렇지 않으면 예전 경로나 예전 이름의 복사본이므로, 다시 설치하고 시작합니다. 예전 이름의 유닛은 꺼 두어야 합니다. 그러지 않으면 다음에 로그인할 때 다시 시작됩니다.
 
    ```sh
+   systemctl --user disable --now devloop-watch
    cp services/*/*.service ~/.config/systemd/user/
-   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
+   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-pr-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
    # 예전 devloop-watch.service에서 EnvironmentFile을 켜 두었을 때만:
-   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-watch.service
-   systemctl --user daemon-reload && systemctl --user start devloop-watch devloop-paca-receiver
+   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-pr-watch.service
+   systemctl --user daemon-reload && systemctl --user enable --now devloop-pr-watch devloop-paca-receiver
    ```
 
 이 순서는 지금까지 파일이 옮겨진 모든 변경과 새 이름에 함께 맞습니다. 한 번만 다시 시작하면 됩니다.
@@ -357,13 +361,13 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 **끝나지 않은 Story가 아직 있으면** 키트의 코드를 업데이트하기 전 버전으로 되돌립니다. 설정은 그대로 둡니다. 2번에서 설정이 이미 바뀌었다면 `.old` 파일도 제자리로 되돌립니다. 두 프로그램을 다시 시작하고, 그 Story가 끝나면 1번부터 합니다.
 바꿔야 할 설정이 있으면 2번의 명령이 `REFUSED <KEY> is not closed`라고 알려 줍니다. 바뀌는 것이 프로필의 이름뿐이면 `team install`이 그렇게 알려 줍니다.
 바꿔야 할 설정이 있으면 2번을 마칠 때까지 설정을 읽는 명령도 모두 멈춥니다.
-그래서 그 Story의 PR에 auto-merge가 켜져 있으면 곧바로 되돌리거나 GitHub에서 auto-merge를 끕니다. 그때까지는 `pr-watch`도 `bin/devloop merge_gate --story <KEY> --disarm`도 끄지 못해서, GitHub가 머지할 수 있습니다.
+그래서 그 Story의 PR에 auto-merge가 켜져 있으면 곧바로 되돌리거나 GitHub에서 auto-merge를 끕니다. 그때까지는 `devloop-pr-watch`도 `bin/devloop merge_gate --story <KEY> --disarm`도 끄지 못해서, GitHub가 머지할 수 있습니다.
 
 **명령이 도중에 끊겼다면** 다시 실행합니다. `REFUSED workplace.local.toml.old is there already`라고 나오면 설정은 예전 그대로이고 온전합니다. 그 파일을 다른 곳으로 옮기고 한 번 더 실행합니다.
 JSON 파일이 `workplace.local.toml` 옆에 아직 있으면 다 끝난 것입니다. TOML 파일을 읽고, `bin/devloop workplace check`가 남은 JSON 파일을 알려 줍니다. 그 파일은 백업으로 두어도 됩니다.
 
 **바꿔야 할 설정을 2번에서 잊고 바꾸지 않았다면** 설정을 읽는 명령은 모두 `configuration_error`를 내고 멈추면서 `bin/devloop workplace convert`를 알려 줍니다.
-`paca-receiver`와 `pr-watch`도 똑같이 멈추므로 알림은 오지 않습니다. 이때는 2번부터 이어서 합니다.
+`devloop-paca-receiver`와 `devloop-pr-watch`도 똑같이 멈추므로 알림은 오지 않습니다. 이때는 2번부터 이어서 합니다.
 
 **프로필을 설치하거나 팀을 다시 시작하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부를 때, 그리고 팀이 설정과 다른 이름의 프로필로 돌고 있을 때 키트가 알아챕니다.
 그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄 가운데 하나를 보여 줍니다. 둘째 줄이면 `bin/devloop team status`도 멈춥니다.
@@ -382,7 +386,8 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 **그대로 두는 것**도 있습니다. 복사본이거나 키트의 파일 밖에 있는 것입니다.
 
 - 클론과 `state/paca-policies/`에 채워 둔 권한 정책: `setup/clones.sh`도 `bin/devloop workplace policies`도 다시 실행하지 않습니다.
-- 이미 `bin/devloop`을 부르는 유닛: `grep ExecStart ~/.config/systemd/user/devloop-*.service`로 확인합니다.
+- 이름이 새 이름이고 이미 `bin/devloop`을 부르는 유닛: 4번처럼 확인합니다.
+- `state/watch/`와 `state/paca-receiver/`에 있는 기록: 프로그램은 이제 `state/devloop-pr-watch/`와 `state/devloop-paca-receiver/`에 쓰고, 예전 기록을 이어받지 않습니다. 그래서 아직 해결되지 않은 일의 알림은 한 번 더 옵니다.
 - Paca에 있는 분석가와, CLI가 있는 컴퓨터에 복사해 둔 분석가의 도구: 그 CLI의 설정이 이 키트 폴더 안을 가리킬 때만 새 경로 `agents/analyst/start_tool.py`로 바꿉니다.
 
 ## 자세한 내용이 있는 곳
@@ -393,7 +398,7 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 |---|---|
 | 키트 전체, 에이전트의 모델, 설치 순서, 파일 목록 | [README](../README.md) |
 | Paca 쪽 [설치](paca.md#set-up), [설정](paca.md#the-settings), [https](paca.md#https-on-a-private-network), [저장해 둘 보기](paca.md#two-views-worth-saving) | [paca.md](paca.md) |
-| Paca의 웹훅 플러그인과 `paca-receiver` | [paca-webhook-plugin.md](paca-webhook-plugin.md) |
+| Paca의 웹훅 플러그인과 `devloop-paca-receiver` | [paca-webhook-plugin.md](paca-webhook-plugin.md) |
 | 팀의 계정이 Paca에서 할 수 있는 일 | [setup/paca_policies/README.md](../setup/paca_policies/README.md) |
 | 분석가를 두는 방법 | [paca-analyst.md](paca-analyst.md) |
 | GitHub App과 브랜치 보호 | [github-app.md](github-app.md) |

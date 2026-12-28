@@ -79,6 +79,9 @@ VALUES = (
     ('team.devloop-filter.effort', ['', 'max'], ['High', 'ultra', 1]),
     ('team.devloop-reviewer.effort', ['', 'ultra'], ['X-High']),
     ('watch.notify_command', ['', 'a\nb'], [['a']]),
+    ('team.devloop-filter.profile', ['a', '_a-B9', 59 * 'a'], ['', '-a', 'a b', 'a.b', 'a\n', 60 * 'a']),
+    ('watch.name', ['my-watch', 'devloop_filter'], ['', 'a:b']),
+    ('paca_receiver.name', ['my-receiver', 'devloop_filter'], ['a:b']),
 )
 
 

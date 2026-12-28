@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pr-watch: the kit's only poll. Zero model tokens. Every watch.interval_seconds it
+"""devloop-pr-watch: the kit's only poll. Zero model tokens. Every watch.interval_seconds it
 
   1. has the merge gate decide again for every Story whose auto-merge is on, also when the Story has ended;
      the gate turns it off when it must not stay on (`devloop merge_gate --guard`),
@@ -8,7 +8,7 @@
   4. wakes the conductor with one message when something real happened, and
   5. alerts you directly when the conductor itself is in trouble, when a Story stopped and
      waits for a person, when auto-merge was turned off or could not be checked, or when
-     pr-watch cannot reach GitHub or CAO several times in a row.
+     devloop-pr-watch cannot reach GitHub or CAO several times in a row.
 
   devloop pr_watch run [--dry-run]     loop forever (systemd runs this)
   devloop pr_watch once [--dry-run]    one tick, then exit; --dry-run delivers and notifies nothing
@@ -19,7 +19,7 @@ issue and, through the gate, to turn auto-merge off: it never arms and never mer
 merge between two looks. Repeated findings are sent once, then again only every renotify_seconds while
 they last; a stopped Story is sent once for each stop, and so is auto-merge that was turned off.
 An alert that no channel took is sent again at the next tick.
-Wakes are written ahead to state/watch/pending.jsonl and removed only after CAO confirms them,
+Wakes are written ahead to state/devloop-pr-watch/pending.jsonl and removed only after CAO confirms them,
 so a restart can repeat a wake but never lose one.
 """
 import argparse
@@ -36,6 +36,7 @@ from shared.github.api import GitHubApp, GitHubError
 from shared.alerts import notify_user
 from shared.clock import utcnow
 from shared.store import Store
+from shared.old_pr_watch import old_pr_watch
 from shared.paca.statuses import BoardStatus
 from shared.team.record import read_team
 from shared.team.roles import TeamRole
@@ -46,7 +47,7 @@ from shared.story.records import open_stories
 from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
 
-SENDER = 'devloop-watch'
+SENDER = 'devloop-pr-watch'
 # For one Story: one look must not hang on it, and the next one tries again. Longer than the gate's LOCK_SECONDS and
 # GH_TIMEOUT_SECONDS together, or it would cut off a gate that only waits.
 GATE_SECONDS = 120
@@ -272,9 +273,10 @@ def tick(cfg, store, dry_run=False):
                 key = 'watch:cao_unreachable'
                 active.add(key)
                 if due(alerts, key, now, renotify):
-                    user_alerts.append((key, '[devloop] pr-watch cannot reach the CAO server',
-                                        f'pr-watch could not read the CAO server {counters["cao_errors"]} times in a row '
-                                        f'({getattr(exc, "status", exc)}). The agents cannot be checked or woken.'))
+                    user_alerts.append((key, '[devloop] devloop-pr-watch cannot reach the CAO server',
+                                        f'devloop-pr-watch could not read the CAO server {counters["cao_errors"]} '
+                                        f'times in a row ({getattr(exc, "status", exc)}). '
+                                        'The agents cannot be checked or woken.'))
         for f in findings:
             key = f"health:{f['role']}:{f['kind']}"
             active.add(key)
@@ -284,7 +286,7 @@ def tick(cfg, store, dry_run=False):
                 user_alerts.append((key, '[devloop] the conductor needs attention',
                                     f"{f['role']} ({f['terminal']}) is `{f['kind']}`: {f['detail']}. "
                                     f"Open its window in session `{team['session']}`, or the CAO web UI, and check it. "
-                                    f'pr-watch will not restart or replace it.{open_story_note(cfg)}'))
+                                    f'devloop-pr-watch will not restart or replace it.{open_story_note(cfg)}'))
             else:
                 lines.append(f"- HEALTH {f['role']} {f['terminal']} {f['kind']}: {f['detail']}")
                 alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
@@ -313,8 +315,9 @@ def tick(cfg, store, dry_run=False):
             key = 'watch:github_errors'
             active.add(key)
             if due(alerts, key, now, renotify):
-                user_alerts.append((key, '[devloop] pr-watch cannot read GitHub',
-                                    f"pr-watch failed to read GitHub {counters['github_errors']} times in a row: {exc}"))
+                user_alerts.append((key, '[devloop] devloop-pr-watch cannot read GitHub',
+                                    f"devloop-pr-watch failed to read GitHub {counters['github_errors']} times in "
+                                    f'a row: {exc}'))
 
     # 4. Stories that stopped -----------------------------------------------------------
     keys, new = stopped_stories(cfg, open_stories(cfg), alerts)
@@ -325,7 +328,7 @@ def tick(cfg, store, dry_run=False):
     if lines and conductor_id:
         message = ('DEVLOOP WATCH ' + now.strftime('%Y-%m-%dT%H:%M:%SZ') + '\n' + '\n'.join(lines) +
                    '\nHandle these per agents/playbooks/conductor.md "Watch messages". This message is from '
-                   'pr-watch, not an agent: do not reply to it.')
+                   'devloop-pr-watch, not an agent: do not reply to it.')
         if dry_run:
             print(f'DRY wake:\n{message}')
         else:
@@ -358,11 +361,11 @@ def main():
     errors, _ = table_problems(cfg, 'watch')
     if errors:
         sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
-    store = Store(cfg, 'watch')
+    store = Store(cfg, 'devloop-pr-watch')
     if args.cmd == 'test-notify':
-        notify_user(cfg, store, '[devloop] pr-watch test alert',
+        notify_user(cfg, store, '[devloop] devloop-pr-watch test alert',
                     'This is a test of the direct alert channel. Close this issue when you have seen it.')
-        print('sent; see state/watch/log.md')
+        print('sent; see state/devloop-pr-watch/log.md')
         return
     interval = cfg['watch']['interval_seconds']
     if args.cmd == 'once' and args.dry_run:
@@ -370,18 +373,20 @@ def main():
         lines, alerts = tick(cfg, store, dry_run=True)
         print(f'dry tick done: {len(lines)} wake line(s), {len(alerts)} user alert(s)')
         return
+    if old := old_pr_watch(cfg):
+        sys.exit(old)
     lock = open(store.path('watch.lock'), 'w')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        sys.exit('another pr-watch is already running (state/watch/watch.lock)')
+        sys.exit('another devloop-pr-watch is already running (state/devloop-pr-watch/watch.lock)')
     lock.write(str(os.getpid()))
     lock.flush()
     if args.cmd == 'once':
         lines, alerts = tick(cfg, store, args.dry_run)
         print(f'tick done: {len(lines)} wake line(s), {len(alerts)} user alert(s)')
         return
-    store.log(f'pr-watch started, interval {interval}s')
+    store.log(f'devloop-pr-watch started, interval {interval}s')
     while True:
         try:
             tick(cfg, store, args.dry_run)

@@ -206,8 +206,8 @@ NO_EFFORT = 'For a role that is to have no effort, where workplace.toml has one,
 
 # What only one of the two shared files has: the settings that came after the last workplace.json, and those that went.
 # They are no change by a person, so convert() does not stop at them. A later new setting is added here.
-NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit', 'paca.version',
-                *(f'team.{role}.template' for role in TeamRole))
+NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit', 'paca_receiver.name', 'watch.name',
+                'paca.version', *(f'team.{role}.template' for role in TeamRole))
 
 
 def write_local(kit, text):
@@ -224,7 +224,8 @@ def write_local(kit, text):
 
 
 def rename_in_team_file(cfg):
-    """Give each agent its new name in state/team.json: the agents and pr-watch look up a terminal there by the role."""
+    """Give each agent its new name in state/team.json: the agents and devloop-pr-watch look up a terminal there by the
+    role."""
     if team := read_team(cfg):
         team['roles'] = {OLD_NAMES.get(role, role): agent for role, agent in team['roles'].items()}
         with open(team_file(cfg), 'w') as fh:       # as save_team() does, so the file keeps its mode

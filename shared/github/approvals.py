@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What people say on a pull request, read the same way by the merge gate and by pr-watch.
+"""What people say on a pull request, read the same way by the merge gate and by devloop-pr-watch.
 Library only.
 
 Most pull requests merge without a person. Two kinds wait for one: a change larger than

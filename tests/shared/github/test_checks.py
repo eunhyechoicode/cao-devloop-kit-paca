@@ -1,4 +1,4 @@
-"""The merge gate and pr-watch make the same of what GitHub says about the checks of a commit."""
+"""The merge gate and devloop-pr-watch make the same of what GitHub says about the checks of a commit."""
 import unittest
 from unittest import mock
 

@@ -11,6 +11,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import tomllib
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -18,14 +19,17 @@ from pathlib import Path
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.workplace import toml_text
 from shared.settings import PACA_NAMES
+from services.paca_receiver.handover import SENDER as RECEIVER_SENDER
+from services.pr_watch.watch import SENDER as WATCH_SENDER
 from tests.helpers.receiver import SECRET, certificate, settings
 from tests.helpers.paca import PROJECT, uid
 # The folder in services/: the folder in state/, what the log says after each start, why a second one ends, and the
 # setting and the default of the name of its session.
 PROGRAMS = {
-    'paca_receiver': ('paca-receiver', 'paca-receiver started', 'Address already in use',
+    'paca_receiver': ('devloop-paca-receiver', 'devloop-paca-receiver started', 'Address already in use',
                       'DEVLOOP_PACA_RECEIVER_SESSION', 'devloop-paca-receiver'),
-    'pr_watch': ('watch', 'tick: ', 'another pr-watch is already running', 'DEVLOOP_WATCH_SESSION', 'devloop-watch')}
+    'pr_watch': ('devloop-pr-watch', 'tick: ', 'another devloop-pr-watch is already running', 'DEVLOOP_WATCH_SESSION',
+                 'devloop-pr-watch')}
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -71,6 +75,15 @@ class ServicesTest(unittest.TestCase):
             time.sleep(0.02)
         self.fail(f'{name}: no start {number}, or not {files} files')
 
+    def test_each_program_has_one_name(self):
+        """Of its folder in state/, its session, its unit, and as the sender of its messages."""
+        shared = tomllib.loads((ROOT / 'workplace.toml').read_text())
+        for name, table, sender in (('pr_watch', 'watch', WATCH_SENDER),
+                                    ('paca_receiver', 'paca_receiver', RECEIVER_SENDER)):
+            [unit] = (ROOT / 'services' / name).glob('*.service')
+            folder, *_, session = PROGRAMS[name]
+            self.assertEqual({folder, session, unit.stem, shared[table]['name'], sender}, {folder})
+
     def test_a_signal_ends_a_program_and_it_can_start_again(self):
         """tmux kill-session, a stop by systemd and Ctrl-C send these. No program catches one."""
         for name, (folder, _, why, *_) in PROGRAMS.items():
@@ -91,14 +104,27 @@ class ServicesTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
     def test_start_sh_finds_the_session_of_the_old_place_and_no_other(self):
-        tmux = self.kit / 'own' / 'tmux'        # start.sh finds this one first: a server without the user's settings
-        tmux.parent.mkdir()
-        tmux.write_text(f'#!/bin/sh\nexec {shutil.which("tmux")} -L test -f /dev/null "$@"\n')
-        tmux.chmod(0o755)
-        self.env.update(PATH=f"{tmux.parent}:{self.env['PATH']}", TMUX_TMPDIR=str(self.kit))
-        self.addCleanup(self.run_words, tmux, 'kill-server')
+        self.own_tmux()
         with ThreadPoolExecutor() as pool:
             list(pool.map(self.start_and_stop, PROGRAMS))
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_two_kits_beside_each_other(self):
+        self.own_tmux()
+        for name in PROGRAMS:
+            self.addCleanup(shutil.rmtree, shutil.copytree(self.kit, f'{self.kit}-#Sé-{name}'))
+        (self.kit / 'link').symlink_to(self.kit)
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(self.beside_another_kit, PROGRAMS))
+
+    def own_tmux(self):
+        tmux = self.kit / 'own' / 'tmux'        # start.sh finds this one first: a server without the user's settings
+        tmux.parent.mkdir()
+        tmux.write_text('#!/bin/sh\nfor look in $FAILS; do case "$*" in *"$look"*) exit 1; esac; done\n'
+                        f'exec {shutil.which("tmux")} -L test -f /dev/null "$@"\n')
+        tmux.chmod(0o755)
+        self.env.update(PATH=f"{tmux.parent}:{self.env['PATH']}", TMUX_TMPDIR=str(self.kit), LC_ALL='C')
+        self.addCleanup(self.run_words, tmux, 'kill-server')
 
     def run_words(self, *words, **env):
         done = subprocess.run(words, cwd='/', env={**self.env, **env}, capture_output=True, text=True)
@@ -112,7 +138,7 @@ class ServicesTest(unittest.TestCase):
             return self.run_words(self.kit / 'services' / name / 'start.sh', word, **{setting: session, **env})
         self.assertIn(f'STOPPED {default}\n', start_sh('status', **{setting: ''}))
         for other in (session, session + '-2'):     # as the old place did, with a stand-in for the program
-            self.run_words(tmux, 'new-session', '-d', '-s', other, 'sleep 60')
+            self.run_words(tmux, 'new-session', '-d', '-s', other, '-c', self.kit, 'sleep 60')
         self.assertEqual(start_sh('start'), (0, f'RUNNING {session}\n'))
         self.assertEqual(start_sh('stop'), (0, f'STOPPED {session}\n'))
         self.assertEqual(start_sh('stop'), (0, f'NOT_RUNNING {session}\n'))
@@ -126,6 +152,37 @@ class ServicesTest(unittest.TestCase):
         self.wait_for_start(name, 2)
         code, out = start_sh('start')
         self.assertEqual((code, out[:out.find(session)]), (1, 'FAILED to start '))
+
+    def beside_another_kit(self, name):
+        """The program of the first kit runs, a stand-in; the second kit has the same names, and then its own."""
+        *_, variable, default = PROGRAMS[name]
+        table = {'pr_watch': 'watch'}.get(name, name)
+        tmux, second = self.kit / 'own' / 'tmux', Path(f'{self.kit}-#Sé-{name}')
+        settings = tomllib.loads((second / 'workplace.local.toml').read_text())
+
+        def start_sh(word, kit=second, **env):
+            return self.run_words(kit / 'services' / name / 'start.sh', word, **env)
+
+        def sessions():
+            return self.run_words(tmux, 'list-sessions', '-F', '#S')[1].splitlines()
+        self.run_words(tmux, 'new-session', '-d', '-s', default, '-c', self.kit, 'sleep 60')
+        self.assertEqual(start_sh('status', self.kit / 'link'), (0, f'RUNNING {default}\n'))
+        for word in ('start', 'status', 'stop'):
+            code, out = start_sh(word)
+            self.assertEqual((code, out.splitlines()[0]), (1, f'OTHER_KIT {default} runs from {self.kit}, which is not '
+                                                              'this kit: nothing was started or stopped'))
+            self.assertIn(f' {table}.name in workplace.local.toml. ', out)
+            for fails in ('display-message', 'has-session'):
+                self.assertEqual(start_sh(word, FAILS=fails)[0], 1)
+        self.assertEqual(start_sh('stop', FAILS='display-message has-session'), (0, f'NOT_RUNNING {default}\n'))
+        self.assertIn(default, sessions())
+        settings.setdefault(table, {})['name'] = f'my-{name}'       # what the hint says
+        (second / 'workplace.local.toml').write_text(toml_text(settings))
+        self.assertEqual(start_sh('start'), (0, f'STARTED my-{name}\n'))
+        self.assertLessEqual({default, f'my-{name}'}, set(sessions()))
+        self.assertEqual(start_sh('status', **{variable: 'x'})[1].splitlines()[0], 'STOPPED x')
+        self.assertEqual(start_sh('stop'), (0, f'STOPPED my-{name}\n'))
+        self.assertIn(default, sessions())
 
 
 if __name__ == '__main__':

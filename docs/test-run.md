@@ -18,10 +18,10 @@ in Node.js with CI, to the merged pull requests
   instead. With the grant in the profiles all replies of the next run came as messages. The playbooks still
   take such a passed-on output for the reply.
 - **The App's approval counts only with *Contents: Read and write*.** Without it a pull request stayed blocked
-  with every check green. The merge gate says `HOLD approval_not_counted`, and pr-watch reports it
+  with every check green. The merge gate says `HOLD approval_not_counted`, and devloop-pr-watch reports it
   ([github-app.md](github-app.md)).
 - **Auto-merge that does not merge.** After that permission was granted the pull request was approved, clean and
-  armed, and stayed open: GitHub looks again only on an event in the pull request. pr-watch reports
+  armed, and stayed open: GitHub looks again only on an event in the pull request. devloop-pr-watch reports
   `armed_not_merging`, the gate says `STALLED`, and `bin/devloop merge_gate --rearm` had it merged at once.
 - **Arming can merge at once.** When GitHub already allows the merge, `gh pr merge --auto` does not wait.
 - **A prompt that looks idle.** Codex CLI asked "Trust this folder?" for a new clone, and CAO reported the

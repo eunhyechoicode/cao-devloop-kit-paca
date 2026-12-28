@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""paca-receiver: takes the webhooks of Paca's official plugin paca-plugin-webhook (v0.2.1) over HTTPS, and signed
-requests to start a draft.
+"""devloop-paca-receiver: takes the webhooks of Paca's official plugin paca-plugin-webhook (v0.2.1) over HTTPS, and
+signed requests to start a draft.
 
   devloop paca_receiver     listen until it is stopped (start.sh and systemd run this)
 
@@ -51,7 +51,7 @@ def load_checked_settings():
 
 def main():
     cfg = load_checked_settings()
-    store = Store(cfg, 'paca-receiver')
+    store = Store(cfg, 'devloop-paca-receiver')
     # An event only means "read the board again". Its content is not trusted.
     board_events = queue.Queue(MAX_WAITING_EVENTS)
     try:
@@ -59,5 +59,5 @@ def main():
     except (PacaError, OSError) as exc:
         sys.exit(f'the receiver does not start: {exc}')
     start_board_reader(cfg, store, board_events)    # takes events out
-    write_log(store, 'paca-receiver started')
+    write_log(store, 'devloop-paca-receiver started')
     server.serve_forever()

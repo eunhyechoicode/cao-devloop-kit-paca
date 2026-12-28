@@ -73,7 +73,7 @@ class ServerTest(unittest.TestCase):
             with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over', side_effect=SystemExit):
                 board_events.put({})
                 self.assertTrue(ended.wait(20))
-        store, board_events = Store(self.cfg, 'paca-receiver'), queue.Queue(waiting)
+        store, board_events = Store(self.cfg, 'devloop-paca-receiver'), queue.Queue(waiting)
         server = IncomingRequestServer(self.cfg, store, board_events)
         server.daemon_threads = False       # server_close() then waits for the threads of the requests
         with mock.patch('services.paca_receiver.board_reader.board_reader_loop', loop):
@@ -99,7 +99,7 @@ class ServerTest(unittest.TestCase):
         """The log, as soon as it holds all of `words`."""
         for _ in range(500):
             try:
-                with open(os.path.join(self.cfg['state_dir'], 'paca-receiver', 'log.md')) as fh:
+                with open(os.path.join(self.cfg['state_dir'], 'devloop-paca-receiver', 'log.md')) as fh:
                     text = fh.read()
             except FileNotFoundError:
                 text = ''
@@ -119,8 +119,8 @@ class ServerTest(unittest.TestCase):
                         '501 not a POST request')
         for secret in (SECRET, signed(raw)['X-Paca-Signature'][7:], 'ab' * 32, TEXT, 'Log in'):
             self.assertNotIn(secret, text)
-        self.assertEqual(os.listdir(self.cfg['state_dir']), ['paca-receiver'])
-        self.assertEqual(os.listdir(os.path.join(self.cfg['state_dir'], 'paca-receiver')), ['log.md'])
+        self.assertEqual(os.listdir(self.cfg['state_dir']), ['devloop-paca-receiver'])
+        self.assertEqual(os.listdir(os.path.join(self.cfg['state_dir'], 'devloop-paca-receiver')), ['log.md'])
 
     def test_another_path(self):
         self.start()
@@ -296,7 +296,7 @@ class ServerTest(unittest.TestCase):
             self.assertIn(words, res.communicate(timeout=10)[1])
         self.PACA = dict(self.PACA, key_file='/nowhere')
         self.run_it()
-        self.log('paca-receiver started')
+        self.log('devloop-paca-receiver started')
         self.assertEqual(self.send(body('task.created'))[0], 200)
         self.log('the pass failed (1 in a row): ', 'board event {')     # main() gave both the same queue
         self.assertEqual(self.send(body('webhook.test'))[0], 200)

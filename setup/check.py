@@ -10,9 +10,11 @@ The first word of a line says where to look:
   VERSION PREFIX          Paca's release, the project's task prefix
   STATUSES TYPES MEMBERS  a name or a role in the settings that the project does not have; MEMBERS also when the
                           Analyst, paca.accounts.analyst, is no agent of the project or has not just the role Analyst
+  WARN                    an agent whose member has another display name in Paca. The ids in the settings decide who an
+                          agent is, so the line is not counted and the exit status stays as it is
 
-While that setting is empty nothing is said of an Analyst, and never of another agent in the project. A role is known
-by its name only: not what it allows, nor whether the agent has one in the workspace too.
+While paca.accounts.analyst is empty nothing is said of an Analyst, and never of another agent in the project. A role
+is known by its name only: not what it allows, nor whether the agent has one in the workspace too.
 An empty setting has only its SETTINGS line. No line repeats a setting's value: it could be a key in the wrong
 place. The settings name no custom field of Paca, so none is compared.
 
@@ -26,8 +28,9 @@ from shared.paca.api import Paca, PacaError
 from shared.paca.roles import wrong_roles
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
-from shared.settings import (PACA_NAMES, PACA_VERSION, SETTINGS, dotted, fits, load, paca_problems,
+from shared.settings import (PACA_NAMES, PACA_VERSION, SETTINGS, board_on, dotted, fits, load, paca_problems,
                              receiver_problems)
+from shared.team.roles import TeamRole
 
 
 def text_settings(cfg, path):
@@ -117,18 +120,28 @@ def compare_with_settings(cfg, from_paca):
     return lines
 
 
+def other_display_names(cfg, members):
+    """A line for each agent whose member, one of the project's `members`, has another display name than the agent."""
+    ids, names = text_settings(cfg, 'paca.members'), {m['id']: m['name'] for m in members}
+    return [f"WARN paca.members.{role}: the agent's name is {str(role)!r}, "
+            f'its display name in Paca is {names[ids[role]]!r}'
+            for role in TeamRole if names.get(ids.get(role), role) != role]
+
+
 def check(cfg):
+    """(the lines for what does not fit, the warnings, which do not count)."""
     settings_lines = [f'SETTINGS {line}' for errors, warnings in (paca_problems(cfg), receiver_problems(cfg))
                       for line in errors + warnings]
     from_paca, unread_lines = read_from_paca(cfg)
-    return (settings_lines + check_files(text_settings(cfg, 'paca_receiver')) + unread_lines
-            + compare_with_settings(cfg, from_paca))
+    lines = (settings_lines + check_files(text_settings(cfg, 'paca_receiver')) + unread_lines
+             + compare_with_settings(cfg, from_paca))
+    return lines, other_display_names(cfg, from_paca.get('members', [])) if board_on(cfg) else []
 
 
 def main():
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
-    lines = check(load())
-    for line in lines:
+    lines, warnings = check(load())
+    for line in lines + warnings:
         print(' '.join(line.split()))   # an answer that is quoted may have several lines
     print(f'FOUND {len(lines)}' if lines else 'OK nothing found: the settings, the project and the files fit')
     sys.exit(1 if lines else 0)

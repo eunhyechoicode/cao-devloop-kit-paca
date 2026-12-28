@@ -12,8 +12,8 @@
                                        turn auto-merge off and decide nothing (the Story stops, or new
                                        commits go to an armed pull request)
   devloop merge_gate --story KEY --guard
-                                       for pr-watch: turn auto-merge off as with --arm, record why, and do nothing
-                                       else. Exits 0 once it has looked, whatever it decided
+                                       for devloop-pr-watch: turn auto-merge off as with --arm, record why, and do
+                                       nothing else. Exits 0 once it has looked, whatever it decided
 
 No `devloop story` command works on the record while the gate does. When one has it for longer than LOCK_SECONDS, the
 gate says HOLD record_in_use and exits 5: nothing was done, also not by --disarm, and auto-merge is as it was.
@@ -485,7 +485,7 @@ def turn_off(cfg, story_key, pr, why=None):
 def note_wait(cfg, story_key, pr, decision, detail):
     """Nothing to do now. When auto-merge is on, the record says so too, also when this script died
     right after arming or a person switched it on. Unless only the merge itself is awaited,
-    pr-watch has to wake the conductor again."""
+    devloop-pr-watch has to wake the conductor again."""
     from commands.story import record_armed, record_gate_wait
     if pr.get('auto_merge'):
         record_armed(cfg, story_key, pr['head']['sha'])

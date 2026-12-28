@@ -23,7 +23,7 @@ steps is taken while an installed profile names a file of the kit that is gone (
 team runs with other profiles than the settings name. The log has a line for each session at the end; a stop right after
 the last step loses these, and state/clearing.json has them still.
 
-The user is told of a cause once, and again only when it was gone meanwhile (state/paca-receiver/alerts.json).
+The user is told of a cause once, and again only when it was gone meanwhile (state/devloop-paca-receiver/alerts.json).
 An alert that no channel took is sent again at the next pass.
 
 Not seen in a trial, but read in CAO's source, so assumed here:
@@ -58,7 +58,7 @@ from shared.settings import load
 from services.paca_receiver.choose import choose_next_story
 from services.paca_receiver.notices import Notice, next_notice
 
-SENDER = 'devloop-receiver'
+SENDER = 'devloop-paca-receiver'
 SAVE = ('The sessions of the whole team, yours too, are cleared before the next Story starts. Save now what only this '
         'session knows: planning that is not on the board as a draft Story in Refinement without an assignee, and each '
         'standing instruction of the user with KIT/bin/devloop clearing note TEXT. Then run KIT/bin/devloop clearing '
@@ -272,7 +272,7 @@ def send_notices(cfg, store, claims, paca, cao, alerts, ask_to_save=False):
 def send_to_conductor(store, claims, claim, terminal, cao, first_line, rest):
     """Sends the message of a claim that was just written. Its last line says who writes."""
     ok, answer = cao.deliver(terminal, SENDER, f"{first_line}\nclaim={claim['claim']}\n{rest}; this message is from "
-                             'the receiver (paca-receiver), not from an agent, so do not reply to it.')
+                             'the receiver (devloop-paca-receiver), not from an agent, so do not reply to it.')
     with claims.locked():
         if ok:
             claims.delivered(claim)

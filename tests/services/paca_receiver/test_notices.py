@@ -16,7 +16,7 @@ from tests.helpers.github import GitHub
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, activity, member, uid
 from tests.helpers.story import LEE, S, StoryCase
 
-FROM = 'this message is from the receiver (paca-receiver), not from an agent, so do not reply to it.'
+FROM = 'this message is from the receiver (devloop-paca-receiver), not from an agent, so do not reply to it.'
 SECRET = 'The words of a person.'
 
 
@@ -331,7 +331,7 @@ class NoticeTest(Passes, StoryCase):
     def test_a_task_after_the_merge_comes_after_an_answer(self):
         self.merge('APPAI-470')
         self.ask()
-        self.st('merged')                                # again, for pr-watch's line that came late
+        self.st('merged')                                # again, for devloop-pr-watch's line that came late
         self.move('APPAI-470', 'Done')
         made = self.comment(DANA)
         self.look()

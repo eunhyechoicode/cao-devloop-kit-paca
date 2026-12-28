@@ -13,13 +13,13 @@ What is kept and what changed: [docs/compared-with-super-agent.md](docs/compared
 "You" on this page is the person in `owner_login`: the agents commit with your GitHub account, and
 alerts go to you.
 
-<p align="center"><img src="docs/architecture.svg" alt="The team with its models, GitHub, Paca, paca-receiver and pr-watch" width="100%"></p>
+<p align="center"><img src="docs/architecture.svg" alt="The team with its models, GitHub, Paca, devloop-paca-receiver and devloop-pr-watch" width="100%"></p>
 
 The same, as text:
 
 ```
    a person: asks the conductor in chat, or assigns it a Story on the Paca board
-                     │   paca-receiver (no tokens): one Story at a time, and people's answers
+                     │   devloop-paca-receiver (no tokens): one Story at a time, and people's answers
                      ▼
       ┌─────────────────────────────┐
       │  conductor                  │  Claude Code · Claude Fable 5.2
@@ -30,13 +30,13 @@ The same, as text:
           ▼                         │
                  developer          reviewer            filter
                ┌─────────────────┬───────────────────┬───────────────────┐   ┌───────────────────────┐
-  normal lane  │ Opus 5.5        │ GPT-6.3-Astra     │ Sonnet 5.5        │   │ pr-watch (no tokens)  │
-               │ (medium)        │ (medium)          │ (low)             │   │ every 5 min: GitHub   │
-               ├─────────────────┼───────────────────┼───────────────────┤   │ and every agent's     │
-  hard lane    │ Opus 5.5        │ GPT-6.3-Astra     │ Opus 5.5          │   │ status; a stopped     │
-               │ (xhigh)         │ (high)            │ (medium)          │   │ Story or a conductor  │
-               └─────────────────┴───────────────────┴───────────────────┘   │ in trouble → alerts   │
-                code · fixes       reviews each         keeps the review's    │ you directly          │
+  normal lane  │ Opus 5.5        │ GPT-6.3-Astra     │ Sonnet 5.5        │   │ devloop-pr-watch      │
+               │ (medium)        │ (medium)          │ (low)             │   │ no tokens, every 5    │
+               ├─────────────────┼───────────────────┼───────────────────┤   │ min: GitHub and every │
+  hard lane    │ Opus 5.5        │ GPT-6.3-Astra     │ Opus 5.5          │   │ agent's status; a     │
+               │ (xhigh)         │ (high)            │ (medium)          │   │ stopped Story or a    │
+               └─────────────────┴───────────────────┴───────────────────┘   │ conductor in trouble  │
+                code · fixes       reviews each         keeps the review's    │ → alerts you directly │
                 opens the PR       commit; hard lane:   blockers that hold    └───────────────────────┘
                                    PR build and test
    your account      the GitHub App (bot): commit statuses, check runs, reviews, alerts
@@ -72,7 +72,7 @@ and then only reused: nothing in the kit creates, restarts or deletes an agent.
 ```mermaid
 flowchart TD
     U([a person]) -->|"asks the conductor in chat,<br/>or assigns it a Story"| B[Paca board<br/>a Story in Todo or Backlog]
-    B --> RC[paca-receiver<br/>one Story at a time]
+    B --> RC[devloop-paca-receiver<br/>one Story at a time]
     RC --> C1[conductor · Fable 5.2<br/>takes the Story<br/>2-5 subtasks, each with a lane]
     C1 --> T[next Task or Bug<br/>conductor writes its approach]
     T -->|risky| AD[devloop-reviewer-hard · Astra high<br/>what breaks this design?]
@@ -142,7 +142,7 @@ sequenceDiagram
     participant D as devloop-developer<br/>Opus 5.5 medium
     participant X as devloop-reviewer-hard<br/>GPT-6.3-Astra high
     participant G as GitHub
-    participant W as pr-watch
+    participant W as devloop-pr-watch
     C->>D: OPEN_PR story=DEV-12 branch=…
     D->>G: gh pr create (your account)
     D->>G: devloop story_doc write · "What changed" · commit "DEV-12: task records"
@@ -162,7 +162,7 @@ sequenceDiagram
     C->>C: Done on the board · devloop story close
 ```
 
-## pr-watch: GitHub and agent health every 5 minutes
+## devloop-pr-watch: GitHub and agent health every 5 minutes
 
 `services/pr_watch/watch.py` watches GitHub and the agents. It costs no model tokens and never touches
 an agent: it wakes the conductor, or tells you. On GitHub it only writes alerts, and has the merge gate
@@ -170,7 +170,7 @@ turn auto-merge off when a condition no longer holds.
 
 ```mermaid
 flowchart LR
-    subgraph tick[pr-watch · every 5 min]
+    subgraph tick[devloop-pr-watch · every 5 min]
       GH[GitHub, as the App<br/>merged · closed · conflict<br/>check failed · people's comments<br/>a person's approval given or withdrawn<br/>ready for the gate · armed but not merging]
       H1[terminal gone<br/>at once]
       H2[waiting for a human answer<br/>at once]
@@ -198,10 +198,10 @@ flowchart LR
 | idle without reporting | 10 min | to the conductor | `idle`/`completed`, and the conductor's last request has no reply in its inbox |
 | processing with no change | 15 min | to the conductor | `processing`, `output_generation` unchanged |
 | the conductor itself | at once / 10 min | **to you directly** | the same checks, plus "idle after a message it did not act on" |
-| pr-watch cannot reach GitHub or CAO | 5 / 2 ticks in a row | to you directly | — |
+| devloop-pr-watch cannot reach GitHub or CAO | 5 / 2 ticks in a row | to you directly | — |
 
 A finding is sent once, then again every 30 minutes while it lasts. Wakes are written ahead to
-`state/watch/pending.jsonl` and removed only after CAO confirms delivery.
+`state/devloop-pr-watch/pending.jsonl` and removed only after CAO confirms delivery.
 
 ## The merge gate
 
@@ -236,11 +236,11 @@ verified commit, tests) is a comment on the Story, and the Story is Done.
 
 ## The sessions are cleared before each Story
 
-Before each next Story `paca-receiver` empties the sessions of all seven agents, so that no Story starts with what is
-left of the one before. It waits until the last Story is closed and no agent is busy. It first asks the conductor to
-save what only its session knows: plans as draft Stories on the board, standing instructions in a notes file on this
-machine. The Story is handed over only when all seven sessions are cleared; otherwise you get an alert. A person can say
-"do not clear now" for the next Story. Without a receiver nothing is cleared.
+Before each next Story `devloop-paca-receiver` empties the sessions of all seven agents, so that no Story starts with
+what is left of the one before. It waits until the last Story is closed and no agent is busy. It first asks the
+conductor to save what only its session knows: plans as draft Stories on the board, standing instructions in a notes
+file on this machine. The Story is handed over only when all seven sessions are cleared; otherwise you get an alert. A
+person can say "do not clear now" for the next Story. Without a receiver nothing is cleared.
 Details: [docs/paca.md](docs/paca.md#the-sessions-are-cleared-before-each-story).
 
 ## Task records
@@ -291,7 +291,7 @@ setup/clones.sh                                           # one clone per workin
 The tests run from the kit's folder, and so does one test file alone, for example
 `python3 -m unittest tests.shared.paca.test_paca_api`.
 
-Then the steps 7 and 8 there: the receiver with Paca's plugin, the team, and pr-watch.
+Then the steps 7 and 8 there: the receiver with Paca's plugin, the team, and devloop-pr-watch.
 `bin/devloop team status` shows the status and the model of each agent.
 
 Start with one small Story: open the conductor's window (`tmux attach -t cao-devloop`, window 0, or the
@@ -307,12 +307,13 @@ word in chat when it is its turn: [Ask for a Story](docs/paca.md#ask-for-a-story
 
 ### After an update of the kit
 
-The commands moved from `bin/` to `commands/`, pr-watch and the receiver to `services/`, the profiles' templates, the
-playbooks and the Analyst to folders of `agents/`, and `clones.sh` and the policies to `setup/`. The old paths are gone.
+The commands moved from `bin/` to `commands/`, devloop-pr-watch and the receiver to `services/`, the profiles'
+templates, the playbooks and the Analyst to folders of `agents/`, and `clones.sh` and the policies to `setup/`. The old
+paths are gone.
 What was started or installed before its move still uses them: each installed profile for its playbook, the
-conductor's for its board tools too, a running pr-watch for the merge gate and for `gh_app`, and an installed unit for
-its program. The seven agents have new names too, such as `devloop-developer-hard`, and so have their profiles and
-windows in CAO: an old one in your settings stops every program that reads them until step 2 is done.
+conductor's for its board tools too, a running devloop-pr-watch for the merge gate and for `gh_app`, and an installed
+unit for its program. The seven agents have new names too, such as `devloop-developer-hard`, and so have their profiles
+and windows in CAO: an old one in your settings stops every program that reads them until step 2 is done.
 
 So update between two Stories: the last one is closed, no pull request waits for its merge, and no Story is about to
 start. One is, while `state/clearing.json` is there and its `state` is `asked`, `saved` or `clearing`: update after that
@@ -321,9 +322,11 @@ the conductor yourself what you answer or stop on the board. Do these steps in t
 only when step 2 says so.
 
 1. Stop the two programs before the update: `pr-watch/start.sh stop` and `paca-receiver/start.sh stop`. With the units
-   it is `systemctl --user stop devloop-watch devloop-paca-receiver`. A kit that has `services/`
-   already, before or after this update, uses `services/pr_watch/start.sh stop` and
-   `services/paca_receiver/start.sh stop` instead: the sessions have the same names.
+   it is `systemctl --user stop devloop-watch devloop-paca-receiver`. A kit that has `services/` already uses
+   `services/pr_watch/start.sh stop` and `services/paca_receiver/start.sh stop` instead. The session and the unit
+   `devloop-watch` are called `devloop-pr-watch` now: a kit that has this name already stops that one. The new
+   `start.sh stop` does not find the old one. When it still runs, step 2 prints a line that begins with
+   `OLD_PROGRAM devloop-watch` and says how to stop it, and the new one does not start.
 2. Update the kit's folder, then bring your settings over: `bin/devloop workplace convert`. It is the same command
    whether they are JSON or TOML, and it changes nothing when they are up to date. It writes `workplace.local.toml` with
    the new names, brings them into `state/team.json` too, and prints only names. The old file stays as
@@ -339,16 +342,18 @@ only when step 2 says so.
    keeps the text of its old profile until then. Now you may remove each profile that step 2 named as `NOT_USED`, when
    no other kit needs it: `cao profile remove <name>`.
 4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. With the units,
-   look first: `grep ExecStart ~/.config/systemd/user/devloop-*.service`. When both lines name `bin/devloop`, only start
-   them: `systemctl --user start devloop-watch devloop-paca-receiver`. When not, the copies have the old path: install
-   them again and start them.
+   look first: `grep ExecStart ~/.config/systemd/user/devloop-*.service`. When `devloop-pr-watch.service` and
+   `devloop-paca-receiver.service` are both there and name `bin/devloop`, only start them:
+   `systemctl --user start devloop-pr-watch devloop-paca-receiver`. When not, the copies have an old path or an old
+   name: install them again and start them. The unit with the old name has to go, or it starts again at the next login.
 
    ```sh
+   systemctl --user disable --now devloop-watch
    cp services/*/*.service ~/.config/systemd/user/
-   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
+   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-pr-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
    # only when your old copy of devloop-watch.service had EnvironmentFile switched on:
-   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-watch.service
-   systemctl --user daemon-reload && systemctl --user start devloop-watch devloop-paca-receiver
+   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-pr-watch.service
+   systemctl --user daemon-reload && systemctl --user enable --now devloop-pr-watch devloop-paca-receiver
    ```
 
 These steps are for all the moves and the new names together: one restart is enough.
@@ -358,8 +363,8 @@ are. When step 2 has changed them already, put the `.old` file back in their pla
 let the Story end, and begin with step 1. Step 2 says `REFUSED <KEY> is not closed` when your settings have to change,
 and `team install` says so when only the names of the profiles do. In the first case every command that reads the
 settings stops until step 2 is done. So if auto-merge is on for the Story's pull request, go back at once or turn
-auto-merge off on GitHub: until then neither pr-watch nor `bin/devloop merge_gate --story <KEY> --disarm` can do it, and
-GitHub may merge it.
+auto-merge off on GitHub: until then neither devloop-pr-watch nor `bin/devloop merge_gate --story <KEY> --disarm` can
+do it, and GitHub may merge it.
 
 **If the command was cut off**, run it again. When it says `REFUSED workplace.local.toml.old is there already`, your
 settings are still the old ones and whole: move that file away and run it once more. When the JSON file is still there
@@ -367,7 +372,8 @@ beside `workplace.local.toml`, all is done: the TOML is read, `bin/devloop workp
 over, and you may keep it as the backup.
 
 **If the conversion was needed and forgotten**, each command that reads the settings stops with a `configuration_error`
-that names `bin/devloop workplace convert`. So do the receiver and pr-watch, and no alert comes. Go on with step 2 then.
+that names `bin/devloop workplace convert`. So do the receiver and devloop-pr-watch, and no alert comes. Go on with
+step 2 then.
 
 **If the installation of the profiles or the new start of the team is forgotten**, the kit notices it when an installed
 profile names a file that is gone, and when the team runs with other profiles than the settings name. Then
@@ -391,7 +397,9 @@ says `FAILED launch devloop-conductor`: do step 2 then, and start the team.
 
 - the clones, and the filled policies in `state/paca-policies/`: neither `setup/clones.sh` nor
   `bin/devloop workplace policies` has to run again;
-- the units, when they name `bin/devloop` already: `grep ExecStart ~/.config/systemd/user/devloop-*.service`;
+- the units, when they have the new names and name `bin/devloop` already, as step 4 says;
+- the logs in `state/watch/` and `state/paca-receiver/`. The programs write into `state/devloop-pr-watch/` and
+  `state/devloop-paca-receiver/` now and take nothing over, so an alert that still holds comes once more;
 - the Analyst in Paca and the copy of its tool on the CLI's machine. Only an entry in that CLI that points into this
   checkout needs the new path, `agents/analyst/start_tool.py`.
 
@@ -419,7 +427,7 @@ says `FAILED launch devloop-conductor`: do step 2 then, and start the team.
 | `commands/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
 | `commands/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
 | `commands/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |
-| `shared/` | code that several commands and programs import: `store.py` (the records and the log of one program in `state/`), `clock.py` (the time now), `kit_folder.py` (the folder of this kit), `settings.py` (reads the settings and checks them), `team/record.py` (reads the record of the running team, and whether it runs with other profiles than the settings name), `team/installed_profiles.py` (finds an installed profile that names a file of the kit which is gone), `team/roles.py` (the lanes, the jobs and the seven roles), `team/clearing_state.py` (how far a clearing of the sessions is), `alerts.py` (alerts the user), `private_file.py` (reads a file that only its owner may read), `paca/key.py` (reads the key for Paca), `paca/roles.py` (checks that each member named in `paca.members` is a service account of the project), `paca/statuses.py` (the board's statuses in the kit's words), `cao/api.py` (the client for CAO), `github/checks.py` (the results of checks in the kit's words), `story/records.py` (which Stories this machine works on), `story/status.py` (the fixed words of a Story's record), and `story/flow.py`, `paca/api.py`, `github/api.py` and `github/approvals.py`, which are named above |
+| `shared/` | code that several commands and programs import: `store.py` (the records and the log of one program in `state/`), `clock.py` (the time now), `kit_folder.py` (the folder of this kit), `settings.py` (reads the settings and checks them), `team/record.py` (reads the record of the running team, and whether it runs with other profiles than the settings name), `team/installed_profiles.py` (finds an installed profile that names a file of the kit which is gone), `old_pr_watch.py` (finds a devloop-pr-watch that still runs under its old name), `team/roles.py` (the lanes, the jobs and the seven roles), `team/clearing_state.py` (how far a clearing of the sessions is), `alerts.py` (alerts the user), `private_file.py` (reads a file that only its owner may read), `paca/key.py` (reads the key for Paca), `paca/roles.py` (checks that each member named in `paca.members` is a service account of the project), `paca/statuses.py` (the board's statuses in the kit's words), `cao/api.py` (the client for CAO), `github/checks.py` (the results of checks in the kit's words), `story/records.py` (which Stories this machine works on), `story/status.py` (the fixed words of a Story's record), and `story/flow.py`, `paca/api.py`, `github/api.py` and `github/approvals.py`, which are named above |
 | `services/` | the two programs that run all the time, each with its `start.sh` and its systemd unit; they are the next two rows |
 | `services/paca_receiver/` | `receiver.py` is the server and puts the parts together; `request_handler.py` answers each request; `board_webhook.py` checks a webhook of Paca; `start_draft.py` checks a request to start a draft, and starts it; `signed_request.py` has what these two checks share; `board_reader.py` says when the board is read; `handover.py` has the sessions cleared, and tells the conductor of the next Story, an answer or a stop; `receiver_log.py` writes the log |
 | `services/pr_watch/` | GitHub and agent health: `watch.py`, `health.py` (agent rules), `github_poll.py` (GitHub events) |
@@ -454,10 +462,10 @@ its board.
 - **The App's approval counts only with write access.** GitHub counts an approving review only
   from a reviewer with write access, so the App needs *Contents: Read and write*
   ([docs/github-app.md](docs/github-app.md)). Otherwise the approval shows but the pull request
-  stays `REVIEW_REQUIRED`; the gate says `HOLD approval_not_counted` and pr-watch reports it.
+  stays `REVIEW_REQUIRED`; the gate says `HOLD approval_not_counted` and devloop-pr-watch reports it.
 - **Auto-merge does not notice outside changes.** GitHub re-checks auto-merge only on events in
   the pull request (a push, a review, a finished check). After a fix outside it, such as granting
-  the App write access, the pull request turns mergeable but stays open. pr-watch reports
+  the App write access, the pull request turns mergeable but stays open. devloop-pr-watch reports
   `armed_not_merging` after one interval; the gate says `STALLED` and `--rearm` turns auto-merge
   off and on, which merges it at once.
 - **Codex folder trust (Codex CLI 0.177).** When `bin/devloop team up` adds a Codex reviewer to the

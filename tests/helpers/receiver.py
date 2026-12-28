@@ -72,7 +72,7 @@ def settings(folder, **changes):
     return {'state_dir': os.path.join(folder, 'state'), 'paca': {'project_id': PROJECT}, 'paca_receiver': dict({
         'address': '127.0.0.1', 'port': 0, 'path': '/paca', 'max_body_bytes': 5000, 'max_age_seconds': 300,
         'read_interval_seconds': 600, 'open_within_seconds': 900, 'listen_on_every_interface': False,
-        'read_error_limit': 3, 'start_secret_file': '',
+        'read_error_limit': 3, 'start_secret_file': '', 'name': 'devloop-paca-receiver',
         **{name: os.path.join(folder, name) for name in ('cert_file', 'key_file', 'secret_file')}}, **changes)}
 
 
@@ -88,7 +88,7 @@ class Passes:
     def setUp(self):
         super().setUp()
         self.cfg.setdefault('paca_receiver', {'open_within_seconds': 900, 'read_error_limit': 3})
-        self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'paca-receiver'), Cao(), [], True
+        self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'devloop-paca-receiver'), Cao(), [], True
         self.cfg['kit'] = self.cfg['state_dir']
         self.pause(False)
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:

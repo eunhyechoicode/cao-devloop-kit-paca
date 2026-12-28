@@ -13,7 +13,7 @@ A task runs in one lane, normal or hard, which the conductor chooses before the 
 lane has its own developer, reviewer and filter. On one commit the reviewer reviews, then the filter
 keeps each blocker it can confirm and drops the others with a reason; only the filter's verdict
 decides between a fix and done.
-The Story's own record keeps `state` (tasks, pr, merged, abandoned), which pr-watch relies on,
+The Story's own record keeps `state` (tasks, pr, merged, abandoned), which devloop-pr-watch relies on,
 and next to it `board_status`, `blocked`, how it `ended` without a merge, and the head commits each
 result belongs to.
 """
@@ -224,7 +224,7 @@ def _next(cfg, data):
     if final_verdict != Verdict.PASS:
         return 'FINAL_REVIEW', f'pr={n} head={head}'
     if armed_on_head(data):
-        return 'ARMED', f'pr={n} head={head} run devloop story merged; NOT_MERGED means wait for pr-watch'
+        return 'ARMED', f'pr={n} head={head} run devloop story merged; NOT_MERGED means wait for devloop-pr-watch'
     off = data.get('turned_off') or {}
     return 'GATE', f'pr={n} head={head}' + (f" turned_off={off['why']}" if off.get('head') == head else '')
 

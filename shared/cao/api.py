@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A tiny client for the CAO server API, with the server's bearer token (never printed).
 
-Used by commands/team.py and pr-watch. Library only.
+Used by commands/team.py and devloop-pr-watch. Library only.
 """
 import json
 import urllib.error

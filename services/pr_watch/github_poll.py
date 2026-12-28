@@ -1,4 +1,4 @@
-"""Read-only GitHub poll for pr-watch: one snapshot per watched pull request, and a pure diff
+"""Read-only GitHub poll for devloop-pr-watch: one snapshot per watched pull request, and a pure diff
 that turns two snapshots into events. Never writes to GitHub.
 
 Events (each names the PR and head):

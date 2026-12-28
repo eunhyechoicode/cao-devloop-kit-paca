@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The conductor's record of each Story: its tasks, every review result, the pull request, why it
 is stopped and the round counters. Only the conductor writes it (the merge gate adds that it armed
-auto-merge); the merge gate, pr-watch, paca-receiver, commands/verdict.py and commands/story_doc.py read it.
+auto-merge); the merge gate, devloop-pr-watch, devloop-paca-receiver, commands/verdict.py and
+commands/story_doc.py read it.
 
 Start
   devloop story open      --story KEY --summary TEXT --branch NAME --base-sha SHA [--why TEXT] [--criterion TEXT ...]
@@ -248,7 +249,7 @@ def stop_at_limit(data, what):
 
 def record_armed(cfg, key, head, why=None):
     """Called by commands/merge_gate.py once GitHub's auto-merge is on for this head (None: it is off). `why` is the
-    decision for which --guard turned it off: `next` shows it, and pr-watch tells it. Like the next two it takes
+    decision for which --guard turned it off: `next` shows it, and devloop-pr-watch tells it. Like the next two it takes
     no lock: the gate has it for its whole run."""
     data = read_story(cfg, key)
     if (data.get('armed') or {}).get('head') == head:
@@ -280,7 +281,7 @@ def record_switched_off(cfg, key, head):
 
 
 def record_gate_wait(cfg, key):
-    """The gate said WAIT: pr-watch wakes the conductor once more when the pull request is ready."""
+    """The gate said WAIT: devloop-pr-watch wakes the conductor once more when the pull request is ready."""
     data = read_story(cfg, key)
     data['gate_wait'] = now()
     write_story(cfg, data)
@@ -1223,7 +1224,7 @@ def apply(cfg, args, data, pull):
 
 
 def stop(data, reason, note, person=None):
-    """Stop the Story. `state` stays as it is, so pr-watch keeps watching an open pull request. With a
+    """Stop the Story. `state` stays as it is, so devloop-pr-watch keeps watching an open pull request. With a
     person, the note is a question to them. One that waits stays, and once its posting was tried no other
     one is asked."""
     prev = {} if reason == StopReason.REFINEMENT else other_stop(data) or {}
@@ -1237,7 +1238,7 @@ def stop(data, reason, note, person=None):
         asked = {'person': person, 'text': text, 'comment': None}
         data['board']['asked'] = True      # from now on the Story's assignees are due
     busy = under_way(data)
-    # The same reason again is the same stop with a better note: pr-watch alerts once for each `at`.
+    # The same reason again is the same stop with a better note: devloop-pr-watch alerts once for each `at`.
     since = (prev.get('at') if prev.get('reason') == reason else None) or now()
     blocked = {
         'reason': reason, 'note': note, 'at': since,
@@ -1269,7 +1270,8 @@ def end_stop(cfg, data):
 
 def end(data, how, found):
     """The Story ends without a merge: the team gave it up, a person took it over, or Paca no longer has it.
-    `state` is `abandoned` for all three, the word that the merge gate, pr-watch and paca-receiver know."""
+    `state` is `abandoned` for all three, the word that the merge gate, devloop-pr-watch and devloop-paca-receiver
+    know."""
     data.update(state=StoryState.ABANDONED, blocked=None, ended={'how': how, 'found': found, 'at': now()})
     log(data, 'close', result=StoryState.ABANDONED, how=how)
 
@@ -1371,7 +1373,7 @@ def main(argv=None, cfg=None, pull=None):
             print(f"BLOCKED {args.story} reason=REFINEMENT {data['blocked']['note']}")
             if ' to=' in out or out.startswith('VERIFY '):
                 out = f'RECORDED {args.story} hand nothing over now: `next` says what to send when the Story goes on'
-        # The conductor's last action, for pr-watch's "conductor idle without acting" check.
+        # The conductor's last action, for devloop-pr-watch's "conductor idle without acting" check.
         with open(os.path.join(cfg['state_dir'], 'conductor-last-action'), 'w') as fh:
             fh.write(now() + '\n')
     if out:     # not when the command was not done

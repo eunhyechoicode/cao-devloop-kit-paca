@@ -81,7 +81,7 @@ class HealthTest(unittest.TestCase):
         self.assertEqual(findings, [])
 
     def test_messages_from_others_do_not_count_as_requests(self):
-        inbox = {'devloop-developer': [msg('devloop-watch', 30)]}
+        inbox = {'devloop-developer': [msg('devloop-pr-watch', 30)]}
         findings, _ = evaluate(terminals={'d0': term('idle', active=30)}, inbox_to=inbox)
         self.assertEqual(findings, [])
 
@@ -115,7 +115,7 @@ class HealthTest(unittest.TestCase):
         self.assertEqual(findings, [])
 
     def test_conductor_ack_counts_as_action(self):
-        inbox = {'devloop-conductor': [msg('devloop-watch', 15, text='DEVLOOP WATCH')]}
+        inbox = {'devloop-conductor': [msg('devloop-pr-watch', 15, text='DEVLOOP WATCH')]}
         findings, _ = evaluate(terminals={'c0': term('idle', active=14)}, inbox_to=inbox,
                                last_action=NOW - timedelta(minutes=13))
         self.assertEqual(findings, [])
@@ -278,7 +278,8 @@ class ArmedStoryTest(unittest.TestCase):
                 [wake], alerts = self.tick(github, cao)
                 self.assertIn('\n- GATE not_checked: K-1 pr#7', wake)
                 self.assertEqual(alerts, ['[devloop] K-1: auto-merge is on and the gate cannot check it'])
-                self.assertEqual(self.tick(github, cao), ([], ['[devloop] pr-watch cannot reach the CAO server']))
+                self.assertEqual(self.tick(github, cao),
+                                 ([], ['[devloop] devloop-pr-watch cannot reach the CAO server']))
 
     def test_the_alert_names_the_conductor_as_its_window_does(self):
         self.answer = (0, 'WAIT already_armed', '')
@@ -325,7 +326,7 @@ class NotifyTest(unittest.TestCase):
                 self.assertEqual(notify_user(cfg, Store(cfg, 'watch'), 't', 'b'), issue or hook or command)
 
     def bodies(self, web, switch, note='Here or new?'):
-        """What GitHub, the webhook and the command get of a stopped Story, through a tick of pr-watch."""
+        """What GitHub, the webhook and the command get of a stopped Story, through a tick of devloop-pr-watch."""
         got = []
 
         def run(cmd, **kwargs):

@@ -35,6 +35,8 @@ class CheckTest(PacaCase):
             shared = tomllib.load(fh)
         self.shared = {name: shared[name] for name in ('paca', 'paca_receiver')}
         self.conf = dict(shared['paca'], **self.board('DEV', 8))
+        for role, member_id in self.conf['members'].items():
+            self.show_name(member_id, role)
         self.receiver = dict(settings(self.dir)['paca_receiver'], port=9890)
 
     def write(self, name, text, mode=0o600):
@@ -42,9 +44,15 @@ class CheckTest(PacaCase):
             fh.write(text)
         os.chmod(os.path.join(self.dir, name), mode)
 
+    def show_name(self, member_id, name):
+        next(m for m in self.server.lists['/members'] if m['id'] == member_id)['full_name'] = name
+
+    def check(self):
+        return check({'paca': self.conf, 'paca_receiver': self.receiver})
+
     def found(self, *starts):
         """The check finds one line for each start, in this order, and no line holds a key or a secret."""
-        lines = check({'paca': self.conf, 'paca_receiver': self.receiver})
+        lines, _ = self.check()
         self.assertEqual([line[:len(start)] for line, start in zip(lines, starts)], list(starts), lines)
         self.assertEqual(len(lines), len(starts), lines)
         for word in (KEY, SECRET):
@@ -85,7 +93,25 @@ class CheckTest(PacaCase):
                                            'no member')):
             self.assertIn(words, line)
         lines[0] = lines[0].replace('(workplace.toml)', '(workplace.local.toml)')       # the process has both files
-        self.assertEqual(self.run_it(), (1, lines + ['FOUND 10']))
+        warning = ("WARN paca.members.devloop-reviewer: the agent's name is 'devloop-reviewer', "
+                   "its display name in Paca is 'Dana Kim'")
+        self.assertEqual(self.run_it(), (1, lines + [warning, 'FOUND 10']))
+
+    def test_another_display_name_is_a_warning_that_does_not_count(self):
+        self.server.lists['/members'].append(member(uid(30), 'agent', 'analyst', 'Any name', 'Analyst'))
+        self.conf['accounts']['analyst'] = uid(40)
+        self.assertEqual(self.check(), ([], []))
+        self.show_name(self.conf['members']['devloop-filter-hard'], 'Second filter')
+        warning = ("WARN paca.members.devloop-filter-hard: the agent's name is 'devloop-filter-hard', "
+                   "its display name in Paca is 'Second filter'")
+        self.assertEqual(self.check(), ([], [warning]))
+        status, lines = self.run_it()
+        self.assertEqual((status, lines[0], lines[1][:3], len(lines)), (0, warning, 'OK ', 2))
+        self.conf['enabled'] = False
+        self.assertEqual(self.check(), ([], []))
+        self.conf.update(enabled=True, url='http://127.0.0.1:1')
+        lines, warnings = self.check()
+        self.assertEqual(([line[:20] for line in lines], warnings), (['PACA cannot be read,'], []))
 
     def test_the_analyst_is_an_agent_with_that_one_role(self):
         """The project has the agent HELPER with other roles all the time: only the one in the settings counts."""
