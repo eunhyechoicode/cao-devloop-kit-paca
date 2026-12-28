@@ -19,9 +19,10 @@ OLD = f"(?:{'|'.join(OLD_NAMES)})"
 AS_A_NAME = re.compile('|'.join((
     rf"(?<![\w-])(?:{'|'.join(name for name in OLD_NAMES if '_' in name)})(?![\w-])",
     rf'''(?P<quote>["'`]){OLD}(?P=quote)''',
-    rf'(?<![\w-])(?:team|clones|members|accounts|roles)\.{OLD}(?![\w-])',
-    rf'(?<!\w)(?:role |(?:role|roles|to|by|route)=){OLD}(?![\w-])',        # --role filter, to=filter
-    rf'(?:^|(?<=[{{(,])) *{OLD} *=(?!=)')), re.M | re.A)                   # a key in TOML, an argument in Python
+    rf'(?<![\w-])(?:team|clones|members|accounts|roles)[ \t]*\.[ \t]*{OLD}(?![\w-])',
+    rf'(?<!\w)(?:role[ \t]+|(?:role|roles|to|by|route)=){OLD}(?![\w-])',        # --role filter, to=filter
+    # A key in TOML, also in front of another as in filter.effort, and an argument in Python.
+    rf'(?:^|(?<=[{{(,]))[ \t]*{OLD}(?:[ \t]*\.[ \t]*[\w-]+)*[ \t]*=(?!=)')), re.M | re.A)
 # {file: (what these words are there, each word as it is found)}
 ON_PURPOSE = {
     'shared/team/roles.py': ('the jobs', ["'developer'", "'reviewer'", "'filter'"]),
@@ -50,10 +51,11 @@ class OldNamesTest(unittest.TestCase):
         subprocess.run(['git', 'init', '-q'], cwd=folder, check=True)
         files = {'commands/team.py': ("cfg['team']['conductor'], run(filter=1)", ["'conductor'", 'filter=']),
                  'setup/clones.sh': ('get "clones.$1" # clones.reviewer', ['clones.reviewer']),
-                 'workplace.toml': ('[team.filter]\nroles = ["reviewer"]\n[clones]\ndeveloper = ""\n',
-                                    ['team.filter', '"reviewer"', 'developer =']),
+                 'workplace.toml': ('[team . filter]\nroles = ["reviewer"]\n[clones]\ndeveloper\t= ""\n',
+                                    ['team . filter', '"reviewer"', 'developer\t=']),
+                 'workplace.local.example.toml': ('[team]\nfilter.effort = ""\n', ['filter.effort =']),
                  'agents/profiles/devloop.md.tmpl': ('the **developer** (role `developer`)', ['`developer`']),
-                 'agents/playbooks/all.md': ('with to=reviewer, or --role filter', ['to=reviewer', 'role filter']),
+                 'agents/playbooks/all.md': ('with to=reviewer, or --role  filter', ['to=reviewer', 'role  filter']),
                  'docs/안내.md': ('어려운 작업은 developer_hard가 합니다', ['developer_hard'])}
         for name, (text, _) in files.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
