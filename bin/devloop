@@ -3,7 +3,11 @@
 
 It imports only what is called, so a fault in one stops no other. The arguments, what is read and printed and the exit
 code are its own.
+
+Before that it compares the Python that runs it with the one that .tool-versions names. An older one has to read this
+whole file to get there, so it has only forms that an old Python knows.
 """
+import re
 import sys
 from importlib import import_module
 from pathlib import Path
@@ -29,7 +33,29 @@ STARTS = {      # name: (its module, what it does). The module's first folder is
     'repackage': ('setup.repackage', "prepare Paca's webhook plugin for this kit's receiver"),
 }
 NO_SUCH_COMMAND = 64    # no command ends with this code of its own
+PYTHON_TOO_OLD = 65     # nor with this one
 
+
+def check_python():
+    """Stop on an older minor version than .tool-versions names, and warn on a newer one."""
+    tool_versions = Path(__file__).resolve().parents[1] / '.tool-versions'
+    try:
+        named = re.search(r'(?m)^python ((\d+)\.(\d+)\S*)', tool_versions.read_text())
+    except (OSError, ValueError):
+        return      # without the file nothing says which version is right, and the kit may well run
+    if not named:
+        return
+    tested, running = (int(named.group(2)), int(named.group(3))), tuple(sys.version_info[:2])
+    number = '.'.join(map(str, sys.version_info[:3]))
+    versions = f'this is Python {number}, and .tool-versions names {named.group(1)}'
+    if running < tested:
+        print(f'devloop: {versions}. The kit does not run on an older one: nothing was started.', file=sys.stderr)
+        sys.exit(PYTHON_TOO_OLD)
+    if running > tested:
+        print(f'devloop: warning: {versions}. The kit is not tested on a newer one.', file=sys.stderr)
+
+
+check_python()
 if len(sys.argv) == 1:
     for name, (module, does) in STARTS.items():
         print(f"{name:13} {module.split('.')[0]:8} {does}")
