@@ -53,6 +53,7 @@ class LauncherTest(unittest.TestCase):
         code, listed, err = self.start(launcher=LAUNCHER)
         self.assertEqual((code, err), (0, ''))
         names = {group: [path.stem for path in (ROOT / group).glob('[!_]*.py')] for group in ('commands', 'setup')}
+        names['agents'] = ['analyst']
         names['services'] = [path.parent.name for path in (ROOT / 'services').glob('*/start.sh')]
         self.assertEqual([line.split()[:2] for line in listed.splitlines()],
                          [[name, group] for group in sorted(names) for name in sorted(names[group])])
@@ -136,8 +137,9 @@ class LauncherTest(unittest.TestCase):
                 self.assertEqual(self.start_as(version, 'story'), said_nothing)
 
     def test_an_old_python_can_read_the_launcher(self):
-        """As far as ast can tell; else it ends with a syntax error and not with the message."""
-        ast.parse(LAUNCHER.read_text(), feature_version=(3, 7))
+        """As far as ast can tell, which lets an f-string pass; else it ends with a syntax error and no message."""
+        launcher = ast.parse(LAUNCHER.read_text(), feature_version=(3, 0))
+        self.assertEqual([node.lineno for node in ast.walk(launcher) if isinstance(node, ast.JoinedStr)], [])
 
 
 if __name__ == '__main__':

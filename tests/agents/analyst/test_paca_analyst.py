@@ -110,7 +110,7 @@ class Bundle(unittest.TestCase):
                     out.write(read(name))
             self.assertEqual(run([os.path.join(tmp, 'build.py')]), (0, '', ''))
             with open(os.path.join(tmp, 'analyst.json'), encoding='utf-8') as fh:
-                self.assertEqual(fh.read(), self.text, 'run agents/analyst/build.py')
+                self.assertEqual(fh.read(), self.text, 'run bin/devloop analyst')
 
     def test_provider_and_model_are_left_to_the_installation(self):
         self.assertEqual((self.spec['llm_provider'], self.spec['llm_model']), ('choose-at-installation',) * 2)

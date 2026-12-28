@@ -5,7 +5,7 @@ It imports only what is called, so a fault in one stops no other. The arguments,
 code are its own.
 
 Before that it compares the Python that runs it with the one that .tool-versions names. An older one has to read this
-whole file to get there, so it has only forms that an old Python knows.
+whole file to get there, so it has only forms that an old Python knows: no f-string, for one.
 """
 import re
 import sys
@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 STARTS = {      # name: (its module, what it does). The module's first folder is its group.
+    'analyst': ('agents.analyst.build', "make the Analyst's file for Paca's import, or print its skill"),
     'agent_tools': ('commands.agent_tools', 'tell the agents which search tools they have'),
     'clearing': ('commands.clearing', "the clearing of the team's sessions before the next Story"),
     'gh_app': ('commands.gh_app', "act on GitHub as the kit's GitHub App"),
@@ -40,29 +41,31 @@ def check_python():
     """Stop on an older minor version than .tool-versions names, and warn on a newer one."""
     tool_versions = Path(__file__).resolve().parents[1] / '.tool-versions'
     try:
-        named = re.search(r'(?m)^python ((\d+)\.(\d+)\S*)', tool_versions.read_text())
+        with open(str(tool_versions)) as fh:
+            named = re.search(r'(?m)^python ((\d+)\.(\d+)\S*)', fh.read())
     except (OSError, ValueError):
         return      # without the file nothing says which version is right, and the kit may well run
     if not named:
         return
     tested, running = (int(named.group(2)), int(named.group(3))), tuple(sys.version_info[:2])
     number = '.'.join(map(str, sys.version_info[:3]))
-    versions = f'this is Python {number}, and .tool-versions names {named.group(1)}'
+    versions = 'this is Python {}, and .tool-versions names {}'.format(number, named.group(1))
     if running < tested:
-        print(f'devloop: {versions}. The kit does not run on an older one: nothing was started.', file=sys.stderr)
+        print('devloop: {}. The kit does not run on an older one: nothing was started.'.format(versions),
+              file=sys.stderr)
         sys.exit(PYTHON_TOO_OLD)
     if running > tested:
-        print(f'devloop: warning: {versions}. The kit is not tested on a newer one.', file=sys.stderr)
+        print('devloop: warning: {}. The kit is not tested on a newer one.'.format(versions), file=sys.stderr)
 
 
 check_python()
 if len(sys.argv) == 1:
     for name, (module, does) in STARTS.items():
-        print(f"{name:13} {module.split('.')[0]:8} {does}")
+        print('{:13} {:8} {}'.format(name, module.split('.')[0], does))
     sys.exit()
 name = sys.argv[1]
 if name not in STARTS:
-    print(f"devloop: no command {name!r}. There are: {', '.join(STARTS)}", file=sys.stderr)
+    print('devloop: no command {!r}. There are: {}'.format(name, ', '.join(STARTS)), file=sys.stderr)
     sys.exit(NO_SUCH_COMMAND)
-sys.argv[:2] = [f'devloop {name}']      # argparse shows this as the name of the program
+sys.argv[:2] = ['devloop ' + name]      # argparse shows this as the name of the program
 sys.exit(import_module(STARTS[name][0]).main())
