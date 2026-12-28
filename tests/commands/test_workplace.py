@@ -10,8 +10,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from commands.workplace import by_path, convert, toml_name, toml_text
+from commands.workplace import by_path, convert, toml_text
 from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.settings import toml_name
 
 OLD, NEW, BACKUP = 'workplace.local.json', 'workplace.local.toml', 'workplace.local.json.old'
 MADE_UP = {
@@ -94,7 +95,7 @@ class ConvertTest(unittest.TestCase):
             (self.kit / BACKUP).unlink()
         self.old({'paca': {'url': None, 'web_url': 'x://y'}, 'team': {'filter': {'effort': None}},
                   'limits': [{'z9': 8}]})
-        self.refused(': paca.url, team.filter.effort, limits\n', 'take the key out', '"no effort"')
+        self.refused(': paca.url, team.filter.effort, limits\n', 'take the key out', '"effort": ""')
         self.old({'repo': 'acme\x7fapp'})
         self.refused('unusual characters')
         self.old({'repo': 'acme/app'})
@@ -136,7 +137,7 @@ class ConvertTest(unittest.TestCase):
         del shared['team']['developer']['effort']
         (self.kit / 'workplace.json').write_text(json.dumps(shared))
         self.refused(': paca_receiver.port, doc_tasks.board_links, limits.max_changed_lines, team.conductor.effort, '
-                     'mine.a, team.developer.effort\n', 'delete workplace.json', '"no effort"')
+                     'mine.a, team.developer.effort\n', 'delete workplace.json', '"effort": ""')
         (self.kit / 'workplace.json').write_text(shipped)       # as it was shipped it is no obstacle: it has an _about,
         self.convert()                                          # and so has this file of the machine
         for name in (NEW, BACKUP):
@@ -146,10 +147,10 @@ class ConvertTest(unittest.TestCase):
 
     def test_the_check_names_an_old_file_that_is_left_over(self):
         self.convert()
-        self.assertNotIn('left over', self.run_it('check', 0))
+        self.assertNotIn('left over', self.run_it('check', 1))      # the made-up values are no good settings
         for name in ('workplace.json', OLD):
             (self.kit / name).write_text('{"other": 1}')        # not read, or the check would name it as an error
-        self.assertEqual([line.split(' is left over')[0] for line in self.run_it('check', 0).splitlines()
+        self.assertEqual([line.split(' is left over')[0] for line in self.run_it('check', 1).splitlines()
                           if 'left over' in line], ['WARN workplace.json', f'WARN {OLD}'])
 
     def test_the_order_and_the_comments_are_those_of_the_example(self):

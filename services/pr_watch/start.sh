@@ -12,7 +12,8 @@ case "${1:-start}" in
     if tmux has-session -t "=$NAME" 2>/dev/null; then echo "RUNNING $NAME"; exit 0; fi
     tmux new-session -d -s "$NAME" -c "$KIT" "python3 '$KIT/bin/devloop' pr_watch run"
     sleep 2
-    tmux has-session -t "=$NAME" 2>/dev/null && echo "STARTED $NAME" || { echo "FAILED to start $NAME"; exit 1; }
+    tmux has-session -t "=$NAME" 2>/dev/null && echo "STARTED $NAME" \
+      || { echo "FAILED to start $NAME: run bin/devloop pr_watch run to see why"; exit 1; }
     ;;
   status)
     tmux has-session -t "=$NAME" 2>/dev/null && echo "RUNNING $NAME" || echo "STOPPED $NAME"

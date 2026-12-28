@@ -323,6 +323,7 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 2. 키트 폴더를 업데이트합니다. 설정 파일이 아직 JSON이면 이때 TOML로 바꿉니다: `bin/devloop workplace convert`. 손으로 옮기지 않습니다.
    이 명령은 `workplace.local.toml`을 만들고, 화면에는 설정의 이름만 보여 줍니다. 예전 파일은 `workplace.local.json.old`로 남깁니다. 끝나지 않은 Story가 있으면 바꾸지 않습니다.
    마지막 두 단계 사이에서 끊기면 두 파일이 모두 남습니다. 이때는 TOML 파일을 읽고, `bin/devloop workplace check`가 남은 JSON 파일을 알려 줍니다. 그 파일은 백업으로 두어도 됩니다.
+   업데이트 전에는 문제없던 설정도 이제 거부될 수 있으니, 업데이트한 다음에는 바로 `bin/devloop workplace check`로 확인합니다.
    그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.

@@ -5,8 +5,8 @@ code and writes drafts in Refinement that the conductor can take unchanged. It r
 
 This page is for the person who installs Paca v0.24.0. **All of it is read in Paca's source and not tried.**
 
-The set-up is in `agents/analyst/`. The file for the import is `analyst.json`; `build.py` makes it from the texts beside
-it.
+The set-up is in `agents/analyst/`. The file for the import is `analyst.json`; `bin/devloop analyst` makes it from
+the texts beside it.
 
 ## Import it
 
@@ -36,7 +36,7 @@ by hand, also with the role Analyst alone, and do step 6 with its id.
 | Provider CLI | an environment of the project in Paca, with the CLI signed in there | Claude Code: from its Skills tab, see below. Codex, Cursor and Gemini CLI: no way was found, so they get **neither** | its role, as long as the environment holds no other git login |
 | ACP | Paca's bridge on a person's machine, with a CLI signed in there and Paca's MCP server in it, set up with the agent's own key | Paca passes no skill on: install the skill in that CLI | trust: the CLI runs with that person's own logins, git and GitHub included |
 
-`python3 agents/analyst/build.py skill` prints the skill:
+`bin/devloop analyst skill` prints the skill:
 
 - **Claude Code in an environment:** add it in the agent's Skills tab under the name `devloop-story`.
 - **ACP:** install Paca's own skills in the CLI as the agent's page shows, and put this one beside them, for Claude Code

@@ -151,8 +151,8 @@ max_changed_lines = 1500  # lines added and removed; a larger pull request waits
 #   provider  "claude_code" or "codex"
 #   model     the model's id, as the CLI takes it
 #   label     the model's name in reports and records
-#   effort    the reasoning effort: "low", "medium", "high" or "xhigh", for claude_code also "max"; a role that has it
-#             in neither file gets the model's default
+#   effort    the reasoning effort: "low", "medium", "high" or "xhigh", for claude_code also "max"; "" means the
+#             model's default, as does no effort in either file
 #   workdir   the folder it starts in; {kit} is the kit's folder, {clones.developer} is that setting
 [team.conductor]
 profile = "devloop_conductor"

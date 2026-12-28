@@ -68,14 +68,14 @@ from enum import StrEnum
 
 from shared.team.clearing_state import RUNS, ClearingState
 from shared.team.record import read_team
-from shared.team.roles import TeamRole
+from shared.team.roles import Provider, TeamRole
 from shared.cao.api import READY, CaoError
 from shared.story.records import now, open_stories
 from commands.team import ROLE_ORDER
 from shared.settings import load
 
 # What differs between the programs: the command that empties a session.
-CLEAR = {'claude_code': '/clear', 'codex': '/clear'}
+CLEAR = {Provider.CLAUDE_CODE: '/clear', Provider.CODEX: '/clear'}
 QUIET = 3       # seconds without output, before a session counts as ready
 WAIT = 120      # seconds for a session to be empty, and for its answer
 QUESTION = ('This is the kit, which has just cleared your session; it is no task. Which role do you have in the team? '

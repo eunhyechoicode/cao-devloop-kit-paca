@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from shared.settings import repo_parts
+from shared.settings import error_line, wrong_settings
 
 API = 'https://api.github.com'
 UA = 'cao-devloop-kit'
@@ -53,13 +53,21 @@ def _request(method, url, token, body=None, accept='application/vnd.github+json'
         raise GitHubError(0, str(exc.reason)) from None
 
 
+# The settings that the App cannot do without. Another wrong one does not stop it: the merge gate must be able to turn
+# auto-merge off then.
+NEEDED = (('repo',), ('github_app',), ('github_app', 'app_id'), ('github_app', 'private_key_path'))
+
+
 class GitHubApp:
     def __init__(self, cfg):
         self.cfg = cfg
+        for path, what in wrong_settings(cfg, cfg):
+            if path in NEEDED:
+                sys.exit(f'configuration_error: {error_line(cfg, path, what)}')
         app = cfg.get('github_app', {})
         self.app_id = str(app.get('app_id') or '')
         self.key = app.get('private_key_path') or ''
-        self.owner, self.name = repo_parts(cfg)
+        self.owner, self.name = cfg['repo'].split('/')
         self.cache_path = os.path.join(cfg['state_dir'], 'gh-app-token.json')
         if not self.app_id or not self.key:
             sys.exit('configuration_error: github_app.app_id and github_app.private_key_path must be set '

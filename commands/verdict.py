@@ -34,10 +34,9 @@ from commands.leak_check import scan_text
 def gh_app(*args):
     res = subprocess.run([sys.executable, os.path.join(KIT_FOLDER, 'bin', 'devloop'), 'gh_app', *args],
                          capture_output=True, text=True)
-    out = (res.stdout + res.stderr).strip()
     if res.returncode != 0:
-        sys.exit(out or f'devloop gh_app {args[0]} failed')
-    return out
+        sys.exit((res.stdout + res.stderr).strip() or f'devloop gh_app {args[0]} failed')
+    return res.stdout.strip()       # without a warning of the starter
 
 
 def keep_report(cfg, story, name, src):

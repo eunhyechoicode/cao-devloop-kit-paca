@@ -260,10 +260,7 @@ class ServerTest(unittest.TestCase):
 
     def run_it(self, project=PROJECT, **changes):
         """The receiver as a process, with the settings of this test."""
-        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
-            shared = tomllib.load(fh)
-        with open(os.path.join(self.dir, 'workplace.toml'), 'w') as fh:
-            fh.write(toml_text({name: shared[name] for name in ('paca', 'paca_receiver', 'team', 'clones')}))
+        shutil.copy(os.path.join(ROOT, 'workplace.toml'), self.dir)
         with open(os.path.join(self.dir, 'workplace.local.toml'), 'w') as fh:
             fh.write(toml_text({'paca': dict(self.PACA, project_id=project),
                                 'paca_receiver': dict(self.cfg['paca_receiver'], port=self.port, **changes)}))

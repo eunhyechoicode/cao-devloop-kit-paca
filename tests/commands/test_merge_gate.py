@@ -1,13 +1,19 @@
 import contextlib
 import io
+import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from commands.merge_gate import board_holds, comparer, decide, gh_pr, main, unreviewed_ranges  # noqa: E402
 from commands.story import RecordInUse, locked, record_armed  # noqa: E402
+from shared.kit_folder import KIT_FOLDER as ROOT
 from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA
 
@@ -569,6 +575,57 @@ class UnreviewedRangeTest(unittest.TestCase):
         self.assertEqual(len(comparer(gh)('main', 'c1')[0]), 1)
         gh.get.side_effect = GitHubError(502, 'x')
         self.assertRaises(GitHubError, comparer(gh), 'main', 'c1')
+
+
+class WrongSettingTest(unittest.TestCase):
+    """The whole command with the settings of a kit. GitHub and gh are stand-ins."""
+
+    def gate(self, flag, settings, armed=True):
+        """(what gh was asked to do with auto-merge, what the gate says)"""
+        kit, asked, out = tempfile.mkdtemp(), [], io.StringIO()
+        self.addCleanup(shutil.rmtree, kit)
+        key, record = Path(kit, 'made-up.pem'), Path(kit, 'state', 'stories', 'K-1.json')
+        self.record = record
+        key.write_text('made up')
+        shared = (ROOT / 'workplace.toml').read_text()
+        for name, value in (('app_id', '1'), ('private_key_path', key)):
+            shared = shared.replace(f'{name} = ""', f'{name} = "{value}"', 1)
+        Path(kit, 'workplace.toml').write_text(shared)
+        Path(kit, 'workplace.local.toml').write_text(settings)
+        record.parent.mkdir(parents=True)
+        record.write_text(json.dumps({'story': 'K-1', 'state': 'pr', 'pr': 7, 'tasks': [], 'log': [],
+                                      'armed': {'head': HEAD} if armed else None}))
+        pull = pr(auto_merge={'merge_method': 'squash'} if armed else None)
+        with mock.patch.dict(os.environ, DEVLOOP_KIT=kit), contextlib.redirect_stdout(out), \
+                mock.patch('shared.github.api.GitHubApp.get', return_value=pull), \
+                mock.patch('commands.merge_gate.gh_pr', side_effect=lambda cfg, what, *args: asked.append(args[2])), \
+                mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', 'K-1', flag]), \
+                self.assertRaises(SystemExit) as stop:
+            main()
+        return asked, out.getvalue() + (stop.exception.code if isinstance(stop.exception.code, str) else '')
+
+    def test_auto_merge_goes_off_and_never_on(self):
+        for settings, words in (('mode = "obsevre"', 'mode must be "act" or "observe", not \'obsevre\''),
+                                ('clones = "x"', 'clones must be a table'),      # load() goes on with it
+                                ('github_app.bot_login = ["x"]', 'github_app.bot_login must be a text'),
+                                ('limits.pr_fix_rounds = "3"', 'limits.pr_fix_rounds must be a whole number from 0')):
+            for flag in ('--arm', '--rearm', '--guard'):
+                self.assertEqual(self.gate(flag, settings),
+                                 (['--disable-auto'], f'DENY configuration_error: {words} (workplace.local.toml)\n'
+                                                      'DISARMED pr=7\n'))
+                self.assertEqual(self.gate(flag, settings, armed=False)[0], [])
+            self.assertEqual(self.gate('--disarm', settings), (['--disable-auto'], 'DISARMED pr=7\n'))
+
+    def test_what_the_app_needs_is_named_and_the_record_stays_armed(self):
+        for settings, words in (('repo = "zq7"', 'repo must be owner/name'),
+                                ('repo = ["zq7"]', 'repo must be owner/name'),
+                                ('github_app = ["zq7"]', 'github_app must be a table'),
+                                ('github_app.private_key_path = ["zq7"]',
+                                 'github_app.private_key_path must be the path of a file')):
+            for flag in ('--arm', '--rearm', '--guard', '--disarm'):
+                self.assertEqual(self.gate(flag, settings),
+                                 ([], f'configuration_error: {words} (workplace.local.toml)'))
+                self.assertEqual(json.loads(self.record.read_text())['armed'], {'head': HEAD})
 
 
 class GateCommandTest(unittest.TestCase):

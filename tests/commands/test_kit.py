@@ -130,19 +130,20 @@ class WorkplaceTest(unittest.TestCase):
         cfg['team']['reviewer']['effort'] = 'ultra'      # Codex checks its own levels
         cfg['team']['developer']['effort'] = 'X-High'
         self.assertEqual(effort_problems(cfg), [
-            "team.developer.effort: 'X-High' is not a level such as low, medium, high or xhigh",
-            "team.filter.effort: 'ultra'; Claude Code knows low, medium, high, xhigh, max"])
+            f'team.{role}.effort must be "low", "medium", "high", "xhigh" or "max" for Claude Code, or empty '
+            '(workplace.toml)'
+            for role in ('developer', 'filter')])
 
     def test_settings_of_the_four_agent_team_are_named(self):
         cfg = load(self.kit)
         cfg['clones']['task_reviewer'] = '/srv/rev'
         cfg['checks']['task_review_1'] = 'devloop/review-1'
         del cfg['team']['filter_hard']
-        errors, _ = problems(cfg)
+        errors = '\n'.join(problems(cfg)[0])
         self.assertIn('clones.task_reviewer is from an older kit: use clones.filter', errors)
         self.assertIn('checks.task_review_1 is from an older kit: use checks.task_filter (one review, then the filter)',
                       errors)
-        self.assertIn('team.filter_hard is missing: each lane needs its developer, reviewer and filter', errors)
+        self.assertIn('team.filter_hard is missing: it must be a table', errors)
 
     PACA = {'url': 'https://paca.example.org', 'project_id': '6d1f0c1e-0000-4000-8000-000000000001',
             'key_file': '/srv/paca.key', 'task_prefix': 'DEV',
@@ -167,7 +168,7 @@ class WorkplaceTest(unittest.TestCase):
             self.assertEqual(self.paca(task_prefix=prefix), ([], []))
         for prefix in ('ABCDEFGHI10', 'dev', 'DE-V', 'DEV\n', 7):
             self.assertEqual(self.paca(task_prefix=prefix),
-                             (['paca.task_prefix must be one to ten capital letters and digits'], []))
+                             (['paca.task_prefix must be one to ten capital letters and digits (workplace.toml)'], []))
 
     def test_a_malformed_paca_setting_is_an_error_that_does_not_repeat_it(self):
         for name, value in (('url', 'paca.example.org'), ('url', 'https://me:secret@paca.example.org'),
@@ -179,15 +180,15 @@ class WorkplaceTest(unittest.TestCase):
             self.assertIn(f'paca.{name} must be ', errors[0])
             self.assertNotIn('secret', errors[0])
         self.assertEqual(self.paca(members={'filter': 'secret'})[0],
-                         ["paca.members.filter must be a member's id (a UUID in small letters)"])
+                         ["paca.members.filter must be a member's id (a UUID in small letters) (workplace.toml)"])
         for name in (['Bug'], '  '):
-            self.assertEqual(self.paca(types={'bug': name})[0], ['paca.types.bug must be a name'])
+            self.assertEqual(self.paca(types={'bug': name})[0], ['paca.types.bug must be a name (workplace.toml)'])
         self.assertIn(PACA_VERSION, self.paca(version='v9.99.9')[0][0])
         for url in ('http://127.0.0.1:3000', 'http://[::1]:3000/paca/', 'https://paca.example.org/sub'):
             self.assertEqual(self.paca(url=url), ([], []), url)
 
     def test_the_web_address_is_checked_and_may_stay_empty(self):
-        for web in ('', None, 'https://board.example.org', 'http://127.0.0.1:3000/'):
+        for web in ('', 'https://board.example.org', 'http://127.0.0.1:3000/'):
             self.assertEqual(self.paca(web_url=web), ([], []), web)
         for web in ('board.example.org', 'https://me:secret@' + 'board.example.org',
                     'https://board.example.org/?key=secret', 'ftp://secret', 7):
@@ -238,7 +239,7 @@ class WorkplaceTest(unittest.TestCase):
                            (dict(self.PACA, key_file=99), 'paca.key_file')):
             res = check(paca)
             self.assertEqual((res.returncode, res.stderr), (1, ''))
-            self.assertIn(f'ERROR {name} must be an ', res.stdout)
+            self.assertRegex(res.stdout, f'ERROR {name} must be an? ')
             self.assertNotIn('secret', res.stdout)
 
     RECEIVER = {'cert_file': '~/cert.pem', 'key_file': '~/key.pem', 'secret_file': '~/secret'}
@@ -256,10 +257,11 @@ class WorkplaceTest(unittest.TestCase):
         self.assertEqual(self.receiver(), ([], []))
         self.assertEqual(load(self.kit)['paca_receiver']['address'], '127.0.0.1')
         self.assertEqual(self.receiver(address='192.0.2.7'), ([], []))
-        for said in ({}, {'listen_on_every_interface': 'no'}):
-            errors, _ = self.receiver(address='0.0.0.0', **said)
-            self.assertEqual(len(errors), 1)
-            self.assertIn('every interface', errors[0])
+        errors, _ = self.receiver(address='0.0.0.0')
+        self.assertEqual(len(errors), 1)
+        self.assertIn('every interface', errors[0])
+        self.assertEqual(self.receiver(address='0.0.0.0', listen_on_every_interface='no')[0],
+                         ['paca_receiver.listen_on_every_interface must be true or false (workplace.local.toml)'])
         self.assertEqual(self.receiver(address='0.0.0.0', listen_on_every_interface=True), ([], []))
 
     def test_receiver_settings_that_are_not_filled_in_are_a_warning(self):
@@ -282,7 +284,8 @@ class WorkplaceTest(unittest.TestCase):
                 self.assertNotIn('secret', errors[0].replace('secret_file', ''))
         self.assertEqual(self.receiver(start_secret_file='~/start'), ([], []))      # and without it: the tests above
         self.assertEqual(load(self.kit)['paca_receiver']['start_secret_file'], os.path.expanduser('~/start'))
-        self.assertEqual(receiver_problems({'paca_receiver': ['secret']})[0], ['paca_receiver must be an object'])
+        self.assertEqual(receiver_problems({'paca_receiver': ['secret']})[0],
+                         ['paca_receiver must be a table (workplace.toml)'])
 
     def test_a_block_that_the_kit_does_not_know_is_named(self):
         def check(local):
@@ -297,6 +300,46 @@ class WorkplaceTest(unittest.TestCase):
         for key, error in zip(('other_board', 'Paca'), errors):
             self.assertIn(f'ERROR {key} is no setting of this kit', error)
         self.assertNotIn('secret', ' '.join(errors))
+
+    def run_it(self, *command):
+        return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), *command], capture_output=True,
+                              text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
+
+    def local(self, text):
+        with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+            fh.write(text)
+
+    def test_a_key_that_only_explains_is_left_out_at_every_depth(self):
+        self.local('_note = "zq7"\n[_notes]\na = "zq7"\n[clones]\n_note = "zq7"\n[team]\n_note = "zq7"\n'
+                   '[team.filter]\n_note = "zq7"\n[paca.mcp]\n_note = "zq7"\n')
+        self.assertEqual(self.run_it('workplace', 'check').returncode, 0)
+        shown = self.run_it('workplace', 'show').stdout
+        self.assertEqual((json.loads(shown), 'zq7' in shown), (load(self.kit), False))
+        for key in ('_note', 'team.filter._note'):
+            self.assertEqual(self.run_it('workplace', 'get', key).stderr, f'no such key: {key}\n')
+
+    def test_an_empty_effort_is_the_default_of_the_model(self):
+        self.local('[team.filter]\neffort = ""\n[team.reviewer]\neffort = ""\n')
+        cfg = load(self.kit)
+        self.assertEqual(problems(cfg)[0], [])
+        for role in ('filter', 'reviewer'):
+            text = render(cfg, template_path(cfg, role), role)
+            self.assertNotIn('Config:', text.split('---')[1])
+            self.assertIn('effort model default', text)
+
+    def test_what_uses_a_provider_refuses_an_unknown_one(self):
+        self.local('[cao]\napi = "http://127.0.0.1:1"\n[team.filter]\nprovider = "claude"\n')     # no CAO is there
+        profile = os.path.join(self.kit, 'agents', 'profiles', 'devloop_filter.md.tmpl')
+        for command in (('team', 'render'), ('team', 'status'), ('agent_tools', 'show', '--role', 'conductor'),
+                        ('workplace', 'render', profile, os.path.join(self.kit, 'out.md'), '--role', 'filter')):
+            res = self.run_it(*command)
+            self.assertEqual((res.returncode, res.stdout, res.stderr), (1, '', (
+                'configuration_error:\n- team.filter.provider must be "claude_code" or "codex", not \'claude\' '
+                '(workplace.local.toml)\n')), command)
+        os.mkdir(os.path.join(self.kit, 'state'))
+        with open(os.path.join(self.kit, 'state', 'team.json'), 'w') as fh:
+            fh.write('{}')
+        self.assertEqual(self.run_it('team', 'ids').stdout, '{}\n')      # it uses none
 
 
 class SettingsTest(unittest.TestCase):
