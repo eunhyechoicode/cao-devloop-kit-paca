@@ -1,0 +1,72 @@
+"""No file of the kit gives an agent the name that it had in an older kit. The seven names are those of TeamRole.
+
+It cannot see conductor, developer, reviewer or filter as a name in a diagram or in a sentence without backticks, a name
+that code puts together, one in the name of a file, a folder or a profile (devloop_developer, until DEV-236), and a file
+that git does not track yet. `role: developer` in the head of a profile is a setting of CAO, with CAO's own word."""
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.team.roles import OLD_NAMES
+
+OLD = f"(?:{'|'.join(OLD_NAMES)})"
+# conductor, developer, reviewer and filter are words too: in a sentence they say what an agent does. So they count only
+# where a name stands. A name with _ is no word and counts anywhere.
+AS_A_NAME = re.compile('|'.join((
+    rf"(?<![\w-])(?:{'|'.join(name for name in OLD_NAMES if '_' in name)})(?![\w-])",
+    rf'''(?P<quote>["'`]){OLD}(?P=quote)''',
+    rf'(?<![\w-])(?:team|clones|members|accounts|roles)\.{OLD}(?![\w-])',
+    rf'(?<!\w)(?:role |(?:role|roles|to|by|route)=){OLD}(?![\w-])',        # --role filter, to=filter
+    rf'(?:^|(?<=[{{(,])) *{OLD} *=(?!=)')), re.M | re.A)                   # a key in TOML, an argument in Python
+# {file: (what these words are there, each word as it is found)}
+ON_PURPOSE = {
+    'shared/team/roles.py': ('the jobs', ["'developer'", "'reviewer'", "'filter'"]),
+    'shared/story/status.py': ('the status of a task and the stage of a review', ["'filter'", "'filter'"]),
+    'shared/story/flow.py': ('the status of a task', ['`filter`']),
+    'commands/agent_tools.py': ('the folders of the clones', ['`developer`', '`reviewer_hard`'])}
+
+
+def old_names_in(folder):
+    """{file: the old names in it} for the files that git tracks. tests/ is left out: the stages, the jobs and the older
+    kits there have these words, and a wrong name makes its own test fail."""
+    listed = subprocess.run(['git', 'ls-files', '-z'], cwd=folder, capture_output=True, text=True,
+                            check=True).stdout.split('\0')
+    found = {name: [match[0].strip() for match in AS_A_NAME.finditer((folder / name).read_text(encoding='utf-8'))]
+             for name in listed if (folder / name).is_file() and not name.startswith('tests/')}
+    return {name: names for name, names in found.items() if names}
+
+
+class OldNamesTest(unittest.TestCase):
+    def test_an_old_name_stands_only_where_it_is_another_word(self):
+        self.assertEqual(old_names_in(ROOT), {name: words for name, (_, words) in ON_PURPOSE.items()})
+
+    def test_an_old_name_is_found_in_each_kind_of_file(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        subprocess.run(['git', 'init', '-q'], cwd=folder, check=True)
+        files = {'commands/team.py': ("cfg['team']['conductor'], run(filter=1)", ["'conductor'", 'filter=']),
+                 'setup/clones.sh': ('get "clones.$1" # clones.reviewer', ['clones.reviewer']),
+                 'workplace.toml': ('[team.filter]\nroles = ["reviewer"]\n[clones]\ndeveloper = ""\n',
+                                    ['team.filter', '"reviewer"', 'developer =']),
+                 'agents/profiles/devloop.md.tmpl': ('the **developer** (role `developer`)', ['`developer`']),
+                 'agents/playbooks/all.md': ('with to=reviewer, or --role filter', ['to=reviewer', 'role filter']),
+                 'docs/안내.md': ('어려운 작업은 developer_hard가 합니다', ['developer_hard'])}
+        for name, (text, _) in files.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text, encoding='utf-8')
+        subprocess.run(['git', 'add', '.'], cwd=folder, check=True)
+        self.assertEqual(old_names_in(folder), {name: words for name, (_, words) in files.items()})
+
+    def test_what_is_no_name(self):
+        for text in ('The conductor asks the reviewer, and "the filter" answers.', '`--stage filter`', 'filter == 1',
+                     'agents/playbooks/conductor.md', 'devloop_developer_hard', '`devloop-developer-hard`',
+                     'to=devloop-filter', 'team.devloop-reviewer.effort', '~/work/devloop/developer'):
+            self.assertNotRegex(text, AS_A_NAME)
+
+
+if __name__ == '__main__':
+    unittest.main()

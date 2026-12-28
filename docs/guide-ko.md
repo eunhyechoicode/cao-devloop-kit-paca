@@ -315,15 +315,21 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 프로필의 틀, 에이전트의 지침서(playbook), 분석가는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
 그런데 옮겨지기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
 설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
-그래서 앞 Story가 완전히 끝나고 다음 Story가 시작되기 전에, 키트 폴더에서 아래 순서대로 합니다. 키트의 파일을 손으로 고칠 일은 없습니다.
+에이전트 일곱의 이름도 `devloop-developer-hard`처럼 바뀌었습니다. 설정에 예전 이름이 있으면 2번을 마칠 때까지 설정을 읽는 프로그램이 모두 멈춥니다.
+
+그래서 Story와 Story 사이에 업데이트합니다. 앞 Story가 완전히 끝났고, 머지를 기다리는 PR이 없고, 곧 시작될 Story도 없을 때입니다.
+`bin/devloop clearing status`에 `state=asked`, `state=saved`, `state=clearing` 가운데 하나가 보이면 곧 Story가 시작됩니다. 이때는 그 Story가 끝난 뒤에 업데이트합니다.
+차례를 기다리는 Story가 있으면, 앞 Story가 아직 진행 중일 때 `paca-receiver`를 멈춥니다. 그러면 다음 Story가 이어서 시작되지 않습니다.
+키트 폴더에서 아래 순서대로 합니다. 키트의 파일을 손으로 고칠 일은 없습니다.
 
 1. 업데이트하기 전에 두 프로그램을 멈춥니다: `pr-watch/start.sh stop`, `paca-receiver/start.sh stop`.
    유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
    `services/`가 이미 있는 키트라면, 업데이트하기 전이든 후든 그 대신 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로 멈춥니다. 세션 이름은 같습니다.
-2. 키트 폴더를 업데이트합니다. 설정 파일이 아직 JSON이면 이때 TOML로 바꿉니다: `bin/devloop workplace convert`. 손으로 옮기지 않습니다.
-   이 명령은 `workplace.local.toml`을 만들고, 화면에는 설정의 이름만 보여 줍니다. 예전 파일은 `workplace.local.json.old`로 남깁니다. 끝나지 않은 Story가 있으면 바꾸지 않습니다.
-   마지막 두 단계 사이에서 끊기면 두 파일이 모두 남습니다. 이때는 TOML 파일을 읽고, `bin/devloop workplace check`가 남은 JSON 파일을 알려 줍니다. 그 파일은 백업으로 두어도 됩니다.
-   업데이트 전에는 문제없던 설정도 이제 거부될 수 있으니, 업데이트한 다음에는 바로 `bin/devloop workplace check`로 확인합니다.
+2. 키트 폴더를 업데이트하고, 설정을 새 키트에 맞게 바꿉니다: `bin/devloop workplace convert`.
+   설정이 JSON이든 TOML이든 명령은 같습니다. 이미 맞으면 아무것도 바꾸지 않습니다.
+   이 명령은 `workplace.local.toml`을 새 이름으로 쓰고 `state/team.json`의 이름도 바꿉니다. 화면에는 이름만 보여 줍니다.
+   예전 파일은 `workplace.local.json.old`나 `workplace.local.toml.old`로 남깁니다.
+   업데이트 전에는 문제없던 설정도 이제 거부될 수 있으니, 이어서 바로 `bin/devloop workplace check`로 확인합니다.
    그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.
@@ -343,7 +349,14 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    systemctl --user daemon-reload && systemctl --user start devloop-watch devloop-paca-receiver
    ```
 
-이 순서는 지금까지 파일이 옮겨진 모든 변경에 맞습니다. 한 번만 다시 시작하면 됩니다.
+이 순서는 지금까지 파일이 옮겨진 모든 변경과 새 이름에 함께 맞습니다. 한 번만 다시 시작하면 됩니다.
+
+**끝나지 않은 Story가 아직 있으면** 2번의 명령이 `REFUSED <KEY> is not closed`라고 알려 줍니다. 2번을 마칠 때까지 설정을 읽는 명령은 모두 멈춥니다.
+키트의 코드를 업데이트하기 전 버전으로 되돌립니다. 설정은 그대로 둡니다. 두 프로그램을 다시 시작하고, 그 Story가 끝나면 1번부터 합니다.
+그 PR에 auto-merge가 켜져 있으면 곧바로 되돌리거나 GitHub에서 auto-merge를 끕니다. 그때까지는 `pr-watch`도 `bin/devloop merge_gate --disarm`도 돌지 않아서, GitHub가 머지할 수 있습니다.
+
+**명령이 도중에 끊겼다면** 다시 실행합니다. `REFUSED workplace.local.toml.old is there already`라고 나오면 설정은 예전 그대로이고 온전합니다. 그 파일을 다른 곳으로 옮기고 한 번 더 실행합니다.
+JSON 파일이 `workplace.local.toml` 옆에 아직 있으면 다 끝난 것입니다. TOML 파일을 읽고, `bin/devloop workplace check`가 남은 JSON 파일을 알려 줍니다. 그 파일은 백업으로 두어도 됩니다.
 
 **2번에서 설정을 바꾸는 것을 잊었다면** 설정을 읽는 명령은 모두 `configuration_error`를 내고 멈추면서 `bin/devloop workplace convert`를 알려 줍니다.
 `paca-receiver`와 `pr-watch`도 똑같이 멈추므로 알림은 오지 않습니다. 이때는 2번부터 이어서 합니다.

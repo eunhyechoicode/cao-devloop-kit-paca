@@ -28,8 +28,8 @@ class TeamRole(StrEnum):
     FILTER_HARD = 'devloop-filter-hard'
 
 
-# What an agent was called in an older kit, such as developer_hard: {the old name: the role}. Settings, records and
-# profiles of that time have it, and nothing else in the code knows the old names.
+# What an agent was called in an older kit: {the old name: the role}. Settings, records and profiles of that time have
+# it, and nothing else in the code knows the old names.
 OLD_NAMES = {role.name.lower(): role for role in TeamRole}
 
 
