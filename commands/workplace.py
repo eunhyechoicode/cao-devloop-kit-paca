@@ -7,7 +7,8 @@
   devloop workplace check                report settings that are wrong, unfinished or from an
                                          older kit; exit 1 on any ERROR
   devloop workplace render <tmpl> <out> --role <role>
-                                         fill a {{TOKEN}} profile template for one team role
+                                         fill the blanks of a profile template, such as {{MODEL}}, for
+                                         one team role
   devloop workplace policies             fill the policies of the kit's Paca roles with the ids of paca.accounts,
                                          into state/paca-policies (see setup/paca_policies/README.md)
   devloop workplace convert              bring the settings of an older kit over, between two Stories: write
@@ -52,8 +53,9 @@ def team_table(cfg):
                      for role, spec in cfg['team'].items())
 
 
-def paca_tokens(cfg):
-    """The conductor's MCP server for the board and its tools, as lines of the profile; '' with the board off."""
+def paca_values(cfg):
+    """The values for the blanks {{PACA_TOOLS}} and {{PACA_MCP_BLOCK}} in the conductor's profile template: the tools
+    for the board and the MCP server that has them, as lines of the profile. Both are '' with the board off."""
     if not board_on(cfg):
         return {'PACA_TOOLS': '', 'PACA_MCP_BLOCK': ''}
     from commands.paca_mcp import TOOLS   # needed only with the board on
@@ -61,8 +63,10 @@ def paca_tokens(cfg):
             'PACA_MCP_BLOCK': f"  paca:\n    type: stdio\n    command: {cfg['kit']}/bin/devloop\n    args: [paca_mcp]"}
 
 
-def policy_tokens(cfg):
-    """What the templates in setup/paca_policies/ name: the project, and accounts as the members of a JSON list."""
+def policy_values(cfg):
+    """The values for the blanks in setup/paca_policies/*.tmpl, such as {{PACA_PROJECT}}: the project's id and lists of
+    accounts. A list of accounts has the quotes and commas but no brackets, such as "id-1", "id-2", because the template
+    has the brackets: [{{TEAM_ACCOUNTS}}]."""
     ids = {role: dotted(cfg, f'paca.accounts.{role}') for role in ACCOUNTS}
 
     def accounts(*roles):
@@ -74,7 +78,9 @@ def policy_tokens(cfg):
             'OTHER_ACCOUNTS': accounts(*ACCOUNTS[1:])}
 
 
-def tokens_for(cfg, role):
+def values_for(cfg, role):
+    """The values for all blanks that a profile template or a policy may have, by the blank's name. `role` is the agent
+    whose profile is filled."""
     spec = cfg['team'][role]
     return {
         'KIT': cfg['kit'],
@@ -89,8 +95,8 @@ def tokens_for(cfg, role):
         'EFFORT_BLOCK': effort_block(spec),
         'WORKDIR': spec['workdir'],
         'CAO_TOKEN_ENV': dotted(cfg, 'cao.token_env') or 'CAO_AUTH_LOCAL_TOKEN',
-        **paca_tokens(cfg),
-        **policy_tokens(cfg),
+        **paca_values(cfg),
+        **policy_values(cfg),
         'LANE': lane_of(role),
         'EFFORT': spec.get('effort') or 'model default',
         'TEAM_TABLE': team_table(cfg),
@@ -105,8 +111,8 @@ def template_path(cfg, role):
 def render(cfg, template_path, role):
     with open(template_path) as fh:
         text = fh.read()
-    values = tokens_for(cfg, role)
-    # A token alone on its line that has no value (EFFORT_BLOCK of a role without an effort, for
+    values = values_for(cfg, role)
+    # A blank alone on its line that has no value (EFFORT_BLOCK of a role without an effort, for
     # example) takes its line with it.
     text = re.sub(r'^\{\{([A-Z_]+)\}\}\n', lambda m: '' if values.get(m.group(1)) == '' else m.group(0),
                   text, flags=re.M)

@@ -19,7 +19,7 @@ The same, as text:
 
 ```
    a person: asks the conductor in chat, or assigns it a Story on the Paca board
-                     │   devloop-paca-receiver (no tokens): one Story at a time, and people's answers
+                     │   devloop-paca-receiver (no model tokens): one Story at a time, and people's answers
                      ▼
       ┌─────────────────────────────┐
       │  conductor                  │  Claude Code · Claude Fable 5.2
@@ -31,10 +31,10 @@ The same, as text:
                  developer          reviewer            filter
                ┌─────────────────┬───────────────────┬───────────────────┐   ┌───────────────────────┐
   normal lane  │ Opus 5.5        │ GPT-6.3-Astra     │ Sonnet 5.5        │   │ devloop-pr-watch      │
-               │ (medium)        │ (medium)          │ (low)             │   │ no tokens, every 5    │
-               ├─────────────────┼───────────────────┼───────────────────┤   │ min: GitHub and every │
-  hard lane    │ Opus 5.5        │ GPT-6.3-Astra     │ Opus 5.5          │   │ agent's status; a     │
-               │ (xhigh)         │ (high)            │ (medium)          │   │ stopped Story or a    │
+               │ (medium)        │ (medium)          │ (low)             │   │ no model tokens,      │
+               ├─────────────────┼───────────────────┼───────────────────┤   │ every 5 min: GitHub,  │
+  hard lane    │ Opus 5.5        │ GPT-6.3-Astra     │ Opus 5.5          │   │ each agent's status;  │
+               │ (xhigh)         │ (high)            │ (medium)          │   │ a stopped Story or a  │
                └─────────────────┴───────────────────┴───────────────────┘   │ conductor in trouble  │
                 code · fixes       reviews each         keeps the review's    │ → alerts you directly │
                 opens the PR       commit; hard lane:   blockers that hold    └───────────────────────┘
