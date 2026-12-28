@@ -1268,7 +1268,8 @@ class AskTest(StoryCase):
         self.assertIn(f'TAKEN_OVER {S}', self.give_up(code=12))
         self.setUp()
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
-        with mock.patch('commands.story.end', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch('shared.story.write_board.close_given_up', side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
             self.give_up()                                                 # all is written, and there it ended
         back()
         self.assertIn(f'BOARD_REFUSED {S}', self.give_up(code=11))

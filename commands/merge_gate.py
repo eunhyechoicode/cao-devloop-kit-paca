@@ -74,12 +74,12 @@ import sys
 from datetime import datetime
 from enum import StrEnum
 
-from commands.story import StoryLost, read_links
 from shared.paca.api import PacaError
 from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,
                                      marked_for_approval)
 from shared.github.checks import GREEN, CheckResult
 from shared.story.flow import compare_links, compare_story, is_human
+from shared.story.read_board import StoryLost, read_subtasks_and_status
 from shared.story.records import (RecordInUse, read_record, records_locked, write_auto_merge,
                                   write_auto_merge_off_by_person, write_gate_wait)
 from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
@@ -336,7 +336,7 @@ def board_holds(cfg, story):
     if not board_on(cfg):
         return []
     try:
-        linked, shown = read_links(cfg, story)
+        linked, shown = read_subtasks_and_status(cfg, story)
     except StoryLost as lost:
         return [f"board:{lost.how.upper()}:{story['story']}"]
     except PacaError as exc:

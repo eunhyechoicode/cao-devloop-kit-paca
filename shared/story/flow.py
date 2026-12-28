@@ -59,6 +59,11 @@ def status_key(cfg, name):
     return next((k for k, v in cfg['paca']['statuses'].items() if v == name), None)
 
 
+def status_name(cfg, key):
+    """The name on the board of a status in the kit's word."""
+    return cfg['paca']['statuses'][key]
+
+
 def unfinished(cfg, blockers):
     """The blockers that are not Done. One that the key may not read has no status, so it is one of them."""
     return [b for b in blockers if b['status'] != cfg['paca']['statuses'][BoardStatus.DONE]]
@@ -114,12 +119,37 @@ def work_snapshot(data):
     return {t['key']: t.get('head') or '' for t in data.get('tasks', [])}
 
 
+def taken_by_person(data):
+    """{key: on_board()} of the subtasks that a sync found taken by a person, for the stop that is open. What was seen
+    first stays until the stop ends, because a person's word is about that. {} without a stop."""
+    return (data.get('links') or {}).get('taken', {}) if data.get('blocked') else {}
+
+
 def last_result(data, stage, head):
     """The newest verify or final verdict on this head, or None."""
     for res in reversed(data.get('pr_results', [])):
         if res.get('stage') == stage and res.get('head') == head:
             return res.get('verdict')
     return None
+
+
+def set_board_status(data):
+    """The status the work has reached, worked out from the record after every command. The Story is in
+    Review when no task is under way and the last thing that counts is a verify, or a result that is
+    no FAIL; what counts besides is an AI task that was done, because it brings new commits. Otherwise
+    it is In Progress. A stopped Story keeps the status it has and remembers where it goes on. After
+    the merge only `reported` moves it, and a closed one stays where it is."""
+    if data.get('merged') or data['state'] in CLOSED:
+        return
+    last = next((e for e in reversed(data['history']) if e['event'] in ('verify', 'pr-result')
+                 or e['event'] == 'task' and e['status'] == TaskStatus.DONE and e['owner'] == TaskOwner.AI),
+                {'event': 'open'})
+    checked = last['event'] in ('verify', 'pr-result') and last.get('verdict') != Verdict.FAIL
+    board_status = BoardStatus.REVIEW if checked and not task_under_way(data) else BoardStatus.IN_PROGRESS
+    if data.get('blocked'):
+        data['blocked']['resume'] = board_status
+    else:
+        data['board_status'] = board_status
 
 
 def armed_on_head(data):
