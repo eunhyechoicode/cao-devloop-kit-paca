@@ -212,10 +212,13 @@ class StoryDocTest(unittest.TestCase):
         self.assertEqual((code, out.strip()), (0, 'OK doc-tasks/K-1-points-summary'))
 
     def test_check_names_what_a_stopped_write_left(self):
-        st = dict(story(), tasks=[{'key': 'K-4', 'summary': 'confirm on a phone', 'status': 'todo', 'owner': 'human'}])
+        st = dict(story(), branch='story/K-1.tmp',
+                  tasks=[{'key': 'K-4', 'summary': 'confirm on a phone', 'status': 'todo', 'owner': 'human'}])
         quiet(do_write, self.cfg, st, 4, self.repo)
-        self.assertEqual(quiet(do_check, self.cfg, st, self.repo), (0, 'OK doc-tasks/K-1-points-summary\n'))
-        left = 'doc-tasks/K-1-points-summary/K-4.md.tmp', 'doc-tasks/README.md.0123.tmp'
+        self.assertEqual(quiet(do_check, self.cfg, st, self.repo), (0, 'OK doc-tasks/K-1.tmp\n'))
+        os.mkdir(os.path.join(self.repo, 'doc-tasks/K-1.tmp/.old'))
+        left = ('doc-tasks/K-1.tmp/.old/K-4.md.tmp', 'doc-tasks/K-1.tmp/K-4.md.tmp',
+                'doc-tasks/README.md.0123.tmp')
         for path in left:
             open(os.path.join(self.repo, path), 'w').close()
         code, out = quiet(do_check, self.cfg, st, self.repo)

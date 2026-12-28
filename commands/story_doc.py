@@ -31,7 +31,6 @@ developer between the two markers below and is kept when the folder is written a
 Exit codes: 0 ok, 1 check failed, 2 a page would leak (nothing written for that page).
 """
 import argparse
-import glob
 import os
 import re
 import sys
@@ -466,12 +465,13 @@ def do_check(cfg, story, into):
         path = os.path.join(folder, f"{task['key']}.md")
         if not is_human(task) and os.path.exists(path) and not kept_text(path):
             problems.append(f"MISSING what-changed {task['key']}")
-    for path in [os.path.join(root, 'README.md')] + [os.path.join(folder, n) for n in
-                                                    (os.listdir(folder) if os.path.isdir(folder) else [])]:
+    for path in [os.path.join(root, 'README.md')] + [os.path.join(place, name) for place, _, names in os.walk(folder)
+                                                    for name in names]:
         for kind, number in scan_text(read(path)):
             problems.append(f'HIT {kind} {os.path.relpath(path, repo_root(into))} line={number}')
+    left = [os.path.join(place, name) for place, _, names in os.walk(root) for name in names if name.endswith('.tmp')]
     problems += [f'LEFT {os.path.relpath(path, repo_root(into))} by a write that was stopped: delete it'
-                 for path in glob.glob(os.path.join(glob.escape(root), '**', '*.tmp'), recursive=True)]
+                 for path in left]
     if problems:
         print('\n'.join(problems))
         return 1
