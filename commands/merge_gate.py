@@ -79,7 +79,7 @@ from shared.github.approvals import (approved_by, approvers, feedback, has_label
 from shared.github.checks import GREEN, CheckResult
 from shared.story.flow import compare_links, compare_story
 from shared.story.status import CLOSED, StopReason, StoryState, TaskOwner, TaskStatus
-from commands.workplace import board_on, load, problems
+from shared.settings import board_on, load, problems
 
 LOCK_SECONDS = 10
 

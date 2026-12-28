@@ -7,7 +7,7 @@ import tempfile
 
 from shared.kit_folder import KIT_FOLDER
 from commands.story import main
-from commands.workplace import load
+from shared.settings import load
 from tests.helpers.paca import DANA, STATUS, PacaCase, task, uid
 
 ROOT = str(KIT_FOLDER)

@@ -20,7 +20,7 @@ from shared.paca.roles import check_roles  # noqa: E402
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
 from shared.story.records import Claims, Refused, record_of, records  # noqa: E402
-from commands.workplace import paca_problems  # noqa: E402
+from shared.settings import paca_problems
 
 # `story` as shared/paca/api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.
 # A `problem` says what could not be read: then there is no story, and nothing is known about the others.

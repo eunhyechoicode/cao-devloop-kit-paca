@@ -111,7 +111,7 @@ import time
 from contextlib import contextmanager
 
 from commands.clearing import drop as drop_clearing
-from commands.workplace import board_on, for_github, load, paca_problems, receiver_problems, require_valid
+from shared.settings import board_on, for_github, load, paca_problems, receiver_problems, require_valid
 from shared.story.flow import (REPORT_STEPS, STATUS_JOB, STEPS, TASK_TO_BOARD, UnknownStatus, acting,
                                armed_on_head, classify, closed_as, compare_links, compare_story, is_human, next_step,
                                not_admitted, on_board, open_before_merge, open_human, relevant, result_text, status_of,

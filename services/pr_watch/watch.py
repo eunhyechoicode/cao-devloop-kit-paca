@@ -30,7 +30,7 @@ import subprocess
 import sys
 import time
 
-from commands.workplace import board_on, load, task_link
+from shared.settings import board_on, load, task_link
 from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubApp, GitHubError
 from shared.alerts import notify_user

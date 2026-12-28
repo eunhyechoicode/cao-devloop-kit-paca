@@ -18,7 +18,7 @@ from http.server import ThreadingHTTPServer
 
 from shared.store import Store
 from shared.paca.api import PacaError
-from commands.workplace import load, paca_problems, receiver_problems, require_valid
+from shared.settings import load, paca_problems, receiver_problems, require_valid
 from services.paca_receiver.board_reader import start_board_reader
 from services.paca_receiver.receiver_log import write_log
 from services.paca_receiver.request_handler import IncomingRequestHandler, tls_context

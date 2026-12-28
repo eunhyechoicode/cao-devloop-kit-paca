@@ -25,7 +25,7 @@ import json
 import sys
 import urllib.parse
 
-from commands.workplace import load
+from shared.settings import load
 from commands.leak_check import scan_text
 from shared.github.api import GitHubApp, GitHubError
 

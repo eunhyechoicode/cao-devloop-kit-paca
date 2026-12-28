@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from commands.story_doc import PLACEHOLDER, START, do_check, do_write, findings, folder_name, sentence  # noqa: E402
-from commands.workplace import for_github  # noqa: E402
+from shared.settings import for_github
 
 B, H1, H2, H3 = '0' * 40, '1' * 40, '2' * 40, '3' * 40
 

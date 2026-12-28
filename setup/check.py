@@ -4,7 +4,7 @@
   devloop check     a line for each thing, then how many; exit status 1 if there is one, else 0
 
 The first word of a line says where to look:
-  SETTINGS                the form of `paca` and `paca_receiver`, as commands/workplace.py checks them
+  SETTINGS                the form of `paca` and `paca_receiver`, as shared/settings.py checks them
   FILE                    the receiver's certificate, key or one of its secret files, with which it would not start
   PACA                    Paca, or a part of the project, cannot be read: nothing is known about that part
   VERSION PREFIX          Paca's release, the project's task prefix
@@ -26,7 +26,7 @@ from shared.paca.api import Paca, PacaError
 from shared.paca.roles import wrong_roles
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
-from commands.workplace import PACA_NAMES, PACA_VERSION, dotted, load, paca_problems, receiver_problems
+from shared.settings import PACA_NAMES, PACA_VERSION, dotted, load, paca_problems, receiver_problems
 
 
 def text_settings(cfg, path):

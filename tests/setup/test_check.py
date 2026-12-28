@@ -11,7 +11,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.check import check  # noqa: E402
 from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.helpers.receiver import SECRET, certificate, settings
-from commands.workplace import PACA_NAMES, account_problems, load, problems  # noqa: E402
+from shared.settings import PACA_NAMES, account_problems, load, problems
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')

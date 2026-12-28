@@ -14,7 +14,7 @@ import unittest
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.merge_gate import board_holds  # noqa: E402
 from commands.paca_mcp import refusal  # noqa: E402
-from commands.workplace import UUID  # noqa: E402
+from shared.settings import UUID
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, PROJECT, STATUS, TYPE, StandIn, member, task, uid
 from tests.helpers.story import S, StoryCase, sha
 

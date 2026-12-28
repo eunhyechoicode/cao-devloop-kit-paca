@@ -34,7 +34,7 @@ import os
 import re
 import sys
 
-from commands.workplace import board_links, for_github, load, task_link
+from shared.settings import board_links, for_github, load, task_link
 from shared.story.flow import acting
 from shared.story.status import PullRequestStage, ReviewStage, TaskOwner, TaskSource, Verdict
 from shared.team.roles import Job

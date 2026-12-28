@@ -81,6 +81,13 @@ class ImportTest(unittest.TestCase):
                           for module, _, name in [target.rpartition('.')] if (module, name) in only_imported
                           and module not in [used for _, used, _ in imports(path)]], [])
 
+    def test_shared_imports_from_no_other_folder(self):
+        """The others import from it. One import is left: alerts.py asks the leak check, which is still in a command."""
+        self.assertEqual([f'{path} {module}' for path in TREES if path.parts[0] == 'shared'
+                          for _, module, _ in imports(path)
+                          if module.startswith(PACKAGES) and not module.startswith('shared.')],
+                         ['shared/alerts.py commands.leak_check'])
+
     def test_no_file_imports_from_a_test_file(self):
         """What several test files use stands in tests/helpers/."""
         self.assertEqual([f'{path}:{line} {module}' for path in TREES for line, module, _ in imports(path)

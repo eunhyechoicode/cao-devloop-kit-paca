@@ -7,7 +7,7 @@ import urllib.request
 
 from commands.leak_check import scan_text
 from shared.github.api import GitHubApp
-from commands.workplace import board_links, for_github
+from shared.settings import board_links, for_github
 
 
 def notify_user(cfg, store, title, body, dry_run=False, link=''):

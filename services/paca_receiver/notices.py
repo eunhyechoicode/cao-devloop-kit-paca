@@ -21,7 +21,7 @@ from commands.story import StoryLost, StoryStopped, asking, find_answer, is_set_
 from shared.paca.statuses import BoardStatus
 from shared.story.records import open_stories  # noqa: E402
 from shared.story.status import TaskStatus
-from commands.workplace import board_on  # noqa: E402
+from shared.settings import board_on
 
 # `about` tells two notices of one Story apart. All but that of an answer have the time of the last sync in it: a
 # sync records what the board shows, so what differs from the record after the next one is new. `first_line` is

@@ -22,7 +22,7 @@ from services.paca_receiver.request_handler import IncomingRequestHandler  # onl
 from services.paca_receiver.start_draft import start_path
 from shared.store import Store
 from shared.paca.api import PacaError
-from commands.workplace import PACA_NAMES
+from shared.settings import PACA_NAMES
 from tests.helpers.paca import PROJECT, uid
 from tests.helpers.receiver import (COMMENT, PACA_KEY, SECRET, START_SECRET, TEXT, asks, body, certificate, settings,
                                     signed, start_body)

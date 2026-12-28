@@ -25,3 +25,9 @@ class TeamRole(StrEnum):
     REVIEWER_HARD = 'reviewer_hard'
     FILTER = 'filter'
     FILTER_HARD = 'filter_hard'
+
+
+# A task runs in one lane. Each lane has its own developer, reviewer and filter; the hard lane's
+# role carries the suffix.
+def lane_role(job, lane):
+    return job if lane == Lane.NORMAL else f'{job}_{lane}'
