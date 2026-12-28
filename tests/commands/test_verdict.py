@@ -1,10 +1,14 @@
-"""What `devloop verdict` answers to a mistyped argument."""
+"""What `devloop verdict` answers to a mistyped argument, and how it reads what `devloop gh_app` prints."""
 import contextlib
 import io
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from commands.verdict import main
+from commands.verdict import main, pr_head
+from shared.kit_folder import KIT_FOLDER
 
 
 class ArgumentsTest(unittest.TestCase):
@@ -23,6 +27,20 @@ class ArgumentsTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     main()
                 self.assertIn(f'invalid choice: {says}\n', answer.getvalue())
+
+
+class GhAppTest(unittest.TestCase):
+    def test_the_warning_about_a_newer_python_is_no_part_of_the_answer(self):
+        kit = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (kit / 'bin').mkdir()
+        shutil.copy(KIT_FOLDER / 'bin' / 'devloop', kit / 'bin')
+        (kit / 'commands').mkdir()
+        (kit / 'commands/gh_app.py').write_text('def main():\n    print(\'{"head": {"sha": "abc7"}}\')\n')
+        with mock.patch('commands.verdict.KIT_FOLDER', str(kit)):
+            self.assertEqual(pr_head(7), 'abc7')
+            older = '1.2.3'     # than any that runs this
+            (kit / '.tool-versions').write_text(f'python {older}\n')
+            self.assertEqual(pr_head(7), 'abc7')
 
 
 if __name__ == '__main__':
