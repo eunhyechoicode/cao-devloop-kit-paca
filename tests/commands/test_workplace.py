@@ -120,8 +120,8 @@ class ConvertTest(unittest.TestCase):
                   'limits': [{'z9': 8}]})
         self.refused(': paca.url, team.devloop-filter.effort, limits\n', 'take the key out', '"effort": ""')
         for both in (['filter', 'devloop-filter'], ['devloop-filter', 'filter']):
-            for table, value in (('clones', '/zq7'), ('team', {'label': 'zq7'})):
-                self.old({table: dict.fromkeys(both, value)})
+            for table, *values in (('clones', '/zq7', None), ('clones', None, '/zq7'), ('team', {'label': 'zq7'}, {})):
+                self.old({table: dict(zip(both, values))})
                 self.refused(f': {table}.filter and {table}.devloop-filter\n')
         self.old({'repo': 'acme\x7fapp'})
         self.refused('unusual characters')
@@ -173,6 +173,7 @@ class ConvertTest(unittest.TestCase):
         (self.kit / f'{NEW}.old').unlink()
         for change in (lambda text: text + '[team.devloop-reviewer-hard]\nlabel = "zq7"\n',         # both names
                        lambda text: text.replace('\nfilter_hard = ', '\n"filter_hard" = '),
+                       lambda text: text.replace('\nfilter_hard = ', '\ndevloop-filter-hard = 1\n"filter_hard" = '),
                        lambda text: 'team.filter = { label = "zq7" }\n' + text):
             self.with_toml(change)
             self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.devloop-filter-hard\n')
@@ -214,11 +215,12 @@ class ConvertTest(unittest.TestCase):
         shipped = json.dumps(shared)
         shared.update(repo='other/repo', mine={'a': 'b9'})      # the file of this machine has another repo
         shared['limits']['max_changed_lines'] = 777
+        shared['clones'].update({'filter': 'b9', 'devloop-filter': ''})     # both names, the new one as it is shipped
         shared['doc_tasks']['board_links'], shared['paca_receiver']['port'] = 0, 9890.0     # false and 9890 in TOML
         shared['team']['conductor']['effort'] = None        # TOML has none
         del shared['team']['developer']['effort']
         (self.kit / 'workplace.json').write_text(json.dumps(shared))
-        self.refused(': paca_receiver.port, doc_tasks.board_links, limits.max_changed_lines, '
+        self.refused(': paca_receiver.port, clones.filter, doc_tasks.board_links, limits.max_changed_lines, '
                      'team.devloop-conductor.effort, mine.a, team.devloop-developer.effort\n',
                      'delete workplace.json', '"effort": ""')
         (self.kit / 'workplace.json').write_text(shipped)       # as it was shipped it is no obstacle: it has an _about,

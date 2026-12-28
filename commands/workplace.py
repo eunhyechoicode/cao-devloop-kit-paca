@@ -270,7 +270,7 @@ def rename_agents(kit, cfg):
         sys.exit('REFUSED workplace.local.toml.old is there already: move it away')
     text = text_with_new_names(text)
     try:
-        same = tomllib.loads(text) == with_new_names(settings)
+        same = tomllib.loads(text) == with_new_names(settings) and not any(old_names(tomllib.loads(text)))
     except tomllib.TOMLDecodeError:         # the old name and the new one are both there
         same = False
     if not same:
@@ -310,9 +310,9 @@ def convert(kit):
             settings = json.load(fh)
     except json.JSONDecodeError as exc:
         sys.exit(f'REFUSED workplace.local.json is not JSON: line {exc.lineno}, column {exc.colno}')
-    if both := [f'{was} and {name}' for was, name in old_names(settings) if dotted(settings, name) is not None]:
-        sys.exit(f"REFUSED one agent is there with its old name and its new one, take one out: {', '.join(both)}")
     settings = with_new_names(settings)
+    if both := [f'{was} and {name}' for was, name in old_names(settings)]:
+        sys.exit(f"REFUSED one agent is there with its old name and its new one, take one out: {', '.join(both)}")
     try:
         with open(example) as fh:
             text = toml_text(settings, fh.read())
