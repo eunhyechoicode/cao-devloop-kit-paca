@@ -28,7 +28,7 @@ from shared.github.checks import CheckResult
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.paca.api import WriteOutcome
 from shared.paca.statuses import BoardStatus
-from shared.story.records import ClaimState
+from shared.story.claims import ClaimState
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
                                  TaskStatus, Verdict)
 from shared.team.clearing_state import ClearingState
@@ -62,8 +62,9 @@ TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus,
           'CONDUCTOR_FILE': (Provider, None), 'CLEAR': (Provider, None),
           'EXIT': (Decision, None), 'states': (None, CheckResult), 'checks': (None, CheckResult),
           'check_results': (None, CheckResult), 'WORDS': (WriteOutcome, None)}
-# A function -> (the position of the argument, its enum), such as stop(data, reason, ...).
-CALLS = {'stop': (1, StopReason), 'end': (1, StoryEnd), 'StoryLost': (0, StoryEnd), 'StoryStopped': (0, BoardStatus),
+# A function -> (the position of the argument, its enum), such as begin_stop(data, reason, ...).
+CALLS = {'begin_stop': (1, StopReason), 'end': (1, StoryEnd), 'StoryLost': (0, StoryEnd),
+         'StoryStopped': (0, BoardStatus),
          'status_name': (1, BoardStatus), 'last_result': (1, PullRequestStage), 'on_task_commit': (1, ReviewStage),
          'new_task': (3, TaskSource), 'acting': (2, Job), 'name_of': (1, TeamRole), 'accounts': (0, TeamRole),
          'render': (2, TeamRole), 'tools_for': (1, TeamRole), 'section': (1, TeamRole),
@@ -170,7 +171,7 @@ class EnumTest(unittest.TestCase):
     def test_what_is_found_and_what_means_something_else(self):
         for source in ("task['status'] == 'done'", "task.get('status') not in ('todo', 'x')", "args.status == 'review'",
                        "data['state'] = 'pr'", "data.update(state='pr')", "{'state': 'tasks' if x else y}",
-                       "STATUS_JOB = {'filter': x}", "stop(data, 'DEPENDENCY', note)", "reason == 'REFINEMENT'",
+                       "STATUS_JOB = {'filter': x}", "begin_stop(data, 'DEPENDENCY', note)", "reason == 'REFINEMENT'",
                        "def new_task(key, status='todo'): pass", "task['status'] == StoryState.MERGED",
                        "statuses['done']", "data['board_status'] = 'done'", "asked, board_status = True, 'done'",
                        "task.get('owner', 'ai')", "STARTS = ('todo', x)", "STORY_MOVES = {x: ('review',)}",

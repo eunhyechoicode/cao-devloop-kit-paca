@@ -26,6 +26,7 @@ import time
 from shared.settings import load
 from shared.kit_folder import KIT_FOLDER
 from shared.story.flow import acting
+from shared.story.records import read_record
 from shared.story.status import ReviewStage, Verdict
 from shared.team.roles import Job, TeamRole
 from shared.leaks import scan_text
@@ -72,8 +73,7 @@ def name_of(cfg, role):
 
 def task_actor(cfg, story, task_key, stage):
     """The role the Story's record names for this stage of the task: its lane decides."""
-    from commands.story import read_story
-    task = next((t for t in read_story(cfg, story)['tasks'] if t['key'] == task_key), None)
+    task = next((t for t in read_record(cfg, story)['tasks'] if t['key'] == task_key), None)
     if not task:
         sys.exit(f'NO_TASK {task_key} in {story}')
     return acting(cfg, task, Job.REVIEWER if stage == ReviewStage.REVIEW else Job.FILTER)

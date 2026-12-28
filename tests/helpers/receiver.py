@@ -14,7 +14,7 @@ from setup.update.toml_text import toml_text
 from services.paca_receiver.handover import read_board_and_hand_over
 from shared.clock import utcnow
 from shared.store import Store
-from shared.story.records import Claims
+from shared.story.claims import Claims
 from tests.helpers.cao import Cao
 from tests.helpers.github import GitHub
 from tests.helpers.paca import CONDUCTOR, DANA, PROJECT, PacaCase, task, uid

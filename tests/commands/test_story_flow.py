@@ -12,9 +12,9 @@ from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER
 from commands.merge_gate import board_holds, decide, fetch_and_decide, turn_off  # noqa: E402
-from commands.story import record_armed, record_switched_off, story_path, write_story
 from shared.paca.api import Paca, PacaError  # noqa: E402
-from shared.story.records import Claims  # noqa: E402
+from shared.story.claims import Claims  # noqa: E402
+from shared.story.records import record_path, write_auto_merge, write_auto_merge_off_by_person, write_record
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, activity, member, task, uid
 from tests.helpers.receiver import settings
 from tests.helpers.story import LEE, S, StoryCase, sha
@@ -136,7 +136,7 @@ class AdmissionTest(StoryCase):
         claims.put(S, uid(556), 'delivered', 'save')              # a notice hands nothing over
         before = claims.all()
         self.assertRegex(self.open(code=1), rf'^REFUSED NOT_HANDED_OVER {S}: .*end your turn.*skip --by WHO.*$')
-        self.assertEqual((os.path.exists(story_path(self.cfg, S)), claims.all()), (False, before))
+        self.assertEqual((os.path.exists(record_path(self.cfg, S)), claims.all()), (False, before))
         claims.put(S, uid(556), 'sending')                        # it can be there before CAO's answer is
         self.open()
         self.assertEqual([claim['state'] for claim in claims.all()], ['delivered', 'accepted'])
@@ -146,7 +146,7 @@ class AdmissionTest(StoryCase):
             self.cfg['paca']['enabled'] = board
             self.cfg['paca_receiver'] = dict(settings(self.dir, port=9890)['paca_receiver'], **empty)
             self.open()
-            os.remove(story_path(self.cfg, S))
+            os.remove(record_path(self.cfg, S))
             os.remove(Claims(self.cfg).path)
 
     def test_a_key_that_was_taken_with_another_board_id_is_refused(self):
@@ -154,11 +154,11 @@ class AdmissionTest(StoryCase):
         self.assertIn(f'REFUSED MISMATCH {S} was taken with the board id {uid(77)}, not {uid(556)}', self.open(code=1))
 
     def test_a_story_that_ran_under_another_key_is_not_opened_again(self):
-        path = story_path(self.cfg, 'OLD-456')
+        path = record_path(self.cfg, 'OLD-456')
         with open(path, 'w') as fh:
             json.dump({'story': 'OLD-456', 'state': 'abandoned', 'story_id': uid(556)}, fh)
         self.assertIn('REFUSED EXISTS OLD-456', self.open(code=1))
-        self.assertEqual((os.path.exists(story_path(self.cfg, S)), Claims(self.cfg).all()), (False, []))
+        self.assertEqual((os.path.exists(record_path(self.cfg, S)), Claims(self.cfg).all()), (False, []))
 
     def test_the_list_of_the_old_dispatcher_is_not_touched(self):
         old = os.path.join(self.cfg['state_dir'], 'dispatch', 'claims.json')
@@ -177,7 +177,7 @@ class AdmissionTest(StoryCase):
         self.assertIn('REFUSED state_corrupt:', self.open(code=1))
 
     def test_a_damaged_record_counts_as_an_open_story(self):
-        with open(story_path(self.cfg, 'APPAI-1'), 'w') as fh:
+        with open(record_path(self.cfg, 'APPAI-1'), 'w') as fh:
             fh.write('{')
         self.assertIn('REFUSED ACTIVE APPAI-1', self.open(code=1))
 
@@ -187,7 +187,7 @@ class AdmissionTest(StoryCase):
             other.start()
             other.join(0.5)
             self.assertTrue(other.is_alive())
-            self.assertFalse(os.path.exists(story_path(self.cfg, S)))
+            self.assertFalse(os.path.exists(record_path(self.cfg, S)))
         other.join()
         self.assertEqual(self.record()['state'], 'tasks')
 
@@ -465,7 +465,7 @@ class StatusTest(StoryCase):
         self.assertTrue(self.next().startswith('FINAL_REVIEW'))
         self.result('final', 'PASS', sha(20))
         self.assertTrue(self.next().startswith('GATE'))
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.assertTrue(self.next().startswith('ARMED'))
 
     def test_a_defect_in_the_pull_request_becomes_a_bug_with_both_reviews(self):
@@ -577,7 +577,7 @@ class StatusTest(StoryCase):
     def test_work_added_after_arming_is_for_a_follow_up_story(self):
         self.to_pull_request()
         self.to_gate()
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.add('APPAI-461', 'Bug')
         self.assertIn('LATE APPAI-461', self.st('sync'))
         self.assertEqual(len(self.record()['tasks']), 1)
@@ -695,7 +695,7 @@ class StopTest(StoryCase):
         self.assertEqual((self.status(), stop['reason'], stop['step']), ('In Progress', 'RETRY_LIMIT', 'APPAI-457:filter'))
         self.assertTrue(self.next().startswith('BLOCKED reason=RETRY_LIMIT'))
         self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=1)
-        with mock.patch('commands.story.now', return_value='2030-01-01T00:00:00Z'):
+        with mock.patch('shared.story.records.time_text', return_value='2030-01-01T00:00:00Z'):
             # The conductor's final check replaces the note of the same stop: one alert, not two.
             self.st('block', '--reason', 'RETRY_LIMIT', '--note', 'the same finding three times: split the task')
             self.assertEqual(self.record()['blocked'], dict(stop, note='the same finding three times: split the task'))
@@ -722,28 +722,28 @@ class StopTest(StoryCase):
     def test_fix_after_arming_asks_to_turn_auto_merge_off(self):
         self.to_pull_request()
         self.to_gate()
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.assertIn('DISARM', self.result('final', 'FAIL', sha(20)))
         self.assertTrue(self.next().startswith('DISARM'))         # until the gate has really done it
-        record_armed(self.cfg, S, None)
+        write_auto_merge(self.cfg, S, None)
         self.assertTrue(self.next().startswith('FIX_NEEDED'))
 
     def test_stopping_or_giving_up_an_armed_story_turns_auto_merge_off_first(self):
         self.to_pull_request()
         self.to_gate()
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.assertIn('DISARM', self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n'))
         self.assertIn('then: BLOCKED', self.next())
         self.assertIn('REFUSED auto-merge is on', self.st('close', '--result', 'abandoned', code=1))
-        record_armed(self.cfg, S, None)
+        write_auto_merge(self.cfg, S, None)
         self.assertTrue(self.next().startswith('BLOCKED'))
         self.st('close', '--result', 'abandoned')
 
     def test_auto_merge_a_person_switched_off_needs_their_word(self):
         self.to_pull_request()
         self.to_gate()
-        record_armed(self.cfg, S, sha(20))
-        record_switched_off(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
+        write_auto_merge_off_by_person(self.cfg, S, sha(20))
         for reason in ('DEPENDENCY', 'HUMAN_DECISION'):           # an answer to another question
             self.st('block', '--reason', reason, '--note', 'n')
             self.st('resume', '--note', 'n')
@@ -1187,7 +1187,7 @@ class AskTest(StoryCase):
                 self.setUp()
                 self.build()
                 self.to_gate()
-                record_armed(self.cfg, S, sha(20))
+                write_auto_merge(self.cfg, S, sha(20))
                 act()
                 self.assertIn(f'DISARM run KIT/bin/devloop merge_gate --story {S} --disarm now',
                               self.st('sync', code=12))
@@ -1204,7 +1204,7 @@ class AskTest(StoryCase):
     def test_a_take_over_counts_also_when_the_members_cannot_be_read(self):
         self.build()
         self.to_gate()
-        record_armed(self.cfg, S, sha(20))
+        write_auto_merge(self.cfg, S, sha(20))
         self.give(S, DANA)
         del self.server.lists['/members']
         out = self.st('sync', code=12)
@@ -1521,7 +1521,7 @@ class StatsTest(StoryCase):
                            step(8, 'fixing'), step(10, 'review'), step(11, 'filter'),
                            step(12, 'done'),
                            {'at': at(20), 'event': 'merged'}]
-        write_story(self.cfg, data)
+        write_record(self.cfg, data)
         out = self.st('stats').splitlines()
         self.assertEqual(out[0], f'STATS {S} minutes=20.0 reviews_failed=1')
         self.assertEqual(out[1], 'APPAI-457 implementing=4.0 review=3.0 filter=2.0 fixing=2.0 '

@@ -17,10 +17,11 @@ Assumed, because the trial did not show it:
 from collections import namedtuple
 
 from shared.story.flow import compare_links, open_human, stopped_on_board  # noqa: E402
-from commands.story import StoryLost, StoryStopped, asking, find_answer, is_set_back, subtasks, the_story  # noqa: E402
+from commands.story import StoryLost, StoryStopped, find_answer, is_set_back, subtasks, the_story  # noqa: E402
 from shared.paca.statuses import BoardStatus
 from shared.story.records import open_stories  # noqa: E402
 from shared.story.status import TaskStatus
+from shared.story.stops import open_question
 from shared.settings import board_on
 
 # `about` tells two notices of one Story apart. All but that of an answer have the time of the last sync in it: a
@@ -46,7 +47,7 @@ def next_notice(cfg, record, paca):
     conductor has run its command."""
     if not board_on(cfg) or not record.get('story_id'):   # opened without a board
         return None
-    key, asked, synced = record['story'], asking(record), (record.get('links') or {}).get('at')
+    key, asked, synced = record['story'], open_question(record), (record.get('links') or {}).get('at')
     try:
         story = the_story(cfg, record, paca)
         if is_set_back(cfg, record, story):

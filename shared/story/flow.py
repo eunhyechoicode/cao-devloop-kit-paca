@@ -104,6 +104,11 @@ def open_human(data):
     return [t for t in data.get('tasks', []) if is_human(t) and t.get('status') != TaskStatus.DONE]
 
 
+def task_under_way(data):
+    """The task that is being worked on, or None. Only an AI task is ever between todo and done."""
+    return next((t for t in data['tasks'] if t['status'] not in (TaskStatus.TODO, TaskStatus.DONE)), None)
+
+
 def work_snapshot(data):
     """What the task records on the pull request have to cover: every task and its last commit."""
     return {t['key']: t.get('head') or '' for t in data.get('tasks', [])}

@@ -19,7 +19,8 @@ from shared.paca.api import PacaError  # noqa: E402
 from shared.paca.roles import check_roles  # noqa: E402
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
-from shared.story.records import Claims, Refused, record_of, records  # noqa: E402
+from shared.story.claims import Claims, Refused
+from shared.story.records import record_of, records  # noqa: E402
 from shared.settings_check import check_paca
 
 # `story` as shared/paca/api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.
