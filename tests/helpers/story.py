@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import tomllib
 
 from shared.kit_folder import KIT_FOLDER
 from commands.story import main
@@ -27,8 +28,8 @@ class StoryCase(PacaCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         board, self.cfg = self.board('APPAI', 456), load(ROOT)
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            base = json.load(fh)
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            base = tomllib.load(fh)
         self.cfg.update({k: base[k] for k in ('paca', 'paca_receiver', 'merge_policy', 'limits', 'doc_tasks')})
         self.cfg['paca'].update(board)
         self.cfg['repo'], self.cfg['owner_login'] = 'owner/repo', 'owner'

@@ -1,13 +1,14 @@
 """setup/check.py against the stand-in for Paca of tests/helpers/paca.py."""
-import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
+from commands.workplace import toml_text
 from setup.check import check  # noqa: E402
 from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.helpers.receiver import SECRET, certificate, settings
@@ -30,8 +31,8 @@ class CheckTest(PacaCase):
         for name in ('cert_file', 'key_file'):
             shutil.copy(os.path.join(self.made, name), self.dir)
         self.write('secret_file', SECRET)
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            shared = json.load(fh)
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            shared = tomllib.load(fh)
         self.shared = {name: shared[name] for name in ('paca', 'paca_receiver')}
         self.conf = dict(shared['paca'], **self.board('DEV', 8))
         self.receiver = dict(settings(self.dir)['paca_receiver'], port=9890)
@@ -52,9 +53,9 @@ class CheckTest(PacaCase):
 
     def run_it(self):
         """devloop check as a process: its exit status and its lines. It writes nothing."""
-        for name, blocks in (('workplace.json', self.shared),
-                             ('workplace.local.json', {'paca': self.conf, 'paca_receiver': self.receiver})):
-            self.write(name, json.dumps(blocks))
+        for name, blocks in (('workplace.toml', self.shared),
+                             ('workplace.local.toml', {'paca': self.conf, 'paca_receiver': self.receiver})):
+            self.write(name, toml_text(blocks))
         before = sorted(os.walk(self.dir))
         res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'check'], capture_output=True,
                              text=True, env=dict(os.environ, DEVLOOP_KIT=self.dir))
@@ -105,9 +106,9 @@ class CheckTest(PacaCase):
         self.found('MEMBERS paca.members.filter ', 'MEMBERS paca.accounts.analyst ')
 
     def test_the_analyst_has_its_place_in_the_settings(self):
-        for name in ('workplace.json', 'workplace.local.example.json'):
-            with open(os.path.join(ROOT, name)) as fh:
-                self.assertEqual(json.load(fh)['paca']['accounts']['analyst'], '')
+        for name in ('workplace.toml', 'workplace.local.example.toml'):
+            with open(os.path.join(ROOT, name), 'rb') as fh:
+                self.assertEqual(tomllib.load(fh)['paca']['accounts']['analyst'], '')
         self.assertEqual([line[:29] for line in account_problems({'paca': {'accounts': {'analyst': 'x'}}})],
                          ['paca.accounts.analyst must be'])
 
@@ -120,15 +121,15 @@ class CheckTest(PacaCase):
                 [at + key] if key not in shared else unknown(value, shared[key], f'{at}{key}.') if isinstance(value, dict) else [])]
 
         def said():
-            self.write('workplace.local.json', json.dumps(example))
+            self.write('workplace.local.toml', toml_text(example))
             errors, warnings = problems(load(self.dir))
             return [line.split(' must be ')[0] for line in errors], [line for line in warnings if line.startswith('paca')]
-        for name in ('workplace.json', 'workplace.local.example.json'):
+        for name in ('workplace.toml', 'workplace.local.example.toml'):
             shutil.copy(os.path.join(ROOT, name), self.dir)
-        with open(os.path.join(self.dir, 'workplace.json')) as shared, \
-                open(os.path.join(self.dir, 'workplace.local.example.json')) as local:
-            example = json.load(local)
-            self.assertEqual(unknown(example, json.load(shared)), [])
+        with open(os.path.join(self.dir, 'workplace.toml'), 'rb') as shared, \
+                open(os.path.join(self.dir, 'workplace.local.example.toml'), 'rb') as local:
+            example = tomllib.load(local)
+            self.assertEqual(unknown(example, tomllib.load(shared)), [])
         roles = PACA_NAMES['members']
         later = [f"paca is unfinished, empty: {', '.join(f'members.{role}' for role in roles)}",
                  'paca_receiver is unfinished, empty: address']

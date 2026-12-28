@@ -1,4 +1,4 @@
-"""The settings of this install, read and checked: workplace.json deep-merged with workplace.local.json. The kit has
+"""The settings of this install, read and checked: workplace.toml deep-merged with workplace.local.toml. The kit has
 no other reader of them. Library only; the command is commands/workplace.py.
 
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name
@@ -6,10 +6,10 @@ or file path only.
 """
 import copy
 import ipaddress
-import json
 import os
 import re
 import sys
+import tomllib
 
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.statuses import BoardStatus
@@ -50,14 +50,24 @@ def _expand(value, cfg):
     return os.path.expanduser(re.sub(r'\{([a-z_][a-z0-9_.]*)\}', repl, value))
 
 
+NO_TOML_FILES = ('configuration_error: the settings are TOML now, and the TOML files of this release are not here\n'
+                 'hint: put its workplace.toml and workplace.local.example.toml into the kit, then run '
+                 '`bin/devloop workplace convert`')
+
+
 def load(kit=None):
     kit = kit or os.environ.get('DEVLOOP_KIT') or str(KIT_FOLDER)
-    with open(os.path.join(kit, 'workplace.json')) as fh:
-        cfg = json.load(fh)
-    local = os.path.join(kit, 'workplace.local.json')
+    if not os.path.exists(os.path.join(kit, 'workplace.toml')) and os.path.exists(os.path.join(kit, 'workplace.json')):
+        sys.exit(NO_TOML_FILES)
+    local = os.path.join(kit, 'workplace.local.toml')
+    if not os.path.exists(local) and os.path.exists(os.path.join(kit, 'workplace.local.json')):
+        sys.exit('configuration_error: the settings are TOML now, and here is only workplace.local.json\n'
+                 'hint: `bin/devloop workplace convert` makes workplace.local.toml of it')
+    with open(os.path.join(kit, 'workplace.toml'), 'rb') as fh:
+        cfg = tomllib.load(fh)
     if os.path.exists(local):
-        with open(local) as fh:
-            cfg = _merge(cfg, json.load(fh))
+        with open(local, 'rb') as fh:
+            cfg = _merge(cfg, tomllib.load(fh))
     cfg.pop('_about', None)
     cfg['kit'] = kit
     for path in ('github_app.private_key_path', 'cao.token_env_file'):
@@ -132,10 +142,10 @@ RENAMED = {
 
 
 def unknown_keys(cfg):
-    """The top-level keys of `cfg` that are not in the shipped workplace.json and that load() does not add. One that
+    """The top-level keys of `cfg` that are not in the shipped workplace.toml and that load() does not add. One that
     starts with an underscore is a comment, such as `_about`, and is allowed."""
-    with open(os.path.join(KIT_FOLDER, 'workplace.json')) as fh:
-        known = {*json.load(fh), 'kit', 'state_dir', 'work_dir'}
+    with open(os.path.join(KIT_FOLDER, 'workplace.toml'), 'rb') as fh:
+        known = {*tomllib.load(fh), 'kit', 'state_dir', 'work_dir'}
     return [key for key in cfg if key not in known and not key.startswith('_')]
 
 

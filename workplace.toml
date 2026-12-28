@@ -1,0 +1,223 @@
+# The settings that the kit is shipped with. Do not change them here: put your own values into workplace.local.toml
+# beside this file, which git ignores. A value there takes the place of the one here.
+# No secret belongs in either file, only the name of a file or of an environment variable that holds it.
+# `bin/devloop workplace check` says what is wrong or unfinished.
+
+repo = "your-org/your-repo"  # the GitHub repository that the team works on, as owner/name
+owner_login = "your-login"  # the GitHub account that opens the pull requests; alerts mention it
+base_branch = "main"  # the branch that the pull requests go into
+mode = "act"  # "act", or "observe": the merge gate only says when it would switch auto-merge on
+paused = false  # true: no Story is handed over and the merge gate refuses; it needs no restart
+
+# The CAO server that runs the agents.
+[cao]
+api = "http://127.0.0.1:9889"
+token_env = "CAO_AUTH_LOCAL_TOKEN"  # the environment variable with CAO's token
+token_env_file = ""  # a file with a line NAME=token, read when that variable is not set
+session = "devloop"  # the team's session; the kit puts cao- before it
+group = ["devloop"]  # agents of one group may write to each other
+
+# The GitHub App that reviews and sets the checks: docs/github-app.md.
+[github_app]
+app_id = ""
+private_key_path = ""  # the file with the App's private key, mode 600
+bot_login = ""  # the App's login, such as my-app[bot], which cannot be an approver
+
+# The board: docs/paca.md. This release supports Paca v0.24.0 alone, so leave version and paca.mcp as they are.
+[paca]
+enabled = true  # false: the kit works without a board and needs no other value of paca and paca_receiver
+url = ""  # Paca's address for the kit, http or https, without a login
+web_url = ""  # Paca's address for people; empty: the same as url
+project_id = ""  # the id in the address of the project's pages
+key_file = ""  # the file with the API key of the conductor's account, mode 600; an absolute path or ~/
+task_prefix = ""  # the project's task ID prefix: one to ten capital letters and digits
+version = "v0.24.0"
+
+# Paca's MCP server, which gives the conductor its board tools.
+[paca.mcp]
+runner = "npx"  # the program that runs a package
+package = "@paca-ai/paca-mcp"
+version = "0.24.0"  # one exact version, no range and no tag
+
+# The names of the statuses on your board. No two may be the same.
+[paca.statuses]
+refinement = "Refinement"
+backlog = "Backlog"
+todo = "Todo"
+in_progress = "In Progress"
+review = "Review"
+done = "Done"
+
+# The names of the task types on your board. No two may be the same.
+[paca.types]
+story = "Story"
+task = "Task"
+bug = "Bug"
+
+# The agents as members of the project: each member's id, a UUID in small letters.
+[paca.members]
+conductor = ""
+developer = ""
+developer_hard = ""
+reviewer = ""
+reviewer_hard = ""
+filter = ""
+filter_hard = ""
+
+# The accounts of these members, by the account's own id, which is another one. The policies of the roles need them.
+[paca.accounts]
+conductor = ""
+developer = ""
+developer_hard = ""
+reviewer = ""
+reviewer_hard = ""
+filter = ""
+filter_hard = ""
+analyst = ""  # may stay empty
+
+# Where the kit receives Paca's webhooks: docs/paca-webhook-plugin.md. The files: an absolute path or ~/.
+[paca_receiver]
+address = "127.0.0.1"  # the IPv4 address of one interface that Paca reaches
+listen_on_every_interface = false  # true allows the address 0.0.0.0
+port = 9890  # 1 to 65535
+path = "/paca"  # the path in the webhook's URL
+cert_file = ""  # the certificate for https
+key_file = ""  # the certificate's private key
+secret_file = ""  # the file with the webhook's signing secret, mode 600
+start_secret_file = ""  # the file with the secret of the Analyst's tool, mode 600; empty: it can start no draft
+max_body_bytes = 1048576  # a larger webhook is refused
+max_age_seconds = 300  # an older webhook is refused; a request to start a draft also when it is that far ahead
+read_interval_seconds = 600  # the board is read again after this time, also when no webhook comes
+open_within_seconds = 900  # you are told when the conductor has not opened a Story this long after it got it
+
+# When a pull request merges, and who approves the ones that need a person.
+[merge_policy]
+default = "auto"  # only "auto" exists: without a person, unless it is too large or has the label
+manual_approval_label = "human-approval"  # an approver puts it on a pull request that has to wait for a person
+require_current_head = true  # stays true: an approval counts only for the commit it was given on
+approvers = []  # GitHub logins of people with write access; not owner_login and no bot
+
+# Each agent's clone of the repository: an absolute path or ~/. The conductor only reads in its own.
+[clones]
+conductor = ""
+developer = ""
+developer_hard = ""
+reviewer = ""
+reviewer_hard = ""
+filter = ""
+filter_hard = ""
+
+# The names of the checks on GitHub. All but ci are set by the kit.
+[checks]
+ci = "test"  # the job of your CI; used when the branch protection requires no check
+codex = "codex/build-test"  # a reviewer built and tested the pull request
+final = "fable/final-review"  # the conductor's acceptance review
+policy = "devloop/merge-policy"  # the merge gate's own
+task_review = "devloop/review"  # the review of a task's commit
+task_filter = "devloop/review-filter"  # the filter of that review; its result decides
+
+# The record of each Story in the repository: docs/doc-tasks.md.
+[doc_tasks]
+enabled = true
+dir = "doc-tasks"  # the folder in the repository
+board_links = false  # true: links to the board, and with them Paca's address, may stand on GitHub
+
+# The agents' search tools: docs/agent-tools.md. A tool counts only while both it and agent_tools are enabled.
+[agent_tools]
+enabled = false
+
+[agent_tools.semble]
+enabled = true
+roles = ["developer", "developer_hard", "reviewer", "reviewer_hard", "filter", "filter_hard"]  # not the conductor
+
+[agent_tools.chunkhound]
+enabled = false
+roles = ["developer", "developer_hard"]  # not the conductor
+
+[agent_tools.agentsview]
+enabled = true
+roles = ["conductor"]  # the conductor alone
+
+# Past a number of rounds the Story stops and a person decides.
+[limits]
+task_review_rounds = 3  # times that a task may be sent back after a review
+pr_fix_rounds = 3  # times that the build and test of the pull request may fail
+final_review_rounds = 2  # times that the conductor's acceptance review may ask for changes
+max_changed_lines = 1500  # lines added and removed; a larger pull request waits for an approver
+
+# The seven agents. A change counts for an agent that starts after `bin/devloop team install`.
+#   profile   the name of its profile in CAO
+#   template  the profile's template in agents/profiles/, when it has another name than the profile
+#   provider  "claude_code" or "codex"
+#   model     the model's id, as the CLI takes it
+#   label     the model's name in reports and records
+#   effort    the reasoning effort: "low", "medium", "high" or "xhigh", for claude_code also "max"; a role that has it
+#             in neither file gets the model's default
+#   workdir   the folder it starts in; {kit} is the kit's folder, {clones.developer} is that setting
+[team.conductor]
+profile = "devloop_conductor"
+provider = "claude_code"
+model = "claude-fable-5-2"
+label = "Claude Fable 5.2"
+workdir = "{kit}"
+
+[team.developer]
+profile = "devloop_developer"
+provider = "claude_code"
+model = "claude-opus-5-5"
+label = "Claude Opus 5.5"
+effort = "medium"
+workdir = "{clones.developer}"
+
+[team.developer_hard]
+profile = "devloop_developer_hard"
+template = "devloop_developer"
+provider = "claude_code"
+model = "claude-opus-5-5"
+label = "Claude Opus 5.5"
+effort = "xhigh"
+workdir = "{clones.developer_hard}"
+
+[team.reviewer]
+profile = "devloop_reviewer"
+provider = "codex"
+model = "gpt-6.3-astra"
+label = "GPT-6.3-Astra"
+effort = "medium"
+workdir = "{clones.reviewer}"
+
+[team.reviewer_hard]
+profile = "devloop_reviewer_hard"
+template = "devloop_reviewer"
+provider = "codex"
+model = "gpt-6.3-astra"
+label = "GPT-6.3-Astra"
+effort = "high"
+workdir = "{clones.reviewer_hard}"
+
+[team.filter]
+profile = "devloop_filter"
+provider = "claude_code"
+model = "claude-sonnet-5-5"
+label = "Claude Sonnet 5.5"
+effort = "low"
+workdir = "{clones.filter}"
+
+[team.filter_hard]
+profile = "devloop_filter_hard"
+template = "devloop_filter"
+provider = "claude_code"
+model = "claude-opus-5-5"
+label = "Claude Opus 5.5"
+effort = "medium"
+workdir = "{clones.filter_hard}"
+
+# pr-watch, which looks at the pull requests and the agents.
+[watch]
+interval_seconds = 300  # from the end of one look to the start of the next
+idle_no_report_seconds = 600  # an agent that is idle this long and did not answer is reported
+processing_stall_seconds = 900  # so is one that works this long without new output
+renotify_seconds = 1800  # what lasts is told again after this time
+poll_error_limit = 5  # an alert comes after so many failed reads of GitHub in a row
+notify_webhook_env = "DEVLOOP_NOTIFY_WEBHOOK"  # the environment variable with the address of a webhook for alerts
+notify_command = ""  # a shell command for alerts; it reads the text on its standard input

@@ -2,7 +2,6 @@
 gone. The kit is a copy in a folder with a space, and `cao` a stand-in with a home of its own: no real CAO is asked."""
 import contextlib
 import io
-import json
 import os
 import re
 import shutil
@@ -14,6 +13,7 @@ from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.team import ROLE_ORDER, do_install, main  # noqa: E402
+from commands.workplace import toml_text
 from shared.settings import load
 from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile  # noqa: E402
 
@@ -56,7 +56,7 @@ class InstalledProfilesTest(unittest.TestCase):
         self.kit, self.calls, self.store = tmp / 'a kit', tmp / 'calls', tmp / 'agent-store'
         for folder in ('agents', 'bin'):
             shutil.copytree(ROOT / folder, self.kit / folder)
-        shutil.copy(ROOT / 'workplace.json', self.kit)
+        shutil.copy(ROOT / 'workplace.toml', self.kit)
         self.store.mkdir()
         (tmp / 'cao').write_text('#!/bin/sh\necho "$1" >> "$CAO_HOME_DIR/calls"\n'
                                  'cp "$2" "$CAO_HOME_DIR/agent-store/"\n')
@@ -68,7 +68,7 @@ class InstalledProfilesTest(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def install(self, board):
-        (self.kit / 'workplace.local.json').write_text(json.dumps({'paca': {'enabled': board}}))
+        (self.kit / 'workplace.local.toml').write_text(toml_text({'paca': {'enabled': board}}))
         with contextlib.redirect_stdout(io.StringIO()):
             do_install(load())
 
@@ -99,7 +99,7 @@ class InstalledProfilesTest(unittest.TestCase):
         old = fresh.replace('/bin/devloop\n    args: [paca_mcp]', '/bin/paca_mcp.py\n    args: []')
         self.assertNotEqual(old, fresh)
         profile.write_text(old)
-        (self.kit / 'workplace.local.json').write_text('{}')
+        (self.kit / 'workplace.local.toml').write_text('')
         self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), self.gone('conductor', 'bin/paca_mcp.py'))
 
     def test_team_up_stops_before_anything_else(self):

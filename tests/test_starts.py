@@ -49,7 +49,7 @@ class StartTest(unittest.TestCase):
     def test_each_command_finds_what_it_imports(self):
         kit = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, kit)
-        shutil.copy(ROOT / 'workplace.json', kit)
+        shutil.copy(ROOT / 'workplace.toml', kit)
         os.makedirs(os.path.join(kit, 'state', 'stories'))
         os.mkdir(os.path.join(kit, '.git'))
         for name, text in (('report.md', 'A report.'), ('state/stories/K-1.json', json.dumps(

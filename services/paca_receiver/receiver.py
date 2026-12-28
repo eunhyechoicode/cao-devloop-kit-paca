@@ -8,7 +8,7 @@ The server gives each connection to request_handler.py, which has a webhook chec
 start a draft by start_draft.py. The board reader (board_reader.py) runs beside the server and has handover.py read the
 board. The queue `board_events` connects the two: the request handler puts events in, the board reader takes them out.
 
-The settings are `paca_receiver` and `paca` in workplace.json. Without all of them, or without a secret in the
+The settings are `paca_receiver` and `paca` in workplace.toml. Without all of them, or without a secret in the
 secret file (mode 0600), it does not start.
 """
 import argparse

@@ -22,7 +22,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 | Fixed agents | `cao_conductor` (Claude Code, opus), `pr_shepherd` (Claude Code, sonnet) | conductor (Claude Fable 5.2), and for each of two lanes a developer (Claude Opus 5.5), a reviewer (GPT-6.3-Astra) and a filter (Claude Sonnet 5.5, Claude Opus 5.5) |
 | Short-lived workers | created, checked and deleted by the shepherd: fixer (Codex), main-merger (Codex), pre-push reviewer (Claude, large), publisher / armer (Claude, small) | **none**: the seven agents are launched once and only reused; nothing in the kit creates or deletes agents |
 | CAO features needed | ephemeral agents (experimental), assign / handoff | `send_message` and `list_siblings` only |
-| Models | set per profile | set per role in `workplace.json` (`model`, shown as `label`); CAO passes `--model` and reports `model_honored` |
+| Models | set per profile | set per role in `workplace.toml` (`model`, shown as `label`); CAO passes `--model` and reports `model_honored` |
 
 ## Watching
 
@@ -40,7 +40,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 | super-agent `bin/automerge_gate.py` | cao-devloop-kit `commands/merge_gate.py` |
 |---|---|
 | `ARM`, `UPDATE_BRANCH`, `WAIT`, `HOLD_FINDINGS`, `ESCALATE_SIZE`, `DENY` | `ARM`, `WAIT`, `WAIT_HUMAN_APPROVAL`, `HOLD`, `STALLED`, `ESCALATE_SIZE`, `DENY` (no `UPDATE_BRANCH`: the base protection is not strict, and a real conflict is a `HOLD` the developer fixes with a merge commit) |
-| own pull request, base, open, not draft, size ≤ 1500 lines, not in `never_prs` | the same scope checks; `paused` and `mode: observe` in `workplace.json` |
+| own pull request, base, open, not draft, size ≤ 1500 lines, not in `never_prs` | the same scope checks; `paused` and `mode = "observe"` in `workplace.toml` |
 | `reviewDecision == APPROVED` | the **App's** latest review is `APPROVED` **on the current head**; no `CHANGES_REQUESTED` on it |
 | all checks green, every required check present | the same, required checks read from branch protection |
 | no findings in reviews or comments by others since the last commit | comments by the **owner or an approver** after the last commit hold the merge until the conductor records it read them; bot comments do not |
@@ -52,5 +52,5 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 The example's mandates file (tiers, standing OKs), GO ledger, outbox, writer lease and resource
 gate exist to let a long-lived conductor act on many repositories and pull requests safely. This
 kit runs one Story on one repository at a time with a fixed team, so it keeps only `mode`
-(`observe` = the gate prints `WOULD`) and `paused` in `workplace.json`, plus hard round limits
+(`observe` = the gate prints `WOULD`) and `paused` in `workplace.toml`, plus hard round limits
 (`limits`) that stop a Story and ask you instead of looping.

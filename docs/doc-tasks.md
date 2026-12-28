@@ -66,15 +66,18 @@ the last write, so they are on the pull request and not in the pages. The Story 
 
 ## Settings
 
-`workplace.json`:
+`workplace.toml`:
 
-```json
-"doc_tasks": { "enabled": true, "dir": "doc-tasks", "board_links": false }
+```toml
+[doc_tasks]
+enabled = true
+dir = "doc-tasks"
+board_links = false
 ```
 
-- `enabled: false` turns the whole feature off (no step for the developer, no gate condition).
+- `enabled = false` turns the whole feature off (no step for the developer, no gate condition).
 - `dir` changes the folder name.
-- `board_links: false`, the default, keeps Paca's address out of the repository: the pages have no link to
+- `board_links = false`, the default, keeps Paca's address out of the repository: the pages have no link to
   the board, and where a text from the board holds the address as the settings have it, `(board)` stands
   instead. With `true` the Story page and each task page link to their task in Paca. The switch also counts
   for the kit's alerts on GitHub.

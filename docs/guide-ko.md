@@ -320,7 +320,10 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 1. 업데이트하기 전에 두 프로그램을 멈춥니다: `pr-watch/start.sh stop`, `paca-receiver/start.sh stop`.
    유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
    `services/`가 이미 있는 키트라면, 업데이트하기 전이든 후든 그 대신 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로 멈춥니다. 세션 이름은 같습니다.
-2. 키트 폴더를 업데이트한 뒤 프로필을 다시 설치합니다: `bin/devloop team install`.
+2. 키트 폴더를 업데이트합니다. 설정 파일이 아직 JSON이면 이때 TOML로 바꿉니다: `bin/devloop workplace convert`. 손으로 옮기지 않습니다.
+   이 명령은 `workplace.local.toml`을 만들고, 화면에는 설정의 이름만 보여 줍니다. 예전 파일은 `workplace.local.json.old`로 남깁니다. 끝나지 않은 Story가 있으면 바꾸지 않습니다.
+   마지막 두 단계 사이에서 끊기면 두 파일이 모두 남습니다. 이때는 TOML 파일을 읽고, `bin/devloop workplace check`가 남은 JSON 파일을 알려 줍니다. 그 파일은 백업으로 두어도 됩니다.
+   그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.
 3. CAO에서 팀의 세션을 닫습니다. 키트는 세션을 끝내지 않고, 세션이 있는 동안 `bin/devloop team up`은 아무것도 바꾸지 않습니다.
@@ -341,7 +344,10 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 
 이 순서는 지금까지 파일이 옮겨진 모든 변경에 맞습니다. 한 번만 다시 시작하면 됩니다.
 
-**2번을 잊었다면** `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄을 보여 줍니다.
+**2번에서 설정을 바꾸는 것을 잊었다면** 설정을 읽는 명령은 모두 `configuration_error`를 내고 멈추면서 `bin/devloop workplace convert`를 알려 줍니다.
+`paca-receiver`와 `pr-watch`도 똑같이 멈추므로 알림은 오지 않습니다. 이때는 2번부터 이어서 합니다.
+
+**2번에서 프로필을 설치하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부를 때만 키트가 알아챕니다. 그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄을 보여 줍니다.
 예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다.
 
 ```

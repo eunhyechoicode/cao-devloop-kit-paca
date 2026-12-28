@@ -14,6 +14,7 @@ import unittest
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.merge_gate import board_holds  # noqa: E402
 from commands.paca_mcp import refusal  # noqa: E402
+from commands.workplace import toml_text
 from shared.settings import UUID
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, PROJECT, STATUS, TYPE, StandIn, member, task, uid
 from tests.helpers.story import S, StoryCase, sha
@@ -74,7 +75,7 @@ class PolicyCase(StoryCase):
         self.accounts = {role: self.account[i] for role, i in self.cfg['paca']['members'].items()}
         self.kit = os.path.join(self.tmp.name, 'kit')
         shutil.copytree(os.path.join(ROOT, 'setup', 'paca_policies'), os.path.join(self.kit, 'setup', 'paca_policies'))
-        shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
+        shutil.copy(os.path.join(ROOT, 'workplace.toml'), self.kit)
         self.policies = self.fill(analyst=self.account[ANALYST])
         self.item(S)['reporter_id'] = DANA
         self.server.may, self.server.for_team = self.may, []
@@ -82,8 +83,8 @@ class PolicyCase(StoryCase):
 
     def command(self, **accounts):
         paca = {'project_id': PROJECT, 'members': self.cfg['paca']['members'], 'accounts': dict(self.accounts, **accounts)}
-        with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-            json.dump({'paca': paca}, fh)
+        with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+            fh.write(toml_text({'paca': paca}))
         return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'workplace', 'policies'],
                               capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
 

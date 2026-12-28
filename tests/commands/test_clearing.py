@@ -550,7 +550,7 @@ class BeforeAStoryTest(Seven, BoardCase):
                    'run bin/devloop team install')
         self.told(f'DEV-8 waits, and no session is cleared: {problem}.', 'the conductor is not running')
         self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
-        profile.write_text('Read `KIT/workplace.json` now.')
+        profile.write_text('Read `KIT/workplace.toml` now.')
         self.assertTrue(self.goes_on('install'))
 
     def test_an_old_profile_stops_each_step(self):

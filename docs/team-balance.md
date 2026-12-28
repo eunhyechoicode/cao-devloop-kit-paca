@@ -105,7 +105,7 @@ a time.
 | hard tasks pass at once, with little to find | the same rule, the other way: the hard lane is several times slower |
 | most blockers are about tests | the `Proved:` line of `DONE`: did the developer break the right thing? |
 | many rounds, only nits left | the section "Blocker or nit", in the reviewer's and the filter's playbooks |
-| `review` takes the most time | the reviewer's reasoning effort, `team.reviewer.effort` or `team.reviewer_hard.effort` in `workplace.json` |
+| `review` takes the most time | the reviewer's reasoning effort, `team.reviewer.effort` or `team.reviewer_hard.effort` in `workplace.toml` |
 | the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.filter.effort` |
 | `filter` takes long or misses what the report names | `team.filter.effort` one level up |
 | developers depart from the approach often | the conductor reads too little before it writes: `clones.conductor`, and section 4, step 1 of its playbook |

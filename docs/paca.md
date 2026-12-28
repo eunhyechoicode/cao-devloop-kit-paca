@@ -212,8 +212,8 @@ filter. A task with two assignees stands in one lane only: a Story that waits fo
 ## Set-up
 
 You need a super administrator of the Paca workspace for the steps 2 to 4, and an administrator for the plugin. The
-settings go into `workplace.local.json`. Before step 1, copy `workplace.local.example.json` to it, or add its `paca` and
-`paca_receiver` blocks to the one you have. Replace at once each value that says in words what belongs there; the
+settings go into `workplace.local.toml`. Before step 1, copy `workplace.local.example.toml` to it, or add its `paca` and
+`paca_receiver` tables to the one you have. Replace at once each value that says in words what belongs there; the
 accounts' ids come in step 2.
 
 1. **The status Review.** A new project has every status of the kit but this one. In the project's Settings, Task
@@ -258,11 +258,11 @@ refuses to start a Story while one of `paca.members` is anything else.
 | the secret of the Analyst's tool, if you use it | a file with mode 0600, named in `paca_receiver.start_secret_file`, and a copy on the machine of the Analyst's CLI | the tool signs with it, the receiver checks it |
 
 Make the API key on the account's page, **New key**. Paca shows it once. When it has an expiry date, the team stops on
-that day. The other six accounts need no key. No key belongs in `workplace.local.json`.
+that day. The other six accounts need no key. No key belongs in `workplace.local.toml`.
 
 ### The settings
 
-`workplace.local.example.json` has those that you have to give. While a value still says in words what
+`workplace.local.example.toml` has those that you have to give. While a value still says in words what
 belongs there, `bin/devloop workplace check` prints an `ERROR` for it. The empty ones come in a later step of the set-up: the
 members' ids, the receiver's address, the Analyst's account. The paths are examples, and only
 `bin/devloop check` looks whether the files are there.

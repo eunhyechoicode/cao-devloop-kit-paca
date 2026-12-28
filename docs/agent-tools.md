@@ -37,12 +37,13 @@ are and no terminal has to be replaced.
 1. Install the tools on the machine that runs the agents, on the `PATH` the agents have. semble
    downloads its model (from Hugging Face) on the first search. ChunkHound takes its keys from the
    environment; never put them into `.chunkhound.json`.
-2. Switch them on in `workplace.local.json`:
-   ```json
-   "agent_tools": {
-     "enabled": true,
-     "chunkhound": { "enabled": false }
-   }
+2. Switch them on in `workplace.local.toml`:
+   ```toml
+   [agent_tools]
+   enabled = true
+
+   [agent_tools.chunkhound]
+   enabled = false
    ```
 3. The conductor's file, and a look at what is installed:
    ```sh

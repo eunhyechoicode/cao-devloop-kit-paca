@@ -12,7 +12,7 @@ import unittest
 
 from shared.kit_folder import KIT_FOLDER
 from commands.paca_mcp import TOOLS  # noqa: E402
-from commands.workplace import render, template_path
+from commands.workplace import render, template_path, toml_text
 from shared.settings import PACA_VERSION, load, problems
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TYPE, PacaCase, uid
 
@@ -43,7 +43,7 @@ class WrapperTest(PacaCase):
         super().setUp()
         self.kit = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.kit)
-        shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
+        shutil.copy(os.path.join(ROOT, 'workplace.toml'), self.kit)
         self.seen, self.runner = os.path.join(self.kit, 'seen'), os.path.join(self.kit, 'runner')
         with open(self.runner, 'w') as fh:
             fh.write(SERVER % (sys.executable, self.seen, [*TOOLS, *OTHERS]))
@@ -51,8 +51,8 @@ class WrapperTest(PacaCase):
         self.conf = dict(self.board('DEV', 8), mcp={'runner': self.runner})
 
     def start(self, **env):
-        with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-            json.dump({'paca': self.conf}, fh)
+        with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+            fh.write(toml_text({'paca': self.conf}))
         return subprocess.Popen([os.path.join(ROOT, 'bin', 'devloop'), 'paca_mcp'], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                 env=dict(os.environ, DEVLOOP_KIT=self.kit, **env))

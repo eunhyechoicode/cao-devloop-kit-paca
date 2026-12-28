@@ -63,7 +63,7 @@ class GitHubApp:
         self.cache_path = os.path.join(cfg['state_dir'], 'gh-app-token.json')
         if not self.app_id or not self.key:
             sys.exit('configuration_error: github_app.app_id and github_app.private_key_path must be set '
-                     'in workplace.local.json\nhint: see docs/github-app.md')
+                     'in workplace.local.toml\nhint: see docs/github-app.md')
         if not os.path.exists(self.key):
             sys.exit('configuration_error: github_app.private_key_path does not exist')
 

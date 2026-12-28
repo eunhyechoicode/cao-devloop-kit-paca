@@ -5,11 +5,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.leak_check import scan_text  # noqa: E402
-from commands.workplace import render, template_path
+from commands.workplace import render, template_path, toml_text
 from shared.settings import (CLONE_ROLES, PACA_VERSION, _merge, effort_problems, load, paca_problems, problems,
                              receiver_problems)
 from tests.helpers.paca import PacaCase
@@ -72,11 +73,11 @@ class LeakCheckTest(unittest.TestCase):
 class WorkplaceTest(unittest.TestCase):
     def setUp(self):
         self.kit = tempfile.mkdtemp()
-        shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
+        shutil.copy(os.path.join(ROOT, 'workplace.toml'), self.kit)
         shutil.copytree(os.path.join(ROOT, 'agents'), os.path.join(self.kit, 'agents'))
-        with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-            json.dump({'repo': 'acme/app', 'owner_login': 'acme-dev',
-                       'clones': {'developer': '/srv/dev'}}, fh)
+        with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+            fh.write(toml_text({'repo': 'acme/app', 'owner_login': 'acme-dev',
+                                'clones': {'developer': '/srv/dev'}}))
 
     def tearDown(self):
         shutil.rmtree(self.kit)
@@ -197,8 +198,8 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_the_link_that_opens_a_task_in_paca(self):
         def link(**paca):
-            with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-                json.dump({'paca': paca}, fh)
+            with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+                fh.write(toml_text({'paca': paca}))
             res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'workplace', 'link', 'DEV-7'],
                                  capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
             self.assertEqual((res.returncode, res.stderr), (0, ''))
@@ -219,8 +220,8 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_workplace_check_covers_paca(self):
         def check(paca):
-            with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-                json.dump({'paca': paca, 'paca_receiver': self.RECEIVER}, fh)
+            with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+                fh.write(toml_text({'paca': paca, 'paca_receiver': self.RECEIVER}))
             return subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'workplace', 'check'],
                                   capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
         res = check(dict(self.PACA, key_file='~/paca.key', enabled=False))   # load() expands ~
@@ -243,8 +244,8 @@ class WorkplaceTest(unittest.TestCase):
     RECEIVER = {'cert_file': '~/cert.pem', 'key_file': '~/key.pem', 'secret_file': '~/secret'}
 
     def receiver(self, **changes):
-        with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-            json.dump({'paca_receiver': dict(self.RECEIVER, **changes)}, fh)
+        with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+            fh.write(toml_text({'paca_receiver': dict(self.RECEIVER, **changes)}))
         cfg = load(self.kit)   # it expands ~
         found = receiver_problems(cfg)
         for old, new in zip(found, problems(cfg)):
@@ -285,8 +286,8 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_a_block_that_the_kit_does_not_know_is_named(self):
         def check(local):
-            with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-                json.dump(local, fh)
+            with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+                fh.write(toml_text(local))
             res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'workplace', 'check'],
                                  capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
             return res.returncode, [line for line in res.stdout.splitlines() if line.startswith('ERROR')]
@@ -300,8 +301,8 @@ class WorkplaceTest(unittest.TestCase):
 
 class SettingsTest(unittest.TestCase):
     def cfg(self):
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            return json.load(fh)
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            return tomllib.load(fh)
 
     def errors(self, cfg):
         return ' '.join(problems(cfg)[0])
@@ -321,9 +322,9 @@ class StoryTest(PacaCase):
     def setUp(self):
         super().setUp()
         self.kit = tempfile.mkdtemp()
-        shutil.copy(os.path.join(ROOT, 'workplace.json'), self.kit)
-        with open(os.path.join(self.kit, 'workplace.local.json'), 'w') as fh:
-            json.dump({'paca': dict(self.board('K', 1), enabled=False)}, fh)
+        shutil.copy(os.path.join(ROOT, 'workplace.toml'), self.kit)
+        with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+            fh.write(toml_text({'paca': dict(self.board('K', 1), enabled=False)}))
         self.env = dict(os.environ, DEVLOOP_KIT=self.kit)
 
     def tearDown(self):

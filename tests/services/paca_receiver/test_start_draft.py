@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import threading
+import tomllib
 import unittest
 from datetime import timedelta
 from unittest import mock
@@ -40,8 +41,8 @@ def story(*criteria, goal=heading('Goal'), after=()):
 class StartTest(PacaCase):
     def setUp(self):
         super().setUp()
-        with open(os.path.join(ROOT, 'workplace.json')) as fh:
-            shared = json.load(fh)['paca']
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            shared = tomllib.load(fh)['paca']
         self.conf = self.cfg['paca']
         self.conf.update(statuses=shared['statuses'], types=shared['types'], members={'conductor': CONDUCTOR},
                          accounts={'analyst': uid(44)})     # the account of HELPER
