@@ -15,9 +15,11 @@ class StartTest(unittest.TestCase):
         self.settings = tomllib.loads((ROOT / 'workplace.toml').read_text())
 
     def looks(self, command='once'):
-        """How often pr-watch looked. The look itself is a stand-in."""
+        """How often pr-watch looked. The look itself is a stand-in.
+        The program holds its lock file open until it ends, so the test closes it."""
         with tempfile.TemporaryDirectory() as kit, mock.patch.dict('os.environ', DEVLOOP_KIT=kit), \
                 mock.patch('sys.argv', ['pr_watch', command]), mock.patch('builtins.print'), \
+                mock.patch('services.pr_watch.watch.open', lambda *args: self.enterContext(open(*args)), create=True), \
                 mock.patch('services.pr_watch.watch.tick', return_value=([], [])) as tick:
             (Path(kit) / 'workplace.toml').write_text(toml_text(self.settings))
             main()
