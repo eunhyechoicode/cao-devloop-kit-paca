@@ -26,7 +26,8 @@ from shared.paca.api import Paca, PacaError
 from shared.paca.roles import wrong_roles
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
-from shared.settings import PACA_NAMES, PACA_VERSION, dotted, load, paca_problems, receiver_problems
+from shared.settings import (PACA_NAMES, PACA_VERSION, SETTINGS, dotted, fits, load, paca_problems,
+                             receiver_problems)
 
 
 def text_settings(cfg, path):
@@ -68,7 +69,7 @@ def read_from_paca(cfg):
     paca, from_paca, lines = text_settings(cfg, 'paca'), {}, []
     connection = {name: paca.get(name, '') for name in ('url', 'project_id', 'key_file')}
     try:
-        if paca_problems({'paca': connection})[0]:
+        if not all(value == '' or fits(SETTINGS['paca'][name], value) for name, value in connection.items()):
             raise PacaError(0, 'the settings for its address, project or key file are wrong')
         client = Paca({'paca': dict(connection, task_prefix='not used here')})
         for part in ('version', 'prefix', *PACA_NAMES):

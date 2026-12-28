@@ -12,7 +12,7 @@ from commands.workplace import toml_text
 from setup.check import check  # noqa: E402
 from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.helpers.receiver import SECRET, certificate, settings
-from shared.settings import PACA_NAMES, account_problems, load, problems
+from shared.settings import PACA_NAMES, load, problems, table_problems
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -84,6 +84,7 @@ class CheckTest(PacaCase):
         for line, words in zip(lines[3:], ("'OPS'", 'has: Refinement, Backlog, In Progress, Done, Done', '', '', '', 'human',
                                            'no member')):
             self.assertIn(words, line)
+        lines[0] = lines[0].replace('(workplace.toml)', '(workplace.local.toml)')       # the process has both files
         self.assertEqual(self.run_it(), (1, lines + ['FOUND 10']))
 
     def test_the_analyst_is_an_agent_with_that_one_role(self):
@@ -91,7 +92,7 @@ class CheckTest(PacaCase):
         analyst = uid(30)
         self.server.lists['/members'].append(member(analyst, 'agent', 'analyst', 'Analyst', 'Analyst'))
         self.found()                                                    # the setting is empty, as it is shipped
-        self.conf['accounts'] = {'analyst': uid(40)}
+        self.conf['accounts']['analyst'] = uid(40)
         self.found()
         for roles, has in ((('Admin', 'Analyst'), 'Admin, Analyst'), (('Editor',), 'Editor'), ((), 'none')):
             self.server.lists['/members'][-1] = member(analyst, 'agent', 'analyst', 'Analyst', *roles)
@@ -99,7 +100,7 @@ class CheckTest(PacaCase):
             self.assertIn(f"Paca's role Analyst and no other; it has: {has}. On the Team page", line)
         for account, what in ((uid(41), 'of the kind human'), (uid(43), 'of the kind service_account'),
                               (uid(99), 'no member of it'), (HELPER, 'no member of it')):       # the last: not its account's id
-            self.conf['accounts'] = {'analyst': account}
+            self.conf['accounts']['analyst'] = account
             line, = self.found(f'MEMBERS paca.accounts.analyst has to be the account of an agent in the project; it is {what}')
             self.assertNotIn(account, line)
         self.conf['members']['filter'] = DANA
@@ -109,7 +110,8 @@ class CheckTest(PacaCase):
         for name in ('workplace.toml', 'workplace.local.example.toml'):
             with open(os.path.join(ROOT, name), 'rb') as fh:
                 self.assertEqual(tomllib.load(fh)['paca']['accounts']['analyst'], '')
-        self.assertEqual([line[:29] for line in account_problems({'paca': {'accounts': {'analyst': 'x'}}})],
+        self.conf['accounts']['analyst'] = 'x'
+        self.assertEqual([line[:29] for line in table_problems({'paca': self.conf}, 'paca')[0]],
                          ['paca.accounts.analyst must be'])
 
     def test_the_example_settings(self):
@@ -133,7 +135,7 @@ class CheckTest(PacaCase):
         roles = PACA_NAMES['members']
         later = [f"paca is unfinished, empty: {', '.join(f'members.{role}' for role in roles)}",
                  'paca_receiver is unfinished, empty: address']
-        self.assertEqual(said(), ([f'paca.{name}' for name in ('url', 'project_id', 'task_prefix', 'web_url')]
+        self.assertEqual(said(), ([f'paca.{name}' for name in ('url', 'web_url', 'project_id', 'task_prefix')]
                                   + [f'paca.accounts.{role}' for role in roles], later))
         example['paca'].update(url='https://paca.example.com', web_url='', project_id=uid(1), task_prefix='DEV',
                                accounts={role: uid(n) for n, role in enumerate(roles, 40)})
@@ -192,7 +194,8 @@ class CheckTest(PacaCase):
                                    ('task_prefix', KEY, ('SETTINGS paca.task_prefix', 'PREFIX ')),
                                    ('types', dict(good['types'], bug=KEY), ('TYPES paca.types.bug',)),
                                    ('types', [KEY], ('SETTINGS paca.types',)),
-                                   ('accounts', {'analyst': KEY}, ('MEMBERS paca.accounts.analyst ',)),
+                                   ('accounts', dict(good['accounts'], analyst=KEY),
+                                    ('SETTINGS paca.accounts.analyst', 'MEMBERS paca.accounts.analyst ')),
                                    ('members', dict(good['members'], filter=[KEY]), ('SETTINGS paca.members.filter',))):
             self.conf = dict(good, **{name: value})
             self.found(*lines)

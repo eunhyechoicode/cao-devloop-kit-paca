@@ -322,6 +322,7 @@ edits a file of the kit by hand.
    file as `workplace.local.json.old`, and refuses while a Story is open. If it is cut off between its last two steps,
    both files are there: the TOML is read, `bin/devloop workplace check` names the JSON file as left over, and you may
    keep that one as the backup.
+   Right after the update run `bin/devloop workplace check`, because a setting that passed before can be refused now.
    Then install the profiles again: `bin/devloop team install`. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.

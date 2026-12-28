@@ -1,13 +1,19 @@
 import contextlib
 import io
+import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from commands.merge_gate import board_holds, comparer, decide, gh_pr, main, unreviewed_ranges  # noqa: E402
 from commands.story import RecordInUse, locked, record_armed  # noqa: E402
+from shared.kit_folder import KIT_FOLDER as ROOT
 from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA
 
@@ -569,6 +575,42 @@ class UnreviewedRangeTest(unittest.TestCase):
         self.assertEqual(len(comparer(gh)('main', 'c1')[0]), 1)
         gh.get.side_effect = GitHubError(502, 'x')
         self.assertRaises(GitHubError, comparer(gh), 'main', 'c1')
+
+
+class WrongSettingTest(unittest.TestCase):
+    """The whole command with the settings of a kit. GitHub and gh are stand-ins."""
+
+    def gate(self, flag, settings, armed=True):
+        """(what gh was asked to do with auto-merge, what the gate says)"""
+        kit, asked, out = tempfile.mkdtemp(), [], io.StringIO()
+        self.addCleanup(shutil.rmtree, kit)
+        shutil.copy(ROOT / 'workplace.toml', kit)
+        key, record = Path(kit, 'made-up.pem'), Path(kit, 'state', 'stories', 'K-1.json')
+        key.write_text('made up')
+        record.parent.mkdir(parents=True)
+        record.write_text(json.dumps({'story': 'K-1', 'state': 'pr', 'pr': 7, 'tasks': [], 'log': [],
+                                      'armed': {'head': HEAD} if armed else None}))
+        Path(kit, 'workplace.local.toml').write_text(
+            f'repo = "o/r"\n{settings}\n[github_app]\napp_id = "1"\nprivate_key_path = "{key}"\n')
+        pull = pr(auto_merge={'merge_method': 'squash'} if armed else None)
+        with mock.patch.dict(os.environ, DEVLOOP_KIT=kit), contextlib.redirect_stdout(out), \
+                mock.patch('shared.github.api.GitHubApp.get', return_value=pull), \
+                mock.patch('commands.merge_gate.gh_pr', side_effect=lambda cfg, what, *args: asked.append(args[2])), \
+                mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', 'K-1', flag]), \
+                self.assertRaises(SystemExit):
+            main()
+        return asked, out.getvalue()
+
+    def test_auto_merge_goes_off_and_never_on(self):
+        for settings, words in (('mode = "obsevre"', 'mode must be "act" or "observe", not \'obsevre\''),
+                                ('clones = "x"', 'clones must be a table'),      # load() goes on with it
+                                ('limits.pr_fix_rounds = "3"', 'limits.pr_fix_rounds must be a whole number from 0')):
+            for flag in ('--arm', '--rearm', '--guard'):
+                self.assertEqual(self.gate(flag, settings),
+                                 (['--disable-auto'], f'DENY configuration_error: {words} (workplace.local.toml)\n'
+                                                      'DISARMED pr=7\n'))
+                self.assertEqual(self.gate(flag, settings, armed=False)[0], [])
+            self.assertEqual(self.gate('--disarm', settings), (['--disable-auto'], 'DISARMED pr=7\n'))
 
 
 class GateCommandTest(unittest.TestCase):

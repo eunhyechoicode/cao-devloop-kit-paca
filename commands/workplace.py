@@ -28,9 +28,9 @@ import tomllib
 
 from shared.kit_folder import KIT_FOLDER
 from shared.settings import (ACCOUNTS, NO_TOML_FILES, PACA_NAMES, _merge, board_on, dotted, load, problems,
-                             require_valid, task_link)
+                             require_valid, task_link, toml_name)
 from shared.story.records import open_stories
-from shared.team.roles import Lane, TeamRole
+from shared.team.roles import Lane, Provider, TeamRole
 
 
 def effort_block(spec, indent=''):
@@ -38,7 +38,7 @@ def effort_block(spec, indent=''):
     level = spec.get('effort')
     if not level:
         return ''
-    if spec.get('provider') == 'codex':
+    if spec.get('provider') == Provider.CODEX:
         return f'{indent}codexConfig:\n{indent}  model_reasoning_effort: "{level}"'
     return f'{indent}claudeConfig:\n{indent}  effort: "{level}"'
 
@@ -156,11 +156,6 @@ def by_path(settings, table=()):
     return out
 
 
-def toml_name(path):
-    """A path as TOML writes it, such as paca.url: a key with other characters than these stands in quotes."""
-    return '.'.join(key if re.fullmatch('[A-Za-z0-9_-]+', key) else json.dumps(key, ensure_ascii=False) for key in path)
-
-
 def toml_text(settings, example=''):
     """`settings` as TOML. What `example`, a TOML file of this kit, has too comes in its order and with its comments,
     the rest after it. ValueError names the keys with a value of a kind that no setting has, such as null."""
@@ -205,8 +200,7 @@ def toml_text(settings, example=''):
     return '\n'.join(lines).lstrip('\n') + '\n'
 
 
-NO_EFFORT = ('For a role without an effort, where workplace.toml has one, wait for the release that can say '
-             '"no effort"')
+NO_EFFORT = 'For a role that is to have no effort, where workplace.toml has one, write "effort": ""'
 
 
 def convert(kit):
@@ -305,6 +299,7 @@ def main():
     elif args.cmd == 'link':
         print(task_link(cfg, args.key) or 'NO_LINK the board is off, or paca.web_url (or else paca.url) has no usable address')
     elif args.cmd == 'render':
+        require_valid(cfg, board_on(cfg))
         if args.role not in cfg['team']:
             sys.exit(f'unknown role {args.role!r}; roles: {sorted(cfg["team"])}')
         text = render(cfg, args.template, args.role)

@@ -238,11 +238,14 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(errors(), [])
         for version in ('latest', '^0.24.0', '~0.24.0', '0.24', '0.x', '>=0.24.0', '0.24.0 || 1', '*', '', None):
             self.assertEqual(errors(version=version),
-                             ['paca.mcp.version must be one exact version, such as 0.24.0, no range and no tag'], version)
+                             ['paca.mcp.version must be one exact version, such as 0.24.0, no range and no tag '
+                              '(workplace.toml)'], version)
             self.assertEqual(errors(on=False, version=version), [])
         for package in ('@paca-ai/paca-mcp@latest', '', '-p'):
-            self.assertEqual(errors(package=package), ["paca.mcp.package must be the package's name without a version"])
-        self.assertEqual(errors(runner=''), ['paca.mcp.runner must be the program that runs a package, such as npx'])
+            self.assertEqual(errors(package=package),
+                             ["paca.mcp.package must be the package's name without a version (workplace.toml)"])
+        self.assertEqual(errors(runner=''),
+                         ['paca.mcp.runner must be the program that runs a package, such as npx (workplace.toml)'])
         cfg = load(ROOT)
         self.assertEqual('v' + cfg['paca']['mcp']['version'], PACA_VERSION)
 

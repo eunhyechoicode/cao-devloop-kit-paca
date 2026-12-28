@@ -92,7 +92,9 @@ class Seven(Passes):
     def setUp(self):
         super().setUp()
         self.fresh()
-        self.cfg['team'] = {role: {'profile': f'the_{role}'} for role in ROLE_ORDER}    # none is installed in this home
+        team = self.cfg.get('team', {})
+        self.cfg['team'] = {role: {**team.get(role, {}), 'profile': f'the_{role}'}      # none is installed in this home
+                            for role in ROLE_ORDER}
         for patch in (mock.patch('time.sleep', lambda seconds: seconds and self.cao.sleeps()),
                       mock.patch.dict(os.environ, dict.fromkeys(('CAO_HOME_DIR', 'HOME'), self.cfg['state_dir']))):
             patch.start()

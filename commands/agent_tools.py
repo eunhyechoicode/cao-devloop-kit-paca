@@ -26,8 +26,8 @@ import subprocess
 import sys
 
 from commands.leak_check import scan_text
-from shared.settings import CLONE_ROLES, agent_tools_on, load, tool_problems
-from shared.team.roles import TeamRole
+from shared.settings import CLONE_ROLES, agent_tools_on, board_on, load, require_valid
+from shared.team.roles import Provider, TeamRole
 
 START = '<!-- devloop-tools:start'
 END = '<!-- devloop-tools:end -->'
@@ -36,7 +36,7 @@ IMPORT = '@AGENTS.md'
 # Both lanes of one job read the same line.
 ROLE_NAMES = {TeamRole.CONDUCTOR: 'the conductor', **{role: f"the {role.split('_')[0]}" for role in CLONE_ROLES}}
 # The file the conductor's CLI reads in the kit folder. Neither is ever committed.
-CONDUCTOR_FILE = {'claude_code': 'CLAUDE.local.md', 'codex': 'AGENTS.override.md'}
+CONDUCTOR_FILE = {Provider.CLAUDE_CODE: 'CLAUDE.local.md', Provider.CODEX: 'AGENTS.override.md'}
 
 INTRO = """## Finding code
 
@@ -258,8 +258,7 @@ def do_write(cfg, repo):
 
 
 def conductor_path(cfg):
-    provider = cfg['team'][TeamRole.CONDUCTOR].get('provider')
-    return os.path.join(cfg['kit'], CONDUCTOR_FILE.get(provider, 'CLAUDE.local.md'))
+    return os.path.join(cfg['kit'], CONDUCTOR_FILE[cfg['team'][TeamRole.CONDUCTOR]['provider']])
 
 
 def do_setup(cfg):
@@ -335,9 +334,7 @@ def main():
     sub.add_parser('show').add_argument('--role', required=True, choices=sorted(role.value for role in TeamRole))
     args = ap.parse_args()
     cfg = load()
-    errors = tool_problems(cfg)
-    if errors:
-        sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
+    require_valid(cfg, board_on(cfg))
     if args.cmd == 'setup':
         sys.exit(do_setup(cfg))
     if args.cmd == 'write':

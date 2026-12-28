@@ -27,6 +27,12 @@ class TeamRole(StrEnum):
     FILTER_HARD = 'filter_hard'
 
 
+class Provider(StrEnum):
+    """The CLI that an agent runs in, by CAO's name for it. The kit writes profiles for these two."""
+    CLAUDE_CODE = 'claude_code'
+    CODEX = 'codex'
+
+
 # A task runs in one lane. Each lane has its own developer, reviewer and filter; the hard lane's
 # role carries the suffix.
 def lane_role(job, lane):

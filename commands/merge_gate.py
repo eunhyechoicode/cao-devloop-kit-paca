@@ -79,7 +79,7 @@ from shared.github.approvals import (approved_by, approvers, feedback, has_label
 from shared.github.checks import GREEN, CheckResult
 from shared.story.flow import compare_links, compare_story
 from shared.story.status import CLOSED, StopReason, StoryState, TaskOwner, TaskStatus
-from shared.settings import board_on, load, problems
+from shared.settings import GateMode, board_on, load, problems
 
 LOCK_SECONDS = 10
 
@@ -530,7 +530,7 @@ def act(cfg, args):
     if acting and decision in STOPS:
         turn_off(cfg, args.story, pr)
     elif (args.arm and decision == Decision.ARM) or (args.rearm and decision == Decision.STALLED):
-        if cfg.get('mode') == 'observe':
+        if cfg.get('mode') == GateMode.OBSERVE:
             print(f"WOULD {'arm' if args.arm else 're-arm'} pr={pr['number']} (mode=observe; ask the user)")
         else:
             if args.rearm:

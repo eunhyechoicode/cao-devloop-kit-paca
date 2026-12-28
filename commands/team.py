@@ -28,7 +28,7 @@ from shared.team.installed_profiles import file_that_is_gone
 from shared.team.record import team_file
 from shared.team.roles import TeamRole
 from commands.workplace import render, template_path
-from shared.settings import cao_token, dotted, load
+from shared.settings import board_on, cao_token, dotted, load, require_valid
 from shared.cao.api import Cao, CaoError
 
 ROLE_ORDER = tuple(TeamRole)
@@ -197,6 +197,8 @@ def main():
     sub.add_parser('ids')
     args = ap.parse_args()
     cfg = load()
+    if args.cmd != 'ids':       # it only prints what `up` saved
+        require_valid(cfg, board_on(cfg))
     if args.cmd == 'render':
         do_render(cfg)
     elif args.cmd == 'install':

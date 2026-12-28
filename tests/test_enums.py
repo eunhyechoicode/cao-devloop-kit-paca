@@ -32,7 +32,8 @@ from shared.story.records import ClaimState
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
                                  TaskStatus, Verdict)
 from shared.team.clearing_state import ClearingState
-from shared.team.roles import Job, Lane, TeamRole
+from shared.settings import GateMode
+from shared.team.roles import Job, Lane, Provider, TeamRole
 
 # The name of a field of a record, of an argument, a variable or a list -> the enum of what it holds. Where two enums
 # share the name of a field, the name of what has the field stands before it, or of the function that is given it. For a
@@ -50,6 +51,7 @@ FIELDS = {
     'stage': ReviewStage, 'STAGES': ReviewStage, 'pr_result.stage': PullRequestStage,
     'verdict': Verdict, 'verify_verdict': Verdict, 'final_verdict': Verdict,
     'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole,
+    'mode': GateMode, 'provider': Provider,
     'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult}
 # The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
 TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
@@ -57,6 +59,7 @@ TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus,
           'labels': (ReviewStage, None), 'verdicts': (ReviewStage, Verdict),
           'team': (TeamRole, None), 'members': (TeamRole, None), 'roles': (TeamRole, None),
           'ROLE_NAMES': (TeamRole, None), 'TOOL_ROLES': (None, TeamRole),
+          'CONDUCTOR_FILE': (Provider, None), 'CLEAR': (Provider, None),
           'EXIT': (Decision, None), 'states': (None, CheckResult), 'checks': (None, CheckResult),
           'check_results': (None, CheckResult), 'WORDS': (WriteOutcome, None)}
 # A function -> (the position of the argument, its enum), such as stop(data, reason, ...).
@@ -175,6 +178,7 @@ class EnumTest(unittest.TestCase):
                        "conf['members']['conductor']", "acting(task, 'filter')", "acting(task, ReviewStage.FILTER)",
                        "EXIT['HOLD']", "def decide(): return 'DENY', 'paused'", "cur['checks'].get(name) == 'success'",
                        "decision == Verdict.PASS", "exc.outcome != 'unknown'", "raise PacaError(0, why, 'conflict')",
+                       "cfg.get('mode') == 'observe'", "spec['provider'] == 'codex'", "CLEAR = {'codex': x}",
                        "waits_for == 'safe'", "def take_next_clearing_step(cfg): return 'mark'"):
             self.assertEqual(len(wrong_values(source)), 1, source)
         for source in ("task['status'] == TaskStatus.DONE", "pull['state'] == 'open'", "cmd == 'review'",
