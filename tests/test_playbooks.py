@@ -26,6 +26,15 @@ OLD_PLACE = (r'(?<!state/)(?<!\.config/)\b(?:paca-receiver|paca-policies|paca-an
              r'|(?<!agents/)\bplaybooks/[\w.*-]*|\bbin/clones\.sh|\bagents/[^/\s]+\.md\.tmpl'
              r'|discover -s tests(?!\S* -t \.)')
 OLD_STOPS = {'README.md': 2, 'docs/guide-ko.md': 2}     # before the update each of the two programs is stopped once
+# The settings were JSON once. The backup that the converter leaves, which ends in .old, has its right name.
+OLD_SETTINGS = re.compile(r'workplace(?:\.local)?(?:\.example)?\.json(?!\.old)')
+NAME_OLD_SETTINGS = {
+    '.gitignore': 'an old file that is still there holds the values of an install',
+    'commands/workplace.py': 'the converter reads the old files, and `check` names one that is left over',
+    'shared/settings.py': 'it stops when only the old files are there',
+    'tests/commands/test_workplace.py': 'the test of the converter',
+    'tests/shared/settings_before_toml.json': 'the old shared file as it was, to compare with',
+    'tests/shared/test_settings.py': 'the test of the stop'}
 
 
 def is_old(name):
@@ -62,6 +71,12 @@ class PlaybooksTest(unittest.TestCase):
     def test_each_command_that_is_named_exists(self):
         self.assertEqual([(place, name) for place, text in TEXTS.items() for name in commands_named(text)
                           if name not in COMMANDS], [])
+
+    def test_the_old_settings_files_are_named_only_on_purpose(self):
+        listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout.splitlines()
+        self.assertEqual({name for name in listed if (ROOT / name).is_file() and OLD_SETTINGS.search(
+            f"{name} {(ROOT / name).read_text(encoding='utf-8', errors='replace')}")}, set(NAME_OLD_SETTINGS))
 
     def test_what_is_an_old_form_and_what_names_a_command(self):
         self.assertEqual(old_forms('KIT/bin/story.py open, `story.py block`, commands/none.py, commands/story.py, '

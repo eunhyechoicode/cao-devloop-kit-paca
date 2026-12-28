@@ -16,7 +16,7 @@ a role for every member of a project, so they get the smallest one.
 This takes a `SUPER_ADMIN` of the workspace: an administrator of the project alone cannot see the service accounts or
 take a workspace role from them.
 
-1. Fill `paca.project_id` and `paca.accounts` in `workplace.local.json`. An account's id is in the address of its page
+1. Fill `paca.project_id` and `paca.accounts` in `workplace.local.toml`. An account's id is in the address of its page
    under Administration, Service accounts. It is **not** the id in `paca.members`, which is the account's place in this
    one project. `analyst` is the account that writes drafts for the team; leave it empty when there is none.
 2. Run `bin/devloop workplace policies`. It writes both files into `state/paca-policies/` and sends nothing.

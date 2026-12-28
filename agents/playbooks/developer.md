@@ -94,7 +94,7 @@ FIXED <TASK> head=<new HEAD>
    keys and commits, then how it was tested.
 
 2. Add the Story's task records (skip only if `doc_tasks.enabled` is false in the kit's
-   `workplace.json`). The script writes every fact; you write only "What changed":
+   `workplace.toml`). The script writes every fact; you write only "What changed":
 
    ```
    KIT/bin/devloop story_doc write --story <STORY> --pr <N> --into .

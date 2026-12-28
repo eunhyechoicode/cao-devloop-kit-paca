@@ -18,7 +18,7 @@ In the examples the receiver runs on `receiver.example.com`, port 9890, path `/p
 
 2. **The receiver.** Make a certificate for that name (as a `subjectAltName`), signed by an authority of
    your own if you have no public one. Make a secret, for example with `openssl rand -hex 32`, in a
-   file with mode 0600. Fill in `paca` and `paca_receiver` in `workplace.local.json` ([below](#the-receivers-settings))
+   file with mode 0600. Fill in `paca` and `paca_receiver` in `workplace.local.toml` ([below](#the-receivers-settings))
    and run `bin/devloop check`: it lists what does not fit in them, in the Paca project and in these
    files. Then start it: `services/paca_receiver/start.sh`, or the unit beside it.
 
@@ -92,7 +92,7 @@ board.
 
 ## The receiver's settings
 
-`paca_receiver` in `workplace.local.json`:
+`paca_receiver` in `workplace.local.toml`:
 
 | Setting | Default | What it is |
 |---|---|---|

@@ -59,7 +59,7 @@ filter do it. A task is hard when it keeps state, depends on time or order, move
 touches security, can lose data, or joins many parts of the code; when the conductor cannot tell, it
 is hard. A normal task that needed two fixes has its later reviews and filters done by the hard lane.
 
-Models and reasoning effort are set per role in [`workplace.json`](workplace.json) (`team.<role>.model`,
+Models and reasoning effort are set per role in [`workplace.toml`](workplace.toml) (`team.<role>.model`,
 `team.<role>.effort`). CAO starts each CLI with `--model` and reports whether it was honored
 (`bin/devloop team status`). The effort goes into the role's profile: Claude Code gets `--effort`, Codex
 `model_reasoning_effort`; a role without `effort` runs at its model's default. A change takes effect
@@ -98,7 +98,7 @@ flowchart TD
 ```
 
 A fix always goes back through the review and the filter, and so does a fix made while the pull
-request is open. Every round is counted; past the limit in `workplace.json` (`limits`) the conductor
+request is open. Every round is counted; past the limit in `workplace.toml` (`limits`) the conductor
 stops and asks you.
 
 ### One task, message by message
@@ -271,8 +271,11 @@ repository owner, the Python that `.tool-versions` names (standard library only)
 
 ```sh
 git clone https://github.com/eunhyechoicode/cao-devloop-kit-paca && cd cao-devloop-kit-paca
-cp workplace.local.example.json workplace.local.json      # only once: a second copy overwrites your settings
+cp workplace.local.example.toml workplace.local.toml      # only once: a second copy overwrites your settings
 ```
+
+Both settings files are TOML. The setting `limits.pr_fix_rounds` is the key `pr_fix_rounds` under the head `[limits]`; each
+head stands only once in a file, so add a key under the head that is there.
 
 Fill in your repository, App, CAO and clone paths, and do the steps 1 to 6 of
 [docs/paca.md](docs/paca.md#set-up): they fill in the Paca settings and end with
@@ -314,7 +317,12 @@ edits a file of the kit by hand.
    it is `systemctl --user stop devloop-watch devloop-paca-receiver`. A kit that has `services/`
    already, before or after this update, uses `services/pr_watch/start.sh stop` and
    `services/paca_receiver/start.sh stop` instead: the sessions have the same names.
-2. Update the kit's folder, then install the profiles again: `bin/devloop team install`. If you use the
+2. Update the kit's folder. If your settings are still JSON, convert them now, never by hand:
+   `bin/devloop workplace convert`. It writes `workplace.local.toml`, prints only the names of the keys, keeps the old
+   file as `workplace.local.json.old`, and refuses while a Story is open. If it is cut off between its last two steps,
+   both files are there: the TOML is read, `bin/devloop workplace check` names the JSON file as left over, and you may
+   keep that one as the backup.
+   Then install the profiles again: `bin/devloop team install`. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
 3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` changes nothing while it runs. What
@@ -357,7 +365,7 @@ install with agents that still have the old text: the check reads the installed 
 
 | Path | What |
 |---|---|
-| `workplace.json` / `workplace.local.json` | every setting: repository, models per role, Paca's address, names and ids, checks, limits, who may approve |
+| `workplace.toml` / `workplace.local.toml` | every setting: repository, models per role, Paca's address, names and ids, checks, limits, who may approve |
 | `agents/profiles/*.md.tmpl` | the CAO agent profiles, one for each job; both lanes of a job share one (model, effort, tools, MCP servers) |
 | `agents/playbooks/*.md` | what each agent does, with exact message formats |
 | `agents/analyst/` | the Analyst for Paca, and the Story format |

@@ -80,15 +80,17 @@ now mergeable. Auto-merge is re-checked only on events in the pull request. pr-w
 
 ## 4. Tell the kit
 
-Copy the key to the CAO host, readable only by you, and point `workplace.local.json` at it:
+Copy the key to the CAO host, readable only by you, and point `workplace.local.toml` at it:
 
 ```sh
 mkdir -p -m 700 ~/.config/devloop
 install -m 600 ~/Downloads/<app>.private-key.pem ~/.config/devloop/github-app.private-key.pem
 ```
 
-```json
-"github_app": { "app_id": "1234567", "private_key_path": "~/.config/devloop/github-app.private-key.pem" }
+```toml
+[github_app]
+app_id = "1234567"
+private_key_path = "~/.config/devloop/github-app.private-key.pem"
 ```
 
 Check it:
@@ -130,11 +132,12 @@ Most pull requests merge without one. Two kinds wait for a person's approval: mo
 `limits.max_changed_lines` changed lines, and any pull request an approver marks with the label
 `human-approval`. To use this:
 
-1. **Name the approvers** in `workplace.local.json`: GitHub logins of people with write access.
+1. **Name the approvers** in `workplace.local.toml`: GitHub logins of people with write access.
    Not the account the agents use: it is the author, and GitHub does not let an author approve.
 
-   ```json
-   "merge_policy": { "approvers": ["a-colleague"] }
+   ```toml
+   [merge_policy]
+   approvers = ["a-colleague"]
    ```
 2. **Create the label** `human-approval` in the repository. Only an approver's setting or removing
    it counts; the gate reads who did it.

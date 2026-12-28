@@ -21,7 +21,7 @@ An administrator of the project does this once.
 3. **Choose the role Analyst by hand, and no other.** A bundle carries no role: the agent gets what you choose here.
 4. Press **Preview**, read what it says, then **Apply**.
 5. Enter the provider's API key on the agent's page. No key is in the file.
-6. Put the id from the address of the agent's page into `paca.accounts.analyst` in `workplace.local.json`, and do what
+6. Put the id from the address of the agent's page into `paca.accounts.analyst` in `workplace.local.toml`, and do what
    [the page on the roles](../setup/paca_policies/README.md#put-them-into-paca) says for an id that changes. Without it the
    conductor may not start the Analyst's drafts.
 
@@ -59,7 +59,7 @@ receiver checks the draft and starts it. [What is checked, and what is trust](pa
 
 1. **The secret.** Make a new one, for example with `openssl rand -hex 32`, in a file with mode 0600. It is not the
    webhook's and not a key of Paca. Put its path on the kit's machine into `paca_receiver.start_secret_file` in
-   `workplace.local.json`, and start the receiver again.
+   `workplace.local.toml`, and start the receiver again.
 2. **The CLI's machine** needs the Python that the kit's [.tool-versions](../.tool-versions) names, and has to reach the
    receiver. Copy `agents/analyst/start_tool.py` to it, and the secret into a file with mode 0600.
 3. **The entry in the CLI.** For a CLI that takes `mcpServers` it looks like this. **It was not tried with a CLI.**
