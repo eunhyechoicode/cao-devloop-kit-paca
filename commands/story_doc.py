@@ -4,7 +4,8 @@ the Story's pull request opens, from the conductor's Story record and the review
 
   devloop story_doc write --story KEY --pr N --into DIR   write or refresh the Story's folder and the index
   devloop story_doc check --story KEY --into DIR          exit 0 when every "What changed" is written,
-                                                          every page exists and nothing leaks
+                                                          every page exists, nothing leaks and no stopped
+                                                          write has left a file
 
 Settings (workplace.toml `doc_tasks`): `enabled`, `dir` (default `doc-tasks`), `board_links` (default
 false; true links the Story and its tasks to Paca, which puts Paca's address into the repository).
@@ -30,6 +31,7 @@ developer between the two markers below and is kept when the folder is written a
 Exit codes: 0 ok, 1 check failed, 2 a page would leak (nothing written for that page).
 """
 import argparse
+import glob
 import os
 import re
 import sys
@@ -468,6 +470,8 @@ def do_check(cfg, story, into):
                                                     (os.listdir(folder) if os.path.isdir(folder) else [])]:
         for kind, number in scan_text(read(path)):
             problems.append(f'HIT {kind} {os.path.relpath(path, repo_root(into))} line={number}')
+    problems += [f'LEFT {os.path.relpath(path, repo_root(into))} by a write that was stopped: delete it'
+                 for path in glob.glob(os.path.join(glob.escape(root), '**', '*.tmp'), recursive=True)]
     if problems:
         print('\n'.join(problems))
         return 1

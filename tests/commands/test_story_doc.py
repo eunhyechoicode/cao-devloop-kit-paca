@@ -211,6 +211,17 @@ class StoryDocTest(unittest.TestCase):
         code, out = quiet(do_check, self.cfg, story(), self.repo)
         self.assertEqual((code, out.strip()), (0, 'OK doc-tasks/K-1-points-summary'))
 
+    def test_check_names_what_a_stopped_write_left(self):
+        st = dict(story(), tasks=[{'key': 'K-4', 'summary': 'confirm on a phone', 'status': 'todo', 'owner': 'human'}])
+        quiet(do_write, self.cfg, st, 4, self.repo)
+        self.assertEqual(quiet(do_check, self.cfg, st, self.repo), (0, 'OK doc-tasks/K-1-points-summary\n'))
+        left = 'doc-tasks/K-1-points-summary/K-4.md.tmp', 'doc-tasks/README.md.0123.tmp'
+        for path in left:
+            open(os.path.join(self.repo, path), 'w').close()
+        code, out = quiet(do_check, self.cfg, st, self.repo)
+        self.assertEqual((code, sorted(out.splitlines())),
+                         (1, [f'LEFT {path} by a write that was stopped: delete it' for path in left]))
+
     def test_a_leaking_report_is_not_written(self):
         report(self.state, f'K-3-review-{H3[:8]}-20261214T000400Z.md',
                '# Review: K-3 — PASS\nRan in /home/someone/work/repo.\n')

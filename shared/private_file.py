@@ -7,7 +7,8 @@ def read_private(path):
     raises an OSError with the reason as its text."""
     try:
         with open(path, 'rb') as fh:
-            others, content = os.fstat(fh.fileno()).st_mode & 0o077, fh.read().strip()
+            others = os.fstat(fh.fileno()).st_mode & 0o077
+            content = b'' if others else fh.read().strip()
     except OSError as exc:
         raise OSError(f'cannot read {path}: {exc.strerror}') from None
     if others:
