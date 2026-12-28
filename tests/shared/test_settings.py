@@ -52,11 +52,10 @@ class SettingsFilesTest(unittest.TestCase):
     def test_a_kit_with_only_the_old_file_stops_and_names_the_command(self):
         kit = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, kit)
-        (kit / 'workplace.local.json').write_text('{"mode": "observe"}')
-        for shared in ((), ('workplace.toml',)):        # an old kit, and one that is updated
-            for name in shared:
-                shutil.copy(ROOT / name, kit)
-            with self.assertRaisesRegex(SystemExit, '^configuration_error: .*\n.*`bin/devloop workplace convert`'):
+        for name, there in (('workplace.json', 'are not here'), ('workplace.local.json', 'are not here'),
+                            ('workplace.toml', 'only workplace.local.json')):   # the old files, then the new shared one
+            (kit / name).write_text('mode = "act"' if name.endswith('toml') else '{"mode": "observe"}')
+            with self.assertRaisesRegex(SystemExit, f'^configuration_error: .*{there}\n.*`bin/devloop workplace conv'):
                 load(str(kit))
         (kit / 'workplace.local.toml').write_text('paused = true')
         self.assertEqual([load(str(kit))[name] for name in ('mode', 'paused')], ['act', True])     # only TOML is read

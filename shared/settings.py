@@ -50,8 +50,15 @@ def _expand(value, cfg):
     return os.path.expanduser(re.sub(r'\{([a-z_][a-z0-9_.]*)\}', repl, value))
 
 
+NO_TOML_FILES = ('configuration_error: the settings are TOML now, and the TOML files of this release are not here\n'
+                 'hint: put its workplace.toml and workplace.local.example.toml into the kit, then run '
+                 '`bin/devloop workplace convert`')
+
+
 def load(kit=None):
     kit = kit or os.environ.get('DEVLOOP_KIT') or str(KIT_FOLDER)
+    if not os.path.exists(os.path.join(kit, 'workplace.toml')) and os.path.exists(os.path.join(kit, 'workplace.json')):
+        sys.exit(NO_TOML_FILES)
     local = os.path.join(kit, 'workplace.local.toml')
     if not os.path.exists(local) and os.path.exists(os.path.join(kit, 'workplace.local.json')):
         sys.exit('configuration_error: the settings are TOML now, and here is only workplace.local.json\n'

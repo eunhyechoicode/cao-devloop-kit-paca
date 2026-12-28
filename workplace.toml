@@ -86,8 +86,8 @@ key_file = ""  # the certificate's private key
 secret_file = ""  # the file with the webhook's signing secret, mode 600
 start_secret_file = ""  # the file with the secret of the Analyst's tool, mode 600; empty: it can start no draft
 max_body_bytes = 1048576  # a larger webhook is refused
-max_age_seconds = 300  # an older webhook is refused
-read_interval_seconds = 600  # the board is read at least this often, also without a webhook
+max_age_seconds = 300  # an older webhook is refused; a request to start a draft also when it is that far ahead
+read_interval_seconds = 600  # the board is read again after this time, also when no webhook comes
 open_within_seconds = 900  # you are told when the conductor has not opened a Story this long after it got it
 
 # When a pull request merges, and who approves the ones that need a person.
@@ -151,8 +151,8 @@ max_changed_lines = 1500  # lines added and removed; a larger pull request waits
 #   provider  "claude_code" or "codex"
 #   model     the model's id, as the CLI takes it
 #   label     the model's name in reports and records
-#   effort    the reasoning effort: "low", "medium", "high" or "xhigh", for claude_code also "max"; without this line it
-#             is the model's default
+#   effort    the reasoning effort: "low", "medium", "high" or "xhigh", for claude_code also "max"; a role that has it
+#             in neither file gets the model's default
 #   workdir   the folder it starts in; {kit} is the kit's folder, {clones.developer} is that setting
 [team.conductor]
 profile = "devloop_conductor"
@@ -214,7 +214,7 @@ workdir = "{clones.filter_hard}"
 
 # pr-watch, which looks at the pull requests and the agents.
 [watch]
-interval_seconds = 300  # from one look to the next
+interval_seconds = 300  # from the end of one look to the start of the next
 idle_no_report_seconds = 600  # an agent that is idle this long and did not answer is reported
 processing_stall_seconds = 900  # so is one that works this long without new output
 renotify_seconds = 1800  # what lasts is told again after this time

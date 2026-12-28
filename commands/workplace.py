@@ -23,11 +23,12 @@ import json
 import os
 import re
 import sys
+import tempfile
 import tomllib
 
 from shared.kit_folder import KIT_FOLDER
-from shared.settings import (ACCOUNTS, PACA_NAMES, _merge, board_on, dotted, load, problems, require_valid,
-                             task_link)
+from shared.settings import (ACCOUNTS, NO_TOML_FILES, PACA_NAMES, _merge, board_on, dotted, load, problems,
+                             require_valid, task_link)
 from shared.story.records import open_stories
 from shared.team.roles import Lane, TeamRole
 
@@ -146,56 +147,66 @@ def public_view(cfg):
     return view
 
 
-def by_name(settings, table=''):
-    """{dotted name: value} of all settings; a table is among them only when it is empty."""
+def by_path(settings, table=()):
+    """{the keys that lead to it: value} of all settings; a table is among them only when it is empty."""
     out = {}
     for key, value in settings.items():
-        out.update(by_name(value, f'{table}{key}.') if isinstance(value, dict) and value else {table + key: value})
+        path = (*table, key)
+        out.update(by_path(value, path) if isinstance(value, dict) and value else {path: value})
     return out
+
+
+def toml_name(path):
+    """A path as TOML writes it, such as paca.url: a key with other characters than these stands in quotes."""
+    return '.'.join(key if re.fullmatch('[A-Za-z0-9_-]+', key) else json.dumps(key, ensure_ascii=False) for key in path)
 
 
 def toml_text(settings, example=''):
     """`settings` as TOML. What `example`, a TOML file of this kit, has too comes in its order and with its comments,
     the rest after it. ValueError names the keys with a value of a kind that no setting has, such as null."""
-    values = by_name(settings)
-    if other := [name for name, value in values.items() if not (
+    values = by_path(settings)
+    if other := [toml_name(path) for path, value in values.items() if not (
             isinstance(value, (str, int, float)) or value == {}
             or isinstance(value, list) and all(isinstance(item, str) for item in value))]:
         raise ValueError(', '.join(other))
     tables = {}
-    for name, value in values.items():
-        table, _, key = name.rpartition('.')
+    for path, value in values.items():
         if value == {}:
-            tables[name] = {}
+            tables[path] = {}
         else:
-            tables.setdefault(table, {})[key] = value
-    comments, above, table = {}, [], ''     # {(table, key): (the lines above it, the words beside it)}
+            tables.setdefault(path[:-1], {})[path[-1]] = value
+    comments, above, table = {}, [], ()     # {path of a table or a setting: (the lines above it, the words beside it)}
     for line in example.splitlines():
         if line.startswith('#'):
             above.append(line)
             continue
         if line.startswith('['):
-            table = line[1:-1]
-            comments[table, ''] = above, ''
+            table = tuple(line[1:-1].split('.'))
+            comments[table] = above, ''
         elif line:
-            comments[table, line.partition(' = ')[0]] = above, line.partition('  # ')[2]
+            comments[*table, line.partition(' = ')[0]] = above, line.partition('  # ')[2]
         above = []
     order = list(comments)
 
-    def place(*name):
-        return order.index(name) if name in comments else len(order)
+    def place(path):
+        return order.index(path) if path in comments else len(order)
 
     lines = []
-    for table in sorted(tables, key=lambda table: (table != '', place(table, ''))):     # first what is in no table
+    for table in sorted(tables, key=lambda table: (table != (), place(table))):     # first what is in no table
         if table:
-            lines += ['', *comments.get((table, ''), ([], ''))[0], f'[{table}]']
-        for key in sorted(tables[table], key=lambda key: place(table, key)):
-            above, beside = comments.get((table, key), ([], ''))
-            line = f'{key} = {json.dumps(tables[table][key], ensure_ascii=False)}'      # TOML writes these as JSON does
+            lines += ['', *comments.get(table, ([], ''))[0], f'[{toml_name(table)}]']
+        for key in sorted(tables[table], key=lambda key: place((*table, key))):
+            above, beside = comments.get((*table, key), ([], ''))
+            # TOML writes these values as JSON does.
+            line = f'{toml_name([key])} = {json.dumps(tables[table][key], ensure_ascii=False)}'
             if beside and len(f'{line}  # {beside}') > 120:
                 above, beside = [*above, f'# {beside}'], ''
             lines += [*above, f'{line}  # {beside}' if beside else line]
     return '\n'.join(lines).lstrip('\n') + '\n'
+
+
+NO_EFFORT = ('For a role without an effort, where workplace.toml has one, wait for the release that can say '
+             '"no effort"')
 
 
 def convert(kit):
@@ -206,12 +217,14 @@ def convert(kit):
     if os.path.exists(new):
         print('ALREADY workplace.local.toml is there: nothing was changed')
         return
+    if not (os.path.exists(shared) and os.path.exists(example)):
+        sys.exit(NO_TOML_FILES)
     if not os.path.exists(old):
         sys.exit('REFUSED there is no workplace.local.json\n'
-                 'hint: for a new install copy workplace.local.example.toml to workplace.local.toml')
+                 'hint: copy workplace.local.example.toml to workplace.local.toml and put your own values into it')
     if stories := open_stories({'state_dir': os.path.join(kit, 'state')}):
         sys.exit(f"REFUSED {', '.join(stories)} is not closed: convert between two Stories")
-    if os.path.exists(backup):
+    if os.path.lexists(backup):     # also a link to nothing
         sys.exit('REFUSED workplace.local.json.old is there already: move it away')
     try:
         with open(old) as fh:
@@ -223,27 +236,34 @@ def convert(kit):
             text = toml_text(settings, fh.read())
     except ValueError as exc:
         sys.exit(f'REFUSED a setting is a text, a number, true, false or a list of texts, never null: {exc}\n'
-                 'hint: take the key out, then the value of workplace.toml counts. For a role without an effort, where '
-                 'workplace.toml has one, wait for the release that can say "no effort"')
+                 f'hint: take the key out, then the value of workplace.toml counts. {NO_EFFORT}')
     if os.path.exists(old_shared):
-        with open(old_shared) as fh:
-            before = by_name(_merge(json.load(fh), settings))
-        with open(shared, 'rb') as fh:
-            now = by_name(_merge(tomllib.load(fh), settings))
-        if lost := [name for name, value in before.items() if name != '_about' and now.get(name) != value]:
-            sys.exit(f"REFUSED workplace.json has other values than workplace.toml: {', '.join(lost)}\n"
-                     'hint: put a value of your own into workplace.local.json, delete workplace.json, convert again')
+        with open(old_shared) as fh, open(shared, 'rb') as toml:
+            files = json.load(fh), tomllib.load(toml)
+        # Each value as its JSON text: for Python false is equal to 0, and 1 to 1.0.
+        before, now = ({toml_name(path): json.dumps(value) for path, value in by_path(_merge(file, settings)).items()}
+                       for file in files)
+        if other := [name for name in {**before, **now} if name != '_about' and before.get(name) != now.get(name)]:
+            sys.exit(f"REFUSED workplace.json and workplace.toml differ: {', '.join(other)}\n"
+                     'hint: put a value of your own into workplace.local.json, delete workplace.json, convert again; '
+                     f'for the others the value of workplace.toml counts then. {NO_EFFORT}')
     try:
         same = tomllib.loads(text) == settings
     except tomllib.TOMLDecodeError:
         same = False
     if not same:
         sys.exit('REFUSED the TOML would not say the same as workplace.local.json: look for unusual characters in it')
-    with open(os.open(new + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as fh:
-        fh.write(text)
-    os.replace(new + '.tmp', new)
+    file, tmp = tempfile.mkstemp(prefix='workplace.local.toml.', dir=kit)       # a new one, never a file that is there
+    try:
+        with open(file, 'w') as fh:
+            os.fchmod(file, 0o600)
+            fh.write(text)
+        os.replace(tmp, new)
+    except BaseException:
+        os.unlink(tmp)
+        raise
     os.rename(old, backup)
-    print(f"CONVERTED {', '.join(by_name(settings))}\nKEPT the old file as workplace.local.json.old")
+    print(f"CONVERTED {', '.join(map(toml_name, by_path(settings)))}\nKEPT the old file as workplace.local.json.old")
 
 
 def main():
