@@ -129,15 +129,15 @@ class Claims:
     def put(self, key, story_id, state, about=None):
         """Write or update this Story's claim, or its notice about something, and return it."""
         rows = self.all()
-        row = next((r for r in rows if (r['story'], r.get('about')) == (key, about)), None)
-        if not row:
-            row = {'story': key, 'claim': secrets.token_hex(4), 'claimed_at': now()}
+        claim = next((r for r in rows if (r['story'], r.get('about')) == (key, about)), None)
+        if not claim:
+            claim = {'story': key, 'claim': secrets.token_hex(4), 'claimed_at': now()}
             if about:
-                row['about'] = about
-            rows.append(row)
-        row.update(story_id=story_id, state=state, updated_at=now())
+                claim['about'] = about
+            rows.append(claim)
+        claim.update(story_id=story_id, state=state, updated_at=now())
         self._write(rows)
-        return row
+        return claim
 
     def delivered(self, sent):
         """CAO has the message of this claim. The Story may have been opened or refused since it was sent: then the

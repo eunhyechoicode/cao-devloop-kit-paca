@@ -8,7 +8,7 @@ Not seen, and left to the review, is a word that is compared with a variable of 
 one in a table or a list without a name of its own, one after an `or`, one inside a text, and one that is given to a
 command as `choices` or `default`: many of these words also mean something else, such as a command. In a dictionary that
 is written out and gets no name there nothing says what has the field, so its `stage` is always taken for a
-ReviewStage.
+ReviewStage; so is that of one made with `dict(stage=...)`, also when it gets a name.
 
 Fifteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner, the FAIL
 that `said` is compared with and the conductor in `role`; in commands/story_doc.py the two keys of `outcome`; in
@@ -129,7 +129,7 @@ def places(tree):
             yield from ((FIELDS.get(arg.arg), value) for arg, value in zip(node.args[::-1], node.defaults[::-1]))
         if isinstance(node, ast.Call):
             function = name_of(node.func)
-            given_to = name_of(node.func.value) if function == 'update' else function      # row.update(state=...)
+            given_to = name_of(parts(node.func)[0]) if function == 'update' else function      # row.update(state=...)
             yield from ((enum_of_field(given_to, keyword.arg), keyword.value) for keyword in node.keywords)
             position, enum = CALLS.get(ast.unparse(node.func), (0, None))
             yield from ((enum, value) for value in node.args[position:position + 1])
@@ -180,7 +180,7 @@ class EnumTest(unittest.TestCase):
         for source in ("task['status'] == TaskStatus.DONE", "pull['state'] == 'open'", "cmd == 'review'",
                        "log(data, 'pr')", "{'pr': number}", "m['kind'] == 'human'", "queue.get() == 'done'",
                        "body.update(status='completed', conclusion='success')", "got['status'] == 'failed'",
-                       "answer.get('delivery') == 'failed'", "{'result': 'unknown'}"):
+                       "answer.get('delivery') == 'failed'", "{'result': 'unknown'}", "update(record)"):
             self.assertEqual(wrong_values(source), [], source)
 
     def test_two_enums_for_a_field_of_one_name_are_told_apart(self):
