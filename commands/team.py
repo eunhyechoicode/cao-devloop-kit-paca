@@ -177,13 +177,13 @@ def do_status(cfg):
     for role in ROLE_ORDER:
         info = data['roles'].get(role)
         if not info:
-            print(f'  {role:15} GONE')
+            print(f'  {role:22} GONE')
             continue
         t = cao.terminal(info['id'])
         model = t.get('model') or info['model']
         honored = t.get('model_honored')
         effort = cfg['team'][role].get('effort') or 'model default'
-        print(f"  {role:15} {info['id']} {t.get('status'):20} {info['label']:18} model={model}"
+        print(f"  {role:22} {info['id']} {t.get('status'):20} {info['label']:18} model={model}"
               f"{'' if honored in (None, True) else ' (NOT honored)'} effort={effort} "
               f"last_active={t.get('last_active')}")
 

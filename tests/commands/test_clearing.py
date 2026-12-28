@@ -16,14 +16,19 @@ from unittest import mock
 from tests.helpers.cao import Cao
 from tests.helpers.receiver import BoardCase, Killed, Passes, settings
 from tests.helpers.github import GitHub
+from tests.helpers.old_kit import with_old_names
 from tests.helpers.paca import uid
-from tests.helpers.story import S, StoryCase, sha
+from tests.helpers.story import ROOT, S, StoryCase, sha
 from commands.clearing import QUESTION, Waits, ask, clear, main, read, safe, state, use_skip  # noqa: E402
-from commands.team import ROLE_ORDER  # noqa: E402
+from commands.team import ROLE_ORDER, do_up  # noqa: E402
+from commands.workplace import render, template_path
 from services.paca_receiver.handover import clearing_can_go_on, take_next_clearing_step  # noqa: E402
 from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
+from shared.settings import load
 from shared.story.records import Claims  # noqa: E402
+from shared.team.installed_profiles import installed_profile
+from shared.team.record import read_team
 
 LAST = ROLE_ORDER[-1]
 
@@ -103,7 +108,7 @@ class Seven(Passes):
     def fresh(self):
         """Seven sessions after a Story, and no clearing yet."""
         self.cao = Sessions()
-        self.team({role: {'id': s['id'], 'provider': 'codex' if 'reviewer' in role else 'claude_code'}
+        self.team({role: {'id': s['id'], 'provider': 'codex' if 'devloop-reviewer' in role else 'claude_code'}
                    for role, s in self.cao.all.items()})
         with state(self.cfg) as data:
             data.clear()
@@ -127,7 +132,7 @@ class Seven(Passes):
         """A clearing with the conductor's answer, which is the last thing that it did."""
         row = ask(self.cfg, self.cao, 'DEV-8')
         line = self.run_command('saved', row['id']).rpartition(': ')[2]
-        self.cao.all['conductor']['last'] = f'All is on the board.\n\n`{line}`\n'
+        self.cao.all['devloop-conductor']['last'] = f'All is on the board.\n\n`{line}`\n'
         return row['id']
 
     def waits(self, reason, function, *args):
@@ -150,7 +155,7 @@ class ClearingTest(Seven, BoardCase):
         self.assertEqual(self.run_command('saved', row['id'], '--stories', 'DEV-12', 'DEV-13', '--notes'),
                          f"SAVED {row['id']} stories=DEV-12,DEV-13 notes=yes\n"
                          f"Do nothing more and end your turn with this line: SAVED {row['id']}")
-        self.cao.all['conductor']['last'] = f"SAVED {row['id']}"
+        self.cao.all['devloop-conductor']['last'] = f"SAVED {row['id']}"
         self.assertEqual(read(self.cfg)['clearing']['state'], 'saved')
         self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
         question = QUESTION.format(row['id'])
@@ -179,7 +184,7 @@ class ClearingTest(Seven, BoardCase):
                  (f'{LAST} is not in state/team.json', lambda: self.team(
                      {r: {'id': s['id']} for r, s in self.cao.all.items() if r != LAST})),
                  (f'{LAST} is gone', lambda: self.cao.all.pop(LAST)),
-                 ('conductor did not get message 1 (pending)', lambda: message('pending', role='conductor')),
+                 ('conductor did not get message 1 (pending)', lambda: message('pending', role='devloop-conductor')),
                  (f'{LAST} did not get message 1 (failed)', lambda: (message('failed'), message('delivered', 'y'))),
                  (f'{LAST} did not get message 2 (failed)', lambda: (message('delivered'), message('failed')))]
         cases += [(f'{LAST} is {status}', lambda status=status: self.cao.all[LAST].update(status=status))
@@ -226,7 +231,7 @@ class ClearingTest(Seven, BoardCase):
                          f"NOT_SAVED {row['id']}: nothing is cleared")
         self.waits('the conductor has not answered', clear)
         self.assertEqual(self.run_command('status'), f"CLEARING {row['id']} story=DEV-8 state=failed cleared=0/7 "
-                         'role=conductor why=the board is down')
+                         'role=devloop-conductor why=the board is down')
         self.assertEqual(self.cao.typed, [])
 
     def test_what_the_conductor_did_after_its_answer_is_not_lost(self):
@@ -234,11 +239,11 @@ class ClearingTest(Seven, BoardCase):
             for stopped in (False, True):       # also when the first command was not typed yet
                 with self.subTest(last, stopped=stopped):
                     self.fresh()
-                    answer = self.cao.all['conductor']['last'] = f'SAVED {self.answered()}'
+                    answer = self.cao.all['devloop-conductor']['last'] = f'SAVED {self.answered()}'
                     if stopped:
                         self.cao.fail = (1, 'before', Killed())
                         self.assertRaises(Killed, clear, self.cfg, self.cao)
-                    self.cao.all['conductor']['last'] = last.format(answer)
+                    self.cao.all['devloop-conductor']['last'] = last.format(answer)
                     self.waits('it has to be asked again', clear)
                     self.assertEqual((self.cao.typed, read(self.cfg)), ([], {}))
                     self.assertNotIn(ask(self.cfg, self.cao, 'DEV-8')['id'], answer)
@@ -246,10 +251,10 @@ class ClearingTest(Seven, BoardCase):
     def test_what_comes_for_a_session_after_the_look_at_it(self):
         def works(role):
             self.cao.all[role]['turn'] = 3
-        cases = [('conductor', ('inbox', LAST, 2)),             # while safe() looks at the others
-                 ('conductor', ('last_message', 'conductor', 1)),
-                 ('conductor', ('inbox', 'conductor', 3)),      # while it is looked at once more
-                 ('reviewer', ('inbox', LAST, 2 * ROLE_ORDER.index('reviewer') + 2))]
+        cases = [('devloop-conductor', ('inbox', LAST, 2)),             # while safe() looks at the others
+                 ('devloop-conductor', ('last_message', 'devloop-conductor', 1)),
+                 ('devloop-conductor', ('inbox', 'devloop-conductor', 3)),      # while it is looked at once more
+                 ('devloop-reviewer', ('inbox', LAST, 2 * ROLE_ORDER.index('devloop-reviewer') + 2))]
         for role, moment in cases:
             for comes in (works, lambda role: self.message('pending', role=role)):
                 with self.subTest(role=role, moment=moment, comes=comes):
@@ -268,11 +273,11 @@ class ClearingTest(Seven, BoardCase):
     def test_a_message_to_a_later_session_while_the_first_ones_are_cleared(self):
         self.answered()
         def arrives():
-            if self.cao.cleared() == ['conductor'] and not self.cao.messages:
+            if self.cao.cleared() == ['devloop-conductor'] and not self.cao.messages:
                 self.message('pending')
         self.cao.sleeps = arrives
         self.waits(f'{LAST} did not get message 1 (pending)', clear)
-        self.assertEqual(self.cao.cleared(), ['conductor'])
+        self.assertEqual(self.cao.cleared(), ['devloop-conductor'])
         self.cao.messages[0]['status'] = 'delivered'
         self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
         self.assertEqual(self.cao.cleared(), list(ROLE_ORDER))
@@ -298,19 +303,21 @@ class ClearingTest(Seven, BoardCase):
 
     def test_the_first_agent_that_fails_ends_it(self):
         def stuck(after):
-            if self.cao.typed and self.cao.typed[-1][0] == 'reviewer' and self.cao.typed[-1][1].startswith(after):
-                self.cao.all['reviewer'].update(status='processing', turn=0)
-        number = 2 * ROLE_ORDER.index('reviewer') + 1
+            typed = self.cao.typed
+            if typed and typed[-1][0] == 'devloop-reviewer' and typed[-1][1].startswith(after):
+                self.cao.all['devloop-reviewer'].update(status='processing', turn=0)
+        number = 2 * ROLE_ORDER.index('devloop-reviewer') + 1
         def refuses(call, *error):
             self.cao.fail = (call, 'before', CaoError(*error))
         no_role, no_sign = 'did not name its role within 120', 'no sign within 120 seconds that'
         for step, why, cause in (
-                ('empty', no_role, lambda: self.cao.all['reviewer'].update(role='reviewer_hard')),
-                ('empty', no_role, lambda: self.cao.all['reviewer'].update(role='agent')),
+                ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='devloop-reviewer-hard')),
+                ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='reviewer_hard')),
+                ('empty', no_role, lambda: self.cao.all['devloop-reviewer'].update(role='agent')),
                 ('sending', no_sign, lambda: setattr(self.cao, 'sleeps', lambda: stuck('/clear'))),
                 ('empty', no_role, lambda: setattr(self.cao, 'sleeps', lambda: stuck('This is'))),
                 # A text stood in its input line, or CAO put its memory in front: the command was sent as a text.
-                ('sending', no_sign, lambda: self.cao.all['reviewer'].update(typed='And ')),
+                ('sending', no_sign, lambda: self.cao.all['devloop-reviewer'].update(typed='And ')),
                 ('sending', 'CAO answered 409', lambda: refuses(number, 409, 'a text')),
                 ('empty', 'CAO answered 500', lambda: refuses(number + 1, 500, 'a text'))):
             with self.subTest(why, step=step):
@@ -318,18 +325,18 @@ class ClearingTest(Seven, BoardCase):
                 self.answered()
                 cause()
                 row = clear(self.cfg, self.cao)
-                self.assertEqual((row['state'], row['role'], row['sessions']['reviewer']['step'], row['cleared']),
-                                 ('failed', 'reviewer', step, f'{number // 2}/7'))
+                self.assertEqual((row['state'], row['role'], row['sessions']['devloop-reviewer']['step'],
+                                  row['cleared']), ('failed', 'devloop-reviewer', step, f'{number // 2}/7'))
                 self.assertIn(why, row['why'])
                 self.assertEqual(read(self.cfg)['clearing'], row)
                 self.assertNotRegex(json.dumps(row), 'a text|cannot run')
                 typed = {role for role, _ in self.cao.typed}
-                self.assertEqual(typed & set(ROLE_ORDER[ROLE_ORDER.index('reviewer') + 1:]), set())
+                self.assertEqual(typed & set(ROLE_ORDER[ROLE_ORDER.index('devloop-reviewer') + 1:]), set())
                 self.waits('the conductor has not answered', clear)
 
     def test_the_answer_as_the_programs_may_show_it(self):
         for form, known in (('{}', True), ('`{}`', True), ('● {}.\n\n  a hint', True), ('not {}', False),
-                            ('{}_hard', False)):
+                            ('{}-hard', False)):
             self.fresh()
             self.answered()
             shown = self.cao.last_message
@@ -392,7 +399,7 @@ class BeforeAStoryTest(Seven, BoardCase):
             message['status'] = 'delivered'
         row = read(self.cfg)['clearing']
         self.run_command(*(('saved', row['id']) if not command else (*command, row['id'], '--why', self.words)))
-        self.cao.all['conductor']['last'] = f"SAVED {row['id']}"
+        self.cao.all['devloop-conductor']['last'] = f"SAVED {row['id']}"
 
     def sent(self):
         """The first lines of all messages, without the ids."""
@@ -494,13 +501,13 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.told()
 
     def test_what_failed_is_told_once_and_the_mark_lets_the_story_go(self):
-        why = {'conductor': self.words, 'reviewer': 'did not name its role within 120 seconds'}
-        for role, count in (('conductor', 0), ('reviewer', ROLE_ORDER.index('reviewer'))):
+        why = {'devloop-conductor': self.words, 'devloop-reviewer': 'did not name its role within 120 seconds'}
+        for role, count in (('devloop-conductor', 0), ('devloop-reviewer', ROLE_ORDER.index('devloop-reviewer'))):
             self.fresh()
             Claims(self.cfg).drop('DEV-8')
             self.look()
-            self.cao.all['reviewer']['role'] = self.words
-            self.answer(*['not-saved'] * (role == 'conductor'))
+            self.cao.all['devloop-reviewer']['role'] = self.words
+            self.answer(*['not-saved'] * (role == 'devloop-conductor'))
             self.assertTrue(self.goes_on('answer'))
             self.assertEqual((self.look(), self.look(), self.goes_on('mark')), ('mark', 'mark', False))
             self.told(f'{count}/7 sessions were cleared before DEV-8. It stopped at {role}: {why[role]}. ')
@@ -512,12 +519,12 @@ class BeforeAStoryTest(Seven, BoardCase):
             self.assertEqual((len(self.sent()), len(self.cao.cleared())), (1, count and count + 1))
             self.run_command('skip', '--by', 'dana')
             self.assertEqual((self.goes_on('mark'), self.look(), self.sent()[1:]), (True, None, ['DEV-8']))
-        self.assertIn(f': failed {count}/7, reviewer: {why[role]}\n', self.log())
+        self.assertIn(f': failed {count}/7, devloop-reviewer: {why[role]}\n', self.log())
         self.assertNotIn(self.words, self.log())
 
     def test_a_wait_without_end_is_told_once(self):
         def another_last_line():
-            self.cao.all['conductor']['last'] = 'Saved.'
+            self.cao.all['devloop-conductor']['last'] = 'Saved.'
         for comes, why in ((another_last_line, 'the conductor did something after its answer'),
                            (lambda: self.message('failed'), f'{LAST} did not get message'),
                            (lambda: None, 'the conductor has not answered clearing')):
@@ -583,7 +590,7 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.answer('not-saved')
         self.stories(9)
         self.assertEqual(self.look(), 'answer')
-        self.told(f'0/7 sessions were cleared before DEV-8. It stopped at conductor: {self.words}. ')
+        self.told(f'0/7 sessions were cleared before DEV-8. It stopped at devloop-conductor: {self.words}. ')
         self.assertEqual(self.store.read('waits.json', {})['story'], 'DEV-9')
         self.answer()
         first = read(self.cfg)['clearing']['id']
@@ -614,7 +621,8 @@ class FromChatTest(Seven, StoryCase):
                 self.run_command('skip', '--by', 'dana')
             else:
                 self.cao.messages[0]['status'] = 'delivered'
-                self.cao.all['conductor']['last'] = self.run_command('saved', read(self.cfg)['clearing']['id'])[-14:]
+                number = read(self.cfg)['clearing']['id']
+                self.cao.all['devloop-conductor']['last'] = self.run_command('saved', number)[-14:]
                 self.look()
             self.look()
             self.open()
@@ -628,7 +636,7 @@ class FromChatTest(Seven, StoryCase):
         self.look()
         number = read(self.cfg)['clearing']['id']
         self.cao.messages[0]['status'] = 'delivered'
-        self.cao.all['conductor']['last'] = self.run_command('saved', number)[-14:]
+        self.cao.all['devloop-conductor']['last'] = self.run_command('saved', number)[-14:]
         self.cao.fail = (5, 'before', CaoError(0, 'down'))
         self.look()
         self.open(code=1)
@@ -645,6 +653,78 @@ class FromChatTest(Seven, StoryCase):
         self.cfg['paca']['enabled'] = True
         self.assertEqual((self.look(), read(self.cfg)['clearing']['cleared']), ('answer', '0/7'))
         self.assertNotEqual(read(self.cfg)['clearing']['id'], number)
+
+
+class OldProfilesTest(Seven, StoryCase):
+    """A kit after its update, but nobody installed the profiles again: their names and their texts are those of before,
+    and so are the windows. DEV-236 takes this away."""
+    take_next_clearing_step = staticmethod(take_next_clearing_step)
+
+    def start(self, profile):
+        """CAO starts an agent, which knows of its role what its profile says."""
+        text = Path(installed_profile(profile)).read_text()
+        role = next(role for role in ROLE_ORDER if self.cfg['team'][role]['profile'] == profile)
+        self.cao.all[role]['role'] = re.search(r'(\w+)\W+of a fixed seven-agent team', text)[1]
+        self.windows.append({'id': self.cao.all[role]['id'], 'agent_profile': profile})
+        return self.windows[-1]
+
+    def st(self, *args, **more):
+        out = super().st(*args, **more)
+        self.sent_to.update(re.findall(r' to=(\S+)', out))
+        return out
+
+    def test_the_team_starts_and_does_a_whole_story(self):
+        self.gh, self.cfg['paca_receiver'] = GitHub(), settings(self.dir, port=9890)['paca_receiver']
+        self.cfg['team'], self.windows, self.sent_to = load(ROOT)['team'], [], set()
+        for folder in ('agents', 'bin', 'commands', 'docs'):        # the files that a profile names
+            os.symlink(os.path.join(ROOT, folder), os.path.join(self.cfg['kit'], folder))
+        os.makedirs(os.path.dirname(installed_profile('x')))
+        for role, spec in self.cfg['team'].items():
+            spec['workdir'] = self.dir
+            text = render(self.cfg, template_path(self.cfg, role), role)
+            text = with_old_names(text).replace(' (role `conductor`)', '')      # which the conductor's did not have
+            Path(installed_profile(spec['profile'])).write_text(text)
+        self.cao.session_terminals = lambda name: self.windows
+        self.cao.patch = mock.Mock()
+        self.cao.post = lambda path, params, timeout: self.start(params['agent_profile'])
+
+        def launch(command, **how):
+            self.start(command[command.index('--agents') + 1])
+            return mock.Mock(returncode=0)
+        with mock.patch('commands.team.Cao', lambda cfg: self.cao), mock.patch('subprocess.run', launch), \
+                contextlib.redirect_stdout(io.StringIO()):
+            do_up(self.cfg, False)
+        team = read_team(self.cfg)['roles']
+        self.assertEqual([team[role]['id'] for role in ROLE_ORDER], [s['id'] for s in self.cao.all.values()])
+
+        self.move(S, 'Todo')
+        self.look()
+        self.cao.messages[0]['status'] = 'delivered'
+        number = read(self.cfg)['clearing']['id']
+        self.cao.all['devloop-conductor']['last'] = self.run_command('saved', number)[-14:]
+        self.look()
+        self.look()
+        self.assertEqual((self.cao.cleared(), self.handed()), (list(ROLE_ORDER), ['', S]))
+        self.assertEqual({message['receiver'] for message in self.cao.messages}, {team['devloop-conductor']['id']})
+
+        self.open()
+        for key in ('APPAI-457', 'APPAI-458'):
+            self.add(key)
+        self.st('sync')
+        self.st('planned')
+        self.do_task('APPAI-457', 10)
+        self.do_task('APPAI-458', 11, lane='hard')
+        self.st('sync')
+        self.st('pr', '--number', '7', '--head', sha(20))
+        self.to_gate()
+        self.merged = True
+        self.st('merged')
+        self.st('result', '--tests', 'all pass')
+        for step in ('field', 'comment'):
+            self.st('reported', '--step', step)
+        self.st('close', '--result', 'merged')
+        self.assertEqual((self.next(), self.status()), ('CLOSED merged', 'Done'))
+        self.assertEqual(self.sent_to, set(team) - {'devloop-conductor'})
 
 
 if __name__ == '__main__':

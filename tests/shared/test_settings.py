@@ -68,18 +68,23 @@ VALUES = (
     ('merge_policy.default', ['auto'], ['never', '']),
     ('merge_policy.require_current_head', [True], [False, 'true']),
     ('merge_policy.approvers', [[], ['dana']], ['dana']),
-    ('clones.filter', ['/a', '~/a', ''], ['a']),
+    ('clones.devloop-filter', ['/a', '~/a', ''], ['a']),
     ('checks.ci', ['x', ''], [1]),
     ('checks.final', ['x'], ['']),
-    ('agent_tools.semble.roles', [[], ['filter']], [['conductor'], 'filter']),
+    ('agent_tools.semble.roles', [[], ['devloop-filter']], [['devloop-conductor'], 'devloop-filter']),
     ('limits.pr_fix_rounds', [0, 2 ** 63 - 1, 2 ** 63], [-1, 1.0, '1']),
     ('limits.max_changed_lines', [1, 2 ** 63 - 1, 2 ** 63], [0, '1500']),
     ('limits.hard_lane_after_fixes', [1], [0]),
-    ('team.filter.provider', ['claude_code', 'codex'], ['claude', '']),
-    ('team.filter.effort', ['', 'max'], ['High', 'ultra', 1]),
-    ('team.reviewer.effort', ['', 'ultra'], ['X-High']),
+    ('team.devloop-filter.provider', ['claude_code', 'codex'], ['claude', '']),
+    ('team.devloop-filter.effort', ['', 'max'], ['High', 'ultra', 1]),
+    ('team.devloop-reviewer.effort', ['', 'ultra'], ['X-High']),
     ('watch.notify_command', ['', 'a\nb'], [['a']]),
 )
+
+
+NEW_NAMES = {'conductor': 'devloop-conductor', 'developer': 'devloop-developer', 'reviewer': 'devloop-reviewer',
+             'filter': 'devloop-filter', 'developer_hard': 'devloop-developer-hard',
+             'reviewer_hard': 'devloop-reviewer-hard', 'filter_hard': 'devloop-filter-hard'}
 
 
 class SettingsCheckTest(unittest.TestCase):
@@ -133,6 +138,25 @@ class SettingsCheckTest(unittest.TestCase):
         self.assertEqual([line.partition(' is no setting of this kit')[0] for line in errors],
                          ['paca.enabeld', 'paca.mcp.runer', 'paca_receiver.prot'])
 
+    def test_an_agents_old_name_stops_the_reading_and_the_new_one_and_the_command_are_named(self):
+        def said(path, value):
+            with self.assertRaises(SystemExit) as end:
+                self.with_value(path, value)
+            head, *lines, hint = end.exception.code.splitlines()
+            self.assertEqual((head, hint), ('configuration_error:', 'hint: the command refuses while a Story is open: '
+                                            'close that Story first, with the kit from before the update'))
+            return lines
+        line = '- {} is from an older kit: use {}; `bin/devloop workplace convert` changes it (workplace.local.toml)'
+        for old, new in NEW_NAMES.items():
+            for table, value in (('clones', '/zq7'), ('paca.members', ''), ('paca.accounts', ''), ('team', {})):
+                self.assertEqual(said([*table.split('.'), old], value),
+                                 [line.format(f'{table}.{old}', f'{table}.{new}')])
+            for text in (f'{{clones.{old}}}/zq7', f'{{team.{old}.workdir}}/zq7'):
+                self.assertEqual(said(('team', new, 'workdir'), text), [line.format(f'team.{new}.workdir: {old}', new)])
+        self.assertEqual(said(('agent_tools', 'semble', 'roles'), ['devloop-filter', 'filter_hard', 'zq7', 'reviewer']),
+                         [line.format(f'agent_tools.semble.roles: {old}', NEW_NAMES[old])
+                          for old in ('filter_hard', 'reviewer')])
+
     def test_a_key_that_is_missing_or_unknown_is_named_with_its_file(self):
         self.shared = re.sub('^(poll_error_limit|template) = .*\n', '', self.shared, flags=re.M)
         self.assertEqual(self.errors({}),
@@ -143,7 +167,8 @@ class SettingsCheckTest(unittest.TestCase):
         self.shared = (ROOT / 'workplace.toml').read_text()
         for path, known in ((('pausd',), 'repo, owner_login'), (('paca.url',), 'repo, owner_login'),
                             (('state_dir',), 'repo, owner_login'), (('paca', 'mcp', 'runer'), 'runner, package'),
-                            (('clones', 'analyst'), 'conductor, developer'), (('team', 'filter', 'efort'), 'profile, '),
+                            (('clones', 'analyst'), 'devloop-conductor, '),
+                            (('team', 'devloop-filter', 'efort'), 'profile, '),
                             (('agent_tools', 'grepper'), 'enabled, semble')):
             line, = self.with_value(path, 'x')
             self.assertEqual(line.partition(known)[0], f'{toml_name(path)} is no setting of this kit: delete it, or '

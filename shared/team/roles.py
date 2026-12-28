@@ -17,14 +17,20 @@ class Job(StrEnum):
 
 
 class TeamRole(StrEnum):
-    """The seven agents, in the order in which they are started. In the hard lane a role is the job with `_hard`."""
-    CONDUCTOR = 'conductor'
-    DEVELOPER = 'developer'
-    DEVELOPER_HARD = 'developer_hard'
-    REVIEWER = 'reviewer'
-    REVIEWER_HARD = 'reviewer_hard'
-    FILTER = 'filter'
-    FILTER_HARD = 'filter_hard'
+    """The seven agents, in the order in which they are started. Each has the name that its account in Paca
+    shows, and no other place in the code has these names."""
+    CONDUCTOR = 'devloop-conductor'
+    DEVELOPER = 'devloop-developer'
+    DEVELOPER_HARD = 'devloop-developer-hard'
+    REVIEWER = 'devloop-reviewer'
+    REVIEWER_HARD = 'devloop-reviewer-hard'
+    FILTER = 'devloop-filter'
+    FILTER_HARD = 'devloop-filter-hard'
+
+
+# What an agent was called in an older kit, such as developer_hard: {the old name: the role}. Settings, records and
+# profiles of that time have it, and nothing else in the code knows the old names.
+OLD_NAMES = {role.name.lower(): role for role in TeamRole}
 
 
 class Provider(StrEnum):
@@ -33,7 +39,7 @@ class Provider(StrEnum):
     CODEX = 'codex'
 
 
-# A task runs in one lane. Each lane has its own developer, reviewer and filter; the hard lane's
-# role carries the suffix.
+# A task runs in one lane. Each lane has its own developer, reviewer and filter.
 def lane_role(job, lane):
-    return job if lane == Lane.NORMAL else f'{job}_{lane}'
+    member = job if lane == Lane.NORMAL else f'{job}_{lane}'
+    return TeamRole[member.upper()]

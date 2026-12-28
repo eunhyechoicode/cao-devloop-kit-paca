@@ -92,7 +92,7 @@ class Passes:
         self.cfg['kit'] = self.cfg['state_dir']
         self.pause(False)
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
-            json.dump({'session': 'devloop', 'roles': {'conductor': {'id': 'c1'}}}, fh)
+            json.dump({'session': 'devloop', 'roles': {'devloop-conductor': {'id': 'c1'}}}, fh)
 
     def pause(self, paused):
         with open(os.path.join(self.cfg['kit'], 'workplace.toml'), 'w') as fh:

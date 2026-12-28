@@ -27,14 +27,15 @@ import sys
 
 from commands.leak_check import scan_text
 from shared.settings import CLONE_ROLES, agent_tools_on, board_on, load, require_valid
-from shared.team.roles import Provider, TeamRole
+from shared.team.roles import Job, Lane, Provider, TeamRole, lane_role
 
 START = '<!-- devloop-tools:start'
 END = '<!-- devloop-tools:end -->'
 SECTION = re.compile(re.escape(START) + r'(?P<versions>[^\n]*?) -->\n.*?' + re.escape(END) + r'\n?', re.S)
 IMPORT = '@AGENTS.md'
 # Both lanes of one job read the same line.
-ROLE_NAMES = {TeamRole.CONDUCTOR: 'the conductor', **{role: f"the {role.split('_')[0]}" for role in CLONE_ROLES}}
+ROLE_NAMES = {TeamRole.CONDUCTOR: 'the conductor',
+              **{lane_role(job, lane): f'the {job}' for job in Job for lane in Lane}}
 # The file the conductor's CLI reads in the kit folder. Neither is ever committed.
 CONDUCTOR_FILE = {Provider.CLAUDE_CODE: 'CLAUDE.local.md', Provider.CODEX: 'AGENTS.override.md'}
 TOOL_TIMEOUT_SECONDS = 60       # for a search tool's --version, and for its --help

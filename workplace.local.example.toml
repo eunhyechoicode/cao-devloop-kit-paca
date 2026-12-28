@@ -24,23 +24,23 @@ task_prefix = "the project's task ID prefix, such as DEV"  # one to ten capital 
 
 # The ids of the members in the project, once the accounts are members of it.
 [paca.members]
-conductor = ""
-developer = ""
-developer_hard = ""
-reviewer = ""
-reviewer_hard = ""
-filter = ""
-filter_hard = ""
+devloop-conductor = ""
+devloop-developer = ""
+devloop-developer-hard = ""
+devloop-reviewer = ""
+devloop-reviewer-hard = ""
+devloop-filter = ""
+devloop-filter-hard = ""
 
 # The ids of the accounts themselves: other ones than the members' ids.
 [paca.accounts]
-conductor = "the id of the account for conductor"
-developer = "the id of the account for developer"
-developer_hard = "the id of the account for developer_hard"
-reviewer = "the id of the account for reviewer"
-reviewer_hard = "the id of the account for reviewer_hard"
-filter = "the id of the account for filter"
-filter_hard = "the id of the account for filter_hard"
+devloop-conductor = "the id of the account for devloop-conductor"
+devloop-developer = "the id of the account for devloop-developer"
+devloop-developer-hard = "the id of the account for devloop-developer-hard"
+devloop-reviewer = "the id of the account for devloop-reviewer"
+devloop-reviewer-hard = "the id of the account for devloop-reviewer-hard"
+devloop-filter = "the id of the account for devloop-filter"
+devloop-filter-hard = "the id of the account for devloop-filter-hard"
 analyst = ""  # may stay empty
 
 # docs/paca-webhook-plugin.md
@@ -66,10 +66,10 @@ enabled = false
 
 # One clone of the repository for each agent; setup/clones.sh makes them.
 [clones]
-conductor = "~/work/devloop/conductor"
-developer = "~/work/devloop/developer"
-developer_hard = "~/work/devloop/developer-hard"
-reviewer = "~/work/devloop/reviewer"
-reviewer_hard = "~/work/devloop/reviewer-hard"
-filter = "~/work/devloop/filter"
-filter_hard = "~/work/devloop/filter-hard"
+devloop-conductor = "~/work/devloop/conductor"
+devloop-developer = "~/work/devloop/developer"
+devloop-developer-hard = "~/work/devloop/developer-hard"
+devloop-reviewer = "~/work/devloop/reviewer"
+devloop-reviewer-hard = "~/work/devloop/reviewer-hard"
+devloop-filter = "~/work/devloop/filter"
+devloop-filter-hard = "~/work/devloop/filter-hard"

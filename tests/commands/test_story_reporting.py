@@ -2,9 +2,14 @@
 Story is Done on the board."""
 import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
+from commands.merge_gate import decide
+from services.pr_watch.watch import armed_stories, watched_prs
 from shared.paca.api import Paca, PacaError  # noqa: E402
+from shared.story.records import open_stories
+from tests.helpers.old_kit import with_old_names
 from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA, DEVELOPER, uid
 
@@ -52,6 +57,24 @@ class ReportingTest(StoryCase):
         self.assertEqual(self.status(), 'Done')
         self.st('close', '--result', 'merged')
         self.assertEqual(self.next(), 'CLOSED merged')
+
+    def test_a_story_that_an_older_kit_closed_reads_as_before(self):
+        """Its record has the names that the agents had then."""
+        self.merge()
+        self.st('result')
+        for step in ('field', 'comment'):
+            self.st('reported', '--step', step)
+        self.st('close', '--result', 'merged')
+        path, github = Path(self.cfg['state_dir'], 'stories', f'{S}.json'), mock.Mock(**{'get.return_value': []})
+
+        def looks():
+            return (self.st('show'), self.st('stats'), self.run_cli('list'), open_stories(self.cfg),
+                    decide(self.cfg, self.record(), self.pull(7), *[[]] * 4, {}, {}, {}, 'bot'),
+                    armed_stories(self.cfg, None, {}, {}, 0, 60), watched_prs(self.cfg, github))
+        record, now = path.read_text(), looks()
+        path.write_text(with_old_names(record))
+        self.assertIn('"by": "reviewer"', path.read_text())
+        self.assertEqual(looks(), (with_old_names(now[0]), *now[1:]))
 
     def test_the_result_has_no_address_of_the_board(self):
         self.cfg['paca']['web_url'] = 'https://board.example.org'

@@ -45,10 +45,10 @@ class StatusTest(StoryCase):
 
     def test_a_task_of_an_older_record_goes_on(self):
         self.st('resume', '--note', 'it is there')
-        self.assertEqual(self.next(), 'NEXT APPAI-458 status=implementing rounds=0 lane=hard to=developer_hard '
+        self.assertEqual(self.next(), 'NEXT APPAI-458 status=implementing rounds=0 lane=hard to=devloop-developer-hard '
                                       'summary=Page')
         to_review = self.st('task', '--task', 'APPAI-458', '--status', 'review', '--base', sha(10), '--head', sha(11))
-        self.assertEqual(to_review, 'TASK APPAI-458 status=review rounds=0 to=reviewer_hard\n')
+        self.assertEqual(to_review, 'TASK APPAI-458 status=review rounds=0 to=devloop-reviewer-hard\n')
         self.assertEqual(self.st('human'), 'HUMAN APPAI-459 after-merge status=todo summary=Try it\n')
         self.assertIn('"status": "review"', self.text())
 
@@ -78,8 +78,8 @@ class StatusTest(StoryCase):
         old.update(blocked=None, pr=7, pr_head=sha(11), state='pr',
                    pr_results=[{'stage': 'verify', 'verdict': 'PASS', **given}])
         self.write(json.dumps(old))
-        self.assertEqual(self.next(), 'NEXT APPAI-458 status=filter rounds=0 lane=hard to=filter_hard review=FAIL '
-                                      'filter=PASS summary=Page')
+        self.assertEqual(self.next(), 'NEXT APPAI-458 status=filter rounds=0 lane=hard to=devloop-filter-hard '
+                                      'review=FAIL filter=PASS summary=Page')
         self.st('task', '--task', 'APPAI-458', '--status', 'done')
         self.st('docs', '--head', sha(11))
         self.assertEqual(self.next(), f'FINAL_REVIEW pr=7 head={sha(11)}')

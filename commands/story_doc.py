@@ -37,7 +37,7 @@ import sys
 from shared.settings import board_links, for_github, load, task_link
 from shared.story.flow import acting
 from shared.story.status import PullRequestStage, ReviewStage, TaskOwner, TaskSource, Verdict
-from shared.team.roles import Job
+from shared.team.roles import OLD_NAMES, Job
 
 START = '<!-- what-changed:start -->'
 END = '<!-- what-changed:end -->'
@@ -163,7 +163,7 @@ def story_line(cfg, story, key):
 
 def who(cfg, role):
     """`GPT-6.3-Astra high`: the model and effort behind a role; '' for a role the team lacks."""
-    spec = (cfg.get('team') or {}).get(role)
+    spec = (cfg.get('team') or {}).get(OLD_NAMES.get(role, role))     # a record of an older kit has the old name
     return ' '.join(x for x in (spec.get('label') or spec.get('model'), spec.get('effort')) if x) if spec else ''
 
 

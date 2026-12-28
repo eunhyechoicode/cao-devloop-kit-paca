@@ -46,13 +46,13 @@ The same, as text:
 
 | Role | CLI | Model · effort | Does | On GitHub as |
 |---|---|---|---|---|
-| `conductor` | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`), effort: the model's default | takes the next Story from the board, splits it into subtasks, gives each an **approach** (how to build it in this repository) and a **lane**, routes it, gives the **acceptance review** of the pull request, runs the merge gate, returns the result | the App: review + `fable/final-review` check |
-| `developer` | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`), effort medium | the code and every fix of the **normal** tasks, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
-| `developer_hard` | Claude Code | Claude Opus 5.5, effort xhigh | the code and every fix of the **hard** tasks | your account: commits |
-| `reviewer` | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`), effort medium | **reviews** each commit of the normal tasks | the App: `devloop/review` status |
-| `reviewer_hard` | Codex CLI | GPT-6.3-Astra, effort high | reviews the hard tasks; **pulls, builds and tests** every pull request; advice | the App: `devloop/review` status, `codex/build-test` check |
-| `filter` | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`), effort low | after each review of a normal task, **keeps the blockers that hold** and drops the rest with a reason | the App: `devloop/review-filter` status |
-| `filter_hard` | Claude Code | Claude Opus 5.5, effort medium | the same for the hard tasks | the App: `devloop/review-filter` status |
+| `devloop-conductor` | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`), effort: the model's default | takes the next Story from the board, splits it into subtasks, gives each an **approach** (how to build it in this repository) and a **lane**, routes it, gives the **acceptance review** of the pull request, runs the merge gate, returns the result | the App: review + `fable/final-review` check |
+| `devloop-developer` | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`), effort medium | the code and every fix of the **normal** tasks, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
+| `devloop-developer-hard` | Claude Code | Claude Opus 5.5, effort xhigh | the code and every fix of the **hard** tasks | your account: commits |
+| `devloop-reviewer` | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`), effort medium | **reviews** each commit of the normal tasks | the App: `devloop/review` status |
+| `devloop-reviewer-hard` | Codex CLI | GPT-6.3-Astra, effort high | reviews the hard tasks; **pulls, builds and tests** every pull request; advice | the App: `devloop/review` status, `codex/build-test` check |
+| `devloop-filter` | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`), effort low | after each review of a normal task, **keeps the blockers that hold** and drops the rest with a reason | the App: `devloop/review-filter` status |
+| `devloop-filter-hard` | Claude Code | Claude Opus 5.5, effort medium | the same for the hard tasks | the App: `devloop/review-filter` status |
 
 **Two lanes.** The conductor puts each task in one lane, and that lane's developer, reviewer and
 filter do it. A task is hard when it keeps state, depends on time or order, moves money or points,
@@ -75,7 +75,7 @@ flowchart TD
     B --> RC[paca-receiver<br/>one Story at a time]
     RC --> C1[conductor · Fable 5.2<br/>takes the Story<br/>2-5 subtasks, each with a lane]
     C1 --> T[next Task or Bug<br/>conductor writes its approach]
-    T -->|risky| AD[reviewer_hard · Astra high<br/>what breaks this design?]
+    T -->|risky| AD[devloop-reviewer-hard · Astra high<br/>what breaks this design?]
     AD --> D1
     T --> D1[the lane's developer<br/>Opus 5.5 medium · xhigh<br/>implement + prove the tests<br/>commit · push]
     D1 --> R1{review<br/>the lane's reviewer<br/>Astra medium · high}
@@ -85,7 +85,7 @@ flowchart TD
     FI -- PASS --> TD[done<br/>on the board · its statuses on its commit]
     TD -->|more| T
     TD -->|all done| PR[developer opens the pull request<br/>or refreshes its task records]
-    PR --> V{verify · reviewer_hard<br/>pull · build · test}
+    PR --> V{verify · devloop-reviewer-hard<br/>pull · build · test}
     V -- FAIL --> FP[a new Bug,<br/>a subtask of the Story]
     FP --> T
     V -- PASS --> FR{acceptance review<br/>conductor · Fable 5.2<br/>each criterion: code and test}
@@ -139,8 +139,8 @@ at what, what was measured, and how to tune it: [docs/team-balance.md](docs/team
 sequenceDiagram
     autonumber
     participant C as conductor<br/>Fable 5.2
-    participant D as developer<br/>Opus 5.5 medium
-    participant X as reviewer_hard<br/>GPT-6.3-Astra high
+    participant D as devloop-developer<br/>Opus 5.5 medium
+    participant X as devloop-reviewer-hard<br/>GPT-6.3-Astra high
     participant G as GitHub
     participant W as pr-watch
     C->>D: OPEN_PR story=DEV-12 branch=…

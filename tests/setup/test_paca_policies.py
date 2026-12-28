@@ -165,10 +165,10 @@ class FilledTest(PolicyCase):
         for role in self.accounts:
             res = self.command(**{role: ''})
             self.assertEqual((res.returncode, res.stderr), (1, f'configuration_error: empty: paca.accounts.{role}\n'))
-        for wrong in ('secret', self.accounts['developer'], CONDUCTOR):       # the last one is an id of a member
-            res = self.command(filter=wrong)
+        for wrong in ('secret', self.accounts['devloop-developer'], CONDUCTOR):     # the last one is an id of a member
+            res = self.command(**{'devloop-filter': wrong})
             self.assertEqual(res.returncode, 1)
-            self.assertIn('- paca.accounts.filter must be an account\'s id', res.stderr)
+            self.assertIn('- paca.accounts.devloop-filter must be an account\'s id', res.stderr)
             self.assertNotIn('secret', res.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.kit, 'state')))
 
@@ -207,12 +207,12 @@ class WriteTest(PolicyCase):
         self.st('result', '--tests', 'all pass')
         for step in ('field', 'comment'):
             self.st('reported', '--step', step)
-        roles = ['developer', 'reviewer', 'filter']
+        roles = ['devloop-developer', 'devloop-reviewer', 'devloop-filter']
         done = [[(key, 'In Progress'), *((key, r) for r in roles[:1]), (key, 'Review'), *((key, r) for r in roles[1:]),
                  (key, 'Done')] for key in ('APPAI-457', 'APPAI-458')]
         self.assertEqual(self.all_were_the_conductors(), [
-            (S, 'In Progress'), *done[0], (S, 'HUMAN_DECISION: which disk'), (S, 'Dana', 'conductor'), (S, 'conductor'),
-            *done[1], (S, 'Review'), (S, 'Done')])
+            (S, 'In Progress'), *done[0], (S, 'HUMAN_DECISION: which disk'), (S, 'Dana', 'devloop-conductor'),
+            (S, 'devloop-conductor'), *done[1], (S, 'Review'), (S, 'Done')])
 
     def test_a_subtask_that_paca_refuses_goes_on_when_a_person_puts_it_right(self):
         key = 'APPAI-457'
@@ -258,7 +258,7 @@ class WriteTest(PolicyCase):
                     self.move(S, 'Refinement')
                 self.st('close', '--result', 'abandoned')
                 self.assertEqual(self.all_were_the_conductors(), [
-                    (S, 'The team gives this Story up. HUMAN_DECISION: which disk'), (S, 'conductor'),
+                    (S, 'The team gives this Story up. HUMAN_DECISION: which disk'), (S, 'devloop-conductor'),
                     *[(S, 'Refinement')] * (not moved)])
                 self.assertEqual((self.status(), self.item(S)['assignee_ids']), ('Refinement', [CONDUCTOR]))
 

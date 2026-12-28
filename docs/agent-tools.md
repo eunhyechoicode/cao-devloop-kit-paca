@@ -91,7 +91,7 @@ the Story's pull request. It tells the user about the rest and goes on: a missin
 **Long sessions.** Claude Code and Codex load these files when a session starts, and the kit's agents
 keep one session for many Stories. So the developers, the reviewers and the filters look at the last
 commit of `AGENTS.md` on every request and read the file again when it changed. The conductor reads its part
-with `bin/devloop agent_tools show --role conductor` when it needs it.
+with `bin/devloop agent_tools show --role devloop-conductor` when it needs it.
 
 **Switching off.** Set `enabled` to `false` and run `write` and `setup` once more: the section goes, the
 rest stays.

@@ -2,7 +2,7 @@
 
   evaluate(...) -> (findings, snapshots)
 
-A finding is a dict: {role, terminal, kind, detail, route}. `route` is 'conductor' for a worker
+A finding is a dict: {role, terminal, kind, detail, route}. `route` is the conductor's role for a worker
 and 'user' for the conductor itself (the conductor cannot be asked to fix itself).
 
 Kinds and when they fire (thresholds come from workplace.toml "watch"):
@@ -78,7 +78,7 @@ def evaluate(roles, terminals, inbox_to, inbox_from_role, last_action, snapshots
 
     def add(role, kind, detail):
         findings.append({'role': role, 'terminal': roles.get(role), 'kind': kind, 'detail': detail,
-                         'route': 'user' if role == conductor_role else 'conductor'})
+                         'route': 'user' if role == conductor_role else conductor_role})
 
     for role, tid in roles.items():
         term = terminals.get(tid)

@@ -86,7 +86,7 @@ class InstalledProfilesTest(unittest.TestCase):
             self.install(board)
             self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), '')
         for role in ROLE_ORDER:
-            profile = self.store / f'devloop_{role}.md'
+            profile = self.store / f"{load()['team'][role]['profile']}.md"
             fresh = profile.read_text()
             profile.write_text(f'{fresh}\nSee KIT/docs/gone.md.')
             self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), self.gone(role, 'docs/gone.md'))
@@ -100,7 +100,7 @@ class InstalledProfilesTest(unittest.TestCase):
         self.assertNotEqual(old, fresh)
         profile.write_text(old)
         (self.kit / 'workplace.local.toml').write_text('')
-        self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), self.gone('conductor', 'bin/paca_mcp.py'))
+        self.assertEqual(file_that_is_gone(load(), ROLE_ORDER), self.gone('devloop-conductor', 'bin/paca_mcp.py'))
 
     def test_team_up_stops_before_anything_else(self):
         self.install(False)
@@ -113,7 +113,8 @@ class InstalledProfilesTest(unittest.TestCase):
                 with mock.patch.object(sys, 'argv', ['devloop team', 'up', *more]), \
                         self.assertRaises(SystemExit) as end:
                     main()
-                self.assertEqual(end.exception.code, f"OLD_PROFILE {self.gone('conductor', 'playbooks/conductor.md')}")
+                self.assertEqual(end.exception.code,
+                                 f"OLD_PROFILE {self.gone('devloop-conductor', 'playbooks/conductor.md')}")
             self.assertEqual((cao.mock_calls, self.calls.exists(), (self.kit / 'state').exists()), ([], False, False))
             self.install(False)
             cao.return_value.session_terminals.return_value = running

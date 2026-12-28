@@ -15,7 +15,7 @@ from enum import StrEnum
 
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.statuses import BoardStatus
-from shared.team.roles import Provider, TeamRole
+from shared.team.roles import OLD_NAMES, Provider, TeamRole
 
 
 class GateMode(StrEnum):
@@ -196,7 +196,7 @@ def _expand(value, cfg):
         found = dotted(cfg, name)
         return str(found) if found is not None else match.group(0)
 
-    return os.path.expanduser(re.sub(r'\{([a-z_][a-z0-9_.]*)\}', repl, value))
+    return os.path.expanduser(re.sub(r'\{([a-z_][a-z0-9_.-]*)\}', repl, value))
 
 
 def _prepared(table, rows=SETTINGS):
@@ -212,6 +212,41 @@ def _prepared(table, rows=SETTINGS):
         if not key.startswith('_'):
             out[key] = value
     return out
+
+
+# In a workdir, as {clones.<agent>} or {team.<agent>.workdir}.
+OLD_REFERENCE = re.compile(rf"(?:(?<=\{{clones\.)|(?<=\{{team\.))({'|'.join(OLD_NAMES)})(?=[.}}])")
+
+
+def new_name(word, names):
+    """What replaces `word` when it is an agent's name of an older kit and the new one is among `names`, else `word`."""
+    new = OLD_NAMES.get(word) if isinstance(word, str) else None
+    return new if new in names else word
+
+
+def with_new_names(value, row=SETTINGS):
+    """These settings with the new name of each agent: as a key, in a list of roles and in a reference. A key whose new
+    name is in the same table too stays, so that neither value is lost; old_names() finds it then."""
+    if isinstance(value, dict) and isinstance(row, dict):
+        return {key if (new := new_name(key, row)) in value else new: with_new_names(item, row.get(new))
+                for key, item in value.items()}
+    if isinstance(value, list) and isinstance(row, list):
+        return [new_name(item, row[0]) for item in value]
+    return OLD_REFERENCE.sub(lambda found: OLD_NAMES[found[0]], value) if isinstance(value, str) else value
+
+
+def old_names(value, row=SETTINGS, path=()):
+    """(where an agent's name of an older kit stands in these settings, what replaces it) for each. Never a value."""
+    if isinstance(value, dict) and isinstance(row, dict):
+        for key, item in value.items():
+            new = new_name(key, row)
+            if new != key:
+                yield toml_name((*path, key)), toml_name((*path, new))
+            yield from old_names(item, row.get(new), (*path, key))
+    if isinstance(value, list) and isinstance(row, list):
+        yield from ((f'{toml_name(path)}: {item}', new) for item in value if (new := new_name(item, row[0])) != item)
+    if isinstance(value, str):
+        yield from ((f'{toml_name(path)}: {old}', OLD_NAMES[old]) for old in OLD_REFERENCE.findall(value))
 
 
 NO_TOML_FILES = ('configuration_error: the settings are TOML now, and the TOML files of this release are not here\n'
@@ -231,7 +266,13 @@ def load(kit=None):
         cfg = tomllib.load(fh)
     if os.path.exists(local):
         with open(local, 'rb') as fh:
-            cfg = _merge(cfg, tomllib.load(fh))
+            own = tomllib.load(fh)
+        if found := list(old_names(own)):       # not in problems(): most commands of a Story do not ask it
+            sys.exit('configuration_error:\n' + '\n'.join(
+                f'- {old} is from an older kit: use {new}; `bin/devloop workplace convert` changes it '
+                '(workplace.local.toml)' for old, new in found) + '\nhint: the command refuses while a Story is open: '
+                'close that Story first, with the kit from before the update')
+        cfg = _merge(cfg, own)
     cfg = _prepared(cfg)
     cfg['kit'] = kit
     for role in TeamRole:
@@ -271,10 +312,10 @@ def effort_problems(cfg):
 
 # Settings of an older kit -> what replaces them. A leftover one is reported, never guessed at.
 RENAMED = {
-    'team.task_reviewer': 'team.filter (and team.filter_hard)',
-    'team.codex_reviewer': 'team.reviewer (and team.reviewer_hard)',
-    'clones.task_reviewer': 'clones.filter',
-    'clones.codex_reviewer': 'clones.reviewer',
+    'team.task_reviewer': f'team.{TeamRole.FILTER} (and team.{TeamRole.FILTER_HARD})',
+    'team.codex_reviewer': f'team.{TeamRole.REVIEWER} (and team.{TeamRole.REVIEWER_HARD})',
+    'clones.task_reviewer': f'clones.{TeamRole.FILTER}',
+    'clones.codex_reviewer': f'clones.{TeamRole.REVIEWER}',
     'checks.task_review_1': 'checks.task_filter (one review, then the filter)',
     'checks.task_review_2': 'checks.task_review',
     'paca.version': 'nothing in its place, delete it',
@@ -459,8 +500,8 @@ def problems(cfg, board=True):
     if not dotted(cfg, 'merge_policy.approvers'):
         warnings.append('merge_policy.approvers is empty: a pull request over max_changed_lines stops '
                         'with ESCALATE_SIZE, and nobody can release it')
-    if not dotted(cfg, 'clones.conductor'):
-        warnings.append('clones.conductor is empty: the conductor reads the code there before it writes '
+    if not dotted(cfg, f'clones.{TeamRole.CONDUCTOR}'):
+        warnings.append(f'clones.{TeamRole.CONDUCTOR} is empty: the conductor reads the code there before it writes '
                         "a task's approach")
 
     if board or not fits(SWITCH, dotted(cfg, 'paca.enabled')):      # the switch itself is in `paca`

@@ -1,11 +1,13 @@
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
 
 from commands.story_doc import PLACEHOLDER, START, do_check, do_write, findings, folder_name, sentence  # noqa: E402
 from shared.settings import for_github
+from tests.helpers.old_kit import with_old_names
 
 B, H1, H2, H3 = '0' * 40, '1' * 40, '2' * 40, '3' * 40
 
@@ -14,10 +16,13 @@ def cfg_for(state_dir):
     return {
         'state_dir': state_dir, 'repo': 'owner/repo',
         'doc_tasks': {'enabled': True, 'dir': 'doc-tasks'},
-        'team': {'conductor': {'label': 'Conductor M'}, 'developer': {'label': 'Dev M', 'effort': 'medium'},
-                 'developer_hard': {'label': 'Dev M', 'effort': 'xhigh'},
-                 'reviewer': {'label': 'Rev M', 'effort': 'medium'}, 'reviewer_hard': {'label': 'Rev M', 'effort': 'high'},
-                 'filter': {'label': 'Small M', 'effort': 'low'}, 'filter_hard': {'label': 'Dev M', 'effort': 'medium'}},
+        'team': {'devloop-conductor': {'label': 'Conductor M'},
+                 'devloop-developer': {'label': 'Dev M', 'effort': 'medium'},
+                 'devloop-developer-hard': {'label': 'Dev M', 'effort': 'xhigh'},
+                 'devloop-reviewer': {'label': 'Rev M', 'effort': 'medium'},
+                 'devloop-reviewer-hard': {'label': 'Rev M', 'effort': 'high'},
+                 'devloop-filter': {'label': 'Small M', 'effort': 'low'},
+                 'devloop-filter-hard': {'label': 'Dev M', 'effort': 'medium'}},
     }
 
 
@@ -30,11 +35,11 @@ def story():
         'criteria': ['summary() returns the totals', 'tests pass'], 'pr': None, 'pr_results': [],
         'tasks': [
             {'key': 'K-2', 'summary': 'add summary()', 'status': 'done', 'lane': 'hard', 'base': B, 'head': H2,
-             'rounds': 1, 'reviews': {'review': {'verdict': 'PASS', 'head': H2, 'by': 'reviewer_hard'},
-                                      'filter': {'verdict': 'PASS', 'head': H2, 'by': 'filter_hard'}}},
+             'rounds': 1, 'reviews': {'review': {'verdict': 'PASS', 'head': H2, 'by': 'devloop-reviewer-hard'},
+                                      'filter': {'verdict': 'PASS', 'head': H2, 'by': 'devloop-filter-hard'}}},
             {'key': 'K-3', 'summary': 'docs', 'status': 'done', 'lane': 'normal', 'base': H2, 'head': H3, 'rounds': 0,
-             'reviews': {'review': {'verdict': 'PASS', 'head': H3, 'by': 'reviewer'},
-                         'filter': {'verdict': 'PASS', 'head': H3, 'by': 'filter'}}},
+             'reviews': {'review': {'verdict': 'PASS', 'head': H3, 'by': 'devloop-reviewer'},
+                         'filter': {'verdict': 'PASS', 'head': H3, 'by': 'devloop-filter'}}},
         ],
         'history': [rv('K-2', 'review', 'FAIL', H1), rv('K-2', 'filter', 'FAIL', H1),
                     rv('K-2', 'review', 'PASS', H2), rv('K-2', 'filter', 'PASS', H2),
@@ -115,6 +120,12 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('# not a heading', task)  # code fences are left alone
         index = self.read(self.repo, 'doc-tasks', 'README.md')
         self.assertIn('| [K-1](K-1-points-summary/README.md) | Points summary | 2 | [#4]', index)
+
+    def test_a_record_of_an_older_kit_names_the_same_models(self):
+        quiet(do_write, self.cfg, story(), 4, self.repo)
+        page = self.read(self.folder(), 'K-2.md')
+        quiet(do_write, self.cfg, json.loads(with_old_names(json.dumps(story()))), 4, self.repo)
+        self.assertEqual(self.read(self.folder(), 'K-2.md'), page)
 
     def test_links_to_the_board_only_with_the_switch_on(self):
         st = story()

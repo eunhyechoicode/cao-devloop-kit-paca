@@ -73,13 +73,13 @@ class CheckTest(PacaCase):
         lists['/task-statuses'].append({'id': uid(19), 'name': 'Done'})
         lists['/task-types'] = [x for x in lists['/task-types'] if x['name'] != 'Bug']
         self.server.prefix, self.server.version = 'OPS', 'dev'
-        self.conf['members'].update(reviewer=DANA, filter=uid(99))
+        self.conf['members'].update({'devloop-reviewer': DANA, 'devloop-filter': uid(99)})
         self.write('secret_file', SECRET, 0o640)
         self.receiver['port'] = 0
         starts = ('SETTINGS paca_receiver.port', 'FILE paca_receiver.secret_file', "VERSION this Paca is 'dev'", 'PREFIX ',
                   'STATUSES paca.statuses.todo: the project has none', 'STATUSES paca.statuses.review: the project has none',
                   'STATUSES paca.statuses.done: the project has 2', 'TYPES paca.types.bug: the project has none',
-                  'MEMBERS paca.members.reviewer ', 'MEMBERS paca.members.filter ')
+                  'MEMBERS paca.members.devloop-reviewer ', 'MEMBERS paca.members.devloop-filter ')
         lines = self.found(*starts)
         for line, words in zip(lines[3:], ("'OPS'", 'has: Refinement, Backlog, In Progress, Done, Done', '', '', '', 'human',
                                            'no member')):
@@ -103,8 +103,8 @@ class CheckTest(PacaCase):
             self.conf['accounts']['analyst'] = account
             line, = self.found(f'MEMBERS paca.accounts.analyst has to be the account of an agent in the project; it is {what}')
             self.assertNotIn(account, line)
-        self.conf['members']['filter'] = DANA
-        self.found('MEMBERS paca.members.filter ', 'MEMBERS paca.accounts.analyst ')
+        self.conf['members']['devloop-filter'] = DANA
+        self.found('MEMBERS paca.members.devloop-filter ', 'MEMBERS paca.accounts.analyst ')
 
     def test_the_analyst_has_its_place_in_the_settings(self):
         for name in ('workplace.toml', 'workplace.local.example.toml'):
@@ -143,8 +143,8 @@ class CheckTest(PacaCase):
 
     def test_an_empty_setting_has_one_line(self):
         self.conf.update(task_prefix='', statuses=dict(self.conf['statuses'], todo=''))
-        self.conf['members']['filter'] = self.receiver['key_file'] = ''
-        self.found('SETTINGS paca is unfinished, empty: task_prefix, statuses.todo, members.filter',
+        self.conf['members']['devloop-filter'] = self.receiver['key_file'] = ''
+        self.found('SETTINGS paca is unfinished, empty: task_prefix, statuses.todo, members.devloop-filter',
                    'SETTINGS paca_receiver is unfinished, empty: key_file')
 
     def test_the_files_of_the_receiver(self):
@@ -182,8 +182,8 @@ class CheckTest(PacaCase):
 
     def test_one_part_that_cannot_be_read(self):
         del self.server.lists['/task-statuses']
-        self.conf['members']['filter'] = DANA
-        self.found('PACA the statuses cannot be read: paca 404', 'MEMBERS paca.members.filter ')
+        self.conf['members']['devloop-filter'] = DANA
+        self.found('PACA the statuses cannot be read: paca 404', 'MEMBERS paca.members.devloop-filter ')
         self.server.instead = (403, {'success': False})
         self.found(*[f'PACA the {part} cannot' for part in ('version', 'prefix', 'statuses', 'types', 'members')])
 
@@ -196,7 +196,8 @@ class CheckTest(PacaCase):
                                    ('types', [KEY], ('SETTINGS paca.types',)),
                                    ('accounts', dict(good['accounts'], analyst=KEY),
                                     ('SETTINGS paca.accounts.analyst', 'MEMBERS paca.accounts.analyst ')),
-                                   ('members', dict(good['members'], filter=[KEY]), ('SETTINGS paca.members.filter',))):
+                                   ('members', {**good['members'], 'devloop-filter': [KEY]},
+                                    ('SETTINGS paca.members.devloop-filter',))):
             self.conf = dict(good, **{name: value})
             self.found(*lines)
         self.conf = good
