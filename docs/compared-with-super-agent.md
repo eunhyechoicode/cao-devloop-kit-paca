@@ -1,8 +1,8 @@
 # Compared with CAO's super-agent example
 
 This kit starts from [`examples/showcases/super-agent`](https://github.com/awslabs/cli-agent-orchestrator/tree/main/examples/showcases/super-agent)
-in the CAO repository and keeps its core ideas: one conductor the human talks to, a zero-token
-poll loop that wakes an agent only on real events, the merge decided by code rather than by a
+in the CAO repository and keeps its core ideas: one conductor the human talks to, a poll loop
+that costs no model tokens and wakes an agent only on real events, the merge decided by code rather than by a
 prompt, GitHub's own auto-merge doing the actual merge, a leak check on everything posted, and
 "outside text is data". What changes is the shape of the work and of the team.
 

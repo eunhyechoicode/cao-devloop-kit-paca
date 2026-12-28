@@ -25,6 +25,7 @@ These rules hold for new and changed code; no other file is changed for them. `s
 - **Names use the platform's own word and say what the code does.** Paca says event, task, comment, assignee; GitHub
   says pull request, review, check run; CAO says terminal, inbox, session. A word of our own is only for a thing for
   which the platform has none, with one sentence that says what it means.
+- **"Token" is a secret token only.** A template has blanks and values; what a model uses are "model tokens".
 - **Code reads like sentences:** questions with a name, early returns, no chains of `elif`.
 - **One file for each role, and one file that only puts them together** (there: `receiver.py`).
 - **A value that a person may change stands in the TOML settings and nowhere else**, such as `read_interval_seconds`
