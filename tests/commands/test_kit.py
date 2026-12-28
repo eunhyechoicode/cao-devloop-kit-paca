@@ -98,6 +98,7 @@ class WorkplaceTest(unittest.TestCase):
             self.assertIn(f"provider: {spec['provider']}", text)
             self.assertNotIn('{{', text)
             self.assertEqual('**hard-lane ' in text, role.endswith('-hard'))
+            self.assertIn(f'(role `{role}`) of a fixed', text)
             if role == 'devloop-conductor':      # its head names the board twice: in what it does and in what it can
                 self.assertEqual(text.split('---')[1].count('of the Paca board'), 2)
             # Replying to the conductor is a message to a sibling: CAO requires the discovery grant.

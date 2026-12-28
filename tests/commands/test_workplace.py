@@ -36,7 +36,7 @@ CONVERTED = {**MADE_UP, 'paca': {**MADE_UP['paca'], 'members': {'devloop-filter'
 # What a person has put into the file of an older kit, beside its example.
 OF_ONES_OWN = '''
 [team.devloop-reviewer-hard]  # as developer_hard has it
-workdir = "{clones.devloop-reviewer-hard}/zq7"
+workdir = "{clones.devloop-reviewer-hard}/{team.devloop-filter.workdir}/zq7"
 
 [agent_tools.semble]
 roles = [
@@ -119,6 +119,10 @@ class ConvertTest(unittest.TestCase):
         self.old({'paca': {'url': None, 'web_url': 'x://y'}, 'team': {'filter': {'effort': None}},
                   'limits': [{'z9': 8}]})
         self.refused(': paca.url, team.devloop-filter.effort, limits\n', 'take the key out', '"effort": ""')
+        for both in (['filter', 'devloop-filter'], ['devloop-filter', 'filter']):
+            for table, value in (('clones', '/zq7'), ('team', {'label': 'zq7'})):
+                self.old({table: dict.fromkeys(both, value)})
+                self.refused(f': {table}.filter and {table}.devloop-filter\n')
         self.old({'repo': 'acme\x7fapp'})
         self.refused('unusual characters')
         self.old({'repo': 'acme/app'})
@@ -140,17 +144,19 @@ class ConvertTest(unittest.TestCase):
 
     def test_the_agents_get_their_new_names_and_nothing_else_changes(self):
         text = self.with_toml()
+        (self.kit / TEAM).chmod(0o600)
+        (self.kit / f'{TEAM}.tmp').write_text('not of the kit')
         before, said = self.files(), self.convert()
         after = self.files()
         self.assertEqual((after.pop(NEW)[::2], after.pop(f'{NEW}.old')), ((0o600, text.encode()), before.pop(NEW)))
-        del before[TEAM]
+        self.assertEqual(after[TEAM][0], before.pop(TEAM)[0])
         self.assertEqual(json.loads(after.pop(TEAM)[2]), AGENTS)
         self.assertEqual(after, before)
         for line in ('clones.developer_hard -> clones.devloop-developer-hard',
-                     'team.reviewer_hard.workdir: {clones.reviewer_hard} -> {clones.devloop-reviewer-hard}',
+                     'team.reviewer_hard.workdir: filter -> devloop-filter',
                      'agent_tools.semble.roles: filter_hard -> devloop-filter-hard'):
             self.assertIn(f'RENAMED {line}\n', said)
-        self.assertEqual((said.count('RENAMED '), said.count('\n')), (3 * 7 + 4, 3 * 7 + 5))
+        self.assertEqual((said.count('RENAMED '), said.count('\n')), (3 * 7 + 5, 3 * 7 + 6))
         after = self.files()
         self.assertEqual(self.convert()[:8], 'ALREADY ')
         self.assertEqual(self.files(), after)
@@ -170,6 +176,10 @@ class ConvertTest(unittest.TestCase):
                        lambda text: 'team.filter = { label = "zq7" }\n' + text):
             self.with_toml(change)
             self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.devloop-filter-hard\n')
+        self.with_toml()
+        (self.kit / TEAM).write_text('{"session": "a record that has no roles"}')
+        before, _ = self.files(), self.convert(1)
+        self.assertEqual(self.files(), before)
 
     def test_a_file_with_the_name_of_a_temporary_one_stays_as_it_is(self):
         there, before = self.kit / f'{NEW}.tmp', self.files()[OLD]

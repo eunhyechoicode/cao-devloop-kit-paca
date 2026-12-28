@@ -664,7 +664,7 @@ class OldProfilesTest(Seven, StoryCase):
         """CAO starts an agent, which knows of its role what its profile says."""
         text = Path(installed_profile(profile)).read_text()
         role = next(role for role in ROLE_ORDER if self.cfg['team'][role]['profile'] == profile)
-        self.cao.all[role]['role'] = re.search(r'\(role `(\w+)`\)', text)[1]
+        self.cao.all[role]['role'] = re.search(r'(\w+)\W+of a fixed seven-agent team', text)[1]
         self.windows.append({'id': self.cao.all[role]['id'], 'agent_profile': profile})
         return self.windows[-1]
 
@@ -682,7 +682,8 @@ class OldProfilesTest(Seven, StoryCase):
         for role, spec in self.cfg['team'].items():
             spec['workdir'] = self.dir
             text = render(self.cfg, template_path(self.cfg, role), role)
-            Path(installed_profile(spec['profile'])).write_text(with_old_names(text))
+            text = with_old_names(text).replace(' (role `conductor`)', '')      # which the conductor's did not have
+            Path(installed_profile(spec['profile'])).write_text(text)
         self.cao.session_terminals = lambda name: self.windows
         self.cao.patch = mock.Mock()
         self.cao.post = lambda path, params, timeout: self.start(params['agent_profile'])

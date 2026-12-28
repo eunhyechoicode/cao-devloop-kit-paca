@@ -214,7 +214,8 @@ def _prepared(table, rows=SETTINGS):
     return out
 
 
-OLD_REFERENCE = re.compile(rf"(?<=\{{clones\.)({'|'.join(OLD_NAMES)})(?=\}})")     # in a workdir, as {clones.<agent>}
+# In a workdir, as {clones.<agent>} or {team.<agent>.workdir}.
+OLD_REFERENCE = re.compile(rf"(?:(?<=\{{clones\.)|(?<=\{{team\.))({'|'.join(OLD_NAMES)})(?=[.}}])")
 
 
 def new_name(word, names):
@@ -224,7 +225,7 @@ def new_name(word, names):
 
 
 def with_new_names(value, row=SETTINGS):
-    """These settings with the new name of each agent: as a key, in a list of roles and in {clones.<agent>}."""
+    """These settings with the new name of each agent: as a key, in a list of roles and in a reference."""
     if isinstance(value, dict) and isinstance(row, dict):
         return {(new := new_name(key, row)): with_new_names(item, row.get(new)) for key, item in value.items()}
     if isinstance(value, list) and isinstance(row, list):
@@ -243,8 +244,7 @@ def old_names(value, row=SETTINGS, path=()):
     if isinstance(value, list) and isinstance(row, list):
         yield from ((f'{toml_name(path)}: {item}', new) for item in value if (new := new_name(item, row[0])) != item)
     if isinstance(value, str):
-        yield from ((f'{toml_name(path)}: {{clones.{old}}}', f'{{clones.{OLD_NAMES[old]}}}')
-                    for old in OLD_REFERENCE.findall(value))
+        yield from ((f'{toml_name(path)}: {old}', OLD_NAMES[old]) for old in OLD_REFERENCE.findall(value))
 
 
 NO_TOML_FILES = ('configuration_error: the settings are TOML now, and the TOML files of this release are not here\n'

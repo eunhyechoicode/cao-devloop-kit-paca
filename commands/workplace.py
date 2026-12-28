@@ -226,9 +226,8 @@ def rename_in_team_file(cfg):
     """Give each agent its new name in state/team.json: the agents and pr-watch look up a terminal there by the role."""
     if team := read_team(cfg):
         team['roles'] = {OLD_NAMES.get(role, role): agent for role, agent in team['roles'].items()}
-        with open(team_file(cfg) + '.tmp', 'w') as fh:
+        with open(team_file(cfg), 'w') as fh:       # as save_team() does, so the file keeps its mode
             json.dump(team, fh, indent=2)
-        os.replace(team_file(cfg) + '.tmp', team_file(cfg))
 
 
 def old_name_in(line, table):
@@ -277,8 +276,8 @@ def rename_agents(kit, cfg):
     if not same:
         sys.exit('REFUSED this command does not know how one of these is written, or it is there with both names. '
                  'Change them by hand:\n' + '\n'.join(found))
-    os.link(file, file + '.old')            # not renamed: the settings are there at every moment
     rename_in_team_file(cfg)
+    os.link(file, file + '.old')            # not renamed: the settings are there at every moment
     write_local(kit, text)
     print('\n'.join(f'RENAMED {line}' for line in found) + '\nKEPT the old file as workplace.local.toml.old')
 
@@ -308,9 +307,12 @@ def convert(kit):
         sys.exit('REFUSED workplace.local.json.old is there already: move it away')
     try:
         with open(old) as fh:
-            settings = with_new_names(json.load(fh))
+            settings = json.load(fh)
     except json.JSONDecodeError as exc:
         sys.exit(f'REFUSED workplace.local.json is not JSON: line {exc.lineno}, column {exc.colno}')
+    if both := [f'{was} and {name}' for was, name in old_names(settings) if dotted(settings, name) is not None]:
+        sys.exit(f"REFUSED one agent is there with its old name and its new one, take one out: {', '.join(both)}")
+    settings = with_new_names(settings)
     try:
         with open(example) as fh:
             text = toml_text(settings, fh.read())

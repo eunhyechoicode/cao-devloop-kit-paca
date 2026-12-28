@@ -151,8 +151,8 @@ class SettingsCheckTest(unittest.TestCase):
             for table, value in (('clones', '/zq7'), ('paca.members', ''), ('paca.accounts', ''), ('team', {})):
                 self.assertEqual(said([*table.split('.'), old], value),
                                  [line.format(f'{table}.{old}', f'{table}.{new}')])
-            self.assertEqual(said(('team', new, 'workdir'), f'{{clones.{old}}}/zq7'),
-                             [line.format(f'team.{new}.workdir: {{clones.{old}}}', f'{{clones.{new}}}')])
+            for text in (f'{{clones.{old}}}/zq7', f'{{team.{old}.workdir}}/zq7'):
+                self.assertEqual(said(('team', new, 'workdir'), text), [line.format(f'team.{new}.workdir: {old}', new)])
         self.assertEqual(said(('agent_tools', 'semble', 'roles'), ['devloop-filter', 'filter_hard', 'zq7', 'reviewer']),
                          [line.format(f'agent_tools.semble.roles: {old}', NEW_NAMES[old])
                           for old in ('filter_hard', 'reviewer')])
