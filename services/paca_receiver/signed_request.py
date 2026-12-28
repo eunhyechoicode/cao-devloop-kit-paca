@@ -43,7 +43,10 @@ def is_recent(sent_at, seconds, ahead=float('inf')):
 
 
 def read_secret(receiver, name='secret_file'):
-    secret = read_private(receiver[name])
+    try:
+        secret = read_private(receiver[name])
+    except OSError as exc:
+        raise PacaError(0, exc) from None
     if not secret:
         raise PacaError(0, f'{receiver[name]} is empty')
     return secret

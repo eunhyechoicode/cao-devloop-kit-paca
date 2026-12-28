@@ -11,7 +11,7 @@ from unittest import mock
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.agent_tools import (END, START, TEXT, USES, do_setup, do_write, findings, needs_import,
                                   main, read, section)
-from commands.leak_check import scan_text  # noqa: E402
+from shared.leaks import scan_text  # noqa: E402
 from shared.settings import CLONE_ROLES, problems, table_problems
 
 VERSIONS = {'semble': '0.9.1', 'chunkhound': '6.2.0', 'agentsview': '0.51.0'}

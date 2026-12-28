@@ -25,7 +25,7 @@ import shutil
 import subprocess
 import sys
 
-from commands.leak_check import scan_text
+from shared.leaks import scan_text
 from shared.settings import CLONE_ROLES, agent_tools_on, board_on, load, require_valid
 from shared.team.roles import Job, Lane, Provider, TeamRole, lane_role
 

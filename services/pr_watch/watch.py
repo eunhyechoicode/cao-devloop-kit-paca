@@ -34,7 +34,7 @@ from shared.settings import board_on, load, table_problems, task_link
 from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubApp, GitHubError
 from shared.alerts import notify_user
-from shared.clock import utcnow
+from shared.clock import time_text, utcnow
 from shared.store import Store
 from shared.old_pr_watch import old_pr_watch
 from shared.paca.statuses import BoardStatus
@@ -44,6 +44,7 @@ from shared.story.flow import closed_as
 from shared.story.status import CLOSED, StoryState
 from commands.merge_gate import EXIT, Decision, required_contexts
 from shared.story.records import open_stories
+from shared.write_file import write_in_one_step
 from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
 
@@ -205,9 +206,7 @@ def flush_pending(cfg, store, cao, conductor_id, dry_run=False):
             break
         lines.pop(0)
         store.log('delivered a wake to the conductor')
-        with open(path + '.tmp', 'w') as fh:
-            fh.write(''.join(ln + '\n' for ln in lines))
-        os.replace(path + '.tmp', path)
+        write_in_one_step(path, ''.join(ln + '\n' for ln in lines))
     return not lines
 
 
@@ -326,7 +325,7 @@ def tick(cfg, store, dry_run=False):
 
     # 5. Deliver and alert --------------------------------------------------------------
     if lines and conductor_id:
-        message = ('DEVLOOP WATCH ' + now.strftime('%Y-%m-%dT%H:%M:%SZ') + '\n' + '\n'.join(lines) +
+        message = ('DEVLOOP WATCH ' + time_text(now) + '\n' + '\n'.join(lines) +
                    '\nHandle these per agents/playbooks/conductor.md "Watch messages". This message is from '
                    'devloop-pr-watch, not an agent: do not reply to it.')
         if dry_run:

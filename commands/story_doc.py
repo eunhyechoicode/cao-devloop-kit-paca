@@ -4,7 +4,8 @@ the Story's pull request opens, from the conductor's Story record and the review
 
   devloop story_doc write --story KEY --pr N --into DIR   write or refresh the Story's folder and the index
   devloop story_doc check --story KEY --into DIR          exit 0 when every "What changed" is written,
-                                                          every page exists and nothing leaks
+                                                          every page exists, nothing leaks and no stopped
+                                                          write has left a file
 
 Settings (workplace.toml `doc_tasks`): `enabled`, `dir` (default `doc-tasks`), `board_links` (default
 false; true links the Story and its tasks to Paca, which puts Paca's address into the repository).
@@ -34,10 +35,12 @@ import os
 import re
 import sys
 
+from shared.leaks import scan_text
 from shared.settings import board_links, for_github, load, task_link
-from shared.story.flow import acting
-from shared.story.status import PullRequestStage, ReviewStage, TaskOwner, TaskSource, Verdict
+from shared.story.flow import acting, is_human
+from shared.story.status import PullRequestStage, ReviewStage, TaskSource, Verdict
 from shared.team.roles import OLD_NAMES, Job
+from shared.write_file import write_in_one_step
 
 START = '<!-- what-changed:start -->'
 END = '<!-- what-changed:end -->'
@@ -181,10 +184,6 @@ def sentence(text):
     """The text with a leading "Why:" dropped and its first letter in upper case."""
     text = re.sub(r'^\s*why\s*:\s*', '', (text or '').strip(), flags=re.I)
     return text[:1].upper() + text[1:]
-
-
-def is_human(task):
-    return task.get('owner') == TaskOwner.HUMAN
 
 
 def human_task_page(cfg, story, task):
@@ -418,21 +417,13 @@ def kept_text(path):
     return ''
 
 
-def leaks(text):
-    from commands.leak_check import scan_text
-    return scan_text(text)
-
-
 def write_page(path, text):
-    hits = leaks(text)
+    hits = scan_text(text)
     if hits:
         for kind, number in hits:
             print(f'HIT {kind} {path} line={number}')
         return False
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as fh:
-        fh.write(text)
-    os.replace(tmp, path)
+    write_in_one_step(path, text)
     return True
 
 
@@ -474,10 +465,13 @@ def do_check(cfg, story, into):
         path = os.path.join(folder, f"{task['key']}.md")
         if not is_human(task) and os.path.exists(path) and not kept_text(path):
             problems.append(f"MISSING what-changed {task['key']}")
-    for path in [os.path.join(root, 'README.md')] + [os.path.join(folder, n) for n in
-                                                    (os.listdir(folder) if os.path.isdir(folder) else [])]:
-        for kind, number in leaks(read(path)):
+    for path in [os.path.join(root, 'README.md')] + [os.path.join(place, name) for place, _, names in os.walk(folder)
+                                                    for name in names]:
+        for kind, number in scan_text(read(path)):
             problems.append(f'HIT {kind} {os.path.relpath(path, repo_root(into))} line={number}')
+    left = [os.path.join(place, name) for place, _, names in os.walk(root) for name in names if name.endswith('.tmp')]
+    problems += [f'LEFT {os.path.relpath(path, repo_root(into))} by a write that was stopped: delete it'
+                 for path in left]
     if problems:
         print('\n'.join(problems))
         return 1

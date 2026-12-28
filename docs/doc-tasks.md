@@ -56,7 +56,8 @@ the last write, so they are on the pull request and not in the pages. The Story 
 ## Enforcement
 
 - `bin/devloop story_doc check` fails while a page is missing, a "What changed" is still the placeholder,
-  or a page would publish a local path, a private address, a token or an e-mail address.
+  a page would publish a local path, a private address, a token or an e-mail address, or a write that
+  was stopped has left a `.tmp` file.
 - `bin/devloop story_doc write` refuses to write a page that would leak (exit 2).
 - The merge gate holds with `HOLD doc_tasks_missing:<pages>` until the pull request adds the
   Story page and every task page, and with `HOLD unreviewed_changes` when a commit after the last

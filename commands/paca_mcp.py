@@ -35,7 +35,6 @@ import sys
 import threading
 
 from shared.paca.api import Paca, PacaError
-from shared.paca.key import read_key
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
 from shared.settings import board_on, load, require_valid
@@ -116,8 +115,7 @@ def main():
     require_valid(cfg)
     paca, mcp = cfg['paca'], cfg['paca']['mcp']
     try:
-        Paca(cfg)                                     # says which setting is empty
-        key = read_key(paca['key_file'])
+        key = Paca(cfg).key()
     except PacaError as exc:
         sys.exit(f'configuration_error: {exc}')
     server = subprocess.Popen(

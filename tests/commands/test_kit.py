@@ -9,7 +9,7 @@ import tomllib
 import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.leak_check import scan_text  # noqa: E402
+from shared.leaks import scan_text  # noqa: E402
 from commands.workplace import render, template_path, toml_text
 from shared.settings import (CLONE_ROLES, PACA_VERSION, _merge, effort_problems, load, paca_problems, problems,
                              receiver_problems)
