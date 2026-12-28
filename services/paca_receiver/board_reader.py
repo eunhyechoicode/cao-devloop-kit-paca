@@ -1,4 +1,4 @@
-"""The board reader of paca-receiver, a thread beside the server. Library only.
+"""The board reader of devloop-paca-receiver, a thread beside the server. Library only.
 
 It takes the board events out of the queue, and it alone runs the pass that reads the board and tells the conductor of
 the next Story, an answer or a stop (handover.py): after a board event, at the start, when a Story on this machine

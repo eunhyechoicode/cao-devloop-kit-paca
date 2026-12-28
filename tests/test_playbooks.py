@@ -20,11 +20,11 @@ TEXTS = {str(path.relative_to(ROOT)): path.read_text(encoding='utf-8')
 # The launcher's list, {name: group}, which test_launcher.py compares with the files.
 COMMANDS = dict(line.split()[:2] for line in subprocess.run([sys.executable, ROOT / 'bin' / 'devloop'],
                                                             capture_output=True, text=True).stdout.splitlines())
-# The places that are gone. state/paca-receiver/, state/paca-policies/ and ~/.config/systemd/ are others; before an
-# update the old start.sh stops what it started; tick_supervisor.sh is of the other project. The playbooks stand in
+# The places that are gone. state/devloop-paca-receiver/, state/paca-policies/ and ~/.config/systemd/ are others; before
+# an update the old start.sh stops what it started; tick_supervisor.sh is of the other project. The playbooks stand in
 # agents/ now, and the templates of the profiles one folder deeper than before. The last one is the command for the
 # tests without the folder that they import from.
-OLD_PLACE = (r'(?<!state/)(?<!\.config/)\b(?:paca-receiver|paca-policies|paca-analyst|pr-watch|systemd)/'
+OLD_PLACE = (r'(?<!state/)(?<!devloop-)(?<!\.config/)\b(?:paca-receiver|paca-policies|paca-analyst|pr-watch|systemd)/'
              r'(?!start\.sh stop|tick_)[\w.-]*'
              r'|(?<!agents/)\bplaybooks/[\w.*-]*|\bbin/clones\.sh|\bagents/[^/\s]+\.md\.tmpl'
              r'|discover -s tests(?!\S* -t \.)')
@@ -116,7 +116,7 @@ class PlaybooksTest(unittest.TestCase):
                          ['playbooks/filter.md', 'playbooks/*.md', 'paca-analyst/build.py', 'paca-policies/README.md',
                           'bin/clones.sh', 'agents/<name>.md.tmpl'])
         self.assertEqual(old_forms('services/pr_watch/watch.py, setup/check.py, start_tool.py, pr-watch/start.sh stop, '
-                                   'state/paca-receiver/log.md, ~/.config/systemd/user/, devloop-paca-receiver, '
+                                   'state/devloop-paca-receiver/log.md, ~/.config/systemd/user/, devloop-pr-watch, '
                                    'python3 agents/analyst/build.py skill, bin/automerge_gate.py'), [])
         self.assertEqual(old_forms('KIT/agents/playbooks/filter.md, agents/profiles/*.md.tmpl, setup/paca_policies/, '
                                    'state/paca-policies/, docs/paca-analyst.md, the skill `paca-analyst`'), [])

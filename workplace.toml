@@ -76,6 +76,7 @@ analyst = ""  # may stay empty
 
 # Where the kit receives Paca's webhooks: docs/paca-webhook-plugin.md. The files: an absolute path or ~/.
 [paca_receiver]
+name = "devloop-paca-receiver"  # of its tmux session and unit; a second kit on this machine needs another one
 address = "127.0.0.1"  # the IPv4 address of one interface that Paca reaches
 listen_on_every_interface = false  # true allows the address 0.0.0.0
 port = 9890  # 1 to 65535
@@ -214,8 +215,9 @@ label = "Claude Opus 5.5"
 effort = "medium"
 workdir = "{clones.devloop-filter-hard}"
 
-# pr-watch, which looks at the pull requests and the agents.
+# devloop-pr-watch, which looks at the pull requests and the agents.
 [watch]
+name = "devloop-pr-watch"  # of its tmux session and unit; a second kit on this machine needs another one
 interval_seconds = 300  # from the end of one look to the start of the next
 idle_no_report_seconds = 600  # an agent that is idle this long and did not answer is reported
 processing_stall_seconds = 900  # so is one that works this long without new output

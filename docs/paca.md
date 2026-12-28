@@ -17,8 +17,8 @@ has seen.
 | You, a person of the project | ask for Stories, approve drafts, answer questions, do the tasks assigned to you, approve exceptional pull requests on GitHub | — |
 | `devloop-conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
 | the other six roles | code, reviews, filters. On the board they are only assignees: they show who has a task now | read or write the board |
-| paca-receiver, a program | [clears the agents' sessions](#the-sessions-are-cleared-before-each-story) before the next Story; tells the conductor of that Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge; [starts a draft](#drafts) when the Analyst reports your approval | change anything else on the board |
-| pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |
+| devloop-paca-receiver, a program | [clears the agents' sessions](#the-sessions-are-cleared-before-each-story) before the next Story; tells the conductor of that Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge; [starts a draft](#drafts) when the Analyst reports your approval | change anything else on the board |
+| devloop-pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |
 | the Analyst, if you have one | talks a vague idea through with you in Paca's chat and writes drafts ([its page](paca-analyst.md)) | start a draft without your word, write code |
 
 ### What a status means
@@ -122,8 +122,8 @@ Without an Analyst it is always the conductor.
 ### Answer a question
 
 When the team cannot go on without you, the conductor writes the question as a comment on the Story and adds you as an
-assignee **beside itself**. pr-watch alerts the person in `owner_login`, once. If that is somebody else, you see the
-question in the view [Waiting for me](#two-views-worth-saving).
+assignee **beside itself**. devloop-pr-watch alerts the person in `owner_login`, once. If that is somebody else, you see
+the question in the view [Waiting for me](#two-views-worth-saving).
 
 1. Answer **in a comment on the Story**. Any person of the project may. Put all of it into one comment: the team goes on
    with the first one that it sees after the question.
@@ -150,9 +150,9 @@ The same Story never starts again: for more work of the team make a new one.
 - **Take work out:** take the subtask off the Story and tell the conductor.
 - **Stop a running Story:** set it to **Refinement** and leave the conductor on it. An agent that is at work finishes,
   and nothing new is handed out. To let the Story go on, set back the status it had: the stop's note names it, in chat
-  and in pr-watch's alert. You need to say nothing in chat. A question that the team asked still needs its answer.
-  If auto-merge is on, the kit turns it off, but only at its next check: until then GitHub can merge. When you turn it
-  off yourself, the team later asks you whether that commit may merge, and only a yes in chat counts.
+  and in devloop-pr-watch's alert. You need to say nothing in chat. A question that the team asked still needs its
+  answer. If auto-merge is on, the kit turns it off, but only at its next check: until then GitHub can merge. When you
+  turn it off yourself, the team later asks you whether that commit may merge, and only a yes in chat counts.
 - **Otherwise leave the status and the assignees** of a running Story and of the team's subtasks alone. The team does
   not overwrite such a change: it stops, and you [set the old value back or say that your change
   stays](#when-your-change-stopped-the-team).
@@ -238,9 +238,9 @@ accounts' ids come in step 2.
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `bin/devloop check` also compares the settings with the project: the statuses, the types, the members and the
    release.
-8. **The team and pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`, then
-   `bin/devloop team up`, then `services/pr_watch/start.sh` (or the unit beside it). Without pr-watch no alert
-   comes when a Story stops.
+8. **The team and devloop-pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`,
+   then `bin/devloop team up`, then `services/pr_watch/start.sh` (or the unit beside it). Without devloop-pr-watch no
+   alert comes when a Story stops.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
 
 ### Why service accounts and not agents
@@ -341,8 +341,9 @@ person's change, and stops.
 
 ### It stopped and says why
 
-It tells you in chat, and pr-watch sends one alert for each stop, with the reason and what is needed: an issue on GitHub
-that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `watch.notify_command` when you set them.
+It tells you in chat, and devloop-pr-watch sends one alert for each stop, with the reason and what is needed: an issue
+on GitHub that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `watch.notify_command` when
+you set them.
 
 | Reason | What it waits for |
 |---|---|
@@ -392,7 +393,7 @@ the latest), and a separate one when the clearing fails:
 | `<KEY> was not started: the sessions were not all cleared` | It says how many of the seven were cleared, at which role it stopped and why. When it stopped at the conductor, that may be what could not be saved. It is not tried again for this Story | Look at that session, then run `bin/devloop clearing skip --by <your name>`: the Story starts without another clearing |
 | `<KEY> still waits for the clearing of the sessions` | It has waited for `open_within_seconds`, 15 minutes by default. The alert says for what: an agent that works, a message that did not arrive, an answer of the conductor | Look at that session: the clearing goes on by itself when the cause is gone. Or run the same command |
 
-The receiver's log, `state/paca-receiver/log.md`, has a line for each session that was reached,
+The receiver's log, `state/devloop-paca-receiver/log.md`, has a line for each session that was reached,
 `clearing <id>: <role> cleared at <time>` (`sending` or `empty` where it failed), and one for the whole:
 `clearing <id>: cleared 7/7`, or `failed` with the number, the role and why. When the conductor could not save, it only
 says `<KEY> waits: clearing <id> failed`. After `skip` it says `<KEY> goes without a clearing`, and whose mark that was.
@@ -433,7 +434,7 @@ stand-ins, and these never met a real Paca:
 - a start of the team through a real CAO, with its statuses and its inbox;
 - the import of the Analyst, and everything else on its page;
 - a person's change that stays, and a subtask put right after Paca refused it;
-- a stop through Refinement and the way back, also after pr-watch's note with `AGENT_FAILURE`;
+- a stop through Refinement and the way back, also after devloop-pr-watch's note with `AGENT_FAILURE`;
 - in `shared/paca/api.py`: the check of a task's version before a write, a list of more than one page, the server's
   release, and the roles and accounts of members;
 - the steps in Paca's pages here: the status, the accounts, the views, Revert.

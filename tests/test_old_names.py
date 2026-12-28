@@ -1,4 +1,5 @@
-"""No file of the kit gives an agent the name that it had in an older kit. The seven names are those of TeamRole.
+"""No file of the kit gives an agent or one of the two programs the name that it had in an older kit. The seven names of
+the agents are those of TeamRole.
 
 It cannot see conductor, developer, reviewer or filter as a name in a diagram, in a sentence without backticks or in the
 name of a file or a folder, a name that code puts together, and a file that git does not track yet. Nor can it see a
@@ -19,6 +20,7 @@ OLD = f"(?:{'|'.join(OLD_NAMES)})"
 # conductor, developer, reviewer and filter are words too: in a sentence they say what an agent does. So they count only
 # where a name stands. A name with _ is no word and counts anywhere.
 AS_A_NAME = re.compile('|'.join((
+    r'(?<![\w-])(?:devloop-(?:watch|receiver)|state/watch|pr-watch|paca-receiver)(?![\w-])',
     rf"(?<![\w-])(?:devloop_{OLD}(?:-[0-9a-f]{{4}})?|{'|'.join(name for name in OLD_NAMES if '_' in name)})(?![\w-])",
     rf'''(?P<quote>["'`]){OLD}(?P=quote)''',
     rf'(?<![\w-])(?:team|clones|members|accounts|roles)[ \t]*\.[ \t]*{OLD}(?![\w-])',
@@ -28,7 +30,14 @@ AS_A_NAME = re.compile('|'.join((
     # filter=PASS and filter=3.1 are none: the kit prints a verdict and the minutes of a step so.
     rf'(?:^|(?<=[{{(,`#]))[ \t]*{OLD}(?:[ \t]*\.[ \t]*[\w-]+)*[ \t]*=(?!=|PASS\b|FAIL\b|\d+\.)')), re.M | re.A)
 # {file: (what these words are there, each word as it is found)}
+STEPS = ('the steps of an update name the programs, the unit and the folders of the older kit',
+         ['pr-watch', 'paca-receiver', *['devloop-watch'] * 5, 'state/watch', 'paca-receiver'])
 ON_PURPOSE = {
+    'README.md': STEPS,
+    'docs/guide-ko.md': STEPS,
+    'docs/compared-with-super-agent.md': ('a folder of the other project', ['pr-watch']),
+    'shared/old_pr_watch.py': ('it looks for the old program and says how to stop it',
+                               ['devloop-watch', 'pr-watch', 'devloop-watch', 'devloop-watch']),
     'shared/team/roles.py': ('the jobs', ["'developer'", "'reviewer'", "'filter'"]),
     'shared/story/status.py': ('the status of a task and the stage of a review', ["'filter'", "'filter'"]),
     'shared/story/flow.py': ('the status of a task', ['`filter`']),
@@ -65,7 +74,12 @@ class OldNamesTest(unittest.TestCase):
                                              ['to=reviewer', 'role  filter', 'role \\\n  conductor']),
                  'docs/안내.md': ('`filter = ""`, `--role\nreviewer`, 어려운 작업은 developer_hard가 합니다\n'
                                 'devloop_filter_hard-82de는',
-                                ['filter =', 'role\nreviewer', 'developer_hard', 'devloop_filter_hard-82de'])}
+                                ['filter =', 'role\nreviewer', 'developer_hard', 'devloop_filter_hard-82de']),
+                 'services/pr_watch/devloop-watch.service': ('pr-watch, from devloop-receiver; state/watch/log.md',
+                                                             ['devloop-watch', 'pr-watch', 'devloop-receiver',
+                                                              'state/watch']),
+                 'docs/paca.md': ('`state/paca-receiver/log.md`, `paca-receiver`가',
+                                  ['paca-receiver', 'paca-receiver'])}
         for name, (text, _) in files.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_text(text, encoding='utf-8')
@@ -77,7 +91,8 @@ class OldNamesTest(unittest.TestCase):
                      'the agents in that role\nfilter it', '`filter=PASS`', 'filter=FAIL', 'filter=3.1',
                      '`FIX` filter `PASS`', 'agents/playbooks/conductor.md', '--role\n\nfilter it',
                      'the filter = x', '`devloop-developer-hard`', 'to=devloop-filter', 'team.devloop-reviewer.effort',
-                     '~/work/devloop/developer'):
+                     '~/work/devloop/developer', 'devloop-pr-watch', 'state/devloop-paca-receiver/log.md',
+                     'services/pr_watch/watch.py', 'devloop-watch-2', 'DEVLOOP WATCH'):
             self.assertNotRegex(text, AS_A_NAME)
 
 

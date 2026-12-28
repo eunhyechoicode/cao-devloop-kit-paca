@@ -2,6 +2,7 @@
 gone; and what `devloop team` does while agents run that were started with other profiles. The kit is a copy in a folder
 with a space, and `cao` a stand-in with a home of its own: no real CAO is asked."""
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -196,6 +197,27 @@ class InstalledProfilesTest(unittest.TestCase):
         self.assertIn('nothing was deleted', hint)
         self.assertEqual(len(list(self.store.iterdir())), 7 + 4)
 
+    def test_a_profile_of_another_kit_is_not_replaced(self):
+        other = self.store / 'devloop-filter.md'
+        other.write_text('Kit: `/srv/another kit` (`KIT`).')
+        line, hint = self.team('install').split('\n')
+        self.assertEqual(line, "REFUSED another kit's profiles have these names: devloop-filter")
+        self.assertTrue(hint.startswith(f'hint: {other} names the folder of its kit. '), hint)
+        self.assertEqual(([*self.store.iterdir()], self.calls.exists()), ([other], False))
+        own = {'team': {'devloop-filter': {'profile': 'my-filter'}}}      # the two ways that the hint names
+        (self.kit / 'workplace.local.toml').write_text(toml_text(own))
+        self.assertIn('INSTALL my-filter.md rc=0', self.team('install'))
+        self.assertIn('another kit', other.read_text())
+        other.unlink()
+        self.assertIn('INSTALL devloop-filter.md rc=0', self.install(False))
+
+    def test_an_install_names_an_old_pr_watch_that_still_runs(self):
+        self.assertNotIn('OLD_PROGRAM', self.install(False))
+        (self.kit / 'state' / 'watch').mkdir(parents=True)
+        with open(self.kit / 'state' / 'watch' / 'watch.lock', 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertRegex(self.install(False), '\nOLD_PROGRAM devloop-watch, .*\n$')
+
     def test_with_an_open_story_no_other_profiles_are_installed(self):
         self.record(str)
         (self.kit / 'state' / 'stories' / 'K-1.json').write_text('{"state": "tasks"}')
@@ -206,7 +228,8 @@ class InstalledProfilesTest(unittest.TestCase):
                                                'close it first, with the kit and the settings from before the update')
         (self.kit / 'state' / 'team.json').write_text('')
         self.assertEqual(self.team('install'), 'REFUSED K-1 is not closed, and state/team.json names no agent\nhint: '
-                         'run bin/devloop team status first; when all seven are GONE there, bin/devloop team up')
+                         'run bin/devloop team status first; when all seven are GONE there, bin/devloop team up. '
+                         "When one of them stops, do what README.md says under 'If a Story is still open'")
         self.assertFalse(self.calls.exists())
         with mock.patch('commands.team.Cao') as cao:        # one agent is found, so the record names it
             cao.return_value.session_terminals.return_value = [{'id': 't0', 'agent_profile': str(ROLE_ORDER[0])}]

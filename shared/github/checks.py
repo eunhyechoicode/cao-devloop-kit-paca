@@ -1,4 +1,4 @@
-"""What a check says about a commit, read the same way by the merge gate and by pr-watch. Library only."""
+"""What a check says about a commit, read the same way by the merge gate and by devloop-pr-watch. Library only."""
 from enum import StrEnum
 
 GREEN = {'success', 'neutral', 'skipped'}       # GitHub's words: with these conclusions a completed run is no failure

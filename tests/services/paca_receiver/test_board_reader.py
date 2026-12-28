@@ -38,7 +38,7 @@ class BoardReaderTest(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
         self.cfg = settings(self.dir)
-        self.store, self.board_events, self.reads = Store(self.cfg, 'paca-receiver'), BoardEvents(), []
+        self.store, self.board_events, self.reads = Store(self.cfg, 'devloop-paca-receiver'), BoardEvents(), []
 
     def record(self, key, state):
         os.makedirs(os.path.join(self.cfg['state_dir'], 'stories'), exist_ok=True)

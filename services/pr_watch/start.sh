@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
-# Start pr-watch in its own detached tmux session (not a CAO session), once.
+# Start devloop-pr-watch in its own detached tmux session (not a CAO session), once.
 #   services/pr_watch/start.sh          start if it is not running
 #   services/pr_watch/start.sh status   is it running, and its last log lines
 #   services/pr_watch/start.sh stop     stop it
-# Prefer services/pr_watch/devloop-watch.service when your user services survive logout (loginctl linger).
+# Prefer services/pr_watch/devloop-pr-watch.service when your user services survive logout (loginctl linger).
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/../.." && pwd)"
-NAME="${DEVLOOP_WATCH_SESSION:-devloop-watch}"
+NAME="${DEVLOOP_WATCH_SESSION:-$(python3 "$KIT/bin/devloop" workplace get watch.name)}"
+# Each start.sh gives its session the folder of its kit.
+FOLDER="$(tmux display-message -p -t "=$NAME:" '#{session_path}' 2>/dev/null || true)"
+if [ -n "$FOLDER" ] && [ ! "$FOLDER" -ef "$KIT" ]; then
+  echo "OTHER_KIT $NAME runs from $FOLDER, which is not this kit: nothing was started or stopped"
+  echo "hint: give this kit's program a name of its own, watch.name in workplace.local.toml." \
+    "When that kit is gone or was moved here: tmux kill-session -t '=$NAME'"
+  exit 1
+fi
 case "${1:-start}" in
   start)
     if tmux has-session -t "=$NAME" 2>/dev/null; then echo "RUNNING $NAME"; exit 0; fi
@@ -17,7 +25,7 @@ case "${1:-start}" in
     ;;
   status)
     tmux has-session -t "=$NAME" 2>/dev/null && echo "RUNNING $NAME" || echo "STOPPED $NAME"
-    tail -n 5 "$KIT/state/watch/log.md" 2>/dev/null || true
+    tail -n 5 "$KIT/state/devloop-pr-watch/log.md" 2>/dev/null || true
     ;;
   stop)
     tmux kill-session -t "=$NAME" 2>/dev/null && echo "STOPPED $NAME" || echo "NOT_RUNNING $NAME"

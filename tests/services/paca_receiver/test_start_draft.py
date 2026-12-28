@@ -182,11 +182,11 @@ class CheckStartRequestTest(unittest.TestCase):
 
     def decide(self, raw, headers=None, read=None):
         """Each time with a store of its own, as after a restart."""
-        return check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(),
+        return check_start_request(self.cfg, Store(self.cfg, 'devloop-paca-receiver'), START_SECRET.encode(),
                                    asks(raw) if headers is None else headers, read or (lambda n: raw[:n]))
 
     def kept(self):
-        return Store(self.cfg, 'paca-receiver').read('starts.json', {})
+        return Store(self.cfg, 'devloop-paca-receiver').read('starts.json', {})
 
     def test_a_request_is_accepted_once_until_its_time_has_run_out(self):
         first, ahead = start_body(), start_body(sent_at=sent(-290))
@@ -221,7 +221,7 @@ class CheckStartRequestTest(unittest.TestCase):
         with mock.patch('services.paca_receiver.start_draft.open', create=True,
                         side_effect=PermissionError(13, 'Permission denied')):
             self.assertEqual(self.decide(raw)[::2], (503, None))
-        path = Store(self.cfg, 'paca-receiver').path('starts.json')
+        path = Store(self.cfg, 'devloop-paca-receiver').path('starts.json')
         with open(path, 'w') as fh:
             fh.write('{"half')
         self.assertEqual(self.decide(raw)[::2], (503, None))

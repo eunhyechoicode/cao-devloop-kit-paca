@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="100%" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title>cao-devloop-kit: the team with its models, GitHub, Paca, paca-receiver and pr-watch</title>
+  <title>cao-devloop-kit: the team with its models, GitHub, Paca, devloop-paca-receiver and devloop-pr-watch</title>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M1 1L9 5L1 9z" fill="#57606a"/>
@@ -72,9 +72,9 @@
   <path d="M328 116 L254 116" class="ln" marker-end="url(#a)"/>
   <text x="291" y="109" text-anchor="middle" class="l">writes</text>
 
-  <!-- paca-receiver: Paca's webhook plugin calls it; it reads the board and changes nothing there -->
+  <!-- devloop-paca-receiver: Paca's webhook plugin calls it; it reads the board and changes nothing there -->
   <rect x="30" y="156" width="222" height="68" rx="10" fill="#ffffff" stroke="#57606a" class="box dash"/>
-  <text x="141" y="178" text-anchor="middle" class="t">paca-receiver</text>
+  <text x="141" y="178" text-anchor="middle" class="t">devloop-paca-receiver</text>
   <text x="141" y="197" text-anchor="middle" class="l">no model · webhook, or every 10 min</text>
   <text x="141" y="214" text-anchor="middle" class="l">next Story · an answer · a takeover</text>
   <line x1="80" y1="134" x2="80" y2="154" class="ln dash" marker-end="url(#a)"/>
@@ -100,9 +100,9 @@
   <path d="M825 384 L825 420 L640 420 L640 448" class="ln" marker-end="url(#a)"/>
   <text x="650" y="412" class="l">status (App)</text>
 
-  <!-- pr-watch -->
+  <!-- devloop-pr-watch -->
   <rect x="720" y="450" width="240" height="168" rx="10" fill="#ffffff" stroke="#57606a" class="box dash"/>
-  <text x="840" y="474" text-anchor="middle" class="t">pr-watch</text>
+  <text x="840" y="474" text-anchor="middle" class="t">devloop-pr-watch</text>
   <text x="840" y="493" text-anchor="middle" class="l">no model · every 5 minutes</text>
   <text x="736" y="516" class="s">GitHub: merged · checks · reviews</text>
   <text x="736" y="534" class="s">agent gone / needs a human: at once</text>

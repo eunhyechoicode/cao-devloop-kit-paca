@@ -1,4 +1,4 @@
-"""Pure agent-health rules for pr-watch. No I/O: the caller passes what it read from CAO.
+"""Pure agent-health rules for devloop-pr-watch. No I/O: the caller passes what it read from CAO.
 
   evaluate(...) -> (findings, snapshots)
 

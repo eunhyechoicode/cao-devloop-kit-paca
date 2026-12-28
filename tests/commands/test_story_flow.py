@@ -631,7 +631,7 @@ class StopTest(StoryCase):
             act()
             self.written()
             self.st('block', '--reason', 'DEPENDENCY', '--note', 'waits for APPAI-1')
-            self.assertEqual(self.record()['state'], 'pr')       # pr-watch keeps watching
+            self.assertEqual(self.record()['state'], 'pr')       # devloop-pr-watch keeps watching
             self.assertTrue(self.next().startswith(f'BLOCKED reason=DEPENDENCY resume={resume} '))
             self.st('resume', '--note', 'it arrived')
             self.assertEqual((self.status(), self.written()), (name, []))

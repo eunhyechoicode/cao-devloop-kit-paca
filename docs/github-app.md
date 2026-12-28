@@ -9,7 +9,7 @@ The kit uses two identities instead:
 | Identity | Used by | Does |
 |---|---|---|
 | **Your account** (`gh` CLI) | developer agent, merge gate | pushes the Story branch, opens the pull request, arms auto-merge |
-| **The kit's GitHub App** (`<app-slug>[bot]`) | the reviewers, the filters, conductor, pr-watch | task review commit statuses, the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs, the acceptance review (approve or request changes), the review record comment, direct alerts to you |
+| **The kit's GitHub App** (`<app-slug>[bot]`) | the reviewers, the filters, conductor, devloop-pr-watch | task review commit statuses, the `codex/build-test`, `fable/final-review` and `devloop/merge-policy` check runs, the acceptance review (approve or request changes), the review record comment, direct alerts to you |
 
 Branch protection then means something: GitHub itself refuses to merge until the App has
 approved the current head and every required check is green.
@@ -27,12 +27,12 @@ Repository permissions (everything else stays *No access*):
 | Pull requests | Read and write | the acceptance review (approve / request changes), reading pull requests | `bin/devloop verdict final` fails with 403 |
 | Metadata | Read-only | required by GitHub for every App | — |
 
-Account permissions: none. Webhook: off. Events: none (pr-watch polls).
+Account permissions: none. Webhook: off. Events: none (devloop-pr-watch polls).
 
 **Why Contents needs write.** Branch protection requires "approving reviews from people with
 write permissions in the repository" (GitHub docs, *About protected branches*). An App with
 Contents read-only can still submit an approving review; GitHub shows it, but does not count it.
-The merge gate reports this as `HOLD approval_not_counted`, and pr-watch as `approval_not_counted`.
+The merge gate reports this as `HOLD approval_not_counted`, and devloop-pr-watch as `approval_not_counted`.
 
 ## 1. Create the App
 
@@ -75,7 +75,7 @@ accepts them. In this case that is you.
 Removing a permission applies at once.
 
 After the change, an open pull request that was already armed can stay open even though it is
-now mergeable. Auto-merge is re-checked only on events in the pull request. pr-watch reports
+now mergeable. Auto-merge is re-checked only on events in the pull request. devloop-pr-watch reports
 `armed_not_merging` after one interval, and `bin/devloop merge_gate --story KEY --rearm` merges it.
 
 ## 4. Tell the kit
@@ -165,7 +165,7 @@ exception: failed checks, missing reviews and conflicts still hold.
 Without approvers a too large pull request stops with `ESCALATE_SIZE`. With approvers but without
 the required check, such a pull request is never armed (`HOLD policy_check_not_required`).
 
-pr-watch sees a withdrawn approval or a new label at its next pass, up to five minutes later. If
+devloop-pr-watch sees a withdrawn approval or a new label at its next pass, up to five minutes later. If
 the pull request was already armed, it can merge in between. A person who wants to stop a merge at
 once uses **Request changes** or **Disable auto-merge** on the pull request. The kit does not arm
 that commit again until the user has said so.
@@ -179,7 +179,7 @@ that commit again until the user has said so.
 | 403 "Resource not accessible by integration" | a permission is missing | step 3 for the row in the table above |
 | approval shown, `reviewDecision` = `REVIEW_REQUIRED` | Contents is read-only | Contents → Read and write, then accept (step 3) |
 | permission changed, nothing changed | the new permissions were not accepted | step 3, item 2 |
-| approved, all checks green, armed, still open | auto-merge missed the change | `bin/devloop merge_gate --story KEY --rearm` (pr-watch asks the conductor to) |
+| approved, all checks green, armed, still open | auto-merge missed the change | `bin/devloop merge_gate --story KEY --rearm` (devloop-pr-watch asks the conductor to) |
 | `devloop/merge-policy` never appears | the merge gate has not reached `ARM` or `WAIT_HUMAN_APPROVAL` on this head | run `bin/devloop merge_gate --story KEY --arm` and read its answer |
 | a required check never appears | the check name differs from the protection context | use the exact names: `codex/build-test`, `fable/final-review`, your CI job |
 

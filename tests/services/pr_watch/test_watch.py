@@ -1,4 +1,6 @@
-"""How pr-watch starts: with the settings of its own table checked, and only these."""
+"""How devloop-pr-watch starts: with the settings of its own table checked, and only these; and not beside an old
+one."""
+import fcntl
 import tempfile
 import tomllib
 import unittest
@@ -14,14 +16,17 @@ class StartTest(unittest.TestCase):
     def setUp(self):
         self.settings = tomllib.loads((ROOT / 'workplace.toml').read_text())
 
-    def looks(self, command='once'):
-        """How often pr-watch looked. The look itself is a stand-in.
+    def looks(self, command='once', old=False):
+        """How often devloop-pr-watch looked. The look itself is a stand-in, and so is the `old` program.
         The program holds its lock file open until it ends, so the test closes it."""
         with tempfile.TemporaryDirectory() as kit, mock.patch.dict('os.environ', DEVLOOP_KIT=kit), \
                 mock.patch('sys.argv', ['pr_watch', command]), mock.patch('builtins.print'), \
                 mock.patch('services.pr_watch.watch.open', lambda *args: self.enterContext(open(*args)), create=True), \
                 mock.patch('services.pr_watch.watch.tick', return_value=([], [])) as tick:
             (Path(kit) / 'workplace.toml').write_text(toml_text(self.settings))
+            if old:
+                (Path(kit) / 'state' / 'watch').mkdir(parents=True)
+                fcntl.flock(self.enterContext(open(f'{kit}/state/watch/watch.lock', 'w')), fcntl.LOCK_EX)
             main()
         return tick.call_count
 
@@ -49,6 +54,10 @@ class StartTest(unittest.TestCase):
         self.settings['limits']['max_changed_lines'] = self.settings['mode'] = 'x'
         del self.settings['paca_receiver']['read_error_limit']
         self.assertEqual(self.looks(), 1)
+
+    def test_beside_a_program_with_the_old_name_it_does_not_start(self):
+        with self.assertRaisesRegex(SystemExit, '^OLD_PROGRAM devloop-watch, .* Stop it with '):
+            self.looks(old=True)
 
 
 if __name__ == '__main__':

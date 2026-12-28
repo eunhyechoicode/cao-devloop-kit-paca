@@ -1,4 +1,4 @@
-"""The log of paca-receiver."""
+"""The log of devloop-paca-receiver."""
 import sys
 
 

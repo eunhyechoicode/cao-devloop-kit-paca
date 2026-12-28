@@ -1,0 +1,21 @@
+# devloop-pr-watch as a systemd user service. Install with:
+#   cp services/pr_watch/devloop-pr-watch.service ~/.config/systemd/user/
+#   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-pr-watch.service
+#   systemctl --user daemon-reload && systemctl --user enable --now devloop-pr-watch
+#   loginctl enable-linger "$USER"     # keep it running after you log out
+# With another watch.name in the settings, copy it to <name>.service, and use that name in the lines after it.
+[Unit]
+Description=cao-devloop-kit devloop-pr-watch (GitHub and agent health)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@KIT@
+ExecStart=/usr/bin/env python3 "@KIT@/bin/devloop" pr_watch run
+Restart=on-failure
+RestartSec=30
+# Optional direct-alert webhook (Slack-compatible JSON {"text": ...}):
+# EnvironmentFile=%h/.config/devloop/notify.env
+
+[Install]
+WantedBy=default.target

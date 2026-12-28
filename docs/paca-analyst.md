@@ -86,7 +86,7 @@ The Analyst tells you what the tool answers:
 | `Started` | the draft is in Todo with the conductor, and waits for its turn. It also says whether the comment that records the approval is there |
 | `This did not start`, with a reason | nothing was changed. Put the reason right, then ask again. When the settings do not name the Analyst, do step 6 of the import and start the receiver again |
 | the same with `HTTP 401` or `HTTP 404` | 401: the two secrets differ, or the URL lacks `/start`. 404: another path, or the kit's side has no secret |
-| the same with `HTTP 400` or `HTTP 503` | 400: most likely the clocks. 503: the receiver cannot read or write `state/paca-receiver/starts.json`. A broken one stops every start until a person removes it |
+| the same with `HTTP 400` or `HTTP 503` | 400: most likely the clocks. 503: the receiver cannot read or write `state/devloop-paca-receiver/starts.json`. A broken one stops every start until a person removes it |
 | `Nothing was sent`, or `could not be reached` | the key or one of the three settings is wrong, or the receiver does not run or is not trusted |
 | `It is not known`, or `already taken` | look at the draft: in Todo with the conductor it is started |
 

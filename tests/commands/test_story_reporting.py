@@ -136,7 +136,7 @@ class ReportingTest(StoryCase):
     def test_a_question_after_the_merge_ends_with_its_answer(self):
         self.merge(human=True)
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which phone', '--ask', DANA)
-        self.st('merged')                         # pr-watch told it late
+        self.st('merged')                         # devloop-pr-watch told it late
         self.move('APPAI-470', 'Done')
         self.st('sync')
         self.assertIn('waits for an answer', self.st('resume', '--note', 'n', code=1))

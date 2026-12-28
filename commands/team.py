@@ -29,7 +29,8 @@ import sys
 import time
 import urllib.parse
 
-from shared.team.installed_profiles import file_that_is_gone, is_installed_for
+from shared.old_pr_watch import old_pr_watch
+from shared.team.installed_profiles import file_that_is_gone, installed_profile, is_installed_for
 from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_file
 from shared.team.roles import OLD_PROFILES, TeamRole
 from commands.workplace import refuse_with_open_story, render, template_path
@@ -82,7 +83,16 @@ def do_install(cfg):
         refuse_with_open_story(cfg)
     if not (read_team(cfg) or {}).get('roles') and (stories := open_stories(cfg)):
         sys.exit(f"REFUSED {', '.join(stories)} is not closed, and state/team.json names no agent\n"
-                 'hint: run bin/devloop team status first; when all seven are GONE there, bin/devloop team up')
+                 'hint: run bin/devloop team status first; when all seven are GONE there, bin/devloop team up. '
+                 "When one of them stops, do what README.md says under 'If a Story is still open'")
+    profiles = [cfg['team'][role]['profile'] for role in ROLE_ORDER]
+    others = [name for name in profiles
+              if os.path.exists(installed_profile(name)) and not is_installed_for(name, cfg['kit'])]
+    if others:
+        sys.exit(f"REFUSED another kit's profiles have these names: {', '.join(others)}\n"
+                 f'hint: {installed_profile(others[0])} names the folder of its kit. Give the agents here '
+                 'profile names of their own, team.<agent>.profile in workplace.local.toml. Or, when that kit is gone '
+                 'or was moved here, remove its profiles: `cao profile remove <name>`')
     for path in do_render(cfg):
         res = subprocess.run([cao_cli(), 'install', path], capture_output=True, text=True, env=cli_env(cfg))
         tail = (res.stdout + res.stderr).strip().splitlines()[-1:] or ['']
@@ -95,6 +105,8 @@ def do_install(cfg):
     if old:
         print('hint: this kit starts no agent with these profiles any more, and nothing was deleted. When the old '
               'session is closed and no other kit needs one, `cao profile remove <name>` removes it')
+    if line := old_pr_watch(cfg):
+        print(line)
 
 
 def stop_beside_other_profiles(cfg, cao):

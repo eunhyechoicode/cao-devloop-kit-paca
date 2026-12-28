@@ -9,7 +9,7 @@ status and type names and the check names come from `KIT/bin/devloop workplace s
 ## 1. The loop at a glance
 
 ```
-paca-receiver ─▶ conductor: DEVLOOP DISPATCH story=...
+devloop-paca-receiver ─▶ conductor: DEVLOOP DISPATCH story=...
   1  devloop story open (takes the Story) ─▶ 2-5 subtasks, each with a lane (normal or hard)
      ─▶ devloop story sync                                                   board: In Progress
   2  for each task, in order, with the three agents of its lane:
@@ -24,7 +24,7 @@ paca-receiver ─▶ conductor: DEVLOOP DISPATCH story=...
   4  devloop-reviewer-hard VERIFY (pull, build, test) ─▶ PASS | FAIL | ENV_FAIL  board: Review
   5  you: acceptance review (APPROVE | REQUEST_CHANGES)
      a FAIL in 4 or 5 ──▶ a new Bug under the Story ──▶ step 2 for it ──▶ REFRESH_DOCS ──▶ 4
-  6  devloop story sync, devloop merge_gate --arm ──▶ GitHub auto-merge ──▶ pr-watch reports "merged"
+  6  devloop story sync, devloop merge_gate --arm ──▶ GitHub auto-merge ──▶ devloop-pr-watch reports "merged"
   7  devloop story merged ──▶ result on the Story and on the pull request ──▶ board: Done ──▶ devloop story close
 ```
 
@@ -48,7 +48,7 @@ request for a Story that has a record.
 | `FIX_NEEDED` | a defect in the pull request: a Bug (section 5) |
 | `FINAL_REVIEW` | section 6 |
 | `GATE` | `devloop story sync`, then the merge gate (section 6). `turned_off=<why>`: auto-merge was on and was turned off for that; settle it first |
-| `ARMED` | `devloop story merged`: `NOT_MERGED` means wait for pr-watch, otherwise section 9 |
+| `ARMED` | `devloop story merged`: `NOT_MERGED` means wait for devloop-pr-watch, otherwise section 9 |
 | `DISARM` | `devloop merge_gate --story S --disarm` before anything else, then what follows `then:`. `MERGED already`: section 9 |
 | `BLOCKED` | stopped: go on only when the cause is gone (section 7). `RETRY_LIMIT` with a note that says the final check is not written: write it first |
 | `AFTER_MERGE`, `REPORT`, `CLOSE` | section 9; with `--result abandoned` section 7 |
@@ -102,13 +102,13 @@ a Task or a Bug on the board.
 
 | You receive | From | First line |
 |---|---|---|
-| the sessions are to be cleared | paca-receiver | `DEVLOOP SAVE clearing=<id>`: save what only you know (section 3) |
-| the next Story | paca-receiver | `DEVLOOP DISPATCH story=<STORY>`: `devloop clearing notes`, then `devloop story open` (section 3) |
-| an answer to your question | paca-receiver | `DEVLOOP ANSWER story=<STORY>`: `devloop story resume` (section 7) |
-| a Story taken away | paca-receiver | `DEVLOOP STOP story=<STORY> why=taken_over\|deleted`: `devloop story sync` (section 7) |
-| a Story stopped on the board | paca-receiver | `DEVLOOP STOP story=<STORY> why=refinement`: `devloop story sync` (section 7) |
-| its status set back | paca-receiver | `DEVLOOP BACK story=<STORY>`: `devloop story sync`, then `next` (section 7) |
-| a person's tasks after the merge are Done | paca-receiver | `DEVLOOP TASK_DONE story=<STORY>` then their keys: `devloop story sync`, then `next` (section 9) |
+| the sessions are to be cleared | devloop-paca-receiver | `DEVLOOP SAVE clearing=<id>`: save what only you know (section 3) |
+| the next Story | devloop-paca-receiver | `DEVLOOP DISPATCH story=<STORY>`: `devloop clearing notes`, then `devloop story open` (section 3) |
+| an answer to your question | devloop-paca-receiver | `DEVLOOP ANSWER story=<STORY>`: `devloop story resume` (section 7) |
+| a Story taken away | devloop-paca-receiver | `DEVLOOP STOP story=<STORY> why=taken_over\|deleted`: `devloop story sync` (section 7) |
+| a Story stopped on the board | devloop-paca-receiver | `DEVLOOP STOP story=<STORY> why=refinement`: `devloop story sync` (section 7) |
+| its status set back | devloop-paca-receiver | `DEVLOOP BACK story=<STORY>`: `devloop story sync`, then `next` (section 7) |
+| a person's tasks after the merge are Done | devloop-paca-receiver | `DEVLOOP TASK_DONE story=<STORY>` then their keys: `devloop story sync`, then `next` (section 9) |
 | task finished | a developer | `DONE <TASK> base=<SHA> head=<SHA>` |
 | fix finished | a developer | `FIXED <TASK> head=<SHA>` |
 | PR opened | `devloop-developer` | `PR_OPENED pr=<N> head=<SHA>` |
@@ -118,14 +118,14 @@ a Task or a Bug on the board.
 | filter verdict | a filter | `FILTER <TASK> PASS\|FAIL head=<SHA> report=<PATH>` |
 | verify verdict | `devloop-reviewer-hard` | `VERIFY pr=<N> PASS\|FAIL\|ENV_FAIL head=<SHA> report=<PATH>` |
 | advice | `devloop-reviewer-hard` | `ADVICE_REPLY ...` |
-| watch | pr-watch | `DEVLOOP WATCH <time>` then `- GATE ...` / `- HEALTH ...` / `- GITHUB ...` lines (section 8) |
+| watch | devloop-pr-watch | `DEVLOOP WATCH <time>` then `- GATE ...` / `- HEALTH ...` / `- GITHUB ...` lines (section 8) |
 
 A message that starts `[CAO auto-forward] Worker <id> ... went idle without calling send_message`
 is CAO forwarding that teammate's last output because its reply did not go through: the text after
 `---` is its reply; read its first line as above. Never act on its "delete_terminal" hint.
 
 Always use full 40-character SHAs. A message's trailing `[Message from terminal ...]` line names
-the sender: check it is the teammate you expect. `devloop-receiver` and `devloop-watch` are
+the sender: check it is the teammate you expect. `devloop-paca-receiver` and `devloop-pr-watch` are
 programs: never reply to them. The line `claim=<id>` is the receiver's own mark for its message.
 
 ## 2b. The board: who writes what
@@ -463,10 +463,10 @@ or one an approver marked with the label `merge_policy.manual_approval_label`, w
 
 | Gate says | Do |
 |---|---|
-| `ARM ...` then `ARMED ...` | Tell the user it is armed. pr-watch reports `merged` when GitHub merges it. |
+| `ARM ...` then `ARMED ...` | Tell the user it is armed. devloop-pr-watch reports `merged` when GitHub merges it. |
 | `WAIT_HUMAN_APPROVAL ...` | Everything else is ready. Stop with `HUMAN_APPROVAL`: name the pull request, the head, the reason, and who can approve (`merge_policy.approvers`). Only their approval on GitHub counts, not a comment, not the board, not chat. |
-| `WAIT check_pending:...` / `check_missing:...` / `mergeable_unknown` | Wait for the next pr-watch `ready_for_gate` line, then run the gate again. |
-| `WAIT already_armed` | Nothing: pr-watch reports `merged`. |
+| `WAIT check_pending:...` / `check_missing:...` / `mergeable_unknown` | Wait for the next devloop-pr-watch `ready_for_gate` line, then run the gate again. |
+| `WAIT already_armed` | Nothing: devloop-pr-watch reports `merged`. |
 | `WAIT approval_missing_on_head` | Your review is not on the head: review the current head. |
 | `HOLD board:<what>:<key>` | The board is not what the record says: run `devloop story sync` and settle what it prints (section 3). `board:STATUS_BEHIND:S` while `sync` says `SYNCED`: a kept status of the Story (section 2b) holds the gate. Ask the person to set the Story to Review, then `sync`, then the gate. `board:NOT_READ:...`: Paca could not be read: run the gate again; several times: stop with `INFRASTRUCTURE`. |
 | `HOLD record_in_use` | Another command had the record for too long. Nothing was done, also not by `--disarm`: run the same command again. |
@@ -489,7 +489,7 @@ or one an approver marked with the label `merge_policy.manual_approval_label`, w
 | `DENY ...` | Stop with `HUMAN_DECISION` and say what it printed. No approval changes a `DENY`. |
 
 `DISARMED` means the gate turned auto-merge off because a condition no longer holds. Run the gate
-again once that is settled. pr-watch runs it with `--guard`, which only turns off; you never do.
+again once that is settled. devloop-pr-watch runs it with `--guard`, which only turns off; you never do.
 
 ## 7. Stop, ask, go on
 
@@ -500,7 +500,7 @@ KIT/bin/devloop story block --story S --reason <REASON> --note "<what is needed,
 ```
 
 If it prints `DISARM`, run `devloop merge_gate --story S --disarm` at once: a stopped Story must not
-merge. pr-watch alerts the person once with the reason and your note, so write the note for someone who
+merge. devloop-pr-watch alerts the person once with the reason and your note, so write the note for someone who
 has not followed the Story. `--ask` asks a person (id: `list_project_members`): the reason and the note
 become a comment on the Story, and the person an assignee beside you. Say in the note that they answer
 with a comment on the Story, also when their task is done. When `BOARD_REFUSED` says that the id is no
@@ -510,7 +510,7 @@ second question is refused until `resume`. Without `--ask` comment yourself.
 | Reason | When | Goes on when |
 |---|---|---|
 | `HUMAN_DECISION` | the Story is unclear; the review and the filter disagree and `ADVICE` did not settle it; a person's task comes next; `DENY`; what `sync` found | the person answered; their task is Done on the board |
-| `HUMAN_APPROVAL` | the gate says `WAIT_HUMAN_APPROVAL`, nothing else | pr-watch reports `human_approved` |
+| `HUMAN_APPROVAL` | the gate says `WAIT_HUMAN_APPROVAL`, nothing else | devloop-pr-watch reports `human_approved` |
 | `DEPENDENCY` | work in another project has to land first (name its key) | it landed, in the version needed |
 | `INFRASTRUCTURE` | the build machine, the network, a permission or a setup problem | it is repaired |
 | `AGENT_FAILURE` | a teammate is gone, waits for a human, or stalls | the user brought it back |
@@ -556,12 +556,12 @@ Then `next`. Never open the Story again, and never start another one while this 
 
 ## 8. Watch messages
 
-pr-watch sends one message every time something real happens (at most every 5 minutes). Handle
-every line, then do nothing else until the next message. Never answer pr-watch itself.
+devloop-pr-watch sends one message every time something real happens (at most every 5 minutes). Handle
+every line, then do nothing else until the next message. Never answer devloop-pr-watch itself.
 
 | Line | Do |
 |---|---|
-| `GATE turned_off: S ...` | The gate looked again and turned auto-merge off. pr-watch alerts the user by itself, and the line can come again until that worked: it is one event. The line ends with the gate's reason: settle it as in section 6. With `(abandoned ...)` behind it the Story has ended: tell the user what the line says, nothing else. |
+| `GATE turned_off: S ...` | The gate looked again and turned auto-merge off. devloop-pr-watch alerts the user by itself, and the line can come again until that worked: it is one event. The line ends with the gate's reason: settle it as in section 6. With `(abandoned ...)` behind it the Story has ended: tell the user what the line says, nothing else. |
 | `GATE not_checked: S ...` | Auto-merge is on and the gate could not look, so GitHub may merge. Run `devloop merge_gate --story S --arm`. It fails too: stop with `INFRASTRUCTURE` and run `--disarm`. That fails as well: tell the user to turn auto-merge off on GitHub if it must not merge. |
 | `GITHUB merged` | Section 9. |
 | `GITHUB closed` | Stop with `HUMAN_DECISION`; do not reopen. If the user gives the Story up: section 7. |

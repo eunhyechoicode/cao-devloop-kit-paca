@@ -55,8 +55,8 @@ class StartToolTest(unittest.TestCase):
         for _ in range(2):
             self.says('Started: DEV-8 is in Todo. The comment that records the approval is there.')
             (path, headers, raw), = self.server.seen
-            took = check_start_request(self.cfg, Store(self.cfg, 'paca-receiver'), START_SECRET.encode(), headers,
-                                       lambda n: raw)
+            took = check_start_request(self.cfg, Store(self.cfg, 'devloop-paca-receiver'), START_SECRET.encode(),
+                                       headers, lambda n: raw)
             self.assertEqual((path, took), ('/paca/start', (200, 'accepted', 'DEV-8')))
 
     def test_each_answer_in_words(self):

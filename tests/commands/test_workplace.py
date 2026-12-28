@@ -210,9 +210,10 @@ class ConvertTest(unittest.TestCase):
             self.assertRegex(self.run_it(command, 1), '^configuration_error: .*\n.* workplace.toml and .* convert`\n$')
 
     def test_a_value_of_ones_own_in_the_old_shared_file_is_not_lost(self):
-        # The last workplace.json had these settings, but for two that came later and those that are gone.
+        # The last workplace.json had these settings, but for four that came later and those that are gone.
         shared = tomllib.loads(with_old_names((ROOT / 'workplace.toml').read_text()))
         del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
+        del shared['paca_receiver']['name'], shared['watch']['name']
         shared['paca']['version'] = 'v0.24.0'
         for job in ('developer', 'reviewer', 'filter'):
             shared['team'][f'{job}_hard']['template'] = f'devloop_{job}'

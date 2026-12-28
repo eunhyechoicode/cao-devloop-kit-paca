@@ -1,10 +1,11 @@
-# paca-receiver as a systemd user service. Fill in paca_receiver in workplace.local.toml first, then:
+# devloop-paca-receiver as a systemd user service. Fill in paca_receiver in workplace.local.toml first, then:
 #   cp services/paca_receiver/devloop-paca-receiver.service ~/.config/systemd/user/
 #   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-paca-receiver.service
 #   systemctl --user daemon-reload && systemctl --user enable --now devloop-paca-receiver
 #   loginctl enable-linger "$USER"     # keep it running after you log out
+# With another paca_receiver.name in the settings, copy it to <name>.service, and use that name in the lines after it.
 [Unit]
-Description=cao-devloop-kit paca-receiver (webhooks of Paca)
+Description=cao-devloop-kit devloop-paca-receiver (webhooks of Paca)
 After=network-online.target
 
 [Service]

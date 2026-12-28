@@ -48,7 +48,8 @@ SWITCH = (True, False)
 FROM_0, FROM_1 = range(sys.maxsize), range(1, sys.maxsize)
 ANY_TEXT = Text(r'(?s:.*)', 'a text')
 NAME = Text(r'.*\S.*', 'a text that is not empty')
-PROFILE = Text(r'.*\S.*', 'the name of a profile')
+# CAO makes a window's name of a profile's, a hyphen and four more characters, 64 in all.
+PROFILE = Text(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,58}', 'at most 59 letters, digits, _ and -, and not begin with -')
 PATH = Text(r'.*', 'the path of a file')
 ABSOLUTE_PATH = Text(r'/.+', 'an absolute path')
 ABSOLUTE_PATH_OR_EMPTY = Text(r'(/.+)?', 'an absolute path, or empty')
@@ -97,6 +98,7 @@ SETTINGS = {
         'accounts': dict.fromkeys(ACCOUNTS, Text(f'({UUID})?', "an account's id (a UUID in small letters)")),
     },
     'paca_receiver': {
+        'name': PROFILE,        # the rule is the same
         'address': Text(rf'{OCTET}(\.{OCTET}){{3}}', 'an IPv4 address'),
         'listen_on_every_interface': SWITCH,
         'port': range(1, 65536),
@@ -151,6 +153,7 @@ SETTINGS = {
         'workdir': ANY_TEXT,
     }),
     'watch': {
+        'name': PROFILE,        # the rule is the same
         'interval_seconds': FROM_1,
         'idle_no_report_seconds': FROM_0,
         'processing_stall_seconds': FROM_0,
