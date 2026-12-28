@@ -315,7 +315,7 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 프로필의 틀, 에이전트의 지침서(playbook), 분석가는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
 그런데 옮겨지기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
 설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
-에이전트 일곱의 이름도 `devloop-developer-hard`처럼 바뀌었습니다. 설정에 예전 이름이 있으면 2번을 마칠 때까지 설정을 읽는 프로그램이 모두 멈춥니다.
+에이전트 일곱의 이름도 `devloop-developer-hard`처럼 바뀌었고, CAO에 있는 프로필과 창의 이름도 같습니다. 설정에 예전 이름이 있으면 2번을 마칠 때까지 설정을 읽는 프로그램이 모두 멈춥니다.
 
 그래서 Story와 Story 사이에 업데이트합니다. 앞 Story가 완전히 끝났고, 머지를 기다리는 PR이 없고, 곧 시작될 Story도 없을 때입니다.
 `state/clearing.json` 파일이 있고 그 안의 `state`가 `asked`, `saved`, `clearing` 가운데 하나이면 곧 Story가 시작됩니다. 이때는 그 Story가 끝난 뒤에 업데이트합니다.
@@ -332,11 +332,13 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    `REFUSED`라고 하면서 손으로 고칠 것을 알려 주면, 고칠 파일을 먼저 복사해 두고, 고친 다음 다시 실행합니다.
    업데이트 전에는 문제없던 설정도 이제 거부될 수 있으니, 이어서 바로 `bin/devloop workplace check`로 확인합니다.
    그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
+   이 키트의 예전 프로필이 예전 이름으로 남아 있으면 하나마다 `NOT_USED <name>`을 보여 줍니다. 지우지는 않습니다.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.
 3. CAO에서 팀의 세션을 닫습니다. 키트는 세션을 끝내지 않고, `bin/devloop team up`은 돌고 있는 에이전트를 그대로 둡니다.
    지휘자의 세션에만 있던 내용은 이때 사라집니다. 그다음 팀을 다시 시작합니다: `bin/devloop team up`.
    돌고 있는 에이전트는 그때까지 예전 프로필의 내용을 그대로 씁니다.
+   이제 2번에서 `NOT_USED`로 나온 프로필은 다른 키트가 쓰지 않으면 지워도 됩니다: `cao profile remove <name>`.
 4. 두 프로그램을 다시 시작합니다: `services/pr_watch/start.sh`, `services/paca_receiver/start.sh`.
    유닛으로 돌린다면 먼저 `grep ExecStart ~/.config/systemd/user/devloop-*.service`로 확인합니다.
    두 줄 모두 `bin/devloop`을 부르면 시작만 합니다: `systemctl --user start devloop-watch devloop-paca-receiver`.
@@ -352,8 +354,9 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 
 이 순서는 지금까지 파일이 옮겨진 모든 변경과 새 이름에 함께 맞습니다. 한 번만 다시 시작하면 됩니다.
 
-**끝나지 않은 Story가 아직 있으면** 키트의 코드를 업데이트하기 전 버전으로 되돌립니다. 설정은 그대로 둡니다. 두 프로그램을 다시 시작하고, 그 Story가 끝나면 1번부터 합니다.
-바꿔야 할 설정이 있으면 2번의 명령이 `REFUSED <KEY> is not closed`라고 알려 줍니다. 2번을 마칠 때까지 설정을 읽는 명령은 모두 멈춥니다.
+**끝나지 않은 Story가 아직 있으면** 키트의 코드를 업데이트하기 전 버전으로 되돌립니다. 설정은 그대로 둡니다. 2번에서 설정이 이미 바뀌었다면 `.old` 파일도 제자리로 되돌립니다. 두 프로그램을 다시 시작하고, 그 Story가 끝나면 1번부터 합니다.
+바꿔야 할 설정이 있으면 2번의 명령이 `REFUSED <KEY> is not closed`라고 알려 줍니다. 바뀌는 것이 프로필의 이름뿐이면 `team install`이 그렇게 알려 줍니다.
+바꿔야 할 설정이 있으면 2번을 마칠 때까지 설정을 읽는 명령도 모두 멈춥니다.
 그래서 그 Story의 PR에 auto-merge가 켜져 있으면 곧바로 되돌리거나 GitHub에서 auto-merge를 끕니다. 그때까지는 `pr-watch`도 `bin/devloop merge_gate --story <KEY> --disarm`도 끄지 못해서, GitHub가 머지할 수 있습니다.
 
 **명령이 도중에 끊겼다면** 다시 실행합니다. `REFUSED workplace.local.toml.old is there already`라고 나오면 설정은 예전 그대로이고 온전합니다. 그 파일을 다른 곳으로 옮기고 한 번 더 실행합니다.
@@ -362,15 +365,18 @@ JSON 파일이 `workplace.local.toml` 옆에 아직 있으면 다 끝난 것입�
 **바꿔야 할 설정을 2번에서 잊고 바꾸지 않았다면** 설정을 읽는 명령은 모두 `configuration_error`를 내고 멈추면서 `bin/devloop workplace convert`를 알려 줍니다.
 `paca-receiver`와 `pr-watch`도 똑같이 멈추므로 알림은 오지 않습니다. 이때는 2번부터 이어서 합니다.
 
-**2번에서 프로필을 설치하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부를 때만 키트가 알아챕니다. 그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄을 보여 줍니다.
+**프로필을 설치하거나 팀을 다시 시작하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부를 때, 그리고 팀이 설정과 다른 이름의 프로필로 돌고 있을 때 키트가 알아챕니다.
+그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄 가운데 하나를 보여 줍니다. 둘째 줄이면 `bin/devloop team status`도 멈춥니다.
 예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다.
 
 ```
 OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install
+OLD_SESSION the team runs with other profiles than the settings name: close its session in CAO, then run bin/devloop team install and bin/devloop team up
 ```
 
-이때는 팀의 세션을 먼저 닫고 2번과 3번을 합니다. 세션을 열어 둔 채 프로필만 설치하면, 예전 내용을 가진 에이전트들이 Story를 이어서 진행합니다.
-이 검사는 설치된 파일만 읽고, 돌고 있는 에이전트가 아는 내용은 보지 못합니다.
+이때는 팀의 세션을 먼저 닫고 2번과 3번을 합니다. 세션을 열어 둔 채 프로필만 설치하면, 예전 내용을 가진 에이전트들이 Story를 이어서 진행할 수 있습니다.
+이 검사는 설치된 파일과 프로필의 이름만 보고, 돌고 있는 에이전트가 아는 내용은 보지 못합니다.
+예전 세션은 닫았는데 새 프로필을 설치하지 않았다면 `bin/devloop team up`이 `FAILED launch devloop-conductor`라고 합니다. 이때는 2번을 하고 팀을 시작합니다.
 
 **그대로 두는 것**도 있습니다. 복사본이거나 키트의 파일 밖에 있는 것입니다.
 

@@ -31,6 +31,9 @@ class TeamRole(StrEnum):
 # What an agent was called in an older kit: {the old name: the role}. Settings, records and profiles of that time have
 # it, and nothing else in the code knows the old names.
 OLD_NAMES = {role.name.lower(): role for role in TeamRole}
+# And what its profile was called: {the old name: the new one}. Only the check and the change of old settings and
+# `team install` use it.
+OLD_PROFILES = {f'devloop_{old}': str(role) for old, role in OLD_NAMES.items()}
 
 
 class Provider(StrEnum):

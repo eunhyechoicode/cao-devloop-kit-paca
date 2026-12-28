@@ -1,9 +1,9 @@
 """No file of the kit gives an agent the name that it had in an older kit. The seven names are those of TeamRole.
 
-It cannot see conductor, developer, reviewer or filter as a name in a diagram or in a sentence without backticks, a name
-that code puts together, one in the name of a file, a folder or a profile (devloop_developer, until DEV-236), and a file
-that git does not track yet. Nor can it see a TOML key with an escape or a quoted part (filter."effort"), a name with
-blanks inside its backticks, and a word that a backslash carries into the next line, as the shell allows behind `to=`.
+It cannot see conductor, developer, reviewer or filter as a name in a diagram, in a sentence without backticks or in the
+name of a file or a folder, a name that code puts together, and a file that git does not track yet. Nor can it see a
+TOML key with an escape or a quoted part (filter."effort"), a name with blanks inside its backticks, and a word that a
+backslash carries into the next line, as the shell allows behind `to=`.
 `role: developer` in the head of a profile is a setting of CAO, with CAO's own word."""
 import re
 import shutil
@@ -19,7 +19,7 @@ OLD = f"(?:{'|'.join(OLD_NAMES)})"
 # conductor, developer, reviewer and filter are words too: in a sentence they say what an agent does. So they count only
 # where a name stands. A name with _ is no word and counts anywhere.
 AS_A_NAME = re.compile('|'.join((
-    rf"(?<![\w-])(?:{'|'.join(name for name in OLD_NAMES if '_' in name)})(?![\w-])",
+    rf"(?<![\w-])(?:devloop_{OLD}|{'|'.join(name for name in OLD_NAMES if '_' in name)})(?![\w-])",
     rf'''(?P<quote>["'`]){OLD}(?P=quote)''',
     rf'(?<![\w-])(?:team|clones|members|accounts|roles)[ \t]*\.[ \t]*{OLD}(?![\w-])',
     # to=filter, and --role filter, also with the name on the next line, where a backslash may end the first.
@@ -36,11 +36,12 @@ ON_PURPOSE = {
 
 
 def old_names_in(folder):
-    """{file: the old names in it} for the files that git tracks. tests/ is left out: the stages, the jobs and the older
-    kits there have these words, and a wrong name makes its own test fail."""
+    """{file: the old names in its path and in it} for the files that git tracks. tests/ is left out: the stages, the
+    jobs and the older kits there have these words, and a wrong name makes its own test fail."""
     listed = subprocess.run(['git', 'ls-files', '-z'], cwd=folder, capture_output=True, text=True,
                             check=True).stdout.split('\0')
-    found = {name: [match[0].strip() for match in AS_A_NAME.finditer((folder / name).read_text(encoding='utf-8'))]
+    found = {name: [match[0].strip() for text in (name, (folder / name).read_text(encoding='utf-8'))
+                    for match in AS_A_NAME.finditer(text)]
              for name in listed if (folder / name).is_file() and not name.startswith('tests/')}
     return {name: names for name, names in found.items() if names}
 
@@ -58,11 +59,13 @@ class OldNamesTest(unittest.TestCase):
                  'workplace.toml': ('[team . filter]\nroles = ["reviewer"]\n[clones]\ndeveloper\t= ""\n',
                                     ['team . filter', '"reviewer"', 'developer\t=']),
                  'workplace.local.example.toml': ('[team]\n# filter.effort = ""\n', ['filter.effort =']),
-                 'agents/profiles/devloop.md.tmpl': ('the **developer** (role `developer`)', ['`developer`']),
+                 'agents/profiles/devloop_developer.md.tmpl': ('the **developer** (role `developer`)',
+                                                               ['devloop_developer', '`developer`']),
                  'agents/playbooks/all.md': ('to=reviewer, --role  filter, --role \\\n  conductor',
                                              ['to=reviewer', 'role  filter', 'role \\\n  conductor']),
-                 'docs/안내.md': ('`filter = ""`, `--role\nreviewer`, 어려운 작업은 developer_hard가 합니다',
-                                ['filter =', 'role\nreviewer', 'developer_hard'])}
+                 'docs/안내.md': ('`filter = ""`, `--role\nreviewer`, 어려운 작업은 developer_hard가 합니다\n'
+                                'devloop_filter_hard는',
+                                ['filter =', 'role\nreviewer', 'developer_hard', 'devloop_filter_hard'])}
         for name, (text, _) in files.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_text(text, encoding='utf-8')
@@ -72,8 +75,8 @@ class OldNamesTest(unittest.TestCase):
     def test_what_is_no_name(self):
         for text in ('The conductor asks the reviewer, and "the filter" answers.', '`--stage filter`', 'filter == 1',
                      'the agents in that role\nfilter it', '`filter=PASS`', 'filter=FAIL', 'filter=3.1',
-                     '`FIX` filter `PASS`', 'agents/playbooks/conductor.md', 'devloop_developer_hard',
-                     '`devloop-developer-hard`', 'to=devloop-filter', 'team.devloop-reviewer.effort',
+                     '`FIX` filter `PASS`', 'agents/playbooks/conductor.md', '--role\n\nfilter it',
+                     'the filter = x', '`devloop-developer-hard`', 'to=devloop-filter', 'team.devloop-reviewer.effort',
                      '~/work/devloop/developer'):
             self.assertNotRegex(text, AS_A_NAME)
 

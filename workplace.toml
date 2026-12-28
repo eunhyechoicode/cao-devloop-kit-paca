@@ -152,8 +152,7 @@ final_review_rounds = 2  # times that the conductor's acceptance review may ask 
 max_changed_lines = 1500  # lines added and removed; a larger pull request waits for an approver
 
 # The seven agents. A change counts for an agent that starts after `bin/devloop team install`.
-#   profile   the name of its profile in CAO
-#   template  the profile's template in agents/profiles/, when it has another name than the profile
+#   profile   the name of its profile in CAO; its window has the same name, with four characters of CAO behind it
 #   provider  "claude_code" or "codex"
 #   model     the model's id, as the CLI takes it
 #   label     the model's name in reports and records
@@ -161,14 +160,14 @@ max_changed_lines = 1500  # lines added and removed; a larger pull request waits
 #             model's default, as does no effort in either file
 #   workdir   the folder it starts in; {kit} is the kit's folder, {clones.devloop-developer} is that setting
 [team.devloop-conductor]
-profile = "devloop_conductor"
+profile = "devloop-conductor"
 provider = "claude_code"
 model = "claude-fable-5-2"
 label = "Claude Fable 5.2"
 workdir = "{kit}"
 
 [team.devloop-developer]
-profile = "devloop_developer"
+profile = "devloop-developer"
 provider = "claude_code"
 model = "claude-opus-5-5"
 label = "Claude Opus 5.5"
@@ -176,8 +175,7 @@ effort = "medium"
 workdir = "{clones.devloop-developer}"
 
 [team.devloop-developer-hard]
-profile = "devloop_developer_hard"
-template = "devloop_developer"
+profile = "devloop-developer-hard"
 provider = "claude_code"
 model = "claude-opus-5-5"
 label = "Claude Opus 5.5"
@@ -185,7 +183,7 @@ effort = "xhigh"
 workdir = "{clones.devloop-developer-hard}"
 
 [team.devloop-reviewer]
-profile = "devloop_reviewer"
+profile = "devloop-reviewer"
 provider = "codex"
 model = "gpt-6.3-astra"
 label = "GPT-6.3-Astra"
@@ -193,8 +191,7 @@ effort = "medium"
 workdir = "{clones.devloop-reviewer}"
 
 [team.devloop-reviewer-hard]
-profile = "devloop_reviewer_hard"
-template = "devloop_reviewer"
+profile = "devloop-reviewer-hard"
 provider = "codex"
 model = "gpt-6.3-astra"
 label = "GPT-6.3-Astra"
@@ -202,7 +199,7 @@ effort = "high"
 workdir = "{clones.devloop-reviewer-hard}"
 
 [team.devloop-filter]
-profile = "devloop_filter"
+profile = "devloop-filter"
 provider = "claude_code"
 model = "claude-sonnet-5-5"
 label = "Claude Sonnet 5.5"
@@ -210,8 +207,7 @@ effort = "low"
 workdir = "{clones.devloop-filter}"
 
 [team.devloop-filter-hard]
-profile = "devloop_filter_hard"
-template = "devloop_filter"
+profile = "devloop-filter-hard"
 provider = "claude_code"
 model = "claude-opus-5-5"
 label = "Claude Opus 5.5"

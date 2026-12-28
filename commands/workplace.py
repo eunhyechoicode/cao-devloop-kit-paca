@@ -11,8 +11,9 @@
   devloop workplace policies             fill the policies of the kit's Paca roles with the ids of paca.accounts,
                                          into state/paca-policies (see setup/paca_policies/README.md)
   devloop workplace convert              bring the settings of an older kit over, between two Stories: write
-                                         workplace.local.toml from its workplace.local.json, or give the agents their
-                                         new names in it and in state/team.json. The old file stays, with .old
+                                         workplace.local.toml from its workplace.local.json, or give the agents and
+                                         their profiles the new names in it, and the agents in state/team.json. The old
+                                         file stays, with .old
 
 Every other script imports load() from shared/settings.py, so the kit has exactly one config reader.
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name
@@ -32,7 +33,7 @@ from shared.settings import (ACCOUNTS, NO_TOML_FILES, OLD_REFERENCE, PACA_NAMES,
                              old_names, problems, require_valid, task_link, toml_name, with_new_names)
 from shared.story.records import open_stories
 from shared.team.record import read_team, team_file
-from shared.team.roles import OLD_NAMES, Job, Lane, Provider, TeamRole, lane_role
+from shared.team.roles import OLD_NAMES, OLD_PROFILES, Job, Lane, Provider, TeamRole, lane_role
 
 
 def effort_block(spec, indent=''):
@@ -97,9 +98,8 @@ def tokens_for(cfg, role):
 
 
 def template_path(cfg, role):
-    """The profile template of a role. Two roles of one kind share it: `template` names it."""
-    spec = cfg['team'][role]
-    return os.path.join(cfg['kit'], 'agents', 'profiles', f"{spec.get('template') or spec['profile']}.md.tmpl")
+    """The profile template of a role. It has the name of the agent that does the same job in the normal lane."""
+    return os.path.join(cfg['kit'], 'agents', 'profiles', f"{role.removesuffix(f'-{Lane.HARD}')}.md.tmpl")
 
 
 def render(cfg, template_path, role):
@@ -204,9 +204,10 @@ def toml_text(settings, example=''):
 
 NO_EFFORT = 'For a role that is to have no effort, where workplace.toml has one, write "effort": ""'
 
-# What only one of the two shared files has: the settings that came after the last workplace.json, and one that went.
+# What only one of the two shared files has: the settings that came after the last workplace.json, and those that went.
 # They are no change by a person, so convert() does not stop at them. A later new setting is added here.
-NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit', 'paca.version')
+NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit', 'paca.version',
+                *(f'team.{role}.template' for role in TeamRole))
 
 
 def write_local(kit, text):
@@ -231,7 +232,8 @@ def rename_in_team_file(cfg):
 
 
 def old_name_in(line, table):
-    """The pattern that finds an agent's old name in this line of a TOML table, as the kit's own files write it."""
+    """The pattern that finds an old name of an agent or of its profile in this line of a TOML table, as the kit's own
+    files write it."""
     old = '|'.join(OLD_NAMES)
     if line.lstrip().startswith('['):
         return rf'(?<=\[team\.)({old})(?=\])'
@@ -239,24 +241,26 @@ def old_name_in(line, table):
         return rf'(?<![\w-])({old})(?=\s*=)'
     if table.startswith('agent_tools.'):
         return rf'(?<=["\'])({old})(?=["\'])'
+    if line.split('=')[0].strip() == 'profile':
+        return rf'(?<=["\'])({'|'.join(OLD_PROFILES)})(?=["\'])'
     return OLD_REFERENCE
 
 
 def text_with_new_names(text):
-    """The text of a workplace.local.toml with the new name of each agent, all else as it was, the comments too. A name
-    that is written in another way stays: rename_agents() notices it."""
-    lines, table = [], ''
+    """The text of a workplace.local.toml with the new name of each agent and of its profile, all else as it was, the
+    comments too. A name that is written in another way stays: rename_agents() notices it."""
+    lines, table, new = [], '', {**OLD_NAMES, **OLD_PROFILES}
     for line in text.splitlines(keepends=True):
         setting, mark, comment = line.partition('#')
         if head := re.match(r'\s*\[(.+)\]', setting):
             table = head[1]
-        lines.append(re.sub(old_name_in(setting, table), lambda found: OLD_NAMES[found[0]], setting) + mark + comment)
+        lines.append(re.sub(old_name_in(setting, table), lambda found: new[found[0]], setting) + mark + comment)
     return ''.join(lines)
 
 
 def rename_agents(kit, cfg):
-    """Give each agent its new name in workplace.local.toml and state/team.json. It prints names of keys, never a
-    value."""
+    """Give each agent its new name in workplace.local.toml and state/team.json, and its profile in the first. It prints
+    names of keys, of agents and of profiles, never another value."""
     file = os.path.join(kit, 'workplace.local.toml')
     with open(file, newline='') as fh:
         text = fh.read()
@@ -284,8 +288,8 @@ def rename_agents(kit, cfg):
 
 def refuse_with_open_story(cfg):
     if stories := open_stories(cfg):
-        sys.exit(f"REFUSED {', '.join(stories)} is not closed: convert between two Stories\n"
-                 'hint: close it first, with the kit from before the update')
+        sys.exit(f"REFUSED {', '.join(stories)} is not closed: run this command between two Stories\n"
+                 'hint: close it first, with the kit and the settings from before the update')
 
 
 def convert(kit):

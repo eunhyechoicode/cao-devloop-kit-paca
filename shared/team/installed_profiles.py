@@ -1,5 +1,6 @@
 """Whether an installed profile names a file of the kit that is gone, as one does that was installed before an update of
-the kit moved the file: an agent that starts with it finds no playbook or no tools. Read only. Library only."""
+the kit moved the file: an agent that starts with it finds no playbook or no tools. And whether a profile is one of
+this kit. Read only. Library only."""
 import os
 import re
 
@@ -12,6 +13,16 @@ def installed_profile(name):
     """Where `cao install` puts a profile and CAO reads it. Its home is found as CAO finds it."""
     home = os.environ.get('CAO_HOME_DIR', '').strip() or '~/.aws/cli-agent-orchestrator'
     return os.path.join(os.path.expanduser(home), 'agent-store', f'{name}.md')
+
+
+def is_installed_for(name, kit):
+    """Is there an installed profile of this name whose text names the folder of this kit, over a link or not?"""
+    try:
+        with open(installed_profile(name), encoding='utf-8') as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        return False
+    return any(os.path.realpath(path) == os.path.realpath(kit) for path in re.findall('`(/[^`]+)`', text))
 
 
 def files_named(text, kit):

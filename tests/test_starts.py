@@ -26,7 +26,7 @@ STARTS = {
     'story_doc': (['check', '--story', 'K-1', '--into', '.'], 'MISSING doc-tasks/K-1-s/README.md'),
     'verdict': (['task', '--stage', 'review', '--task', 'K-2', '--story', 'K-1', '--head', 'a' * 40, '--report',
                  'report.md', '--verdict', 'PASS'], 'github_app.app_id'),    # gh_app says it, which this starts
-    'workplace': (['render', str(ROOT / 'agents' / 'profiles' / 'devloop_conductor.md.tmpl'), 'out.md', '--role',
+    'workplace': (['render', str(ROOT / 'agents' / 'profiles' / 'devloop-conductor.md.tmpl'), 'out.md', '--role',
                    'devloop-conductor'], 'RENDERED out.md'),
 }
 # These read no settings. The others that are not above need these arguments to come as far as that.

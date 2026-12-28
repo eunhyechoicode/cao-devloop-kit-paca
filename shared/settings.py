@@ -15,7 +15,7 @@ from enum import StrEnum
 
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.statuses import BoardStatus
-from shared.team.roles import OLD_NAMES, Provider, TeamRole
+from shared.team.roles import OLD_NAMES, OLD_PROFILES, Provider, TeamRole
 
 
 class GateMode(StrEnum):
@@ -48,6 +48,7 @@ SWITCH = (True, False)
 FROM_0, FROM_1 = range(sys.maxsize), range(1, sys.maxsize)
 ANY_TEXT = Text(r'(?s:.*)', 'a text')
 NAME = Text(r'.*\S.*', 'a text that is not empty')
+PROFILE = Text(r'.*\S.*', 'the name of a profile')
 PATH = Text(r'.*', 'the path of a file')
 ABSOLUTE_PATH = Text(r'/.+', 'an absolute path')
 ABSOLUTE_PATH_OR_EMPTY = Text(r'(/.+)?', 'an absolute path, or empty')
@@ -142,8 +143,7 @@ SETTINGS = {
         'max_changed_lines': FROM_1,
     },
     'team': dict.fromkeys(TeamRole, {
-        'profile': NAME,
-        'template': ANY_TEXT,
+        'profile': PROFILE,
         'provider': Provider,
         'model': NAME,
         'label': NAME,
@@ -160,7 +160,7 @@ SETTINGS = {
         'notify_command': ANY_TEXT,
     },
 }
-MAY_BE_MISSING = ('template', 'effort')     # of a role
+MAY_BE_MISSING = ('effort',)                # of a role
 ADDED = ('kit', 'state_dir', 'work_dir')    # by load(); no settings
 BOARD = ('paca', 'paca_receiver')           # only the board needs them; what is empty there is not filled in yet
 
@@ -225,18 +225,24 @@ def new_name(word, names):
 
 
 def with_new_names(value, row=SETTINGS):
-    """These settings with the new name of each agent: as a key, in a list of roles and in a reference. A key whose new
-    name is in the same table too stays, so that neither value is lost; old_names() finds it then."""
+    """These settings with the new name of each agent: as a key, in a list of roles and in a reference; and of its
+    profile. A key whose new name is in the same table too stays, so that neither value is lost; old_names() finds it
+    then."""
     if isinstance(value, dict) and isinstance(row, dict):
         return {key if (new := new_name(key, row)) in value else new: with_new_names(item, row.get(new))
                 for key, item in value.items()}
     if isinstance(value, list) and isinstance(row, list):
         return [new_name(item, row[0]) for item in value]
-    return OLD_REFERENCE.sub(lambda found: OLD_NAMES[found[0]], value) if isinstance(value, str) else value
+    if not isinstance(value, str):
+        return value
+    if row == PROFILE:
+        return OLD_PROFILES.get(value, value)
+    return OLD_REFERENCE.sub(lambda found: OLD_NAMES[found[0]], value)
 
 
 def old_names(value, row=SETTINGS, path=()):
-    """(where an agent's name of an older kit stands in these settings, what replaces it) for each. Never a value."""
+    """(where the name that an agent or its profile had in an older kit stands in these settings, what replaces it) for
+    each. Never another value."""
     if isinstance(value, dict) and isinstance(row, dict):
         for key, item in value.items():
             new = new_name(key, row)
@@ -247,6 +253,8 @@ def old_names(value, row=SETTINGS, path=()):
         yield from ((f'{toml_name(path)}: {item}', new) for item in value if (new := new_name(item, row[0])) != item)
     if isinstance(value, str):
         yield from ((f'{toml_name(path)}: {old}', OLD_NAMES[old]) for old in OLD_REFERENCE.findall(value))
+        if row == PROFILE and value in OLD_PROFILES:
+            yield f'{toml_name(path)}: {value}', OLD_PROFILES[value]
 
 
 NO_TOML_FILES = ('configuration_error: the settings are TOML now, and the TOML files of this release are not here\n'
@@ -319,6 +327,7 @@ RENAMED = {
     'checks.task_review_1': 'checks.task_filter (one review, then the filter)',
     'checks.task_review_2': 'checks.task_review',
     'paca.version': 'nothing in its place, delete it',
+    **{f'team.{role}.template': 'nothing in its place, delete it' for role in TeamRole},
 }
 
 
