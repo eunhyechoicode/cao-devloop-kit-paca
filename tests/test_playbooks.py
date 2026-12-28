@@ -73,8 +73,8 @@ class PlaybooksTest(unittest.TestCase):
                           if name not in COMMANDS], [])
 
     def test_the_old_settings_files_are_named_only_on_purpose(self):
-        listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], cwd=ROOT,
-                                capture_output=True, text=True, check=True).stdout.splitlines()
+        listed = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout.split('\0')
         self.assertEqual({name for name in listed if (ROOT / name).is_file() and OLD_SETTINGS.search(
             f"{name} {(ROOT / name).read_text(encoding='utf-8', errors='replace')}")}, set(NAME_OLD_SETTINGS))
 
