@@ -39,7 +39,7 @@ ACCOUNTS = PACA_NAMES['members'] + ('analyst',)   # who has one in paca.accounts
 
 # What a row of SETTINGS, below, can say:
 #   Text(form, words)   a text of this form, a regular expression, which the words describe; with `int` also a number
-#   a range             a whole number in it
+#   a range             a whole number in it; one that ends with sys.maxsize has no highest value
 #   an enum, a tuple    one of its values
 #   [row]               a list, each of it as the row says
 #   {key: row}          a table
@@ -52,7 +52,8 @@ PATH = Text(r'.*', 'the path of a file')
 ABSOLUTE_PATH = Text(r'/.+', 'an absolute path')
 ABSOLUTE_PATH_OR_EMPTY = Text(r'(/.+)?', 'an absolute path, or empty')
 PORT = r'0*(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[0-9]{1,4})'
-ADDRESS = rf'https?://(\[[^\s/?#@]+\]|[^\s/?#@:]+)(:{PORT})?(/[^\s?#@]*)?'
+ORIGIN = rf'https?://(\[[^\s/?#@]+\]|[^\s/?#@:]+)(:{PORT})?'      # the scheme, the host and the port
+ADDRESS = ORIGIN + r'(/[^\s?#@]*)?'
 ADDRESS_WORDS = 'an http(s) address with a host, without a login, query or fragment; a port is a number up to 65535'
 UUID = r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 OCTET = r'(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
@@ -65,7 +66,7 @@ SETTINGS = {
     'mode': GateMode,
     'paused': SWITCH,
     'cao': {
-        'api': Text(f'(?i:{ADDRESS})?', ADDRESS_WORDS),      # also HTTP://
+        'api': Text(rf'(?i:{ORIGIN}(/[^\s?#]*)?)?', ADDRESS_WORDS),       # also HTTP://, and an @ in the path
         'token_env': ANY_TEXT,
         'token_env_file': PATH,
         'session': ANY_TEXT,
@@ -289,8 +290,8 @@ def fits(row, value):
         return isinstance(value, dict)
     if isinstance(row, list):
         return isinstance(value, list) and all(fits(row[0], item) for item in value)
-    if isinstance(row, range):
-        return type(value) is int and value in row      # for Python true is a number too
+    if isinstance(row, range):      # for Python true is a number too
+        return type(value) is int and value >= row.start and (value < row.stop or row.stop == sys.maxsize)
     if isinstance(row, Text):
         return type(value) in (str, row.also) and bool(re.fullmatch(row.form, str(value)))
     return type(value) in (str, bool) and value in row
