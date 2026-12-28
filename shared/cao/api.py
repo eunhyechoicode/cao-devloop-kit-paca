@@ -8,7 +8,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from shared.settings import cao_token, dotted
+from shared.cao.token import cao_token
+from shared.settings import dotted
 
 READY = ('idle', 'completed')       # CAO's words for a terminal that is ready for input
 REQUEST_TIMEOUT_SECONDS = 20

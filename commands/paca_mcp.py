@@ -37,7 +37,8 @@ import threading
 from shared.paca.api import Paca, PacaError
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
-from shared.settings import board_on, load, require_valid
+from shared.settings import board_on, load
+from shared.settings_check import require_valid
 
 PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
           'NODE_EXTRA_CA_CERTS')

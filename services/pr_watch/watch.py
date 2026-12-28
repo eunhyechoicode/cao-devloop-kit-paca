@@ -30,7 +30,9 @@ import subprocess
 import sys
 import time
 
-from shared.settings import board_on, load, table_problems, task_link
+from shared.paca.links import task_link
+from shared.settings import board_on, load
+from shared.settings_check import errors_and_empty
 from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubApp, GitHubError
 from shared.alerts import notify_user
@@ -357,7 +359,7 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
     cfg = load()
-    errors, _ = table_problems(cfg, 'watch')
+    errors, _ = errors_and_empty(cfg, 'watch')
     if errors:
         sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
     store = Store(cfg, 'devloop-pr-watch')

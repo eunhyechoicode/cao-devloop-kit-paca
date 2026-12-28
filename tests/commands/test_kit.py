@@ -11,8 +11,8 @@ import unittest
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.leaks import scan_text  # noqa: E402
 from commands.workplace import render, template_path, toml_text
-from shared.settings import (CLONE_ROLES, PACA_VERSION, _merge, effort_problems, load, paca_problems, problems,
-                             receiver_problems)
+from shared.settings import CLONE_ROLES, PACA_VERSION, deep_merge, load
+from shared.settings_check import check_paca, check_receiver, check_settings, effort_errors
 from tests.helpers.paca import PacaCase
 
 SHA1, SHA2 = '1' * 40, '2' * 40
@@ -124,14 +124,14 @@ class WorkplaceTest(unittest.TestCase):
         front = text['devloop-conductor'].split('---')[1]
         self.assertNotIn('Config:', front)        # no effort set: the model's own default
         self.assertNotIn('\n\n', front)          # and no empty line where it would have been
-        self.assertEqual(effort_problems(cfg), [])
+        self.assertEqual(effort_errors(cfg), [])
 
     def test_an_unknown_effort_is_an_error(self):
         cfg = load(self.kit)
         cfg['team']['devloop-filter']['effort'] = 'ultra'
         cfg['team']['devloop-reviewer']['effort'] = 'ultra'      # Codex checks its own levels
         cfg['team']['devloop-developer']['effort'] = 'X-High'
-        self.assertEqual(effort_problems(cfg), [
+        self.assertEqual(effort_errors(cfg), [
             f'team.{role}.effort must be "low", "medium", "high", "xhigh" or "max" for Claude Code, or empty '
             '(workplace.toml)'
             for role in ('devloop-developer', 'devloop-filter')])
@@ -141,7 +141,7 @@ class WorkplaceTest(unittest.TestCase):
         cfg['clones']['task_reviewer'] = '/srv/rev'
         cfg['checks']['task_review_1'] = 'devloop/review-1'
         del cfg['team']['devloop-filter-hard']
-        errors = '\n'.join(problems(cfg)[0])
+        errors = '\n'.join(check_settings(cfg)[0])
         self.assertIn('clones.task_reviewer is from an older kit: use clones.devloop-filter', errors)
         self.assertIn('checks.task_review_1 is from an older kit: use checks.task_filter (one review, then the filter)',
                       errors)
@@ -154,11 +154,11 @@ class WorkplaceTest(unittest.TestCase):
 
     def paca(self, **changes):
         cfg = load(self.kit)
-        cfg['paca'] = _merge(_merge(cfg['paca'], self.PACA), changes)
-        return paca_problems(cfg)
+        cfg['paca'] = deep_merge(deep_merge(cfg['paca'], self.PACA), changes)
+        return check_paca(cfg)
 
     def test_paca_settings_that_are_not_filled_in_are_a_warning(self):
-        errors, warnings = paca_problems(load(self.kit))
+        errors, warnings = check_paca(load(self.kit))
         self.assertEqual((errors, len(warnings)), ([], 1))
         for name in ('url', 'project_id', 'key_file', 'task_prefix', 'members.devloop-filter-hard'):
             self.assertIn(name, warnings[0])
@@ -252,9 +252,9 @@ class WorkplaceTest(unittest.TestCase):
         with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
             fh.write(toml_text({'paca_receiver': dict(self.RECEIVER, **changes)}))
         cfg = load(self.kit)   # it expands ~
-        found = receiver_problems(cfg)
-        for old, new in zip(found, problems(cfg)):
-            self.assertEqual([x for x in new if 'paca_receiver' in x], old)   # problems() has them too
+        found = check_receiver(cfg)
+        for old, new in zip(found, check_settings(cfg)):
+            self.assertEqual([x for x in new if 'paca_receiver' in x], old)   # check_settings() has them too
         return found
 
     def test_the_receiver_listens_on_this_machine_only_unless_a_setting_says_more(self):
@@ -289,7 +289,7 @@ class WorkplaceTest(unittest.TestCase):
                 self.assertNotIn('secret', errors[0].replace('secret_file', ''))
         self.assertEqual(self.receiver(start_secret_file='~/start'), ([], []))      # and without it: the tests above
         self.assertEqual(load(self.kit)['paca_receiver']['start_secret_file'], os.path.expanduser('~/start'))
-        self.assertEqual(receiver_problems({'paca_receiver': ['secret']})[0],
+        self.assertEqual(check_receiver({'paca_receiver': ['secret']})[0],
                          ['paca_receiver must be a table (workplace.toml)'])
 
     def test_a_block_that_the_kit_does_not_know_is_named(self):
@@ -326,7 +326,7 @@ class WorkplaceTest(unittest.TestCase):
     def test_an_empty_effort_is_the_default_of_the_model(self):
         self.local('[team.devloop-filter]\neffort = ""\n[team.devloop-reviewer]\neffort = ""\n')
         cfg = load(self.kit)
-        self.assertEqual(problems(cfg)[0], [])
+        self.assertEqual(check_settings(cfg)[0], [])
         for role in ('devloop-filter', 'devloop-reviewer'):
             text = render(cfg, template_path(cfg, role), role)
             self.assertNotIn('Config:', text.split('---')[1])
@@ -353,10 +353,10 @@ class SettingsTest(unittest.TestCase):
             return tomllib.load(fh)
 
     def errors(self, cfg):
-        return ' '.join(problems(cfg)[0])
+        return ' '.join(check_settings(cfg)[0])
 
     def test_a_complete_setup_has_no_errors(self):
-        self.assertEqual(problems(self.cfg())[0], [])
+        self.assertEqual(check_settings(self.cfg())[0], [])
 
     def test_the_author_cannot_be_an_approver(self):
         cfg = self.cfg()

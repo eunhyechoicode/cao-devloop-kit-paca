@@ -11,9 +11,10 @@ import tempfile
 import unittest
 
 from shared.kit_folder import KIT_FOLDER
-from commands.paca_mcp import TOOLS  # noqa: E402
+from commands.paca_mcp import TOOLS
 from commands.workplace import render, template_path, toml_text
-from shared.settings import PACA_VERSION, load, problems
+from shared.settings import PACA_VERSION, load
+from shared.settings_check import check_settings
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TYPE, PacaCase, uid
 
 ROOT = str(KIT_FOLDER)
@@ -234,7 +235,7 @@ class ProfileTest(unittest.TestCase):
         def errors(on=True, **mcp):
             cfg = load(ROOT)
             cfg['paca'].update(enabled=on, mcp=dict(cfg['paca']['mcp'], **mcp))
-            return [e for e in problems(cfg)[0] if 'paca.mcp' in e]
+            return [e for e in check_settings(cfg)[0] if 'paca.mcp' in e]
         self.assertEqual(errors(), [])
         for version in ('latest', '^0.24.0', '~0.24.0', '0.24', '0.x', '>=0.24.0', '0.24.0 || 1', '*', '', None):
             self.assertEqual(errors(version=version),

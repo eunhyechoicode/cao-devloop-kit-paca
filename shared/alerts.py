@@ -7,7 +7,7 @@ import urllib.request
 
 from shared.leaks import scan_text
 from shared.github.api import GitHubApp
-from shared.settings import board_links, for_github
+from shared.paca.links import board_links, for_github
 
 WEBHOOK_TIMEOUT_SECONDS = 15
 

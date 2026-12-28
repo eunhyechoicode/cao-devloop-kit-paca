@@ -18,7 +18,8 @@ from http.server import ThreadingHTTPServer
 
 from shared.store import Store
 from shared.paca.api import PacaError
-from shared.settings import load, paca_problems, receiver_problems, require_valid
+from shared.settings import load
+from shared.settings_check import check_paca, check_receiver, require_valid
 from services.paca_receiver.board_reader import start_board_reader
 from services.paca_receiver.receiver_log import write_log
 from services.paca_receiver.request_handler import IncomingRequestHandler, tls_context
@@ -43,7 +44,7 @@ def load_checked_settings():
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     cfg = load()
     require_valid(cfg)
-    unfinished = receiver_problems(cfg)[1] + paca_problems(cfg)[1]
+    unfinished = check_receiver(cfg)[1] + check_paca(cfg)[1]
     if unfinished:
         sys.exit(f"the receiver does not start: {'; '.join(unfinished)}")
     return cfg

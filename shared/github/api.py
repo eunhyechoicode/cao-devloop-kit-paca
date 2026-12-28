@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from shared.settings import error_line, wrong_settings
+from shared.settings_check import error_line, wrong_settings
 from shared.write_file import write_in_one_step
 
 API = 'https://api.github.com'

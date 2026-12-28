@@ -20,7 +20,7 @@ from shared.paca.roles import check_roles  # noqa: E402
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
 from shared.story.records import Claims, Refused, record_of, records  # noqa: E402
-from shared.settings import paca_problems
+from shared.settings_check import check_paca
 
 # `story` as shared/paca/api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.
 # A `problem` says what could not be read: then there is no story, and nothing is known about the others.
@@ -34,7 +34,7 @@ class GitHubUnreadable(RuntimeError):
 
 def choose_next_story(cfg, paca, gh):
     """The Choice of this moment. `paca` is a Paca, `gh` a GitHubApp."""
-    empty_settings = paca_problems(cfg)[1]
+    empty_settings = check_paca(cfg)[1]
     if empty_settings:   # an empty name for Done would be the status of a blocker that the key may not read
         return Choice(None, [], empty_settings[0])
     try:

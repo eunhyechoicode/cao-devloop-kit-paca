@@ -12,7 +12,8 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.agent_tools import (END, START, TEXT, USES, do_setup, do_write, findings, needs_import,
                                   main, read, section)
 from shared.leaks import scan_text  # noqa: E402
-from shared.settings import CLONE_ROLES, problems, table_problems
+from shared.settings import CLONE_ROLES
+from shared.settings_check import check_settings, errors_and_empty
 
 VERSIONS = {'semble': '0.9.1', 'chunkhound': '6.2.0', 'agentsview': '0.51.0'}
 HAND = '# Rules\n\n- Run `npm test`.\n'
@@ -235,15 +236,15 @@ class AgentToolsTest(unittest.TestCase):
                       answer.getvalue())
 
     def test_settings_that_make_no_sense_are_errors(self):
-        self.assertEqual(table_problems(self.cfg, 'agent_tools')[0], [])
+        self.assertEqual(errors_and_empty(self.cfg, 'agent_tools')[0], [])
         bad = copy.deepcopy(self.cfg)
         bad['agent_tools']['agentsview']['roles'] = ['devloop-conductor', 'devloop-filter']
         bad['agent_tools']['semble']['roles'] = ['devloop-conductor']
         bad['agent_tools']['grepper'] = {'enabled': True}
         for on in (True, False):        # also while the tools are off
             bad['agent_tools']['enabled'] = on
-            self.assertEqual(len(table_problems(bad, 'agent_tools')[0]), 3)
-            self.assertTrue(set(table_problems(bad, 'agent_tools')[0]) <= set(problems(bad)[0]))
+            self.assertEqual(len(errors_and_empty(bad, 'agent_tools')[0]), 3)
+            self.assertTrue(set(errors_and_empty(bad, 'agent_tools')[0]) <= set(check_settings(bad)[0]))
 
 
 if __name__ == '__main__':

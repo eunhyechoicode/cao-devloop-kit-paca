@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from commands.story_doc import PLACEHOLDER, START, do_check, do_write, findings, folder_name, sentence  # noqa: E402
-from shared.settings import for_github
+from shared.paca.links import for_github
 from tests.helpers.old_kit import with_old_names
 
 B, H1, H2, H3 = '0' * 40, '1' * 40, '2' * 40, '3' * 40
