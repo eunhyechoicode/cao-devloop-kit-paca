@@ -10,8 +10,9 @@ command as `choices` or `default`: many of these words also mean something else,
 is written out and gets no name there nothing says what has the field, so its `stage` is always taken for a
 ReviewStage; so is that of one made with `dict(stage=...)`, also when it gets a name.
 
-Fifteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner, the FAIL
-that `said` is compared with and the conductor in `role`; in commands/story_doc.py the two keys of `outcome`; in
+Fifteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
+commands/story_commands/tasks.py the FAIL that `said` is compared with; in shared/story/write_board.py the conductor in
+`role`; in commands/story_doc.py the two keys of `outcome`; in
 commands/agent_tools.py the conductor in `places`; in commands/clearing.py the ASKED of answer_with(); in
 commands/merge_gate.py StopReason.HUMAN_APPROVAL, compared with `blocked`, and the HOLD of record_in_use; in
 commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/handover.py the conductor in `terminal`; in
