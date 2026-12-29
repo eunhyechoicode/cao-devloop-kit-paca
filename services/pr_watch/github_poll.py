@@ -27,7 +27,7 @@ Events (each names the PR and head):
                     yet it is still open -> conductor runs the merge gate with --rearm
 """
 from shared.github.approvals import approved_by, feedback, latest_opinions, login_of, marked_for_approval, review_facts
-from shared.github.checks import GREEN, CheckResult
+from shared.github.checks import CheckResult, newest_check_results
 
 
 def stalled(snap):
@@ -48,14 +48,7 @@ def snapshot(gh, number, cfg, bot_login, required):
     labels = gh.get(f'issues/{number}/events', paginate=True)
     runs = gh.get(f'commits/{head}/check-runs?per_page=100').get('check_runs', [])
     combined = gh.get(f'commits/{head}/status')
-    checks = {}
-    for run in sorted(runs, key=lambda r: r.get('completed_at') or r.get('started_at') or ''):
-        checks[run['name']] = (CheckResult.PENDING if run.get('status') != 'completed'
-                               else (CheckResult.SUCCESS if run.get('conclusion') in GREEN else CheckResult.FAILURE))
-    for st in combined.get('statuses', []):
-        commit_state = st.get('state')
-        checks[st['context']] = (CheckResult.SUCCESS if commit_state == CheckResult.SUCCESS else
-                                 CheckResult.PENDING if commit_state == CheckResult.PENDING else CheckResult.FAILURE)
+    checks = newest_check_results(runs, combined)
     opinions = latest_opinions(reviews)
     bot = opinions.get(bot_login) or {}
     review_decision, app_counts = review_facts(gh, number, head)

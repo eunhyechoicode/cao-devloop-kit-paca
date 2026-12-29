@@ -2,8 +2,8 @@
 import unittest
 from unittest import mock
 
-from commands.merge_gate import check_states
 from services.pr_watch.github_poll import snapshot
+from shared.github.checks import newest_check_results
 
 # (the status of a run, its conclusion) -> its result, and the state of a commit status -> its result
 RUNS = {('completed', 'success'): 'success', ('completed', 'neutral'): 'success', ('completed', 'skipped'): 'success',
@@ -18,7 +18,7 @@ class ChecksTest(unittest.TestCase):
                 for status, conclusion in RUNS]
         combined = {'statuses': [{'context': state, 'state': state} for state in COMMIT_STATES]}
         results = {**{run['name']: result for run, result in zip(runs, RUNS.values())}, **COMMIT_STATES}
-        self.assertEqual(check_states(runs, combined), results)
+        self.assertEqual(newest_check_results(runs, combined), results)
         answers = {'pulls/7': {'head': {'sha': 'a'}}, 'commits/a/status': combined,
                    'commits/a/check-runs?per_page=100': {'check_runs': runs}}
         github = mock.Mock(get=lambda path, paginate=False: answers.get(path, []))

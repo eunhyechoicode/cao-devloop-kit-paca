@@ -12,7 +12,7 @@ import sys
 import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.merge_gate import board_holds  # noqa: E402
+from commands.gate.facts import board_differences
 from commands.paca_mcp import refusal  # noqa: E402
 from setup.update.toml_text import toml_text
 from shared.settings import UUID
@@ -201,7 +201,7 @@ class WriteTest(PolicyCase):
         self.st('sync')
         self.st('pr', '--number', '7', '--head', sha(20))
         self.to_gate()
-        self.assertEqual(board_holds(self.cfg, self.record()), [])      # it only reads, with the same key
+        self.assertEqual(board_differences(self.cfg, self.record()), [])      # it only reads, with the same key
         self.merged = True
         self.st('merged')
         self.st('result', '--tests', 'all pass')

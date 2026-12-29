@@ -68,98 +68,26 @@ GitHub does the merge once its own branch protection agrees. When GitHub already
 at that moment, gh merges at once instead of waiting; branch protection decides either way.
 """
 import argparse
-import json
-import subprocess
 import sys
 from datetime import datetime
-from enum import StrEnum
 
-from shared.paca.api import PacaError
+from commands.gate.auto_merge import STOPS, follow_decision, turn_off
+from commands.gate.facts import fetch_facts, story_pull
 from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,
                                      marked_for_approval)
-from shared.github.checks import GREEN, CheckResult
-from shared.story.flow import compare_links, compare_story, is_human
-from shared.story.read_board import StoryLost, read_subtasks_and_status
-from shared.story.records import (RecordInUse, read_record, records_locked, write_auto_merge,
-                                  write_auto_merge_off_by_person, write_gate_wait)
-from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
-from shared.settings import GateMode, board_on, load
+from shared.github.checks import CheckResult, newest_check_results, protected_contexts, required_contexts
+from shared.github.merge_decision import EXIT_CODES, Decision
+from shared.settings import board_on, load
 from shared.settings_check import check_settings
+from shared.story.flow import is_human
+from shared.story.records import RecordInUse, read_record, records_locked
+from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
 
 LOCK_SECONDS = 10            # for the lock on the records
-GH_TIMEOUT_SECONDS = 60      # for one command of gh
-
-
-class Decision(StrEnum):
-    """The gate's answer, the first word of its line. More on each is at the head of this file."""
-    ARM = 'ARM'                         # auto-merge may be turned on
-    DENY = 'DENY'                       # out of scope, or the kit is paused
-    WAIT = 'WAIT'                       # in scope, but not yet, for example while a check runs
-    HOLD = 'HOLD'                       # something must be fixed or read first
-    ESCALATE_SIZE = 'ESCALATE_SIZE'     # too big, and nobody is named who could approve it
-    STALLED = 'STALLED'                 # it is armed and GitHub could merge it, but has not
-    WAIT_HUMAN_APPROVAL = 'WAIT_HUMAN_APPROVAL'
-
-
-# Auto-merge must not stay on.
-STOPS = (Decision.HOLD, Decision.WAIT_HUMAN_APPROVAL, Decision.ESCALATE_SIZE, Decision.DENY)
-EXIT = {Decision.ARM: 0, Decision.DENY: 1, Decision.WAIT: 3, Decision.HOLD: 5, Decision.ESCALATE_SIZE: 6,
-        Decision.STALLED: 7, Decision.WAIT_HUMAN_APPROVAL: 8}
 
 
 def ts(value):
     return datetime.fromisoformat(value.replace('Z', '+00:00')) if value else None
-
-
-def protected_contexts(branch):
-    prot = (branch or {}).get('protection') or {}
-    return list((prot.get('required_status_checks') or {}).get('contexts') or [])
-
-
-def required_contexts(branch, cfg):
-    """Check names that must be green before arming: what branch protection requires (workplace
-    checks as the fallback) and always the kit's own two. The policy check is left out: this
-    script sets it itself, after the rest is green."""
-    checks = cfg.get('checks', {})
-    names = protected_contexts(branch) or [checks[k] for k in ('ci',) if checks.get(k)]
-    names += [checks[k] for k in ('codex', 'final') if checks.get(k)]
-    return [n for n in dict.fromkeys(names) if n != checks.get('policy')]
-
-
-def check_states(check_runs, combined_status):
-    """name -> CheckResult; for check runs the newest run per name wins.
-    GitHub's combined status already holds only the newest status per context."""
-    states = {}
-    for run in sorted(check_runs, key=lambda r: r.get('completed_at') or r.get('started_at') or ''):
-        if run.get('status') != 'completed':
-            states[run.get('name')] = CheckResult.PENDING
-        else:
-            states[run.get('name')] = CheckResult.SUCCESS if run.get('conclusion') in GREEN else CheckResult.FAILURE
-    for st in (combined_status or {}).get('statuses', []):
-        commit_state = st.get('state')
-        states[st.get('context')] = (CheckResult.SUCCESS if commit_state == CheckResult.SUCCESS else
-                                     CheckResult.PENDING if commit_state == CheckResult.PENDING else
-                                     CheckResult.FAILURE)
-    return states
-
-
-def unreviewed_ranges(compare, base_branch, tasks, commits, head):
-    """[(commit the range starts after, files changed in it)], newest first: the parts of the pull
-    request that lie outside base..head of every done AI task. compare(a, b) returns the files
-    changed from a to b and their common ancestor. Works back from the head, so a later task whose
-    base reaches further back also covers what an earlier one left out."""
-    place = {c.get('sha'): i for i, c in enumerate(commits)}
-    done = [t for t in tasks if not is_human(t) and t.get('status') == TaskStatus.DONE
-            and t.get('base') and t.get('head') in place]
-    out, start = [], head
-    for task in sorted(done, key=lambda t: place[t['head']], reverse=True):
-        if place[task['head']] < place.get(start, -1):
-            out.append((task['head'], compare(task['head'], start)[0]))
-            start = task['head']
-        if place.get(task['base'], -1) < place.get(start, -1):
-            start = task['base']
-    files, origin = compare(base_branch, start)   # nothing, when the first base is on the base branch
-    return out + [(origin, files)]
 
 
 def unknown_values(story):
@@ -174,12 +102,12 @@ def unknown_values(story):
 
 def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_status, branch,
            task_statuses, bot_login, review_decision=None, files=None, app_counts=None,
-           label_events=None, unreviewed=(), link_holds=()):
+           label_events=None, unreviewed=(), board_differences=()):
     """Pure decision. Inputs are GitHub's own JSON. Returns (decision, detail).
 
     app_counts    whether GitHub counts the App's approval of this head (None: not known)
     unreviewed    what unreviewed_ranges() found
-    link_holds    what board_holds() found
+    board_differences  what the function of that name in commands/gate/facts.py found
     """
     owner = cfg['owner_login']
     base = cfg['base_branch']
@@ -200,7 +128,7 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
         return Decision.DENY, 'story_closed'
     head, armed = pr['head']['sha'], bool(pr.get('auto_merge'))
 
-    hold, wait = unknown_values(story) + list(link_holds), []
+    hold, wait = unknown_values(story) + list(board_differences), []
     if not armed and head in [(story.get(k) or {}).get('head') for k in ('armed', 'auto_merge_off')]:
         hold.append('auto_merge_turned_off')
     blocked = (story.get('blocked') or {}).get('reason')
@@ -283,8 +211,10 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
         if not app_counts:
             hold.append('approval_not_counted')
 
-    # 4. Required checks.
-    states = check_states(check_runs, combined_status)
+    # 4. Required checks. One without a name gets None for it. The runs first: a commit status counts before a run.
+    states = newest_check_results([dict(run, name=run.get('name')) for run in check_runs], {})
+    named = (dict(status, context=status.get('context')) for status in (combined_status or {}).get('statuses', []))
+    states |= newest_check_results([], {'statuses': named})
     for ctx in required_contexts(branch, cfg):
         check_result = states.get(ctx)
         if check_result == CheckResult.FAILURE:
@@ -330,56 +260,8 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
     return Decision.ARM, f'{head} lines={lines}'
 
 
-def board_holds(cfg, story):
-    """What keeps the Story and its direct subtasks, as Paca shows them now, from being what the record says.
-    Whether a person's subtask for after the merge is done is not looked at. Nothing is written, to neither."""
-    if not board_on(cfg):
-        return []
-    try:
-        linked, shown = read_subtasks_and_status(cfg, story)
-    except StoryLost as lost:
-        return [f"board:{lost.how.upper()}:{story['story']}"]
-    except PacaError as exc:
-        print(f'hint: {exc}', file=sys.stderr)
-        return [f'board:NOT_READ:{exc.status}']
-    found, (behind, _) = compare_links(cfg, story, linked), compare_story(cfg, story, shown)
-    later = [t['key'] for t in story['tasks'] if t.get('after_merge')]
-    return [f"board:{line.split(' ', 2)[0]}:{line.split(' ', 2)[1]}"
-            for line in found['problems'] + ([behind] if behind else [])] \
-        + [f"board:NEW:{item['key']}" for item in found['new']] + [f'board:LATE:{key}' for key in found['late']] \
-        + [f'board:CHANGED:{key}' for key, change in found['changed'].items()
-           if key not in later or 'owner' in change]
-
-
-def story_pull(cfg, story_key):
-    """The Story's pull request as GitHub shows it now, or None when it has none."""
-    from shared.github.api import GitHubApp
-    n = read_record(cfg, story_key).get('pr')
-    return GitHubApp(cfg).get(f'pulls/{n}') if n else None
-
-
-def comparer(gh):
-    """compare(a, b) for unreviewed_ranges()."""
-    from shared.github.api import GitHubError
-
-    def compare(a, b):
-        try:
-            got = gh.get(f'compare/{a}...{b}')
-        except GitHubError as exc:
-            if exc.status not in (404, 422):
-                raise
-            return [f'(GitHub cannot compare {a[:12]} with {b[:12]})'], a
-        rows = got.get('files') or []
-        files = [name for f in rows for name in (f.get('previous_filename'), f['filename']) if name]
-        if len(rows) >= 300:   # GitHub lists no more than this
-            files.append('(300 files or more)')
-        return files, (got.get('merge_base_commit') or {}).get('sha') or a
-    return compare
-
-
 def fetch_and_decide(cfg, story_key):
     """(decision, detail, pull request, branch)."""
-    from shared.github.approvals import review_facts
     from shared.github.api import GitHubApp  # imported here so decide() stays importable without config
     story = read_record(cfg, story_key)
     errors, _ = check_settings(cfg, board_on(cfg))
@@ -388,106 +270,8 @@ def fetch_and_decide(cfg, story_key):
     gh = GitHubApp(cfg)
     if not story.get('pr'):
         return Decision.DENY, 'no_pull_request', None, None
-    n = story['pr']
-    pr = gh.get(f'pulls/{n}')
-    if pr.get('state') != 'open':
-        return (*decide(cfg, story, pr, [], [], [], [], {}, {}, {}, gh.bot_login), pr, None)
-    head = pr['head']['sha']
-    commits = gh.get(f'pulls/{n}/commits', paginate=True)
-    reviews = gh.get(f'pulls/{n}/reviews', paginate=True)
-    comments = gh.get(f'issues/{n}/comments', paginate=True)
-    label_events = gh.get(f'issues/{n}/events', paginate=True)
-    runs = gh.get(f'commits/{head}/check-runs?per_page=100').get('check_runs', [])
-    combined = gh.get(f'commits/{head}/status')
-    branch = gh.get(f"branches/{cfg['base_branch']}")
-    task_statuses = {}
-    for task in story.get('tasks', []):
-        sha = task.get('head')
-        if sha and sha not in task_statuses:
-            st = gh.get(f'commits/{sha}/status')
-            task_statuses[sha] = {s['context']: s['state'] for s in st.get('statuses', [])}
-    unreviewed = unreviewed_ranges(comparer(gh), cfg['base_branch'], story.get('tasks', []), commits, head)
-    review_decision, app_counts = review_facts(gh, n, head)
-    files = gh.get(f'pulls/{n}/files?per_page=100', paginate=True)
-    decision, detail = decide(cfg, story, pr, commits, reviews, comments, runs, combined, branch,
-                              task_statuses, gh.bot_login, review_decision, files, app_counts,
-                              label_events, unreviewed, board_holds(cfg, story))
-    return decision, detail, pr, branch
-
-
-def set_policy_check(cfg, branch, head, decision, detail):
-    """Tell GitHub, on this exact head, whether the exception rules are met. Only when branch
-    protection asks for it. A head without the check, or with a running one, does not merge."""
-    name = cfg.get('checks', {}).get('policy')
-    if not name or name not in protected_contexts(branch):
-        return
-    from shared.github.api import GitHubApp
-    body = {'name': name, 'head_sha': head}
-    if decision == Decision.ARM:
-        body.update(status='completed', conclusion='success', output={
-            'title': 'No open exception', 'summary': 'Within the size limit and not marked for approval, or '
-                                                     'approved by a designated person on this commit.'})
-    else:
-        body.update(status='in_progress', output={
-            'title': 'Waiting for a person to approve this commit',
-            'summary': f"Reason: {detail.split(' ', 1)[-1]}. An approval counts only on this commit."})
-    GitHubApp(cfg).post('/check-runs', body)
-    print(f"POLICY {name}={body.get('conclusion', 'in_progress')} sha={head[:12]}")
-
-
-def gh_pr(cfg, what, *args):
-    try:     # `devloop story` waits while the gate runs
-        out = subprocess.run(['gh', 'pr', *args, '-R', cfg['repo']], capture_output=True, text=True,
-                             timeout=GH_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        sys.exit(f'FAILED {what}: gh gave no answer')
-    if out.returncode != 0:
-        sys.exit(f'FAILED {what}: {(out.stderr or out.stdout).strip()[:300]}')
-    return out.stdout
-
-
-def arm(cfg, story_key, pr_number, head):
-    """Arm GitHub's auto-merge as the repository owner (gh), pinned to the checked head."""
-    gh_pr(cfg, f'arm pr={pr_number}', 'merge', str(pr_number), '--auto', '--squash', '--match-head-commit', head)
-    write_auto_merge(cfg, story_key, head)
-    info = json.loads(gh_pr(cfg, f'view pr={pr_number}', 'view', str(pr_number), '--json',
-                            'autoMergeRequest,headRefOid,state') or '{}')
-    armed = bool(info.get('autoMergeRequest')) or info.get('state') == 'MERGED'
-    print(f"ARMED pr={pr_number} head={head[:12]} state={info.get('state')} auto_merge={armed}")
-
-
-def disarm(cfg, story_key, pr_number, why=None):
-    gh_pr(cfg, f'disarm pr={pr_number}', 'merge', str(pr_number), '--disable-auto')
-    write_auto_merge(cfg, story_key, None, why)
-    print(f'DISARMED pr={pr_number}')
-
-
-def turn_off(cfg, story_key, pr, why=None):
-    """Switch auto-merge off if it is on, in every mode. When GitHub already shows it off although
-    the gate had switched it on, the record learns that. True when something was switched off."""
-    if not pr or pr.get('merged'):
-        # `devloop story merged` does not come for a Story that was given up.
-        if why and pr and read_record(cfg, story_key)['state'] == StoryState.ABANDONED:
-            write_auto_merge(cfg, story_key, None, why)
-        return False
-    if pr.get('state') != 'open':
-        write_auto_merge(cfg, story_key, None)
-    elif pr.get('auto_merge'):
-        disarm(cfg, story_key, pr['number'], why)
-        return True
-    else:
-        write_auto_merge_off_by_person(cfg, story_key, pr['head']['sha'])
-    return False
-
-
-def note_wait(cfg, story_key, pr, decision, detail):
-    """Nothing to do now. When auto-merge is on, the record says so too, also when this script died
-    right after arming or a person switched it on. Unless only the merge itself is awaited,
-    devloop-pr-watch has to wake the conductor again."""
-    if pr.get('auto_merge'):
-        write_auto_merge(cfg, story_key, pr['head']['sha'])
-    if decision == Decision.WAIT and detail != 'already_armed':
-        write_gate_wait(cfg, story_key)
+    facts = fetch_facts(cfg, gh, story)
+    return (*decide(cfg, story, **facts), facts['pr'], facts['branch'])
 
 
 def main():
@@ -502,14 +286,14 @@ def main():
     cfg = load()
     try:
         with records_locked(cfg, LOCK_SECONDS):
-            act(cfg, args)
+            carry_out(cfg, args)
     except RecordInUse:
         print(f'{Decision.HOLD} record_in_use')
         print('hint: nothing was done, auto-merge is as it was: run this command again', file=sys.stderr)
-        sys.exit(EXIT[Decision.HOLD])
+        sys.exit(EXIT_CODES[Decision.HOLD])
 
 
-def act(cfg, args):
+def carry_out(cfg, args):
     """Decide and do what the decision asks for. The caller has the lock on the record."""
     if args.disarm:
         pr = story_pull(cfg, args.story)
@@ -522,18 +306,6 @@ def act(cfg, args):
         if decision in STOPS:
             turn_off(cfg, args.story, pr, f'{decision} {detail}')
         sys.exit(0)
-    acting = args.arm or args.rearm
-    if (args.arm and decision == Decision.ARM) or (acting and decision == Decision.WAIT_HUMAN_APPROVAL):
-        set_policy_check(cfg, branch, pr['head']['sha'], decision, detail)
-    if acting and decision in STOPS:
-        turn_off(cfg, args.story, pr)
-    elif (args.arm and decision == Decision.ARM) or (args.rearm and decision == Decision.STALLED):
-        if cfg.get('mode') == GateMode.OBSERVE:
-            print(f"WOULD {'arm' if args.arm else 're-arm'} pr={pr['number']} (mode=observe; ask the user)")
-        else:
-            if args.rearm:
-                disarm(cfg, args.story, pr['number'])
-            arm(cfg, args.story, pr['number'], pr['head']['sha'])
-    elif acting and decision in (Decision.WAIT, Decision.STALLED):
-        note_wait(cfg, args.story, pr, decision, detail)
-    sys.exit(EXIT[decision])
+    if args.arm or args.rearm:
+        follow_decision(cfg, args.story, pr, branch, decision, detail, args.rearm)
+    sys.exit(EXIT_CODES[decision])
