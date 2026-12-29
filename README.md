@@ -415,7 +415,7 @@ says `FAILED launch devloop-conductor`: do step 2 then, and start the team.
 | `commands/` | what a person or an agent calls, each through `bin/devloop`; the files are named below |
 | `commands/team.py` | render, install, launch once, status |
 | `commands/story.py` | the conductor's record of each Story: takes it once, keeps each task's lane and says who gets it next, refuses "done" unless the head was reviewed and passed the filter, says what is next, writes the status and the assignees on the board, stops and resumes, writes the result |
-| `commands/story_commands/` | a function for each command of `devloop story`, by the step of a Story's life: `start.py`, `look.py`; the others still stand in `apply()` in `commands/story.py`. `run.py` has what every command that changes a record does before and after its own function |
+| `commands/story_commands/` | a function for each command of `devloop story`, by the step of a Story's life: `start.py`, `tasks.py`, `pull_request.py`, `look.py`; the others still stand in `apply()` in `commands/story.py`. `run.py` has what every command that changes a record does before and after its own function |
 | `commands/clearing.py` | the clearing of the seven sessions before the next Story: whether it is safe, the conductor's answer and notes, "do not clear now", the last clearing |
 | `shared/story/flow.py` | the rules behind it: the order of steps, the Story's subtasks on the board, the Result Summary |
 | `commands/story_check.py` | whether a Story's text has the form that the conductor can take unchanged |
