@@ -16,20 +16,20 @@ def do_pr(cfg, args, data):
     return f'PR {args.story} #{args.number}', 0
 
 
-def refuse_without_pull_request(data):
+def refuse_without_pull_request(args, data):
     if not data.get('pr'):
-        sys.exit(f"NO_PR {data['story']}\nhint: run `devloop story pr` first")
+        sys.exit(f"NO_PR {args.story}\nhint: run `devloop story pr` first")
 
 
 def do_docs(cfg, args, data):
-    refuse_without_pull_request(data)
+    refuse_without_pull_request(args, data)
     data.update(pr_head=args.head, docs_for=work_snapshot(data))
     add_to_history(data, 'docs', head=args.head)
     return f'DOCS {args.story} head={args.head}', 0
 
 
 def do_verify(cfg, args, data):
-    refuse_without_pull_request(data)
+    refuse_without_pull_request(args, data)
     not_done = [t['key'] for t in open_before_merge(data)]
     if not_done:
         sys.exit(f"REFUSED not done yet: {','.join(not_done)}")
@@ -45,7 +45,7 @@ def do_verify(cfg, args, data):
 
 
 def do_pr_result(cfg, args, data):
-    refuse_without_pull_request(data)
+    refuse_without_pull_request(args, data)
     if data.get('pr_head') and args.head != data['pr_head']:
         sys.exit(f"STALE {args.stage} result: head {args.head[:12]} != {data['pr_head'][:12]}")
     pr_result = {'stage': args.stage, 'verdict': args.verdict, 'head': args.head,

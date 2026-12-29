@@ -386,7 +386,7 @@ def apply(cfg, args, data):
                 + (f" waiting_for={','.join(left)}" if left else '')), 0
 
     if cmd == 'merged':
-        refuse_without_pull_request(data)
+        refuse_without_pull_request(args, data)
         seen = args.pull(data['pr'])
         if not seen.get('merged'):
             sys.exit(f"NOT_MERGED pr={data['pr']} state={seen.get('state')}")
