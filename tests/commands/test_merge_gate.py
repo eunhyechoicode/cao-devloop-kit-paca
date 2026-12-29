@@ -131,6 +131,10 @@ class MergeGateTest(unittest.TestCase):
         rerun = RUNS + [dict(RUNS[0], conclusion='failure', completed_at='2026-12-13T09:00:00Z')]
         self.assertEqual(run(check_runs=rerun)[0], 'ARM')
 
+    def test_a_commit_status_counts_before_a_run_of_the_same_name(self):
+        runs, passed = [dict(RUNS[0], conclusion='failure'), *RUNS[1:]], {'context': 'test', 'state': 'success'}
+        self.assertEqual(run(check_runs=runs, combined_status={'statuses': [passed]})[0], 'ARM')
+
     def test_owner_comment_after_last_commit_holds_until_acked(self):
         comments = [{'id': 99, 'user': {'login': 'owner'}, 'created_at': '2026-12-13T10:10:00Z'}]
         self.assertEqual(run(comments=comments), ('HOLD', 'human_feedback:comment:99'))

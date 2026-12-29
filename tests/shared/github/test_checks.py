@@ -25,6 +25,11 @@ class ChecksTest(unittest.TestCase):
         with mock.patch('services.pr_watch.github_poll.review_facts', return_value=(None, None)):
             self.assertEqual(snapshot(github, 7, {'owner_login': 'owner'}, 'bot', [])['checks'], results)
 
+    def test_a_commit_status_counts_before_a_run_of_the_same_name(self):
+        runs = [{'name': 'test', 'status': 'completed', 'conclusion': 'failure'}]
+        combined = {'statuses': [{'context': 'test', 'state': 'success'}]}
+        self.assertEqual(newest_check_results(runs, combined), {'test': 'success'})
+
 
 if __name__ == '__main__':
     unittest.main()
