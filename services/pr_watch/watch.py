@@ -220,72 +220,95 @@ def due(alerts, key, now, renotify):
 
 
 # ---------------------------------------------------------------------------------------
-def tick(cfg, store, dry_run=False):
-    now = utcnow()
-    wcfg = cfg['watch']
-    renotify = wcfg['renotify_seconds']
-    counters = store.read('counters.json', {'github_errors': 0, 'cao_errors': 0})
-    alerts = store.read('alerts.json', {})
-    team = read_team(cfg)
-    lines, user_alerts, active = [], [], set()
+class Look:
+    """One look is all that devloop-pr-watch does each time, every watch.interval_seconds. This is what its steps
+    share: what it read at its start, and what the steps found for the last two to send and to save."""
 
-    # 1. Armed pull requests, before anything that can fail ------------------------------
-    keys, new = armed_stories(cfg, store, alerts, counters, now, renotify, dry_run)
-    active.update(keys)
+    def __init__(self, cfg, store, dry_run):
+        self.cfg, self.store, self.dry_run = cfg, store, dry_run
+        self.now = utcnow()
+        self.renotify = cfg['watch']['renotify_seconds']
+        self.counters = store.read('counters.json', {'github_errors': 0, 'cao_errors': 0})
+        self.alerts = store.read('alerts.json', {})     # {key: when it was sent first and last}
+        self.team = read_team(cfg)
+        self.cao = self.conductor_id = None             # check_agent_health() sets both
+        self.wake_lines, self.user_alerts = [], []      # for the conductor, and for the user
+        self.active = set()                             # the key of all that was found, also when it is not sent again
+
+
+def look_once(cfg, store, dry_run=False):
+    """One look. Returns its lines for the conductor and its alerts for the user."""
+    look = Look(cfg, store, dry_run)
+    ask_gate_about_armed_stories(look)      # before anything that can fail
+    check_agent_health(look)
+    read_pull_requests(look)
+    find_stopped_stories(look)
+    deliver_and_alert(look)
+    save_for_next_look(look)
+    return look.wake_lines, look.user_alerts
+
+
+def ask_gate_about_armed_stories(look):
+    keys, new = armed_stories(look.cfg, look.store, look.alerts, look.counters, look.now, look.renotify, look.dry_run)
+    look.active.update(keys)
     for key, line, title, body in new:
-        lines.append(line)
-        user_alerts.append((key, title, body))
+        look.wake_lines.append(line)
+        look.user_alerts.append((key, title, body))
 
-    # 2. Agent health -------------------------------------------------------------------
-    cao = Cao(cfg)      # not before the gate was asked: a wrong setting makes it fail
-    conductor_id = None
+
+def check_agent_health(look):
+    cfg, store, counters, alerts, now = look.cfg, look.store, look.counters, look.alerts, look.now
+    look.cao = cao = Cao(cfg)      # not before the gate was asked: a wrong setting makes it fail
+    team = look.team
     if not team or not team.get('roles'):
         store.log('no state/team.json yet: run bin/devloop team up')
-    else:
-        roles = {r: v['id'] for r, v in team['roles'].items()}
-        conductor_id = roles.get(TeamRole.CONDUCTOR)
-        try:
-            present = {t['id'] for t in cao.session_terminals(team['session'])}
-            terminals, inbox_to, inbox_from = {}, {}, {}
+        return
+    roles = {r: v['id'] for r, v in team['roles'].items()}
+    look.conductor_id = conductor_id = roles.get(TeamRole.CONDUCTOR)
+    try:
+        present = {t['id'] for t in cao.session_terminals(team['session'])}
+        terminals, inbox_to, inbox_from = {}, {}, {}
+        for role, tid in roles.items():
+            terminals[tid] = cao.terminal(tid) if tid in present else None
+            inbox_to[role] = cao.inbox(tid, limit=30) if tid in present else []
+        if conductor_id in present:
             for role, tid in roles.items():
-                terminals[tid] = cao.terminal(tid) if tid in present else None
-                inbox_to[role] = cao.inbox(tid, limit=30) if tid in present else []
-            if conductor_id in present:
-                for role, tid in roles.items():
-                    if role != TeamRole.CONDUCTOR:
-                        inbox_from[role] = cao.inbox(conductor_id, limit=10, sender_id=tid)
-            findings, snaps = evaluate(roles, terminals, inbox_to, inbox_from, last_action(cfg),
-                                       store.read('agents.json', {}), now, wcfg)
-            if not dry_run:
-                store.write('agents.json', snaps)
-            counters['cao_errors'] = 0
-        except (CaoError, OSError) as exc:
-            counters['cao_errors'] += 1
-            findings = []
-            store.log(f'CAO read failed ({counters["cao_errors"]}): {exc}')
-            if counters['cao_errors'] >= 2:
-                key = 'watch:cao_unreachable'
-                active.add(key)
-                if due(alerts, key, now, renotify):
-                    user_alerts.append((key, '[devloop] devloop-pr-watch cannot reach the CAO server',
-                                        f'devloop-pr-watch could not read the CAO server {counters["cao_errors"]} '
-                                        f'times in a row ({getattr(exc, "status", exc)}). '
-                                        'The agents cannot be checked or woken.'))
-        for f in findings:
-            key = f"health:{f['role']}:{f['kind']}"
-            active.add(key)
-            if not due(alerts, key, now, renotify):
-                continue
-            if f['route'] == 'user':
-                user_alerts.append((key, '[devloop] the conductor needs attention',
-                                    f"{f['role']} ({f['terminal']}) is `{f['kind']}`: {f['detail']}. "
-                                    f"Open its window in session `{team['session']}`, or the CAO web UI, and check it. "
-                                    f'devloop-pr-watch will not restart or replace it.{open_story_note(cfg)}'))
-            else:
-                lines.append(f"- HEALTH {f['role']} {f['terminal']} {f['kind']}: {f['detail']}")
-                alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
+                if role != TeamRole.CONDUCTOR:
+                    inbox_from[role] = cao.inbox(conductor_id, limit=10, sender_id=tid)
+        findings, snaps = evaluate(roles, terminals, inbox_to, inbox_from, last_action(cfg),
+                                   store.read('agents.json', {}), now, cfg['watch'])
+        if not look.dry_run:
+            store.write('agents.json', snaps)
+        counters['cao_errors'] = 0
+    except (CaoError, OSError) as exc:
+        counters['cao_errors'] += 1
+        findings = []
+        store.log(f'CAO read failed ({counters["cao_errors"]}): {exc}')
+        if counters['cao_errors'] >= 2:
+            key = 'watch:cao_unreachable'
+            look.active.add(key)
+            if due(alerts, key, now, look.renotify):
+                look.user_alerts.append((key, '[devloop] devloop-pr-watch cannot reach the CAO server',
+                                         f'devloop-pr-watch could not read the CAO server {counters["cao_errors"]} '
+                                         f'times in a row ({getattr(exc, "status", exc)}). '
+                                         'The agents cannot be checked or woken.'))
+    for f in findings:
+        key = f"health:{f['role']}:{f['kind']}"
+        look.active.add(key)
+        if not due(alerts, key, now, look.renotify):
+            continue
+        if f['route'] == 'user':
+            look.user_alerts.append((key, '[devloop] the conductor needs attention',
+                                     f"{f['role']} ({f['terminal']}) is `{f['kind']}`: {f['detail']}. "
+                                     f"Open its window in session `{team['session']}`, or the CAO web UI, and check "
+                                     f'it. devloop-pr-watch will not restart or replace it.{open_story_note(cfg)}'))
+        else:
+            look.wake_lines.append(f"- HEALTH {f['role']} {f['terminal']} {f['kind']}: {f['detail']}")
+            alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
 
-    # 3. GitHub -------------------------------------------------------------------------
+
+def read_pull_requests(look):
+    cfg, store, counters = look.cfg, look.store, look.counters
     try:
         gh = GitHubApp(cfg)
         required = required_checks(cfg, gh)
@@ -296,54 +319,62 @@ def tick(cfg, store, dry_run=False):
             cur = snapshot(gh, n, cfg, gh.bot_login, required)
             cur['gate_wait'] = waits.get(n)
             for e in diff(prev_all.get(str(n)), cur):
-                lines.append(f"- GITHUB {e['kind']}: {e['detail']}")
+                look.wake_lines.append(f"- GITHUB {e['kind']}: {e['detail']}")
             if cur['state'] == 'open' or cur['merged'] or str(n) in prev_all:
                 cur_all[str(n)] = cur
-        if not dry_run:
+        if not look.dry_run:
             store.write('github.json', cur_all)
         counters['github_errors'] = 0
     except (GitHubError, OSError, SystemExit) as exc:     # OSError: GitHub hangs, or hangs up
         counters['github_errors'] += 1
         store.log(f'GitHub poll failed ({counters["github_errors"]}): {exc}')
-        if counters['github_errors'] >= wcfg['poll_error_limit']:
+        if counters['github_errors'] >= cfg['watch']['poll_error_limit']:
             key = 'watch:github_errors'
-            active.add(key)
-            if due(alerts, key, now, renotify):
-                user_alerts.append((key, '[devloop] devloop-pr-watch cannot read GitHub',
-                                    f"devloop-pr-watch failed to read GitHub {counters['github_errors']} times in "
-                                    f'a row: {exc}'))
+            look.active.add(key)
+            if due(look.alerts, key, look.now, look.renotify):
+                look.user_alerts.append((key, '[devloop] devloop-pr-watch cannot read GitHub',
+                                         f"devloop-pr-watch failed to read GitHub {counters['github_errors']} times in "
+                                         f'a row: {exc}'))
 
-    # 4. Stories that stopped -----------------------------------------------------------
-    keys, new = stopped_stories(cfg, open_stories(cfg), alerts)
-    active.update(keys)
-    user_alerts.extend(new)
 
-    # 5. Deliver and alert --------------------------------------------------------------
-    if lines and conductor_id:
-        message = ('DEVLOOP WATCH ' + time_text(now) + '\n' + '\n'.join(lines) +
+def find_stopped_stories(look):
+    keys, new = stopped_stories(look.cfg, open_stories(look.cfg), look.alerts)
+    look.active.update(keys)
+    look.user_alerts.extend(new)
+
+
+def deliver_and_alert(look):
+    cfg, store, dry_run, alerts, now = look.cfg, look.store, look.dry_run, look.alerts, look.now
+    if look.wake_lines and look.conductor_id:
+        message = ('DEVLOOP WATCH ' + time_text(now) + '\n' + '\n'.join(look.wake_lines) +
                    '\nHandle these per agents/playbooks/conductor.md "Watch messages". This message is from '
                    'devloop-pr-watch, not an agent: do not reply to it.')
         if dry_run:
             print(f'DRY wake:\n{message}')
         else:
             queue_wake(store, message)
-    if conductor_id:
-        flush_pending(cfg, store, cao, conductor_id, dry_run)
-    for key, title, body, *link in user_alerts:
-        if notify_user(cfg, store, title, body, dry_run, *link):       # else it is due again at the next tick
+    if look.conductor_id:
+        flush_pending(cfg, store, look.cao, look.conductor_id, dry_run)
+    for key, title, body, *link in look.user_alerts:
+        if notify_user(cfg, store, title, body, dry_run, *link):       # else it is due again at the next look
             alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
+
+
+def save_for_next_look(look):
+    """The alerts without those that are resolved, the counters and the heartbeat; and the look's line in the log. A dry
+    run only logs."""
+    store, alerts = look.store, look.alerts
     for key in list(alerts):
-        if key not in active:
+        if key not in look.active:
             store.log(f'RESOLVED {key}')
             del alerts[key]
-    if not dry_run:
+    if not look.dry_run:
         store.write('alerts.json', alerts)
-        store.write('counters.json', counters)
+        store.write('counters.json', look.counters)
         with open(store.path('heartbeat'), 'w') as fh:
-            fh.write(now.isoformat() + '\n')
-    store.log(f"tick: wake_lines={len(lines)} user_alerts={len(user_alerts)} active={len(active)}"
-              f"{' (dry run)' if dry_run else ''}")
-    return lines, user_alerts
+            fh.write(look.now.isoformat() + '\n')
+    store.log(f"tick: wake_lines={len(look.wake_lines)} user_alerts={len(look.user_alerts)} active={len(look.active)}"
+              f"{' (dry run)' if look.dry_run else ''}")
 
 
 def main():
@@ -364,7 +395,7 @@ def main():
     interval = cfg['watch']['interval_seconds']
     if args.cmd == 'once' and args.dry_run:
         # A dry run reads everything and changes nothing, so it may run next to the loop.
-        lines, alerts = tick(cfg, store, dry_run=True)
+        lines, alerts = look_once(cfg, store, dry_run=True)
         print(f'dry tick done: {len(lines)} wake line(s), {len(alerts)} user alert(s)')
         return
     if old := old_pr_watch(cfg):
@@ -377,13 +408,13 @@ def main():
     lock.write(str(os.getpid()))
     lock.flush()
     if args.cmd == 'once':
-        lines, alerts = tick(cfg, store, args.dry_run)
+        lines, alerts = look_once(cfg, store, args.dry_run)
         print(f'tick done: {len(lines)} wake line(s), {len(alerts)} user alert(s)')
         return
     store.log(f'devloop-pr-watch started, interval {interval}s')
     while True:
         try:
-            tick(cfg, store, args.dry_run)
-        except Exception as exc:  # noqa: BLE001 - one bad tick must not end the loop
+            look_once(cfg, store, args.dry_run)
+        except Exception as exc:  # noqa: BLE001 - one bad look must not end the loop
             store.log(f'tick crashed: {type(exc).__name__}: {exc}')
         time.sleep(interval)

@@ -22,13 +22,13 @@ class StartTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as kit, mock.patch.dict('os.environ', DEVLOOP_KIT=kit), \
                 mock.patch('sys.argv', ['pr_watch', command]), mock.patch('builtins.print'), \
                 mock.patch('services.pr_watch.watch.open', lambda *args: self.enterContext(open(*args)), create=True), \
-                mock.patch('services.pr_watch.watch.tick', return_value=([], [])) as tick:
+                mock.patch('services.pr_watch.watch.look_once', return_value=([], [])) as look_once:
             (Path(kit) / 'workplace.toml').write_text(toml_text(self.settings))
             if old:
                 (Path(kit) / 'state' / 'watch').mkdir(parents=True)
                 fcntl.flock(self.enterContext(open(f'{kit}/state/watch/watch.lock', 'w')), fcntl.LOCK_EX)
             main()
-        return tick.call_count
+        return look_once.call_count
 
     def test_a_missing_setting_of_its_own_stops_it_and_is_named(self):
         for name in ('interval_seconds', 'idle_no_report_seconds', 'processing_stall_seconds', 'renotify_seconds',
