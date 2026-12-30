@@ -12,8 +12,9 @@ from pathlib import Path
 from unittest import mock
 
 from commands.gate.auto_merge import gh_pr
+from commands.gate.decision import decide
 from commands.gate.facts import board_differences, comparer, unreviewed_ranges
-from commands.merge_gate import decide, main
+from commands.merge_gate import main
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.story.records import RecordInUse, records_locked, write_auto_merge
 from tests.helpers.story import S, StoryCase, sha

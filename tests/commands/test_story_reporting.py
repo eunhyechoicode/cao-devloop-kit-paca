@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from commands.merge_gate import decide
+from commands.gate.decision import decide
 from services.pr_watch.watch import armed_stories, watched_prs
 from shared.paca.api import Paca, PacaError  # noqa: E402
 from shared.story.records import open_stories
