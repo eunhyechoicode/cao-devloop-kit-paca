@@ -424,7 +424,7 @@ says `FAILED launch devloop-conductor`: do step 2 then, and start the team.
 | `commands/workplace.py` | shows the settings and fills the agents' profiles and the policies from them; `check` finds contradictions and leftovers of older versions, `link` prints a Story's address in Paca |
 | `commands/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |
 | `commands/gh_app.py` | GitHub App calls (statuses, checks, reviews, comments, issues); `shared/github/api.py` holds the client behind it, with the App's auth |
-| `commands/merge_gate.py` | the merge decision. `commands/gate/` is the inside of it: `facts.py` gets from GitHub and the board what it decides from, `auto_merge.py` turns auto-merge on and off; `shared/github/approvals.py` holds what counts as a person's approval |
+| `commands/merge_gate.py` | the merge decision. `commands/gate/` is the inside of it: `facts.py` gets from GitHub and the board what it decides from, `conditions.py` has one function for each condition, `decision.py` asks them in order and gives the answer, `auto_merge.py` turns auto-merge on and off; `shared/github/approvals.py` holds what counts as a person's approval |
 | `commands/story_doc.py` | writes and checks the Story's task records (`doc-tasks/`) |
 | `commands/agent_tools.py` | writes and checks the section on search tools in `AGENTS.md` / `CLAUDE.md` |
 | `commands/leak_check.py` | blocks local paths, private addresses, tokens and e-mail addresses in anything posted |

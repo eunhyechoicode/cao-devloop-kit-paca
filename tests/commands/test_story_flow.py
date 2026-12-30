@@ -12,8 +12,9 @@ from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER
 from commands.gate.auto_merge import turn_off
+from commands.gate.decision import decide
 from commands.gate.facts import board_differences
-from commands.merge_gate import decide, fetch_and_decide
+from commands.merge_gate import fetch_and_decide
 from shared.paca.api import Paca, PacaError  # noqa: E402
 from shared.story.claims import Claims  # noqa: E402
 from shared.story.records import record_path, write_auto_merge, write_auto_merge_off_by_person, write_record

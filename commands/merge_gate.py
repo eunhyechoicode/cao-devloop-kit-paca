@@ -69,201 +69,21 @@ at that moment, gh merges at once instead of waiting; branch protection decides 
 """
 import argparse
 import sys
-from datetime import datetime
 
 from commands.gate.auto_merge import STOPS, follow_decision, turn_off
+from commands.gate.decision import decide
 from commands.gate.facts import fetch_facts, story_pull
-from shared.github.approvals import (approved_by, approvers, feedback, has_label, latest_opinions,
-                                     marked_for_approval)
-from shared.github.checks import CheckResult, newest_check_results, protected_contexts, required_contexts
 from shared.github.merge_decision import EXIT_CODES, Decision
 from shared.settings import board_on, load
 from shared.settings_check import check_settings
-from shared.story.flow import is_human
 from shared.story.records import RecordInUse, read_record, records_locked
-from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
 
 LOCK_SECONDS = 10            # for the lock on the records
 
 
-def ts(value):
-    return datetime.fromisoformat(value.replace('Z', '+00:00')) if value else None
-
-
-def unknown_values(story):
-    """The state, the reason for the stop and the statuses of the tasks that are in none of the enums: nothing can be
-    decided by such a value. A value that is not there is no unknown one."""
-    stop = story.get('blocked') or {}
-    values = [('state', story.get('state'), StoryState), ('reason', stop.get('reason'), StopReason)]
-    values += [(f"status:{task['key']}", task.get('status'), TaskStatus) for task in story.get('tasks', [])]
-    return [f"unknown_{field}:{value}:allowed={','.join(enum)}" for field, value, enum in values
-            if value is not None and value not in enum]
-
-
-def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_status, branch,
-           task_statuses, bot_login, review_decision=None, files=None, app_counts=None,
-           label_events=None, unreviewed=(), link_holds=()):
-    """Pure decision. Inputs are GitHub's own JSON. Returns (decision, detail).
-
-    app_counts    whether GitHub counts the App's approval of this head (None: not known)
-    unreviewed    what unreviewed_ranges() found
-    link_holds    what board_differences() found
-    """
-    owner = cfg['owner_login']
-    base = cfg['base_branch']
-    checks = cfg.get('checks', {})
-    if cfg.get('paused'):
-        return Decision.DENY, 'paused'
-    if not pr:
-        return Decision.DENY, 'no_pull_request'
-    if pr.get('state') != 'open':
-        return Decision.DENY, f"state={pr.get('state')}{' merged' if pr.get('merged') else ''}"
-    if pr.get('draft'):
-        return Decision.DENY, 'draft'
-    if (pr.get('base') or {}).get('ref') != base:
-        return Decision.DENY, f"base={(pr.get('base') or {}).get('ref')}"
-    if (pr.get('user') or {}).get('login') != owner:
-        return Decision.DENY, f"author={(pr.get('user') or {}).get('login')}"
-    if story.get('state') in CLOSED:
-        return Decision.DENY, 'story_closed'
-    head, armed = pr['head']['sha'], bool(pr.get('auto_merge'))
-
-    hold, wait = unknown_values(story) + list(link_holds), []
-    if not armed and head in [(story.get(k) or {}).get('head') for k in ('armed', 'auto_merge_off')]:
-        hold.append('auto_merge_turned_off')
-    blocked = (story.get('blocked') or {}).get('reason')
-    if blocked and blocked != StopReason.HUMAN_APPROVAL:
-        hold.append(f'story_blocked:{blocked}')
-
-    # 1. Every task reviewed on its own last commit, and that commit is what merges. The review may
-    # have failed on it: the filter weighed its blockers and passed.
-    shas = {c.get('sha') for c in commits}
-    for task in story.get('tasks', []):
-        if is_human(task):
-            # A person's task: before the merge it must be done; after-merge ones wait.
-            if not task.get('after_merge') and task.get('status') != TaskStatus.DONE:
-                hold.append(f"human_task_open:{task['key']}")
-            continue
-        if task.get('status') != TaskStatus.DONE:
-            hold.append(f"task_not_done:{task['key']}")
-            continue
-        if task.get('head') not in shas:
-            hold.append(f"task_commit_not_in_pr:{task['key']}")
-        check_results = task_statuses.get(task.get('head') or '', {})
-        review, gate = checks['task_review'], checks['task_filter']
-        if check_results.get(review) not in (CheckResult.SUCCESS, CheckResult.FAILURE):
-            hold.append(f"task_review_missing:{task['key']}:{review}={check_results.get(review, 'none')}")
-        if check_results.get(gate) != CheckResult.SUCCESS:
-            hold.append(f"task_review_missing:{task['key']}:{gate}={check_results.get(gate, 'none')}")
-    if not story.get('tasks'):
-        hold.append('story_has_no_tasks')
-
-    # 1b. The Story's task records (doc_tasks) are part of the pull request, and are the only
-    # thing that changed outside the reviewed commits.
-    doc = cfg.get('doc_tasks') or {}
-    records = ''
-    if doc.get('enabled'):
-        from commands.story_doc import doc_dir, folder_name
-        records = doc_dir(cfg) + '/'
-        if files is not None:
-            folder = f'{records}{folder_name(story)}/'
-            names = {f.get('filename') for f in files}
-            need = ['README.md'] + [f"{t['key']}.md" for t in story.get('tasks', [])]
-            missing = [n for n in need if folder + n not in names]
-            if missing:
-                hold.append(f"doc_tasks_missing:{folder}{','.join(missing)}")
-    slipped, since = [], None
-    for start, changed in unreviewed:
-        found = [f for f in changed if not (records and f.startswith(records))]
-        if found:
-            slipped, since = found + slipped, start
-    if slipped:
-        slipped = list(dict.fromkeys(slipped))
-        hold.append('unreviewed_changes:' + ','.join(slipped[:5]) + (',...' if len(slipped) > 5 else '')
-                    + f':since={since}')
-
-    # 2. What people said.
-    last_commit_at = None
-    for c in commits:
-        at = ts(((c.get('commit') or {}).get('committer') or {}).get('date'))
-        if at and (last_commit_at is None or at > last_commit_at):
-            last_commit_at = at
-    acked = set(str(x) for x in story.get('acked_comments', []))
-    for name, stamp in feedback(cfg, reviews, comments):
-        if name.split(':', 1)[1] not in acked and ts(stamp) and last_commit_at and ts(stamp) > last_commit_at:
-            hold.append(f'human_feedback:{name}')
-    opinions, allowed = latest_opinions(reviews), approvers(cfg)
-    asked = [rv for login, rv in opinions.items() if rv['state'] == 'CHANGES_REQUESTED'
-             and (rv.get('commit_id') == head or login.lower() in allowed)]
-    hold += [f"changes_requested:review:{rv.get('id')}" for rv in asked]
-    bot = opinions.get(bot_login) or {}
-    if review_decision == 'CHANGES_REQUESTED' and not asked and bot.get('state') != 'CHANGES_REQUESTED':
-        hold.append('changes_requested:github')
-
-    # 3. The App's approval on this exact head.
-    by_protection = False
-    if bot.get('state') != 'APPROVED' or bot.get('commit_id') != head:
-        wait.append('approval_missing_on_head')
-    elif review_decision == 'REVIEW_REQUIRED':
-        # reviewDecision is null when no review is required. Either GitHub does not count the App
-        # (it lacks Contents: write), or it does and branch protection wants someone else as well.
-        by_protection = bool(app_counts)
-        if not app_counts:
-            hold.append('approval_not_counted')
-
-    # 4. Required checks. A run without a name and a status without a context can be none of them.
-    named_runs = [run for run in check_runs if run.get('name') is not None]
-    named_statuses = [status for status in (combined_status or {}).get('statuses', [])
-                      if status.get('context') is not None]
-    states = newest_check_results(named_runs, {'statuses': named_statuses})
-    for ctx in required_contexts(branch, cfg):
-        check_result = states.get(ctx)
-        if check_result == CheckResult.FAILURE:
-            hold.append(f'check_failed:{ctx}')
-        elif check_result != CheckResult.SUCCESS:
-            wait.append(f"check_{check_result or 'missing'}:{ctx}")
-
-    # 5. Mergeability.
-    mstate = pr.get('mergeable_state')
-    if pr.get('mergeable') is False or mstate == 'dirty':
-        hold.append('conflict')
-    elif pr.get('mergeable') is None:
-        wait.append('mergeable_unknown')
-
-    # 6. The exceptions that need a person.
-    lines = int(pr.get('additions') or 0) + int(pr.get('deletions') or 0)
-    cap = cfg['limits']['max_changed_lines']
-    reasons = [f'size:lines={lines},cap={cap}'] if lines > cap else []
-    if marked_for_approval(cfg, label_events):
-        reasons.append('label')
-    elif has_label(cfg, pr) and not allowed:
-        hold.append('approval_label_without_approvers')
-    if reasons and allowed and checks.get('policy') not in protected_contexts(branch):
-        hold.append(f"policy_check_not_required:{checks.get('policy')}")
-
-    needs_person = bool(reasons) and not approved_by(cfg, reviews, head)
-    if hold:
-        return Decision.HOLD, ' '.join(dict.fromkeys(hold))
-    if wait and not (armed and needs_person):   # armed, it would merge as soon as the wait is over
-        return Decision.WAIT, ' '.join(dict.fromkeys(wait))
-    if needs_person and not allowed:
-        return Decision.ESCALATE_SIZE, f'lines={lines} cap={cap}'
-    if needs_person:
-        return Decision.WAIT_HUMAN_APPROVAL, f"{head} {' '.join(reasons)}"
-    if by_protection:
-        return Decision.WAIT_HUMAN_APPROVAL, f'{head} branch_protection'
-    if armed:
-        # Armed and every condition holds. 'clean' means GitHub itself would merge now; if the
-        # pull request is still open, auto-merge missed its moment (it re-checks only on events).
-        if mstate == 'clean':
-            return Decision.STALLED, f'{head} lines={lines}'
-        return Decision.WAIT, 'already_armed'
-    return Decision.ARM, f'{head} lines={lines}'
-
-
 def fetch_and_decide(cfg, story_key):
     """(decision, detail, pull request, branch)."""
-    from shared.github.api import GitHubApp  # imported here so decide() stays importable without config
+    from shared.github.api import GitHubApp
     story = read_record(cfg, story_key)
     errors, _ = check_settings(cfg, board_on(cfg))
     if errors:
