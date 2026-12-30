@@ -41,6 +41,7 @@ from shared.settings import load
 from shared.story.record_questions import is_human
 from shared.story.records import read_record
 from shared.story.status import PullRequestStage, ReviewStage, TaskSource, Verdict
+from shared.story.task_records_folders import folder_of_all_task_records, story_folder_name
 from shared.story.task_status import acting
 from shared.team.roles import OLD_NAMES, Job
 from shared.write_file import write_in_one_step
@@ -58,18 +59,6 @@ FINDING = re.compile(r'^\s*-\s*\[(\w+)\]\s*(.+)$')
 
 
 # ---------------------------------------------------------------- facts from the record
-
-def doc_dir(cfg):
-    return ((cfg.get('doc_tasks') or {}).get('dir') or 'doc-tasks').strip('/')
-
-
-def folder_name(story):
-    branch = story.get('branch') or ''
-    if branch.startswith('story/') and len(branch) > len('story/'):
-        return branch[len('story/'):]
-    slug = re.sub(r'[^a-z0-9]+', '-', (story.get('summary') or '').lower()).strip('-')[:40]
-    return f"{story['story']}-{slug}" if slug else story['story']
-
 
 def task_rounds(story, task_key):
     """[(head, {stage: verdict})] in the order the heads were first reviewed."""
@@ -438,8 +427,8 @@ def repo_root(into):
 
 
 def do_write(cfg, story, pr_number, into):
-    root = os.path.join(repo_root(into), doc_dir(cfg))
-    folder = os.path.join(root, folder_name(story))
+    root = os.path.join(repo_root(into), folder_of_all_task_records(cfg))
+    folder = os.path.join(root, story_folder_name(story))
     os.makedirs(folder, exist_ok=True)
     ok, pending = True, []
     for task in story.get('tasks', []):
@@ -451,15 +440,15 @@ def do_write(cfg, story, pr_number, into):
     ok &= write_page(os.path.join(folder, 'README.md'), for_github(cfg, story_page(cfg, story, pr_number)))
     ok &= write_page(os.path.join(root, 'README.md'), for_github(cfg, index_page(cfg, root)))
     rel = os.path.relpath(folder, repo_root(into))
-    print(f"WROTE {rel} pages={len(story.get('tasks', [])) + 1} index={doc_dir(cfg)}/README.md")
+    print(f"WROTE {rel} pages={len(story.get('tasks', [])) + 1} index={folder_of_all_task_records(cfg)}/README.md")
     if pending:
         print(f"TODO what-changed: {', '.join(pending)} (write it between the markers, then run check)")
     return 0 if ok else 2
 
 
 def do_check(cfg, story, into):
-    root = os.path.join(repo_root(into), doc_dir(cfg))
-    folder = os.path.join(root, folder_name(story))
+    root = os.path.join(repo_root(into), folder_of_all_task_records(cfg))
+    folder = os.path.join(root, story_folder_name(story))
     problems = []
     for name in ['README.md'] + [f"{t['key']}.md" for t in story.get('tasks', [])]:
         if not os.path.exists(os.path.join(folder, name)):

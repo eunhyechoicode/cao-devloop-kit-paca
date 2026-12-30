@@ -23,7 +23,7 @@ DEFAULTS = (
     ('cao.token_env', 'shared/fill_templates.py', "'cao.token_env') or "),
     ('cao.session', 'commands/team.py', "'cao.session') or "),
     ('cao.group', 'commands/team.py', "'cao.group') or "),
-    ('doc_tasks.dir', 'commands/story_doc.py', "get('dir') or "),
+    ('doc_tasks.dir', 'shared/story/task_records_folders.py', "get('dir') or "),
 )
 # What stood in the code too, or only there, and what it was there.
 WERE_IN_THE_CODE = {

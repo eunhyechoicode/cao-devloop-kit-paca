@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 
-from commands.story_doc import PLACEHOLDER, START, do_check, do_write, findings, folder_name, sentence  # noqa: E402
+from commands.story_doc import PLACEHOLDER, START, do_check, do_write, findings, sentence  # noqa: E402
 from shared.paca.links import for_github
 from tests.helpers.old_kit import with_old_names
 
@@ -256,10 +256,6 @@ class StoryDocTest(unittest.TestCase):
     def test_not_a_repository(self):
         with self.assertRaises(SystemExit):
             do_write(self.cfg, story(), 4, self.tmp.name)
-
-    def test_folder_name_falls_back_to_summary(self):
-        self.assertEqual(folder_name({'story': 'K-9', 'branch': 'feature/x', 'summary': 'Hello, World!'}),
-                         'K-9-hello-world')
 
 
 if __name__ == '__main__':
