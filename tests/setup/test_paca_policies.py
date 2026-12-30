@@ -13,7 +13,7 @@ import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.gate.facts import board_differences
-from commands.paca_mcp import refusal  # noqa: E402
+from commands.paca_mcp import refusal
 from setup.update.toml_text import toml_text
 from shared.settings import UUID
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, PROJECT, STATUS, TYPE, StandIn, member, task, uid

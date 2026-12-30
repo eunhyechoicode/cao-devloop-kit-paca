@@ -7,13 +7,13 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from shared.alerts import notify_user  # noqa: E402
-from services.pr_watch.health import evaluate as evaluate_health  # noqa: E402
-from services.pr_watch.watch import armed_stories, look_once, open_story_note, stopped_stories, watched_prs  # noqa: E402
-from shared.cao.api import CaoError  # noqa: E402
-from shared.github.api import GitHubError  # noqa: E402
-from shared.store import Store  # noqa: E402
-from tests.helpers.github import GitHub  # noqa: E402
+from shared.alerts import notify_user
+from services.pr_watch.health import evaluate as evaluate_health
+from services.pr_watch.watch import armed_stories, look_once, open_story_note, stopped_stories, watched_prs
+from shared.cao.api import CaoError
+from shared.github.api import GitHubError
+from shared.store import Store
+from tests.helpers.github import GitHub
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900, 'renotify_seconds': 1800,

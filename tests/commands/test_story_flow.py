@@ -15,8 +15,8 @@ from commands.gate.auto_merge import turn_off
 from commands.gate.decision import decide
 from commands.gate.facts import board_differences
 from commands.merge_gate import fetch_and_decide
-from shared.paca.api import Paca, PacaError  # noqa: E402
-from shared.story.claims import Claims  # noqa: E402
+from shared.paca.api import Paca, PacaError
+from shared.story.claims import Claims
 from shared.story.records import record_path, write_auto_merge, write_auto_merge_off_by_person, write_record
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, STATUS, TYPE, activity, member, task, uid
 from tests.helpers.receiver import settings

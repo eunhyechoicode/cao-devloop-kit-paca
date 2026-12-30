@@ -16,12 +16,12 @@ from collections import namedtuple
 
 from shared.story.admission import STARTS, not_admitted, unfinished
 from shared.story.story_on_board import find_shortest_path
-from shared.paca.api import PacaError  # noqa: E402
-from shared.paca.roles import check_roles  # noqa: E402
+from shared.paca.api import PacaError
+from shared.paca.roles import check_roles
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
 from shared.story.claims import Claims, Refused
-from shared.story.records import record_of, records  # noqa: E402
+from shared.story.records import record_of, records
 from shared.settings_check import check_paca
 
 # `story` as shared/paca/api.py gives it, or None; `skipped_stories` holds a SkippedStory for each other waiting Story.

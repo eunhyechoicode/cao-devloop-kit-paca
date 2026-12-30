@@ -14,7 +14,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.signed_request import is_recent
 from services.paca_receiver.start_draft import check_start_request, has_story_format, start
 from shared.clock import utcnow
-from shared.paca.api import Paca  # noqa: E402
+from shared.paca.api import Paca
 from shared.store import Store
 from tests.helpers.paca import CONDUCTOR, DANA, HELPER, KEY, STATUS, TYPE, PacaCase, task, uid
 from tests.helpers.receiver import PACA_KEY, SECRET, START_SECRET, asks, sent, settings, signed, start_body

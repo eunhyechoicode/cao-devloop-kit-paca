@@ -9,7 +9,7 @@ import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.update.toml_text import toml_text
-from setup.check import check  # noqa: E402
+from setup.check import check
 from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.helpers.receiver import SECRET, certificate, settings
 from shared.settings import PACA_NAMES, load

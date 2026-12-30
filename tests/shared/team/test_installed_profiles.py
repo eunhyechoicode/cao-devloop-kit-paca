@@ -15,10 +15,10 @@ from pathlib import Path
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.team import do_install, main  # noqa: E402
+from commands.team import do_install, main
 from setup.update.toml_text import toml_text
 from shared.settings import load
-from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile  # noqa: E402
+from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile
 from shared.team.roles import ROLE_ORDER
 from tests.helpers.old_kit import with_old_names
 

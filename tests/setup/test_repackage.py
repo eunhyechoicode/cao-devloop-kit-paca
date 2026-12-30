@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER
-from setup.repackage import FILES, MANIFEST, REDIRECT, RELEASE, OnlyGitHub, is_host, main  # noqa: E402
+from setup.repackage import FILES, MANIFEST, REDIRECT, RELEASE, OnlyGitHub, is_host, main
 
 ROOT = str(KIT_FOLDER)
 HOST = 'receiver.example.com'

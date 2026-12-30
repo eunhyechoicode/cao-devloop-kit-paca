@@ -39,7 +39,7 @@ from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.statuses import BoardStatus
 from shared.story.story_format import read_goal_criteria_and_errors
 from shared.team.roles import TeamRole
-from shared.private_file import read_private  # noqa: E402
+from shared.private_file import read_private
 from services.paca_receiver.signed_request import check_signed_body, is_recent, read_secret
 
 # way -> the comment on the Story

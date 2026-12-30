@@ -11,9 +11,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from agents.analyst.start_tool import POINTS, __file__ as start_tool, start
-from shared.store import Store  # noqa: E402
-from services.paca_receiver.request_handler import tls_context  # noqa: E402
-from services.paca_receiver.start_draft import __doc__ as start_draft_text, check_start_request  # noqa: E402
+from shared.store import Store
+from services.paca_receiver.request_handler import tls_context
+from services.paca_receiver.start_draft import __doc__ as start_draft_text, check_start_request
 from tests.helpers.receiver import START_SECRET, certificate, settings
 
 

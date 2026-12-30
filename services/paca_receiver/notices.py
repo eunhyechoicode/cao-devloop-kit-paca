@@ -21,7 +21,7 @@ from shared.story.record_questions import open_human
 from shared.story.story_on_board import stopped_on_board
 from shared.paca.statuses import BoardStatus
 from shared.story.read_board import StoryLost, StoryStopped, find_answer, is_set_back, read_story, read_subtasks
-from shared.story.records import open_stories  # noqa: E402
+from shared.story.records import open_stories
 from shared.story.status import TaskStatus
 from shared.story.stops import open_question
 from shared.settings import board_on

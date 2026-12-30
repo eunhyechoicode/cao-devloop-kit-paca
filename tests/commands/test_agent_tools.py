@@ -11,7 +11,7 @@ from unittest import mock
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.agent_tools import (END, START, TEXT, USES, do_setup, do_write, findings, needs_import,
                                   main, read, section)
-from shared.leaks import scan_text  # noqa: E402
+from shared.leaks import scan_text
 from shared.settings import CLONE_ROLES
 from shared.settings_check import check_settings, errors_and_empty
 

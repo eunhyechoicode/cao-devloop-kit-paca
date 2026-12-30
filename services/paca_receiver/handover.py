@@ -19,12 +19,12 @@ Its parts stand in follow_up_claim.py, conductor_messages.py and clearing_before
 
 Two events of Paca for the same change lead to one read or to two. The second one finds the claim or the record.
 """
-from shared.alerts import notify_user  # noqa: E402
-from shared.clock import utcnow  # noqa: E402
+from shared.alerts import notify_user
+from shared.clock import utcnow
 from shared.team.clear_sessions import forget_last_clearing, use_up_skip_mark
-from shared.cao.api import Cao  # noqa: E402
-from shared.github.api import GitHubApp  # noqa: E402
-from shared.paca.api import Paca  # noqa: E402
+from shared.cao.api import Cao
+from shared.github.api import GitHubApp
+from shared.paca.api import Paca
 from shared.story.claims import Claims, ClaimState
 from services.paca_receiver.choose import choose_next_story
 from services.paca_receiver.clearing_before_story import take_next_clearing_step

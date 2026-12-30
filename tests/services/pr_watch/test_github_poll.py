@@ -1,6 +1,6 @@
 import unittest
 
-from services.pr_watch.github_poll import diff  # noqa: E402
+from services.pr_watch.github_poll import diff
 
 H1, H2 = 'a' * 40, 'b' * 40
 REQ = ['test', 'codex/build-test', 'fable/final-review']
