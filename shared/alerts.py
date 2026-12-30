@@ -2,9 +2,11 @@
 import json
 import os
 import subprocess
+import traceback
 import urllib.request
 
 from shared.leaks import scan_text
+from shared.line_breaks import with_lf_line_breaks
 from shared.github.api import GitHubApp, GitHubError
 from shared.github.posts import LeakFound, post_issue_or_comment
 from shared.paca.links import board_links, for_github
@@ -27,8 +29,8 @@ def post_alert(gh, title, body, body_file):
         if exc.status in (401, 403):
             hint = '\nhint: check the App permissions in docs/github-app.md and that the App is installed on the repo'
         return f'FAILED issue: {exc}{hint}'.strip()
-    except Exception as exc:  # noqa: BLE001 - the webhook and the command are still tried
-        return type(exc).__name__
+    except Exception:  # noqa: BLE001 - the webhook and the command are still tried
+        return traceback.format_exc().strip()
     return ''
 
 
@@ -52,7 +54,7 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
         body_file = store.path('notify-body.md')
         with open(body_file, 'w') as fh:
             fh.write(public + '\n')
-        failure = post_alert(gh, title, public + '\n', body_file)
+        failure = with_lf_line_breaks(post_alert(gh, title, with_lf_line_breaks(public + '\n'), body_file))
         sent.append(f'github_failed:{failure[:FAILURE_MAX_CHARACTERS]}' if failure else 'github')
     except SystemExit as exc:
         sent.append(f'github_failed:{exc}')

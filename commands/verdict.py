@@ -31,6 +31,7 @@ from shared.story.records import read_record
 from shared.story.status import ReviewStage, Verdict
 from shared.team.roles import Job, TeamRole
 from shared.leaks import scan_text
+from shared.line_breaks import with_lf_line_breaks
 
 
 def call_or_exit(command, call, *args):
@@ -40,7 +41,7 @@ def call_or_exit(command, call, *args):
     except LeakFound as leak:
         sys.exit(leak_refusal(leak))
     except GitHubError as exc:
-        sys.exit(github_failure(command, exc).strip())
+        sys.exit(with_lf_line_breaks(github_failure(command, exc)).strip())
 
 
 def keep_report(cfg, story, name, src):

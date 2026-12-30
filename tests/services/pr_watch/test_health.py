@@ -332,7 +332,8 @@ class NotifyTest(unittest.TestCase):
         email = 'dana@' + 'board-team.test'
         for title, down, words in (
                 ('t', GitHubError(403, 'no'), 'FAILED issue: github 403: no\nhint: check the App permissions in '),
-                ('t', TimeoutError('timed out'), 'TimeoutError'),
+                ('t', GitHubError(502, 'a\r\nb\rc'), 'FAILED issue: github 502: a\nb\nc, command'),
+                ('t', TimeoutError('timed out'), 'Traceback (most recent call last):\n  File "'),
                 (f'for {email}', None, 'REFUSED leak_check in --title')):
             with self.subTest(words), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app, \
@@ -345,6 +346,15 @@ class NotifyTest(unittest.TestCase):
                 self.assertIn(f'-> github_failed:{words}', log)
                 self.assertTrue(log.endswith(', command\n'), log)
                 self.assertEqual(app.return_value.posted, [])
+
+    def test_only_github_gets_the_body_with_lf_line_breaks(self):
+        cfg = {'owner_login': 'owner', 'watch': {'notify_command': 'say'}}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app, \
+                mock.patch('subprocess.run', return_value=mock.Mock(returncode=0)) as run:
+            notify_user(cfg, Store({**cfg, 'state_dir': tmp}, 'watch'), 't', 'one\r\ntwo\rthree')
+        self.assertEqual(app.return_value.posted, [('/issues', {'title': 't', 'body': '@owner one\ntwo\nthree\n'})])
+        self.assertEqual(run.call_args.kwargs['input'], 't\n@owner one\r\ntwo\rthree\n')
 
     def bodies(self, web, switch, note='Here or new?'):
         """What GitHub, the webhook and the command get of a stopped Story, through a tick of devloop-pr-watch."""

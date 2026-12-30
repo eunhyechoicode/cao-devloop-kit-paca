@@ -90,6 +90,11 @@ class PostTest(unittest.TestCase):
         self.github.get = refuse
         self.assertEqual(self.verdict('final', 'APPROVE', pr=7), (words.format('get'), []))
 
+    def test_the_words_of_a_refusal_have_lf_line_breaks(self):
+        self.github.post = mock.Mock(side_effect=GitHubError(502, 'a\r\nb\rc\r\n'))
+        self.assertEqual(self.verdict('task', 'PASS', stage='review', task='K-2'),
+                         ('FAILED status: github 502: a\nb\nc', []))
+
     def test_a_leak_that_only_the_shortened_line_of_the_report_has_is_refused(self):
         address = '10.' + '1.2.3'
         report = 'x' * (110 - len(address) - 1) + f' {address}456'       # an address once the line is cut
