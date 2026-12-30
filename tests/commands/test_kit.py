@@ -9,7 +9,7 @@ import tomllib
 import unittest
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from shared.leaks import hide_secrets, scan_text  # noqa: E402
+from shared.leaks import scan_text  # noqa: E402
 from setup.update.toml_text import toml_text
 from shared.fill_templates import render, template_path
 from shared.settings import CLONE_ROLES, PACA_VERSION, deep_merge, load
@@ -62,10 +62,12 @@ class LeakCheckTest(unittest.TestCase):
     def test_only_a_line_with_a_token_or_a_key_is_hidden(self):
         secrets = [token for _, token in self.TOKENS] + ['paca_' + '3f9a7c01' * 8, '-----BEGIN ' + 'PRIVATE KEY-----']
         stay = ['log at /home/alice/work/x', 'server 100.64.0.1:9889', 'mail alice@company.io', '', 'the last line']
-        for secret in secrets:
-            with self.subTest(secret[:10]):
-                self.assertEqual(hide_secrets('\n'.join([*stay[:3], f'x {secret} y', *stay[3:]])).splitlines(),
-                                 [*stay[:3], '(a line with a secret was left out)', *stay[3:]])
+        run = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'leak_check', '--hide-secrets'],
+                             input='\n'.join([*stay[:3], *(f'x {secret} y' for secret in secrets), *stay[3:]]),
+                             capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stderr), (0, ''))
+        self.assertEqual(run.stdout.splitlines(),
+                         [*stay[:3], *['(a line with a secret was left out)'] * len(secrets), *stay[3:]])
 
     def test_the_matched_text_is_never_printed(self):
         with tempfile.TemporaryDirectory() as folder:

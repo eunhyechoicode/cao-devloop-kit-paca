@@ -19,35 +19,32 @@ if [ ! "$FOLDER" -ef "$KIT" ] && { [ -n "$FOLDER" ] || tmux has-session -t "=$NA
   exit 1
 fi
 
-# From now on the session ends with its program, as tmux does it. Has the program ended before, the session ends here.
-let_session_end() {
-  local ended
-  ended="$(tmux set-option -w -u -t "=$NAME:" remain-on-exit \; set-option -w -u -q -t "=$NAME:" remain-on-exit-format \
-    \; display-message -p -t "=$NAME:" '#{pane_dead}' 2>/dev/null || true)"
-  if [ "$ended" = 1 ]; then tmux kill-session -t "=$NAME" 2>/dev/null || true; fi
+# Ends what a start added to its session: the copy of what the program writes. The name may be another start's by now,
+# and a new tmux server gives the same pane ids again: only the pane with this start's process is the right one.
+end_copy() {
+  tmux if-shell -F -t "$PANE" "#{==:#{pane_pid},$PROCESS}" "pipe-pane -t $PANE" 2>/dev/null || true
+  rm -f "$COPY"
 }
 
-# What the program wrote last, from its window. -J makes one line of a long one that the window broke: a token in two
-# parts would not be found.
+# What the program of this start wrote last, without the colors that Python gives a traceback in a window: a token with
+# a color in it would not be found.
 show_last_lines() {
-  local written
-  written="$(tmux -u capture-pane -p -J -S - -t "=$NAME:" 2>/dev/null || true)"
-  printf '%s' "$written" | python3 "$KIT/bin/devloop" leak_check --hide-secrets | tail -n "$LAST_LINES" || true
+  sed $'s/\e\\[[0-9;]*m//g; s/\r$//' "$COPY" | python3 "$KIT/bin/devloop" leak_check --hide-secrets \
+    | tail -n "$LAST_LINES" || true
 }
 
 case "${1:-start}" in
   start)
     if tmux has-session -t "=$NAME" 2>/dev/null; then echo "RUNNING $NAME"; exit 0; fi
-    # Until this script ends, the window stays when the program ends, without the line that tmux adds then. One call of
-    # tmux does it all, so that no program ends too early for it.
-    tmux new-session -d -s "$NAME" -c "${KIT//\#/##}" "python3 '$KIT/bin/devloop' $COMMAND" \
-      \; set-option -w -t "=$NAME:" remain-on-exit on \; set-option -w -q -t "=$NAME:" remain-on-exit-format ''
-    trap let_session_end EXIT       # also when somebody stops this script
+    # The session ends with its program, and its window with it. So tmux also copies what the program writes to a file,
+    # until this script ends. One call of tmux does both, so that the copy has the first line too.
+    COPY="$(mktemp)" PANE='' PROCESS=''
+    trap end_copy EXIT              # also when somebody stops this script
+    MADE="$(tmux new-session -d -P -F '#{pane_id} #{pane_pid}' -s "$NAME" -c "${KIT//\#/##}" \
+      "python3 '$KIT/bin/devloop' $COMMAND" \; pipe-pane -t "=$NAME:" "cat > '$COPY'")"
+    PANE="${MADE% *}" PROCESS="${MADE#* }"
     sleep 2
-    if [ "$(tmux display-message -p -t "=$NAME:" '#{pane_dead}' 2>/dev/null)" = 0 ]; then
-      echo "STARTED $NAME"
-      exit 0
-    fi
+    if tmux has-session -t "=$NAME" 2>/dev/null; then echo "STARTED $NAME"; exit 0; fi
     echo "FAILED to start $NAME: run bin/devloop $COMMAND to see why"
     show_last_lines
     exit 1

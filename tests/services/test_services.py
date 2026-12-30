@@ -123,7 +123,9 @@ class ServicesTest(unittest.TestCase):
         tmux.write_text('#!/bin/sh\nfor look in $FAILS; do case "$*" in *"$look"*) exit 1; esac; done\n'
                         f'exec {shutil.which("tmux")} -L test -f /dev/null "$@"\n')
         tmux.chmod(0o755)
-        self.env.update(PATH=f"{tmux.parent}:{self.env['PATH']}", TMUX_TMPDIR=str(self.kit), LC_ALL='C')
+        (self.kit / 'tmp').mkdir()              # the files that start.sh makes while it waits
+        self.env.update(PATH=f"{tmux.parent}:{self.env['PATH']}", TMUX_TMPDIR=str(self.kit), LC_ALL='C',
+                        TMPDIR=str(self.kit / 'tmp'))
         self.addCleanup(self.run_words, tmux, 'kill-server')
 
     def run_words(self, *words, **env):
@@ -158,27 +160,91 @@ class ServicesTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
     def test_a_failed_start_shows_the_last_lines_without_a_secret(self):
         self.own_tmux()
-        # The token is made here, so that no file of the kit holds one; the window, 80 wide, breaks it in two.
-        secret, why = 'x' * 70 + 'ghp_' + 'A1b2' * 9, 'the reason, in /home/' + 'someone/kit'
-        (self.kit / 'services' / 'pr_watch' / 'watch.py').write_text(
-            f'def main():\n    print(*range(1, 31), {secret!r}, sep="\\n")\n    raise SystemExit({why!r})\n')
-        code, out = self.run_words(self.kit / 'services' / 'pr_watch' / 'start.sh', DEVLOOP_WATCH_SESSION='test-why')
+        # The token is made here, so that no file of the kit holds one. It has a color in it and is longer than a line
+        # of the window, which is 80 wide.
+        secret, why = 'x' * 70 + 'ghp_' + '\x1b[31m' + 'A1b2' * 9, 'the reason, in /home/' + 'someone/kit'
+        self.stand_in(f'print(*range(1, 31), {secret!r}, sep="\\n")', f'raise SystemExit("\\x1b[1m" + {why!r})')
+        code, out = self.run_words(*self.watch_start_sh('start', 'test-why'))
         self.assertEqual((code, out.splitlines()), (1, [
             'FAILED to start test-why: run bin/devloop pr_watch run to see why',
             *map(str, range(13, 31)), '(a line with a secret was left out)', why]))
         self.assertNotIn('test-why', self.run_words(self.kit / 'own' / 'tmux', 'list-sessions')[1])
+        self.assertEqual(list((self.kit / 'tmp').iterdir()), [])
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_a_program_that_has_ended_does_not_run_while_its_start_waits(self):
+        self.own_tmux()
+        other_kit = Path(f'{self.kit}-other')
+        self.addCleanup(shutil.rmtree, shutil.copytree(self.kit, other_kit))
+        self.stand_in_that_waits('the first reason')
+        first = self.start_in_background('test-early')
+        self.wait_for_session('test-early', there=True)
+        (self.kit / 'go on').touch()
+        self.wait_for_session('test-early', there=False)
+        for kit in (self.kit, other_kit):
+            for word, answer in (('status', 'STOPPED'), ('stop', 'NOT_RUNNING')):
+                self.assertEqual(self.run_words(*self.watch_start_sh(word, 'test-early', kit)),
+                                 (0, f'{answer} test-early\n'))
+        self.stand_in_that_waits('another reason')
+        second = self.start_in_background('test-early')
+        self.assertIsNone(first.poll(), 'the first start waited until here')
+        failed = 'FAILED to start test-early: run bin/devloop pr_watch run to see why\n'
+        self.assertEqual((first.communicate()[0], first.returncode), (failed + 'the first reason\n', 1))
+        self.assertEqual((second.communicate()[0], second.returncode), (failed + 'another reason\n', 1))
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_a_start_leaves_the_session_of_a_later_start_alone(self):
+        """The first one is stopped while its start waits, and the name is used again."""
+        self.own_tmux()
+        self.stand_in_that_waits('the first reason')
+        first = self.start_in_background('test-again')
+        self.wait_for_session('test-again', there=True)
+        self.assertEqual(self.run_words(*self.watch_start_sh('stop', 'test-again')), (0, 'STOPPED test-again\n'))
+        time.sleep(0.7)     # no session is left, so the tmux server ends, and the next one gives the same pane id again
+        self.stand_in_that_waits('another reason')
+        second = self.start_in_background('test-again')
+        first.communicate()
+        self.assertIsNone(second.poll(), 'the later start waits still')
+        self.assertEqual(self.run_words(*self.watch_start_sh('status', 'test-again')), (0, 'RUNNING test-again\n'))
+        (self.kit / 'go on').touch()
+        self.assertEqual((second.communicate()[0].splitlines()[1:], second.returncode), (['another reason'], 1))
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
     def test_after_a_good_start_the_session_ends_with_its_program(self):
         self.own_tmux()
-        tmux, start_sh = self.kit / 'own' / 'tmux', self.kit / 'services' / 'pr_watch' / 'start.sh'
-        self.assertEqual(self.run_words(start_sh, DEVLOOP_WATCH_SESSION='test-end'), (0, 'STARTED test-end\n'))
-        os.kill(int(self.run_words(tmux, 'list-panes', '-t', '=test-end:', '-F', '#{pane_pid}')[1]), signal.SIGTERM)
+        self.assertEqual(self.run_words(*self.watch_start_sh('start', 'test-end')), (0, 'STARTED test-end\n'))
+        copied, process = self.run_words(self.kit / 'own' / 'tmux', 'list-panes', '-t', '=test-end:',
+                                         '-F', '#{pane_pipe} #{pane_pid}')[1].split()
+        self.assertEqual((copied, list((self.kit / 'tmp').iterdir())), ('0', []))
+        os.kill(int(process), signal.SIGTERM)
+        self.wait_for_session('test-end', there=False)
+
+    def stand_in(self, *lines):
+        """Puts a program of these lines in the place of devloop-pr-watch."""
+        text = ''.join(f'    {line}\n' for line in lines)
+        (self.kit / 'services' / 'pr_watch' / 'watch.py').write_text(f'def main():\n{text}')
+
+    def stand_in_that_waits(self, reason):
+        """It ends with this reason as soon as the kit has a file `go on`."""
+        self.stand_in('import pathlib, time', f'while not pathlib.Path({str(self.kit / "go on")!r}).exists():',
+                      '    time.sleep(0.02)', f'raise SystemExit({reason!r})')
+
+    def watch_start_sh(self, word, session, kit=None):
+        return 'env', f'DEVLOOP_WATCH_SESSION={session}', (kit or self.kit) / 'services' / 'pr_watch' / 'start.sh', word
+
+    def start_in_background(self, session):
+        start = subprocess.Popen(self.watch_start_sh('start', session), cwd='/', env=self.env, text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(start.communicate)
+        self.addCleanup(start.kill)
+        return start
+
+    def wait_for_session(self, session, there):
         for _ in range(500):
-            if self.run_words(tmux, 'has-session', '-t', '=test-end')[0]:
+            if (self.run_words(self.kit / 'own' / 'tmux', 'has-session', '-t', f'={session}')[0] == 0) == there:
                 return
-            time.sleep(0.02)
-        self.fail('the session is still there')
+            time.sleep(0.01)
+        self.fail(f'{session}: no session' if there else f'{session}: the session is still there')
 
     def beside_another_kit(self, name):
         """The program of the first kit runs, a stand-in; the second kit has the same names, and then its own."""
