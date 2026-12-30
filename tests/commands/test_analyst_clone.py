@@ -446,7 +446,9 @@ class CheckTest(AnalystCloneCase):
         kits = self.project.read_text()
         other_path = self.home / 'python3'
         other_path.symlink_to(sys.executable)
-        for python, more, found in ((other_path, '', 0), (other_path, ' --more', 1), (shutil.which('true'), '', 1)):
+        removed, not_executable = self.home / 'removed' / 'python3', self.write(self.home / 'plain' / 'python3', '')
+        for python, more, found in ((other_path, '', 0), (other_path, ' --more', 1), (shutil.which('true'), '', 1),
+                                    (removed, '', 1), (not_executable, '', 1)):
             with self.subTest(python=python, more=more):
                 settings = json.loads(kits)
                 hook, = settings['hooks']['UserPromptSubmit'][0]['hooks']

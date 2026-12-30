@@ -4,6 +4,7 @@ loaded, is from Claude Code's documentation: settings, hooks, managed settings, 
 import json
 import os
 import shlex
+import shutil
 import sys
 from enum import StrEnum
 from pathlib import Path
@@ -97,14 +98,16 @@ def problems_in(settings, kits):
 
 
 def is_the_kits_hook(groups, kits_groups):
-    """Only the path of Python may differ: `make` may have run with another one than this check."""
+    """Only the path of Python may differ: `make` may have run with another one than this check. It has to be there
+    still, as a file that can be run."""
     try:
         python = shlex.split(groups[0]['hooks'][0]['command'])[0]
     except (LookupError, TypeError, ValueError):
         return False
     hook = kits_groups[0]['hooks'][0]
     command = hook['command'].replace(shlex.quote(sys.executable), shlex.quote(python), 1)
-    return Path(python).resolve().name.startswith('python') and groups == [{'hooks': [hook | {'command': command}]}]
+    return (shutil.which(python) is not None and Path(python).resolve().name.startswith('python')
+            and groups == [{'hooks': [hook | {'command': command}]}])
 
 
 def plugins_without_an_entry(folder, users_folder):
