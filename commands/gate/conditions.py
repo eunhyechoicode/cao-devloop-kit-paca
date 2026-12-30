@@ -8,6 +8,7 @@ from shared.github.approvals import approved_by, approvers, feedback, has_label,
 from shared.github.checks import CheckResult, newest_check_results, protected_contexts, required_contexts
 from shared.story.record_questions import is_human
 from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
+from shared.story.task_records_folders import folder_of_all_task_records, story_folder_name
 
 
 # ---------------------------------------------------------------- out of scope: DENY
@@ -129,16 +130,14 @@ def task_records_folder(cfg):
     """The folder of all Stories' task records, with the `/` at its end, or '' when the settings ask for none."""
     if not (cfg.get('doc_tasks') or {}).get('enabled'):
         return ''
-    from commands.story_doc import doc_dir
-    return doc_dir(cfg) + '/'
+    return folder_of_all_task_records(cfg) + '/'
 
 
 def task_records_are_missing(cfg, story, files):
     records_folder = task_records_folder(cfg)
     if not records_folder or files is None:
         return []
-    from commands.story_doc import folder_name
-    story_folder = f'{records_folder}{folder_name(story)}/'
+    story_folder = f'{records_folder}{story_folder_name(story)}/'
     changed_files = {file.get('filename') for file in files}
     pages = ['README.md'] + [f"{task['key']}.md" for task in story.get('tasks', [])]
     missing = [page for page in pages if story_folder + page not in changed_files]

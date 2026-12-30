@@ -12,7 +12,7 @@ ReviewStage; so is that of one made with `dict(stage=...)`, also when it gets a 
 
 Seventeen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
 commands/story_commands/tasks.py the FAIL that `said` is compared with; in shared/story/write_board.py the conductor in
-`role`; in commands/story_doc.py the two keys of `outcome`; in
+`role`; in commands/task_records/pages.py the two keys of `outcome`; in
 commands/agent_tools.py the conductor in `places`; in shared/team/clear_sessions.py the ASKED of
 take_conductor_answer(); in commands/merge_gate.py the HOLD of record_in_use; in
 commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/conductor_messages.py the conductor in
