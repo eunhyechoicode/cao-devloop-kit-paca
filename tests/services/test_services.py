@@ -19,7 +19,7 @@ from pathlib import Path
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.update.toml_text import toml_text
 from shared.settings import PACA_NAMES
-from services.paca_receiver.handover import SENDER as RECEIVER_SENDER
+from services.paca_receiver.conductor_messages import SENDER as RECEIVER_SENDER
 from services.pr_watch.watch import SENDER as WATCH_SENDER
 from tests.helpers.receiver import SECRET, certificate, settings
 from tests.helpers.paca import PROJECT, uid

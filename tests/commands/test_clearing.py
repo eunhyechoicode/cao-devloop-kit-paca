@@ -18,16 +18,21 @@ from tests.helpers.receiver import BoardCase, Killed, Passes, settings
 from tests.helpers.github import GitHub
 from tests.helpers.paca import uid
 from tests.helpers.story import ROOT, S, StoryCase, sha
-from commands.clearing import QUESTION, Waits, ask, clear, main, read, safe, state, use_skip  # noqa: E402
-from commands.team import ROLE_ORDER, do_up  # noqa: E402
+from commands.clearing import main  # noqa: E402
+from commands.team import do_up  # noqa: E402
 from shared.fill_templates import render, template_path
-from services.paca_receiver.handover import clearing_can_go_on, take_next_clearing_step  # noqa: E402
+from services.paca_receiver.clearing_before_story import clearing_can_go_on, take_next_clearing_step  # noqa: E402
+from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
 from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.settings import load
 from shared.story.claims import Claims  # noqa: E402
+from shared.team.clear_sessions import (ROLE_QUESTION, ClearingMustWait, clear_sessions, get_or_start_clearing,
+                                        use_up_skip_mark, why_clearing_must_wait)
+from shared.team.clearing_state import change_clearing_file, read_clearing_file
 from shared.team.installed_profiles import installed_profile
 from shared.team.record import read_team
+from shared.team.roles import ROLE_ORDER
 
 LAST = ROLE_ORDER[-1]
 
@@ -110,7 +115,7 @@ class Seven(Passes):
         self.team({role: {'id': s['id'], 'profile': f'the_{role}',
                           'provider': 'codex' if 'devloop-reviewer' in role else 'claude_code'}
                    for role, s in self.cao.all.items()})
-        with state(self.cfg) as data:
+        with change_clearing_file(self.cfg) as data:
             data.clear()
 
     def team(self, roles):
@@ -130,13 +135,13 @@ class Seven(Passes):
 
     def answered(self):
         """A clearing with the conductor's answer, which is the last thing that it did."""
-        row = ask(self.cfg, self.cao, 'DEV-8')
+        row = get_or_start_clearing(self.cfg, self.cao, 'DEV-8')
         line = self.run_command('saved', row['id']).rpartition(': ')[2]
         self.cao.all['devloop-conductor']['last'] = f'All is on the board.\n\n`{line}`\n'
         return row['id']
 
     def waits(self, reason, function, *args):
-        with self.assertRaises(Waits) as caught:
+        with self.assertRaises(ClearingMustWait) as caught:
             function(self.cfg, self.cao, *args)
         self.assertIn(reason, str(caught.exception))
 
@@ -148,30 +153,30 @@ class Seven(Passes):
 class ClearingTest(Seven, BoardCase):
     # The way through ------------------------------------------------------------------
     def test_seven_sessions_are_cleared_once(self):
-        row = ask(self.cfg, self.cao, 'DEV-8')
+        row = get_or_start_clearing(self.cfg, self.cao, 'DEV-8')
         self.assertEqual((row['story'], row['state']), ('DEV-8', 'asked'))
-        self.waits('the conductor has not answered', clear)
+        self.waits('the conductor has not answered', clear_sessions)
         self.assertEqual(self.cao.typed, [])
         self.assertEqual(self.run_command('saved', row['id'], '--stories', 'DEV-12', 'DEV-13', '--notes'),
                          f"SAVED {row['id']} stories=DEV-12,DEV-13 notes=yes\n"
                          f"Do nothing more and end your turn with this line: SAVED {row['id']}")
         self.cao.all['devloop-conductor']['last'] = f"SAVED {row['id']}"
-        self.assertEqual(read(self.cfg)['clearing']['state'], 'saved')
-        self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
-        question = QUESTION.format(row['id'])
+        self.assertEqual(read_clearing_file(self.cfg)['clearing']['state'], 'saved')
+        self.assertEqual(clear_sessions(self.cfg, self.cao)['state'], 'cleared')
+        question = ROLE_QUESTION.format(row['id'])
         self.assertEqual(self.cao.typed, [(role, text) for role in ROLE_ORDER for text in ('/clear', question)])
         self.assertEqual(({s['knows'] for s in self.cao.all.values()}, self.cao.too_early), ({''}, []))
         self.assertEqual(self.run_command('status'), f"CLEARING {row['id']} story=DEV-8 state=cleared cleared=7/7")
-        row = read(self.cfg)['clearing']
+        row = read_clearing_file(self.cfg)['clearing']
         self.assertEqual([(role, s['step'], set(s)) for role, s in row['sessions'].items()],
                          [(role, 'cleared', {'step', 'at'}) for role in ROLE_ORDER])
         self.assertRegex(' '.join(s['at'] for s in row['sessions'].values()), r'^(\d{4}-\d\d-\d\dT[\d:]{8}Z ?){7}$')
-        self.waits('the conductor has not answered', clear)
-        self.assertNotEqual(ask(self.cfg, self.cao, 'DEV-9')['id'], row['id'])
+        self.waits('the conductor has not answered', clear_sessions)
+        self.assertNotEqual(get_or_start_clearing(self.cfg, self.cao, 'DEV-9')['id'], row['id'])
 
     def test_one_that_runs_serves_the_story_that_is_next_now(self):
         clearing_id = self.answered()
-        row = ask(self.cfg, self.cao, 'DEV-9')
+        row = get_or_start_clearing(self.cfg, self.cao, 'DEV-9')
         self.assertEqual((row['id'], row['state'], row['story']), (clearing_id, 'saved', 'DEV-9'))
 
     # When it is safe ------------------------------------------------------------------
@@ -199,9 +204,10 @@ class ClearingTest(Seven, BoardCase):
                     if not before:
                         self.answered()
                     cause()
-                    self.waits(reason, *((ask, 'DEV-8') if before else (clear,)))
+                    self.waits(reason, *((get_or_start_clearing, 'DEV-8') if before else (clear_sessions,)))
                     self.assertEqual(self.cao.typed, [])
-                    self.assertEqual(read(self.cfg).get('clearing', {}).get('state'), None if before else 'saved')
+                    self.assertEqual(read_clearing_file(self.cfg).get('clearing', {}).get('state'),
+                                     None if before else 'saved')
                     self.pause(False)
                     self.record('DEV-3', 'merged')
 
@@ -211,25 +217,25 @@ class ClearingTest(Seven, BoardCase):
         self.cao.all[LAST]['status'] = 'idle'
         for status in ('failed', 'delivered'):      # sent again by the same sender
             self.message(status)
-        self.assertEqual(safe(self.cfg, self.cao), '')
+        self.assertEqual(why_clearing_must_wait(self.cfg, self.cao), '')
 
     # The conductor's answer -----------------------------------------------------------
     def test_an_answer_that_nobody_waits_for(self):
         refused = 'REFUSED no clearing {} waits for an answer'
         self.assertEqual(self.run_command('saved', 'abcd1234'), refused.format('abcd1234'))
-        row = ask(self.cfg, self.cao, 'DEV-8')
+        row = get_or_start_clearing(self.cfg, self.cao, 'DEV-8')
         for command in (('saved', 'abcd1234'), ('not-saved', 'abcd1234', '--why', 'no')):
             self.assertEqual(self.run_command(*command), refused.format('abcd1234'))
-        self.assertEqual(read(self.cfg)['clearing'], row)
+        self.assertEqual(read_clearing_file(self.cfg)['clearing'], row)
         self.run_command('saved', row['id'])
         self.assertEqual(self.run_command('not-saved', row['id'], '--why', 'no'), refused.format(row['id']))
-        self.assertEqual(read(self.cfg)['clearing']['state'], 'saved')
+        self.assertEqual(read_clearing_file(self.cfg)['clearing']['state'], 'saved')
 
     def test_an_answer_that_it_could_not_be_saved(self):
-        row = ask(self.cfg, self.cao, 'DEV-8')
+        row = get_or_start_clearing(self.cfg, self.cao, 'DEV-8')
         self.assertEqual(self.run_command('not-saved', row['id'], '--why', 'the board is down'),
                          f"NOT_SAVED {row['id']}: nothing is cleared")
-        self.waits('the conductor has not answered', clear)
+        self.waits('the conductor has not answered', clear_sessions)
         self.assertEqual(self.run_command('status'), f"CLEARING {row['id']} story=DEV-8 state=failed cleared=0/7 "
                          'role=devloop-conductor why=the board is down')
         self.assertEqual(self.cao.typed, [])
@@ -242,16 +248,16 @@ class ClearingTest(Seven, BoardCase):
                     answer = self.cao.all['devloop-conductor']['last'] = f'SAVED {self.answered()}'
                     if stopped:
                         self.cao.fail = (1, 'before', Killed())
-                        self.assertRaises(Killed, clear, self.cfg, self.cao)
+                        self.assertRaises(Killed, clear_sessions, self.cfg, self.cao)
                     self.cao.all['devloop-conductor']['last'] = last.format(answer)
-                    self.waits('it has to be asked again', clear)
-                    self.assertEqual((self.cao.typed, read(self.cfg)), ([], {}))
-                    self.assertNotIn(ask(self.cfg, self.cao, 'DEV-8')['id'], answer)
+                    self.waits('it has to be asked again', clear_sessions)
+                    self.assertEqual((self.cao.typed, read_clearing_file(self.cfg)), ([], {}))
+                    self.assertNotIn(get_or_start_clearing(self.cfg, self.cao, 'DEV-8')['id'], answer)
 
     def test_what_comes_for_a_session_after_the_look_at_it(self):
         def works(role):
             self.cao.all[role]['turn'] = 3
-        cases = [('devloop-conductor', ('inbox', LAST, 2)),             # while safe() looks at the others
+        cases = [('devloop-conductor', ('inbox', LAST, 2)),     # while why_clearing_must_wait() looks at the others
                  ('devloop-conductor', ('last_message', 'devloop-conductor', 1)),
                  ('devloop-conductor', ('inbox', 'devloop-conductor', 3)),      # while it is looked at once more
                  ('devloop-reviewer', ('inbox', LAST, 2 * ROLE_ORDER.index('devloop-reviewer') + 2))]
@@ -266,7 +272,7 @@ class ClearingTest(Seven, BoardCase):
                         if (name, seen, calls.count((name, seen))) == moment:
                             comes(role)
                     self.cao.hook = hook
-                    self.waits(f'{role} ', clear)
+                    self.waits(f'{role} ', clear_sessions)
                     self.assertEqual(self.cao.cleared(), list(ROLE_ORDER[:ROLE_ORDER.index(role)]))
 
     # The clearing ---------------------------------------------------------------------
@@ -276,10 +282,10 @@ class ClearingTest(Seven, BoardCase):
             if self.cao.cleared() == ['devloop-conductor'] and not self.cao.messages:
                 self.message('pending')
         self.cao.sleeps = arrives
-        self.waits(f'{LAST} did not get message 1 (pending)', clear)
+        self.waits(f'{LAST} did not get message 1 (pending)', clear_sessions)
         self.assertEqual(self.cao.cleared(), ['devloop-conductor'])
         self.cao.messages[0]['status'] = 'delivered'
-        self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
+        self.assertEqual(clear_sessions(self.cfg, self.cao)['state'], 'cleared')
         self.assertEqual(self.cao.cleared(), list(ROLE_ORDER))
         self.assertEqual(len(self.cao.typed), 2 * len(ROLE_ORDER))      # and each was asked once
 
@@ -292,13 +298,13 @@ class ClearingTest(Seven, BoardCase):
                         self.answered()
                         self.cao.fail = (number, when, error)
                         with self.assertRaises(type(error)):
-                            clear(self.cfg, self.cao)
-                        self.assertEqual(read(self.cfg)['clearing']['state'], 'clearing')
+                            clear_sessions(self.cfg, self.cao)
+                        self.assertEqual(read_clearing_file(self.cfg)['clearing']['state'], 'clearing')
                         for _ in range(3):      # the session that was in the middle of it may still work
-                            with contextlib.suppress(Waits):
-                                self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared')
+                            with contextlib.suppress(ClearingMustWait):
+                                self.assertEqual(clear_sessions(self.cfg, self.cao)['state'], 'cleared')
                                 break
-                        self.assertEqual(read(self.cfg)['clearing']['state'], 'cleared')
+                        self.assertEqual(read_clearing_file(self.cfg)['clearing']['state'], 'cleared')
                         self.assertEqual(self.cao.cleared(), list(ROLE_ORDER))
 
     def test_the_first_agent_that_fails_ends_it(self):
@@ -325,15 +331,15 @@ class ClearingTest(Seven, BoardCase):
                 self.fresh()
                 self.answered()
                 cause()
-                row = clear(self.cfg, self.cao)
+                row = clear_sessions(self.cfg, self.cao)
                 self.assertEqual((row['state'], row['role'], row['sessions']['devloop-reviewer']['step'],
                                   row['cleared']), ('failed', 'devloop-reviewer', step, f'{number // 2}/7'))
                 self.assertIn(why, row['why'])
-                self.assertEqual(read(self.cfg)['clearing'], row)
+                self.assertEqual(read_clearing_file(self.cfg)['clearing'], row)
                 self.assertNotRegex(json.dumps(row), 'a text|cannot run')
                 typed = {role for role, _ in self.cao.typed}
                 self.assertEqual(typed & set(ROLE_ORDER[ROLE_ORDER.index('devloop-reviewer') + 1:]), set())
-                self.waits('the conductor has not answered', clear)
+                self.waits('the conductor has not answered', clear_sessions)
 
     def test_the_answer_as_the_programs_may_show_it(self):
         for form, known in (('{}', True), ('`{}`', True), ('● {}.\n\n  a hint', True), ('not {}', False),
@@ -342,7 +348,7 @@ class ClearingTest(Seven, BoardCase):
             self.answered()
             shown = self.cao.last_message
             self.cao.last_message = lambda terminal: form.format(shown(terminal)) if self.cao.typed else shown(terminal)
-            self.assertEqual(clear(self.cfg, self.cao)['state'], 'cleared' if known else 'failed', form)
+            self.assertEqual(clear_sessions(self.cfg, self.cao)['state'], 'cleared' if known else 'failed', form)
 
     # Notes, the mark, the file --------------------------------------------------------
     def test_notes(self):
@@ -356,26 +362,26 @@ class ClearingTest(Seven, BoardCase):
         self.assertEqual([line.split(' ', 2)[2] for line in self.run_command('notes').splitlines()],
                          ['Write to me in Korean. Always.', 'No Story on a Friday.'])
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-        clearing_id = ask(self.cfg, self.cao, 'DEV-8')['id']
+        clearing_id = get_or_start_clearing(self.cfg, self.cao, 'DEV-8')['id']
         for command in (('note', 'A third one.'), ('saved', clearing_id, '--notes'), ('skip', '--by', 'dana'),
                         ('status',)):
             self.assertNotRegex(self.run_command(*command), 'Korean|Friday|third')
 
     def test_do_not_clear_now_holds_for_one_story(self):
         self.assertEqual(self.run_command('status'), 'NO_CLEARING')
-        self.assertIsNone(use_skip(self.cfg, 'DEV-8'))
+        self.assertIsNone(use_up_skip_mark(self.cfg, 'DEV-8'))
         clearing_id = self.answered()
-        self.assertIsNone(use_skip(self.cfg, 'DEV-8'))
-        self.assertEqual(read(self.cfg)['clearing']['id'], clearing_id)
+        self.assertIsNone(use_up_skip_mark(self.cfg, 'DEV-8'))
+        self.assertEqual(read_clearing_file(self.cfg)['clearing']['id'], clearing_id)
         skip, row = self.run_command('skip', '--by', 'dana').splitlines()
         self.assertRegex(skip, r'^SKIP by=dana at=\d{4}-\S+Z: the sessions are not cleared before the next Story$')
         self.assertEqual(row, f'CLEARING {clearing_id} story=DEV-8 state=saved cleared=0/7')
-        self.assertEqual(use_skip(self.cfg, 'DEV-8')['by'], 'dana')
-        self.assertIsNone(use_skip(self.cfg, 'DEV-8'))
+        self.assertEqual(use_up_skip_mark(self.cfg, 'DEV-8')['by'], 'dana')
+        self.assertIsNone(use_up_skip_mark(self.cfg, 'DEV-8'))
         self.assertEqual(self.run_command('status'), 'CLEARING - story=DEV-8 state=skipped cleared=0/7')
 
     def test_the_file_is_changed_under_a_lock(self):
-        with state(self.cfg), open(os.path.join(self.cfg['state_dir'], '.clearing.lock')) as other:
+        with change_clearing_file(self.cfg), open(os.path.join(self.cfg['state_dir'], '.clearing.lock')) as other:
             with self.assertRaises(BlockingIOError):
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
@@ -398,7 +404,7 @@ class BeforeAStoryTest(Seven, BoardCase):
         """The conductor reads its messages and answers the question."""
         for message in self.cao.messages:
             message['status'] = 'delivered'
-        row = read(self.cfg)['clearing']
+        row = read_clearing_file(self.cfg)['clearing']
         self.run_command(*(('saved', row['id']) if not command else (*command, row['id'], '--why', self.words)))
         self.cao.all['devloop-conductor']['last'] = f"SAVED {row['id']}"
 
@@ -408,7 +414,7 @@ class BeforeAStoryTest(Seven, BoardCase):
                 for m in reversed(self.cao.messages)]
 
     def goes_on(self, waits):
-        with mock.patch('services.paca_receiver.handover.Cao', lambda cfg: self.cao):
+        with mock.patch('services.paca_receiver.clearing_before_story.Cao', lambda cfg: self.cao):
             return clearing_can_go_on(self.cfg, waits)
 
     def log(self):
@@ -417,7 +423,7 @@ class BeforeAStoryTest(Seven, BoardCase):
 
     def test_the_sessions_are_cleared_and_then_the_story_goes(self):
         self.assertEqual((self.look(), self.look()), ('answer', 'answer'))
-        [message], number = self.cao.messages, read(self.cfg)['clearing']['id']
+        [message], number = self.cao.messages, read_clearing_file(self.cfg)['clearing']['id']
         self.assertRegex(message['message'], rf'^DEVLOOP SAVE clearing={number}\nclaim=[0-9a-f]{{8}}\n')
         for part in ('draft Story in Refinement without an assignee', 'KIT/bin/devloop clearing note TEXT',
                      f'\nSAVED {number}\n', f'KIT/bin/devloop clearing saved {number}, with --stories',
@@ -453,7 +459,7 @@ class BeforeAStoryTest(Seven, BoardCase):
                 while waits:
                     with contextlib.suppress(Killed), mock.patch.object(os, 'replace', replace):
                         waits = self.look()
-                    if read(self.cfg).get('clearing', {}).get('state') == 'asked' and waits == 'answer':
+                    if read_clearing_file(self.cfg).get('clearing', {}).get('state') == 'asked' and waits == 'answer':
                         self.answer()
                 self.look()
                 self.assertEqual((self.cao.cleared(), self.sent()),
@@ -534,9 +540,9 @@ class BeforeAStoryTest(Seven, BoardCase):
                 if 'answered' not in why:
                     self.answer()
                 comes()
-                with mock.patch('services.paca_receiver.handover.utcnow',
+                with mock.patch('services.paca_receiver.follow_up_claim.utcnow',
                                 lambda: utcnow() + timedelta(minutes=minutes)), \
-                        mock.patch('services.paca_receiver.handover.now', lambda: 'not again'):
+                        mock.patch('services.paca_receiver.clearing_before_story.now', lambda: 'not again'):
                     self.look()
                     self.look()
                 self.told(*told)
@@ -549,7 +555,7 @@ class BeforeAStoryTest(Seven, BoardCase):
     def old_profile_stops_it(self):
         """Until it is installed anew, and the team runs with it, no step is taken, and the user is told once."""
         def progress():
-            return read(self.cfg), list(self.cao.typed), self.sent()
+            return read_clearing_file(self.cfg), list(self.cao.typed), self.sent()
         before, profile = progress(), Path(self.cfg['state_dir'], 'agent-store', f'the_{LAST}.md')
         profile.parent.mkdir(exist_ok=True)
         for problem, name, text in (
@@ -587,7 +593,7 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.look()
         self.run_command('skip', '--by', 'dana')
         self.cao_restarts()
-        self.assertNotIn('skip', read(self.cfg))
+        self.assertNotIn('skip', read_clearing_file(self.cfg))
         self.assertEqual((self.sent(), self.cao.typed), (['DEV-8'], []))
         self.assertRegex(self.log(), r'DEV-8 goes without a clearing: the mark of dana, set at \S+Z\n')
 
@@ -599,14 +605,14 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.told(f'0/7 sessions were cleared before DEV-8. It stopped at devloop-conductor: {self.words}. ')
         self.assertEqual(self.store.read('waits.json', {})['story'], 'DEV-9')
         self.answer()
-        first = read(self.cfg)['clearing']['id']
+        first = read_clearing_file(self.cfg)['clearing']['id']
         self.stories(10)
         self.look()                                     # the same clearing goes on for DEV-10
-        self.assertEqual((read(self.cfg)['clearing']['id'], len(self.cao.cleared())), (first, 7))
+        self.assertEqual((read_clearing_file(self.cfg)['clearing']['id'], len(self.cao.cleared())), (first, 7))
         self.stories(11)                                # it was for DEV-10
         self.assertEqual((self.look(), len(self.sent())), ('answer', 3))
         self.stories()
-        self.assertEqual((self.look(), read(self.cfg)), (None, {}))
+        self.assertEqual((self.look(), read_clearing_file(self.cfg)), (None, {}))
 
 
 class FromChatTest(Seven, StoryCase):
@@ -622,43 +628,43 @@ class FromChatTest(Seven, StoryCase):
             self.assertIn('NOT_HANDED_OVER', self.open(code=1))
             self.look()
             self.assertIn('NOT_HANDED_OVER', self.open(code=1))     # so no record comes while a clearing runs
-            self.assertEqual((read(self.cfg)['clearing']['state'], self.claims()[1:]), ('asked', []))
+            self.assertEqual((read_clearing_file(self.cfg)['clearing']['state'], self.claims()[1:]), ('asked', []))
             if mark:
                 self.run_command('skip', '--by', 'dana')
             else:
                 self.cao.messages[0]['status'] = 'delivered'
-                number = read(self.cfg)['clearing']['id']
+                number = read_clearing_file(self.cfg)['clearing']['id']
                 self.cao.all['devloop-conductor']['last'] = self.run_command('saved', number)[-14:]
                 self.look()
             self.look()
             self.open()
             self.look()
-            self.assertEqual((len(self.cao.cleared()), read(self.cfg)), (0 if mark else 7, {}))
+            self.assertEqual((len(self.cao.cleared()), read_clearing_file(self.cfg)), (0 if mark else 7, {}))
             os.remove(os.path.join(self.cfg['state_dir'], 'stories', f'{S}.json'))
             os.remove(Claims(self.cfg).path)
 
     def test_a_clearing_that_is_half_way_ends_with_the_next_record(self):
         self.gh, self.cfg['paca_receiver'] = GitHub(), settings(self.dir, port=9890)['paca_receiver']
         self.look()
-        number = read(self.cfg)['clearing']['id']
+        number = read_clearing_file(self.cfg)['clearing']['id']
         self.cao.messages[0]['status'] = 'delivered'
         self.cao.all['devloop-conductor']['last'] = self.run_command('saved', number)[-14:]
         self.cao.fail = (5, 'before', CaoError(0, 'down'))
         self.look()
         self.open(code=1)
-        row = read(self.cfg)['clearing']
+        row = read_clearing_file(self.cfg)['clearing']
         self.assertEqual((row['id'], row['state'], row['cleared']), (number, 'clearing', '2/7'))
         self.run_command('skip', '--by', 'dana')
         self.cfg['paca']['enabled'] = False                 # a whole Story without the board, and without a pass
         for command in (('open', '--summary', 'x', '--branch', 'b', '--base-sha', sha(1)),
                         ('block', '--reason', 'HUMAN_DECISION', '--note', 'n'), ('close', '--result', 'abandoned')):
             self.run_cli(command[0], '--story', 'APPAI-500', *command[1:])
-        self.assertEqual(list(read(self.cfg)), ['skip'])    # the mark is for the next Story still
-        with state(self.cfg) as data:
+        self.assertEqual(list(read_clearing_file(self.cfg)), ['skip'])    # the mark is for the next Story still
+        with change_clearing_file(self.cfg) as data:
             del data['skip']
         self.cfg['paca']['enabled'] = True
-        self.assertEqual((self.look(), read(self.cfg)['clearing']['cleared']), ('answer', '0/7'))
-        self.assertNotEqual(read(self.cfg)['clearing']['id'], number)
+        self.assertEqual((self.look(), read_clearing_file(self.cfg)['clearing']['cleared']), ('answer', '0/7'))
+        self.assertNotEqual(read_clearing_file(self.cfg)['clearing']['id'], number)
 
 
 class ShippedProfilesTest(Seven, StoryCase):
@@ -704,7 +710,7 @@ class ShippedProfilesTest(Seven, StoryCase):
         self.move(S, 'Todo')
         self.look()
         self.cao.messages[0]['status'] = 'delivered'
-        number = read(self.cfg)['clearing']['id']
+        number = read_clearing_file(self.cfg)['clearing']['id']
         self.cao.all['devloop-conductor']['last'] = self.run_command('saved', number)[-14:]
         self.look()
         self.look()

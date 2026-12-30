@@ -12,6 +12,7 @@ from unittest import mock
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.update.toml_text import toml_text
 from services.paca_receiver.handover import read_board_and_hand_over
+from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
 from shared.clock import utcnow
 from shared.store import Store
 from shared.story.claims import Claims
@@ -109,7 +110,7 @@ class Passes:
             return read_board_and_hand_over(self.cfg, self.store, notify)
 
     def look_later(self, minutes):
-        with mock.patch('services.paca_receiver.handover.utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
+        with mock.patch('services.paca_receiver.follow_up_claim.utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
             return self.look()
 
     def handed(self):

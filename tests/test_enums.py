@@ -13,18 +13,18 @@ ReviewStage; so is that of one made with `dict(stage=...)`, also when it gets a 
 Fifteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
 commands/story_commands/tasks.py the FAIL that `said` is compared with; in shared/story/write_board.py the conductor in
 `role`; in commands/story_doc.py the two keys of `outcome`; in
-commands/agent_tools.py the conductor in `places`; in commands/clearing.py the ASKED of answer_with(); in
-commands/merge_gate.py the HOLD of record_in_use; in
-commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/handover.py the conductor in `terminal`; in
-services/pr_watch/github_poll.py the failure that `before` is compared with; in services/pr_watch/health.py the UNKNOWN
+commands/agent_tools.py the conductor in `places`; in shared/team/clear_sessions.py the ASKED of
+take_conductor_answer(); in commands/merge_gate.py the HOLD of record_in_use; in
+commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/conductor_messages.py the conductor in
+`terminal`; in services/pr_watch/github_poll.py the failure that `before` is compared with; in
+services/pr_watch/health.py the UNKNOWN
 of a terminal without a status; in shared/story/flow.py the normal lane of acting() and BoardStatus.REFINEMENT, compared
 with `seen`."""
 import ast
 import subprocess
 import unittest
 
-from commands.clearing import SessionStep
-from services.paca_receiver.handover import ClearingWaitsFor
+from services.paca_receiver.clearing_before_story import ClearingWaitsFor
 from shared.cao.api import TerminalStatus
 from shared.github.checks import CheckResult
 from shared.github.merge_decision import Decision
@@ -34,7 +34,7 @@ from shared.paca.statuses import BoardStatus
 from shared.story.claims import ClaimState
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
                                  TaskStatus, Verdict)
-from shared.team.clearing_state import ClearingState
+from shared.team.clearing_state import ClearingState, SessionStep
 from shared.settings import GateMode
 from shared.team.roles import Job, Lane, Provider, TeamRole
 
@@ -44,8 +44,9 @@ from shared.team.roles import Job, Lane, Provider, TeamRole
 FIELDS = {
     'status': TaskStatus, 'task_status': TaskStatus, 'STEPS': TaskStatus,
     'state': StoryState, 'result': StoryState, 'CLOSED': StoryState,
-    'row.state': ClearingState, 'clearing.state': ClearingState, 'last_clearing.state': ClearingState,
-    'change.state': ClearingState, 'answer_with.state': ClearingState, 'RUNS': ClearingState,
+    'clearing.state': ClearingState, 'last_clearing.state': ClearingState,
+    'change_running_clearing.state': ClearingState, 'take_answer_or_exit.state': ClearingState,
+    'RUNNING_STATES': ClearingState,
     'step': SessionStep, 'waits_for': ClearingWaitsFor, 'claim.state': ClaimState, 'notice.state': ClaimState,
     'outcome': WriteOutcome, 'maybe_done': WriteOutcome,
     'reason': StopReason, 'stop_reason': StopReason, 'how': StoryEnd, 'owner': TaskOwner, 'source': TaskSource,
@@ -62,7 +63,7 @@ TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus,
           'labels': (ReviewStage, None), 'verdicts': (ReviewStage, Verdict),
           'team': (TeamRole, None), 'members': (TeamRole, None), 'roles': (TeamRole, None),
           'ROLE_NAMES': (TeamRole, None), 'TOOL_ROLES': (None, TeamRole),
-          'CONDUCTOR_FILE': (Provider, None), 'CLEAR': (Provider, None),
+          'CONDUCTOR_FILE': (Provider, None), 'CLEAR_COMMANDS': (Provider, None),
           'EXIT_CODES': (Decision, None), 'commit_states': (None, CheckResult), 'checks': (None, CheckResult),
           'check_results': (None, CheckResult), 'WORDS': (WriteOutcome, None)}
 # A function -> (the position of the argument, its enum), such as begin_stop(data, reason, ...).
@@ -71,7 +72,7 @@ CALLS = {'begin_stop': (1, StopReason), 'end_without_merge': (1, StoryEnd), 'Sto
          'status_name': (1, BoardStatus), 'last_result': (1, PullRequestStage), 'on_task_commit': (1, ReviewStage),
          'new_task': (3, TaskSource), 'acting': (2, Job), 'name_of': (1, TeamRole), 'accounts': (0, TeamRole),
          'render': (2, TeamRole), 'tools_for': (1, TeamRole), 'section': (1, TeamRole),
-         'step': (3, SessionStep), 'claims.put': (2, ClaimState), 'PacaError': (2, WriteOutcome),
+         'write_session_step': (3, SessionStep), 'claims.put': (2, ClaimState), 'PacaError': (2, WriteOutcome),
          'super().__init__': (2, WriteOutcome)}
 # A function -> the enum of what it returns, alone or with something else.
 RETURNS = {'decide': Decision, 'fetch_and_decide': Decision, 'result_of_run': CheckResult,
@@ -184,7 +185,7 @@ class EnumTest(unittest.TestCase):
                        "EXIT_CODES['HOLD']", "def decide(): return 'DENY', 'paused'",
                        "cur['checks'].get(name) == 'success'", "decision == Verdict.PASS",
                        "exc.outcome != 'unknown'", "raise PacaError(0, why, 'conflict')",
-                       "cfg.get('mode') == 'observe'", "spec['provider'] == 'codex'", "CLEAR = {'codex': x}",
+                       "cfg.get('mode') == 'observe'", "spec['provider'] == 'codex'", "CLEAR_COMMANDS = {'codex': x}",
                        "terminal_status == 'error'", "READY = ('idle', x)",
                        "waits_for == 'safe'", "def take_next_clearing_step(cfg): return 'mark'"):
             self.assertEqual(len(wrong_values(source)), 1, source)
@@ -198,14 +199,17 @@ class EnumTest(unittest.TestCase):
     def test_two_enums_for_a_field_of_one_name_are_told_apart(self):
         for right in ("args.stage == ReviewStage.FILTER", "pr_result['stage'] == PullRequestStage.VERIFY",
                       "task['status'] = TaskStatus.TODO", "data['board_status'] = BoardStatus.TODO",
-                      "data['clearing'] = {'state': ClearingState.ASKED}", "row.update(state=ClearingState.SAVED)",
-                      "step(cfg, row, role, SessionStep.CLEARED)", "claim['state'] == ClaimState.SENDING"):
+                      "data['clearing'] = {'state': ClearingState.ASKED}", "clearing.update(state=ClearingState.SAVED)",
+                      "write_session_step(cfg, clearing, role, SessionStep.CLEARED)",
+                      "claim['state'] == ClaimState.SENDING"):
             self.assertEqual(wrong_values(right), [], right)
         for wrong in ("args.stage == PullRequestStage.VERIFY", "pr_result.get('stage') == ReviewStage.FILTER",
                       "args.stage == 'verify'", "pr_result['stage'] == 'filter'",
                       "task['status'] = BoardStatus.TODO", "data['board_status'] = TaskStatus.TODO",
-                      "data['clearing'] = {'state': 'asked'}", "change(cfg, state=SessionStep.CLEARED)",
-                      "step(cfg, row, role, ClearingState.CLEARED)", "claim['state'] == SessionStep.SENDING",
+                      "data['clearing'] = {'state': 'asked'}",
+                      "change_running_clearing(cfg, state=SessionStep.CLEARED)",
+                      "write_session_step(cfg, clearing, role, ClearingState.CLEARED)",
+                      "claim['state'] == SessionStep.SENDING",
                       "claims.put(key, story_id, 'sending')", "claim.update(state=ClearingState.CLEARED)"):
             self.assertEqual(len(wrong_values(wrong)), 1, wrong)
 
