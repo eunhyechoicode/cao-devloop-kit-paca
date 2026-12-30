@@ -64,7 +64,7 @@ class ConnectionsCommandTest(unittest.TestCase):
         self.assertIn(('paca', 'key_file'), by_path(tomllib.loads(own_settings)))
         for args in ([], ['--markdown']):
             printed = self.printed(own_settings, *args)
-            self.assertIn('watch.interval_seconds = 300', printed)
+            self.assertIn(f"watch.interval_seconds = {SHIPPED['watch']['interval_seconds']}", printed)
             self.assertNotIn(MARK, printed)
 
     def test_the_page_has_the_table_with_the_shipped_settings(self):
