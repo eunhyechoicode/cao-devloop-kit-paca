@@ -37,10 +37,10 @@ import threading
 
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.statuses import BoardStatus
+from shared.story.story_format import read_goal_criteria_and_errors
 from shared.team.roles import TeamRole
 from shared.private_file import read_private  # noqa: E402
 from services.paca_receiver.signed_request import check_signed_body, is_recent, read_secret
-from commands.story_check import check  # noqa: E402
 
 # way -> the comment on the Story
 APPROVAL_COMMENTS = {'chat': 'Started after a chat with the Analyst. The Analyst reported that a person approved this '
@@ -181,16 +181,16 @@ def first_wrong_point(conf, draft, members):
 
 
 def has_story_format(description):
-    """Has the description the form of a Story? What story_check says of it quotes the draft and goes nowhere."""
+    """Has the description the form of a Story? What story_format.py says of it quotes the draft and goes nowhere."""
     try:
-        return not check('\n'.join(markdown_lines(description)))[2]
+        return not read_goal_criteria_and_errors('\n'.join(markdown_lines(description)))[2]
     except (AttributeError, KeyError, TypeError):
         return False        # not the blocks that Paca's own editor and tools write
 
 
 def markdown_lines(blocks, indent=''):
-    """BlockNote blocks as the lines of Markdown that story_check tells apart, as Paca's MCP server shows them to the
-    conductor. A backslash before a text keeps it from being read as a heading, a point or a code block."""
+    """BlockNote blocks as the lines of Markdown that story_format.py tells apart, as Paca's MCP server shows them to
+    the conductor. A backslash before a text keeps it from being read as a heading, a point or a code block."""
     for block in blocks or []:
         kind, text, is_list_item = block['type'], block_text(block.get('content')), block['type'] in LIST_ITEM_TYPES
         if kind == 'heading':
