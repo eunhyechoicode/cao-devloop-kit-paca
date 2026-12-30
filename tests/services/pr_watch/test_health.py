@@ -341,7 +341,7 @@ class NotifyTest(unittest.TestCase):
                 app.return_value.down = down
                 store = Store({**cfg, 'state_dir': tmp}, 'watch')
                 self.assertTrue(notify_user(cfg, store, title, 'b'))
-                with open(store.path('log.md')) as fh:
+                with open(store.path('log.md'), newline='') as fh:       # a CR stays one
                     log = fh.read()
                 self.assertIn(f'-> github_failed:{words}', log)
                 self.assertTrue(log.endswith(', command\n'), log)
