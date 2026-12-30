@@ -5,9 +5,11 @@ import json
 import os
 import tempfile
 import tomllib
+from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER
 from commands.story import main
+from shared.paca.api import Paca
 from shared.settings import load
 from tests.helpers.paca import DANA, STATUS, PacaCase, activity, member, task, uid
 
@@ -172,3 +174,36 @@ class OpenStoryCase(StoryCase):
 
     def give_up(self, code=0):
         return self.st('close', '--result', 'abandoned', code=code)
+
+
+class TaskUnderWayCase(StoryCase):
+    """A Story with one task under way on the board; Paca can refuse a write of one of its steps."""
+
+    def started(self):
+        """One task under way, and everything on the board."""
+        self.open()
+        self.add('APPAI-457')
+        self.st('sync')
+        self.st('planned')
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
+        self.written()
+
+    def to_review(self, code=0):
+        return self.st('task', '--task', 'APPAI-457', '--status', 'review', '--base', sha(1), '--head', sha(2), code=code)
+
+    def shows(self, status, *who):
+        found = self.item('APPAI-457')
+        roles = [self.cfg['paca']['members'][r] for r in who]
+        self.assertEqual((self.status('APPAI-457'), found['assignee_ids']), (status, roles))
+
+    def refuse(self, step, write='set_status', status=403):
+        """Paca refuses this kind of write in that step, and would take it afterwards."""
+        real = getattr(Paca, write)
+
+        def refused(*args):
+            self.answer_writes_with(status, b'refused')
+            real(*args)
+        with mock.patch.object(Paca, write, refused):
+            step(code=11)
+        self.server.instead, self.server.meanwhile = None, lambda: None
+        self.written()
