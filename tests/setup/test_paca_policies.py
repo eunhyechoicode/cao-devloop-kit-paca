@@ -23,7 +23,7 @@ ANALYST = uid(30)
 CATEGORY = {'Refinement': 'refinement', 'Backlog': 'backlog', 'Todo': 'todo', 'In Progress': 'inprogress',
             'Review': 'inprogress', 'Done': 'done'}
 ACTIONS = {'projects:read', 'project.members:read', 'tasks:read', 'tasks:write', 'tasks:comment', 'docs:read', 'docs:write',
-           'views:read'}
+           'views:read', 'git:read'}
 # An attribute has any number of values. The first and the third hold when one of them fits, the others when none does.
 OPERATORS = {'StringEquals': lambda got, want: any(v in want for v in got),
              'StringNotEquals': lambda got, want: not any(v in want for v in got),
@@ -110,7 +110,7 @@ class PolicyCase(StoryCase):
         on the task; for a change of the attributes twice, before and after."""
         project, parts = f'project/{PROJECT}', path.strip('/').split('/')
         if parts[0] != 'tasks' or path == '/tasks':
-            action = {'': 'projects:read', 'members': 'project.members:read', 'docs': 'docs:write'}.get(
+            action = {'': 'projects:read', 'members': 'project.members:read', 'docs': 'docs:write', 'git': 'git:read'}.get(
                 parts[0], 'tasks:write' if method == 'POST' else 'tasks:read')
             asked = [(action, project, {})]
             if method == 'POST':
@@ -128,6 +128,8 @@ class PolicyCase(StoryCase):
                 asked.append((action, asked[0][1], self.attrs({**now, **body})))
             if path.endswith('/links') and method == 'POST':
                 asked.append(('tasks:read', f"{project}/task/{body['target_task_id']}", {}))
+            if path.endswith('/git/change-requests'):
+                asked.append(('git:read', project, {}))
         return all(allowed(self.policies[name], *one) for one in asked)
 
 
@@ -345,6 +347,12 @@ class RoleTest(PolicyCase):
         self.assertTrue(self.may('team', 'GET', f'/tasks/{uid(105)}'))
         for action, kind in (('docs:read', 'doc'), ('views:read', 'view')):      # a doc may be the note of a view
             self.assertTrue(allowed(self.policies['conductor'], action, f'project/{PROJECT}/{kind}/{uid(1)}', {}))
+
+    def test_only_the_conductor_links_a_pull_request_and_only_to_the_teams_work(self):
+        for name, number, taken in (('conductor', 3, True), ('conductor', 12, False), ('team', 3, False)):
+            self.assertEqual(self.may(name, 'POST', f'/tasks/{uid(100 + number)}/git/change-requests', {}), taken)
+        for name, taken in (('conductor', True), ('team', False)):
+            self.assertEqual(self.may(name, 'GET', '/git/repositories'), taken)
 
 
 if __name__ == '__main__':

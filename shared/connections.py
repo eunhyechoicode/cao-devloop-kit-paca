@@ -125,6 +125,14 @@ CONNECTIONS = (
                    'that failed otherwise',
         files=('shared/paca/api.py',)),
     Connection(
+        opened_by="a command of the kit, with Paca's Git integration", to='Paca', way=ConnectionWay.API_CALL,
+        started_by='a pull request that is to be linked to a task; no command does it yet',
+        how_often='when it is needed',
+        settings=(),
+        time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request, in which Paca asks GitHub for the pull request',
+        on_failure='the command gets the error, and nothing is tried again',
+        files=('shared/paca/git_integration.py', 'shared/paca/api.py')),
+    Connection(
         opened_by="Paca's MCP server, which devloop paca_mcp starts", to='Paca', way=ConnectionWay.API_CALL,
         started_by='its own start, and the conductor, who calls one of its tools',
         how_often='when it is needed',
