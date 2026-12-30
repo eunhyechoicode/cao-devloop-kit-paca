@@ -366,7 +366,7 @@ class SettingsTest(unittest.TestCase):
 
 
 class StoryTest(PacaCase):
-    """The record itself, with the board off (test_story_flow.py covers it with the board on)."""
+    """The record itself, with the board off (tests/commands/story_commands/ covers it with the board on)."""
 
     def setUp(self):
         super().setUp()
