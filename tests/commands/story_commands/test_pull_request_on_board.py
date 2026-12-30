@@ -220,9 +220,20 @@ class PullRequestOnBoardTest(StoryCase):
         self.to_pull_request()
         self.to_done()
         self.server.failing = {REPOSITORIES: 503}
+        self.assertNotIn('no comment', self.later())
         out = self.st('close', '--result', 'merged')
         self.assertIn(f'no comment with its address on {S}; no link to {S}, APPAI-457: paca 503', out)
         self.assertEqual((out.count('NOT_SHOWN'), self.server.seen[-1][0]), (1, REPOSITORIES))
+
+    def test_the_close_names_a_comment_that_was_due_also_when_each_link_after_the_merge_is_made(self):
+        self.server.lists[REPOSITORIES], self.server.failing = [], {'/comments': 403}
+        self.to_pull_request()
+        self.to_gate()
+        self.server.lists[REPOSITORIES], self.merged = [REPOSITORY], True       # a person linked it after the merge
+        self.st('merged')
+        self.assertEqual(self.linked(), [S, 'APPAI-457'])
+        self.to_done()
+        self.assertIn(f'on the board: no comment with its address on {S} (the', self.st('close', '--result', 'merged'))
 
     def test_the_close_names_the_links_after_the_merge_and_no_comment_that_was_not_due(self):
         for repositories in ([REPOSITORY], []):
