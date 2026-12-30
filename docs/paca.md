@@ -59,7 +59,8 @@ in a text is not kept.
 
 So that no Story starts with what is left of the one before, the receiver empties the sessions of all seven agents once
 before each next Story. There is no timer. It waits until the last Story is closed with nothing left to report, no
-agent works or asks a person something, and no message waits for one. While the kit is `paused` nothing is cleared.
+agent works or asks a person something, and no message waits for one. While the kit is `paused` no clearing
+starts; one that is going on ends first.
 
 1. The receiver asks the conductor to save what only its session knows. Planning goes on the board as [drafts](#drafts).
    Your standing instructions go into `state/notes.md` in the kit's folder: only the file's owner can read it, and it
@@ -286,7 +287,88 @@ What connects to Paca, how often and with which time limits: [connections.md](co
 | `paca_receiver.read_interval_seconds` | 600: the receiver reads the board at least this often, also when a webhook got lost |
 | `paca_receiver.open_within_seconds` | 900: an alert comes when the conductor has not opened a Story this long after it got it |
 | `doc_tasks.board_links` | `false` keeps Paca's address out of GitHub, that is out of the task records and the alerts there. `true` puts links in |
-| `paused` | `true`: the receiver hands over no Story and tells nothing that lets one go on, only that a person stopped one or took it away, and the merge gate refuses. It needs no restart |
+| `paused` | `true`: the receiver hands over no Story and tells nothing that lets one go on, only that a person stopped one or took it away, and the merge gate refuses. It takes effect [at the next round](#when-a-change-takes-effect): a hand-over or a clearing of the sessions that is going on ends first |
+
+### When a change takes effect
+
+Change a setting in `workplace.local.toml`, and save the file in one step. A half-written file can be valid TOML, and
+then it counts as a change. So write the new file beside the old one and rename it:
+
+```sh
+cp -p workplace.local.toml workplace.local.toml.new     # then edit workplace.local.toml.new
+mv workplace.local.toml.new workplace.local.toml
+bin/devloop workplace check
+```
+
+devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.local.toml` again at each round:
+
+| A change takes effect | Settings |
+|---|---|
+| **at the next round** of each program | all that are not in the two rows below, such as `paused`, `mode`, `merge_policy`, `limits`, `paca.key_file`, and the intervals and limits in `paca_receiver` and `watch` |
+| **at the next Story**: when the Stories that were open when the program saw the change are closed; with none open, at the next round | `repo`, `base_branch`, `checks`, `doc_tasks`, and of `paca`: `enabled`, `url`, `project_id`, `task_prefix`, `statuses`, `types`, `members`, `accounts` |
+| **after a restart** of devloop-paca-receiver | of `paca_receiver`: `name`, `address`, `listen_on_every_interface`, `port`, `path`, `cert_file`, `key_file`, `secret_file`, `start_secret_file`; also when only what stands in one of the files is new |
+| **after a restart** of devloop-pr-watch | `watch.name` |
+| **after a restart** of the agent `devloop-conductor` | `paca.mcp` |
+| **after a restart** of the team, devloop-paca-receiver and devloop-pr-watch | `cao.session`, `cao.group`, and of each agent in `team`: `profile`, `provider`, `model`, `effort`, `workdir`. A new folder in `clones` changes the `workdir` that names it |
+
+- **A round** of the receiver comes every 5 seconds or sooner, but not before the last one has ended, and to clear the
+  sessions takes minutes. A webhook or a request of the Analyst's tool gets the settings that were read last. A round
+  of devloop-pr-watch is one look: the next one comes `watch.interval_seconds` after the last one ended, 300 by default.
+- **The commands of `bin/devloop` read the files at each call**, the merge gate too. For them nothing waits, also not
+  what the programs keep for the next Story. So change the settings of all rows but the first between two Stories.
+- **`paused`** does not break off what is going on: a hand-over or a clearing of the sessions ends first.
+- **A program that starts takes the files as they are**, also what was waiting for the next Story.
+- **An environment variable** that a setting names, such as `watch.notify_webhook_env`, has the value that it had when
+  the program started.
+
+**To restart** a program, run its `start.sh stop` and then its `start.sh`, in `services/paca_receiver/` or
+`services/pr_watch/`, or `systemctl --user restart` with its unit. `stop` finds the program by its `name`: stop it
+before you change that. For the team, close its session in CAO between two Stories, then run `bin/devloop team install`
+and `bin/devloop team up`, and restart both programs. For the conductor alone, close it in CAO between two Stories and
+run `bin/devloop team up --add-missing`.
+
+#### In the middle of a Story
+
+- **`merge_policy`** counts for the open pull request from the merge gate's next call. devloop-pr-watch calls the gate
+  at each look while auto-merge is on, and the gate turns it off when the new rules want a person. Until then GitHub
+  can merge.
+- **`limits`** counts from the next command that asks for the limit. The rounds so far stay counted, and a Story that
+  has stopped at a limit stays stopped until you answer. `max_changed_lines` goes the way of `merge_policy`. Change
+  `hard_lane_after_fixes` between two Stories: it decides who reviews a task that is being fixed.
+- **What waits for the next Story** keeps its old value in the two programs, but not in the commands.
+
+#### When a file is wrong
+
+A program goes on with the last good settings as a whole: of a file with one mistake it takes nothing. Its log names
+what is wrong, and the person in `owner_login` gets one alert from each program that finds it, `[devloop] the settings
+are wrong`. No second one comes before the files are good again; one that could not be sent is tried again after
+5 minutes.
+When the files are good again, the log has a line, and the changes take effect.
+
+- **devloop-pr-watch checks only its own table, `watch`**, and whether the files can be read. A wrong value elsewhere it
+  takes as it is, and only the receiver notices it. `bin/devloop workplace check` looks at everything.
+- **The commands have no last good settings.** When a file cannot be read, each of them ends with an error. The merge
+  gate does too, so it cannot turn auto-merge off until the file is good.
+- **Restart nothing while a file is wrong:** the program does not start again.
+
+#### Where to see it
+
+Each program writes into its own log, `state/devloop-paca-receiver/log.md` and `state/devloop-pr-watch/log.md`. The
+lines name the settings, never a value:
+
+| Line | What it means |
+|---|---|
+| `settings changed: <settings>` | these take effect now |
+| `settings changed while <KEY> is open: <settings>` | comes after it for `merge_policy` and `limits`: the change is in the middle of this Story |
+| `<settings>: the change waits until <KEY> is closed` | at the next Story. `settings changed: ...` comes then |
+| `<settings>: the change takes effect after a restart of <what>` | the old value stays until you restart that |
+| `settings changed back, nothing waits for them: <settings>` | you took a change back before it took effect |
+| `the settings are wrong, the last good ones stay: <settings>; ...` | nothing of the files is taken. When a file cannot be read, the reason stands there |
+| `the settings are good again` | the files count again |
+| `the settings were not read again, the last good ones stay: <error>` | the reading itself failed; the next round tries again |
+
+After a restart the log says only that the program started: `devloop-paca-receiver started`, or
+`devloop-pr-watch started, interval 300s`. The commands write no such line.
 
 ### Two addresses
 
