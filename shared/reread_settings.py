@@ -10,7 +10,7 @@ from collections import namedtuple
 from enum import StrEnum
 
 from shared.alerts import notify_user
-from shared.settings import BOARD_TABLES, WrongSettingsFile, dotted, read_settings, toml_name
+from shared.settings import WrongSettingsFile, dotted, read_settings, toml_name
 from shared.story.records import open_stories
 from shared.team.roles import TeamRole
 
@@ -54,6 +54,11 @@ Wait = namedtuple('Wait', 'values stories')
 def rows_with(time):
     """The names in EFFECTS with this time."""
     return [name for name, effect in EFFECTS.items() if effect.time == time]
+
+
+def waits_as_one(name):
+    """The names of all that waits together with this setting."""
+    return next((names for names in COMPARED if name.startswith(names)), (name,))
 
 
 def settings_named(lines):
@@ -166,13 +171,15 @@ class SettingsReader:
 
     def hold_with_the_board(self, settings, waits):
         """For files that are good, but not while a part of them waits: paca.enabled decides what may stand in the
-        tables of the board. What the check names waits too, for the same Stories; when that is not enough, all that is
-        new in these tables. Returns what the check still says."""
+        tables of the board. What the check names waits too, for the same Stories; when that is not enough, so does
+        paca.enabled itself. Returns what the check still says."""
         stories = [story for names, wait in waits.items() if names[0].startswith('paca.') for story in wait.stories]
-        for rows in (settings_named(self.check(settings)), BOARD_TABLES):
-            for name in changed_names(self.last_good, settings, rows):
-                waits[(name,)] = Wait([dotted(settings, name)], list(dict.fromkeys(stories)))
-                keep_value(settings, name, self.last_good)
+        for needed in (settings_named(self.check(settings)), ['paca.enabled']):
+            for names in map(waits_as_one, needed):
+                if changed_names(self.last_good, settings, names):
+                    waits[names] = Wait([dotted(settings, name) for name in names], list(dict.fromkeys(stories)))
+                    for name in names:
+                        keep_value(settings, name, self.last_good)
             errors = self.check(settings)
             if not errors:
                 break

@@ -254,13 +254,29 @@ class SettingsReaderTest(unittest.TestCase):
         self.save({'paca': {'url': 'zq'}})
         self.round()
         self.next_story()
-        self.save({'paca': {'url': 'https://zq.example.com'}})
-        names = 'paca.enabled', 'paca.url'
-        self.assertEqual(self.round(*names), ([False, 'zq'], [
-            f'{name}: the change waits until DEV-2 is closed' for name in reversed(names)]))
-        self.assertEqual(self.round(*names), ([False, 'zq'], []))
+        self.save({'paca': {'url': 'https://zq.example.com'}, 'paca_receiver': {'read_interval_seconds': 47}})
+        names = 'paca.enabled', 'paca.url', 'paca_receiver.read_interval_seconds'
+        self.assertEqual(self.round(*names), ([False, 'zq', 47], [
+            'settings changed: paca_receiver.read_interval_seconds', 'paca.url: the change waits until DEV-2 is closed',
+            'paca.enabled: the change waits until DEV-2 is closed']))
+        self.assertEqual(self.round(*names), ([False, 'zq', 47], []))
         self.story('DEV-2', StoryState.MERGED)
-        self.assertEqual(self.round(*names)[0], [True, 'https://zq.example.com'])
+        self.assertEqual(self.round(*names)[0], [True, 'https://zq.example.com', 47])
+        self.notify.assert_not_called()
+
+    def test_a_member_waits_with_the_account_that_the_check_names_until_the_board_is_off(self):
+        same = {'members': {'devloop-filter': ID[2]}, 'accounts': {'devloop-filter': ID[2]}}   # wrong with the board on
+        self.story('DEV-1')
+        self.save({'paca': same})
+        self.round()
+        self.next_story()
+        self.save({'paca': {**same, 'enabled': False}})
+        names = 'paca.enabled', 'paca.members.devloop-filter', 'paca.accounts.devloop-filter'
+        self.assertEqual(self.round(*names), ([True, *ID[1:3]], [
+            f'{name}: the change waits until DEV-2 is closed' for name in names[:2]]))
+        self.assertEqual(self.round(*names), ([True, *ID[1:3]], []))
+        self.story('DEV-2', StoryState.MERGED)
+        self.assertEqual(self.round(*names)[0], [False, ID[2], ID[2]])
         self.notify.assert_not_called()
 
     def test_without_workplace_local_toml_the_shipped_values_hold(self):
