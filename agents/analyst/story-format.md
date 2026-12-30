@@ -18,6 +18,16 @@ What a reader could expect and will not get. When there is nothing of this kind,
 Other parts may follow under headings of their own: the docs it rests on, technical notes, what is still open. The
 conductor reads them, but takes no criterion from them.
 
+A draft that rests on code says in such a part at which commit the code was read:
+
+```markdown
+## Code that was read
+Commit: <its full id, or "unknown">. The update had failed, so the code may be old.
+```
+
+The second sentence stands there only when the code could not be brought to the newest commit before it was read. A
+draft without this part has the format too.
+
 Two things belong to a Story and are not in its text:
 
 - **The order.** When one Story needs another, link the two with `blocks`, from the one that comes first. An order that

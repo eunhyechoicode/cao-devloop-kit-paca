@@ -30,7 +30,7 @@ STARTS = {
                    'devloop-conductor'], 'RENDERED out.md'),
 }
 # These read no settings. The others that are not above need these arguments to come as far as that.
-WITHOUT_SETTINGS = {'analyst', 'leak_check', 'repackage', 'story_check'}
+WITHOUT_SETTINGS = {'analyst', 'analyst_clone', 'leak_check', 'repackage', 'story_check'}
 TO_THE_SETTINGS = {'agent_tools': ['show', '--role', 'devloop-conductor'], 'check': [], 'clearing': ['notes'],
                    'connections': [], 'gh_app': ['whoami'], 'paca_receiver': [], 'pr_watch': ['once'], 'team': ['ids']}
 # Each file that has a test, whatever its name is and wherever it stands, by the name of its module.

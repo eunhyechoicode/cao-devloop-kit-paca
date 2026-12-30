@@ -16,5 +16,8 @@ changes, so that they do not open every project in the morning.
 ## Technical notes
 The status changes are in the activity log already; no new table is needed. Read in the code, not tried.
 
+## Code that was read
+Commit: 3f9c1e7a5b2d8046c7e1f0a94d6b83257ce0a1d9. The update had failed, so the code may be old.
+
 ## Open questions
 None.

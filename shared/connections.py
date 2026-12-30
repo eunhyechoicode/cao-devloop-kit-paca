@@ -22,6 +22,10 @@ LAST_ERRORS_SECONDS = 5     # for the last lines of errors of Paca's MCP server 
 GITHUB_REQUEST_TIMEOUT_SECONDS = 30
 GH_TIMEOUT_SECONDS = 60             # for one command of gh
 DOWNLOAD_TIMEOUT_SECONDS = 60       # for one file of the webhook plugin's release
+ANALYST_UPDATE_TIMEOUT_SECONDS = 20     # for one update of the Analyst's clone, all of it: a person waits for it
+ANALYST_COMMIT_SECONDS = 2              # of these, kept to read the clone's commit for the line about a failure
+# Longer than ANALYST_UPDATE_TIMEOUT_SECONDS: of a hook that Claude Code cuts off the Analyst gets no line.
+ANALYST_HOOK_TIMEOUT_SECONDS = 30
 
 LOCK_SECONDS = 10           # the merge gate waits so long for the lock on the records
 LOCK_RETRY_SECONDS = 0.1    # between two tries to get it
@@ -169,6 +173,19 @@ CONNECTIONS = (
         time_limit='none',
         on_failure='the script ends there with the error of gh; a new start keeps the clones that are made',
         files=('setup/clones.sh',)),
+    Connection(
+        opened_by='devloop analyst_clone, with the program git', to='GitHub', way=ConnectionWay.API_CALL,
+        started_by='each message of a person to the Analyst over ACP, through a hook of Claude Code; before that once '
+                   "a person who makes the Analyst's folder",
+        how_often='once for each message',
+        settings=(),
+        time_limit=f'{ANALYST_UPDATE_TIMEOUT_SECONDS} s for one update, with the wait for another one, which is looked '
+                   f'at every {LOCK_RETRY_SECONDS} s; {ANALYST_COMMIT_SECONDS} of them to read the commit after a '
+                   f'failure; {ANALYST_HOOK_TIMEOUT_SECONDS} s for the hook; none for the clone that is made first',
+        on_failure='the Analyst is told that its code may be old, and from which commit it is; the next message tries '
+                   'again',
+        files=('commands/analyst_folder/make_folder.py', 'commands/analyst_folder/project_settings.py',
+               'commands/analyst_folder/run_git.py', 'commands/analyst_folder/update_clone.py')),
     Connection(
         opened_by='devloop-pr-watch', to='the CAO server', way=ConnectionWay.POLLING,
         started_by='the interval',
