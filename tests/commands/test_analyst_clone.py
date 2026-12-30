@@ -145,18 +145,21 @@ class UpdateTest(AnalystCloneCase):
         self.assert_clone_is_whole_at(self.first)
 
     def test_what_was_put_into_the_folder_of_a_submodule_is_gone(self):
-        self.git(self.team, '-c', 'protocol.file.allow=always', 'submodule', 'add', str(self.origin), 'lib')
+        folders = 'lib', 'lib\rv1'
+        for folder in folders:
+            self.git(self.team, '-c', 'protocol.file.allow=always', 'submodule', 'add', str(self.origin), folder)
         self.push_commit('two', {'code.py': 'two'})
         self.update()
         third = self.push_commit('three', {'code.py': 'three'})
         for origin_is_there in (True, False):
             with self.subTest(origin_is_there=origin_is_there):
-                for name in ('extra.py', 'extra.log'):
-                    (self.clone / 'lib' / name).write_text('extra')
+                for folder in folders:
+                    (self.clone / folder / 'extra.py').write_text('extra')
+                    (self.clone / folder / 'extra.log').write_text('extra')
                 if not origin_is_there:
                     self.origin.rename(self.home / 'away')
                 self.assertIn(f'commit {third}', self.update())
-                self.assertEqual(list((self.clone / 'lib').iterdir()), [])
+                self.assertEqual([file for folder in folders for file in (self.clone / folder).iterdir()], [])
 
     def test_the_reading_of_the_commit_after_a_failure_ends_at_the_limit_too(self):
         self.origin.rename(self.home / 'away')

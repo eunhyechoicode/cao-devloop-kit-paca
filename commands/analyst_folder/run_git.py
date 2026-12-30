@@ -28,8 +28,7 @@ def run_git(command, *args, clone=None, deadline=None):
     in_clone = [f'--git-dir={clone}/.git', f'--work-tree={clone}'] if clone else []
     environment = {name: value for name, value in os.environ.items() if name not in REPOSITORY_VARIABLES}
     with subprocess.Popen(['git', *NO_BACKGROUND_PROCESSES, *in_clone, command, *args], cwd=clone,
-                          env=environment | NO_QUESTIONS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
-                          errors='surrogateescape',     # a name of a branch or a file may be no UTF-8
+                          env=environment | NO_QUESTIONS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           start_new_session=True) as git:       # so it has no terminal, and a process group of its own
         try:
             printed, _ = git.communicate(timeout=None if deadline is None else max(0, deadline - time.monotonic()))
@@ -40,4 +39,4 @@ def run_git(command, *args, clone=None, deadline=None):
                 os.killpg(git.pid, signal.SIGKILL)
     if git.returncode:
         raise GitFailed(f'git {command} ended with exit status {git.returncode}')
-    return printed.strip()
+    return os.fsdecode(printed).strip()     # a name may have a carriage return or be no UTF-8: it stays as it is
