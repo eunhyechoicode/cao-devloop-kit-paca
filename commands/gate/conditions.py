@@ -79,8 +79,15 @@ def tasks_are_not_ready(story, commits, task_statuses, check_names):
         if is_human(task):
             reasons += persons_task_is_open(task)
             continue
-        reasons += task_is_not_done(task) or (task_commit_is_not_in_pull_request(task, commit_shas)
-                                              + task_is_not_reviewed(task, task_statuses, check_names))
+        not_done = task_is_not_done(task)
+        if not_done:
+            reasons += not_done
+            continue
+        reasons += task_commit_is_not_in_pull_request(task, commit_shas)
+        commit_states = task_statuses.get(task.get('head') or '', {})
+        review_check, filter_check = check_names['task_review'], check_names['task_filter']
+        reasons += task_review_is_not_finished(task, commit_states, review_check)
+        reasons += task_filter_has_not_passed(task, commit_states, filter_check)
     return reasons
 
 
@@ -99,16 +106,17 @@ def task_commit_is_not_in_pull_request(task, commit_shas):
     return [] if task.get('head') in commit_shas else [f"task_commit_not_in_pr:{task['key']}"]
 
 
-def task_is_not_reviewed(task, task_statuses, check_names):
+def task_review_is_not_finished(task, commit_states, review_check):
     """The review may have failed: the filter weighed its blockers and passed."""
-    commit_states = task_statuses.get(task.get('head') or '', {})
-    review_check, filter_check = check_names['task_review'], check_names['task_filter']
-    missing = []
-    if commit_states.get(review_check) not in (CheckResult.SUCCESS, CheckResult.FAILURE):
-        missing.append(review_check)
-    if commit_states.get(filter_check) != CheckResult.SUCCESS:
-        missing.append(filter_check)
-    return [f"task_review_missing:{task['key']}:{check}={commit_states.get(check, 'none')}" for check in missing]
+    if commit_states.get(review_check) in (CheckResult.SUCCESS, CheckResult.FAILURE):
+        return []
+    return [f"task_review_missing:{task['key']}:{review_check}={commit_states.get(review_check, 'none')}"]
+
+
+def task_filter_has_not_passed(task, commit_states, filter_check):
+    if commit_states.get(filter_check) == CheckResult.SUCCESS:
+        return []
+    return [f"task_review_missing:{task['key']}:{filter_check}={commit_states.get(filter_check, 'none')}"]
 
 
 def story_has_no_tasks(story):
