@@ -40,7 +40,7 @@ A reviewer checks new names against these rules.
 |---|---|
 | `bin/` | `devloop`, the one file that starts every command and program |
 | `commands/` | the commands that a person or an agent calls, each through `bin/devloop`; `story_commands/` is the inside of `commands/story.py`, `gate/` of `commands/merge_gate.py` |
-| `services/` | programs that run all the time, each with its `start.sh` and its systemd unit |
+| `services/` | programs that run all the time, each with its `start.sh` and its systemd unit; `start_in_tmux.sh` is the inside of each `start.sh` |
 | `shared/` | code that two or more programs or commands import; nobody calls it |
 | `agents/` | what an agent is given: profiles, playbooks, the Analyst |
 | `setup/` | what a person runs or imports to set the kit up |

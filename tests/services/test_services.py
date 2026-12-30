@@ -131,7 +131,7 @@ class ServicesTest(unittest.TestCase):
         return done.returncode, done.stdout
 
     def start_and_stop(self, name):
-        _, line, _, setting, default = PROGRAMS[name]
+        _, line, why, setting, default = PROGRAMS[name]
         session, tmux = f'test-{name}', self.kit / 'own' / 'tmux'
 
         def start_sh(word, **env):
@@ -152,6 +152,33 @@ class ServicesTest(unittest.TestCase):
         self.wait_for_start(name, 2)
         code, out = start_sh('start')
         self.assertEqual((code, out[:out.find(session)]), (1, 'FAILED to start '))
+        self.assertIn(why, out.partition('\n')[2])
+        self.assertNotIn(f'{session}\n', self.run_words(tmux, 'list-sessions', '-F', '#S')[1])
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_a_failed_start_shows_the_last_lines_without_a_secret(self):
+        self.own_tmux()
+        # The token is made here, so that no file of the kit holds one; the window, 80 wide, breaks it in two.
+        secret, why = 'x' * 70 + 'ghp_' + 'A1b2' * 9, 'the reason, in /home/' + 'someone/kit'
+        (self.kit / 'services' / 'pr_watch' / 'watch.py').write_text(
+            f'def main():\n    print(*range(1, 31), {secret!r}, sep="\\n")\n    raise SystemExit({why!r})\n')
+        code, out = self.run_words(self.kit / 'services' / 'pr_watch' / 'start.sh', DEVLOOP_WATCH_SESSION='test-why')
+        self.assertEqual((code, out.splitlines()), (1, [
+            'FAILED to start test-why: run bin/devloop pr_watch run to see why',
+            *map(str, range(13, 31)), '(a line with a secret was left out)', why]))
+        self.assertNotIn('test-why', self.run_words(self.kit / 'own' / 'tmux', 'list-sessions')[1])
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_after_a_good_start_the_session_ends_with_its_program(self):
+        self.own_tmux()
+        tmux, start_sh = self.kit / 'own' / 'tmux', self.kit / 'services' / 'pr_watch' / 'start.sh'
+        self.assertEqual(self.run_words(start_sh, DEVLOOP_WATCH_SESSION='test-end'), (0, 'STARTED test-end\n'))
+        os.kill(int(self.run_words(tmux, 'list-panes', '-t', '=test-end:', '-F', '#{pane_pid}')[1]), signal.SIGTERM)
+        for _ in range(500):
+            if self.run_words(tmux, 'has-session', '-t', '=test-end')[0]:
+                return
+            time.sleep(0.02)
+        self.fail('the session is still there')
 
     def beside_another_kit(self, name):
         """The program of the first kit runs, a stand-in; the second kit has the same names, and then its own."""

@@ -14,6 +14,7 @@ PATTERNS = [
     ('email', re.compile(r'\b[A-Za-z0-9._%+-]+@(?!users\.noreply\.github\.com\b|example\.(?:com|org)\b|anthropic\.com\b)'
                          r'[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')),
 ]
+SECRET_KINDS = {'github_token', 'paca_key', 'private_key', 'jwt'}    # who reads one can use it; the others are private
 
 
 def scan_text(text):
@@ -24,3 +25,10 @@ def scan_text(text):
             if pattern.search(line):
                 hits.append((kind, number))
     return hits
+
+
+def hide_secrets(text):
+    """The text with a note in the place of each line in which one of the SECRET_KINDS is found."""
+    secret_lines = {number for kind, number in scan_text(text) if kind in SECRET_KINDS}
+    return ''.join('(a line with a secret was left out)\n' if number in secret_lines else f'{line}\n'
+                   for number, line in enumerate(text.splitlines(), 1))
