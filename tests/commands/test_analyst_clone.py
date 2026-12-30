@@ -10,9 +10,11 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
 
 from commands.analyst_folder.clone_mark import MARK
+from commands.analyst_folder.update_clone import HEAD_LOCK
 from shared.connections import ANALYST_HOOK_TIMEOUT_SECONDS, ANALYST_UPDATE_TIMEOUT_SECONDS
 from shared.kit_folder import KIT_FOLDER as ROOT
 
@@ -59,10 +61,10 @@ class AnalystCloneCase(unittest.TestCase):
         self.git(self.team, 'push', '--quiet', 'origin', f'HEAD:refs/heads/{branch}')
         return self.git(self.team, 'rev-parse', 'HEAD')
 
-    def start(self, *args, limits=None, **env):
+    def start(self, *args, limits=None, stdout=subprocess.PIPE, **env):
         program = ['-c', WITH_LIMITS.format(*limits)] if limits else [LAUNCHER, 'analyst_clone']
         return subprocess.Popen([sys.executable, *program, *map(str, args)], cwd=ROOT, env=self.env | env, text=True,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.PIPE)
 
     def make(self):
         done = self.start('make', '--repository', self.origin, '--folder', self.folder)
@@ -216,6 +218,27 @@ class UpdateTest(AnalystCloneCase):
         self.assertEqual(line, f'The code in clone/ may be old: it is from commit {second}. The update failed: another '
                          'update did not end in time.\n')
         self.assertIn(f'at commit {second}', self.line_of(first))
+
+    def test_the_clone_stays_at_the_commit_until_the_line_is_printed(self):
+        """The update cannot get rid of its line here, as the pipe is full."""
+        self.origin.rename(self.home / 'away')
+        read, (reads, writes) = self.home / 'read', os.pipe()
+        os.set_blocking(writes, False)
+        with suppress(BlockingIOError):
+            while True:
+                os.write(writes, b'x')
+        os.set_blocking(writes, True)
+        update = self.start('update', '--folder', self.folder, stdout=writes,
+                            PATH=self.other_git('rev-parse', f"touch '{read}'"))
+        os.close(writes)
+        while not read.exists() and update.poll() is None:
+            time.sleep(0.05)
+        time.sleep(1)
+        with open(self.clone / HEAD_LOCK) as other_update, self.assertRaises(BlockingIOError):
+            fcntl.flock(other_update, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with open(reads) as printed:
+            self.assertIn(f'from commit {self.first}.', printed.read())
+        update.communicate()
 
     def test_a_hook_that_is_ended_leaves_no_git(self):
         started = self.home / 'started'
