@@ -5,6 +5,7 @@ values; while the files are wrong, it goes on with the last good ones. Library o
 What it knows is only in memory: a program that starts takes the files as they are.
 """
 import copy
+import re
 from collections import namedtuple
 from enum import StrEnum
 
@@ -25,8 +26,8 @@ Effect = namedtuple('Effect', 'time to_restart', defaults=('',))
 RECEIVER, PR_WATCH = 'devloop-paca-receiver', 'devloop-pr-watch'
 TEAM = f'the team (first bin/devloop team install), {RECEIVER} and {PR_WATCH}'
 
-# When a change takes effect, for a setting or a whole table, which then waits as a whole. What is not here takes effect
-# at the next round; the two that are here with that time get a line in the log that names the open Story.
+# When a change takes effect, for a setting or for each setting of a table. What is not here takes effect at the next
+# round; the two that are here with that time get a line in the log that names the open Story.
 EFFECTS = {
     **dict.fromkeys(('merge_policy', 'limits'), Effect(EffectTime.NEXT_ROUND)),
     **dict.fromkeys(('repo', 'base_branch', 'checks', 'doc_tasks', 'paca.enabled', 'paca.url', 'paca.project_id',
@@ -42,6 +43,10 @@ EFFECTS = {
            'profile', 'provider', 'model', 'effort', 'workdir')))},
 }
 
+# Tables for the next Story whose settings the check compares with each other: a change in one group waits as one. Each
+# other setting waits alone.
+COMPARED = (('paca.statuses',), ('paca.types',), ('paca.members', 'paca.accounts'))
+
 # A change that waits: the values that it brings, and the Stories that were open when it was seen.
 Wait = namedtuple('Wait', 'values stories')
 
@@ -51,14 +56,9 @@ def rows_with(time):
     return [name for name, effect in EFFECTS.items() if effect.time == time]
 
 
-def next_story_groups(old, new):
-    """The rows for the next Story, in groups that wait as one because the check compares what is in them. paca.enabled
-    decides what may stand in all tables of the board: when it changes, they are one group."""
-    together = ('paca.members', 'paca.accounts')
-    if dotted(old, 'paca.enabled') != dotted(new, 'paca.enabled'):
-        together = BOARD_TABLES
-    return [together, *((name,) for name in rows_with(EffectTime.NEXT_STORY)
-                        if name not in together and name.split('.')[0] not in together)]
+def settings_named(lines):
+    """The names of the settings with which these lines of the check begin. The rest of a line may repeat a value."""
+    return list(dict.fromkeys(re.match(r'(?:"(?:\\.|[^"\\])*"|[^\s":])+', line)[0] for line in lines))
 
 
 def changed_below(path, old, new):
@@ -89,12 +89,12 @@ def keep_value(settings, row, old):
 
 class SettingsReader:
     """The settings of one program. `check` is that of its start: it takes settings and returns the lines that say what
-    is wrong with them. `settings` are those of the start, from load()."""
+    is wrong with them, each with the name of the setting first. `settings` are those of the start, from load()."""
 
     def __init__(self, settings, store, check):
         self.last_good, self.store, self.check = settings, store, check
         self.last_read = settings       # the last good reading, also with what waits
-        self.waits = {}                 # {group of rows: Wait}
+        self.waits = {}                 # {the names of what waits as one: Wait}
         self.what_is_wrong, self.user_knows = '', False
 
     def settings_for_this_round(self):
@@ -103,24 +103,31 @@ class SettingsReader:
         try:
             read = read_settings(self.last_good['kit'])
         except WrongSettingsFile as exc:
-            return self.stay_with_last_good(' '.join(str(exc).splitlines()))
+            lines = str(exc).splitlines()
+            old_names = settings_named(line[2:] for line in lines if line.startswith('- '))
+            return self.stay_with_last_good(old_names, ' '.join(lines))
         stories = list(open_stories(self.last_good))
-        settings = copy.deepcopy(read)
-        lines = self.hold_until_restart(settings, read)
-        waits, lines_of_waits = self.hold_until_next_story(settings, stories)
-        if errors := self.check(settings):
-            return self.stay_with_last_good('; '.join(errors))
+        without_story = copy.deepcopy(read)     # what this round would get with no Story open
+        lines = self.hold_until_restart(without_story, read)
+        settings = copy.deepcopy(without_story)
+        waits = self.hold_until_next_story(settings, stories)
+        if self.check(settings):
+            errors = self.check(without_story) or self.hold_with_the_board(settings, waits)
+            if errors:
+                return self.stay_with_last_good(settings_named(errors))
         if self.what_is_wrong:
             self.store.log('the settings are good again')
-        for line in self.lines_of_changes(settings, read, stories) + lines + lines_of_waits:
+        lines = self.lines_of_changes(settings, read, stories) + lines
+        for line in lines + self.lines_of_new_waits(read, waits):
             self.store.log(line)
         self.last_good, self.last_read, self.waits = settings, read, waits
         self.what_is_wrong, self.user_knows = '', False
         return settings
 
-    def stay_with_last_good(self, what_is_wrong):
-        """The log gets each new error once, the user one alert until the files are good again. The alert has no
-        detail: it goes to GitHub."""
+    def stay_with_last_good(self, names, words=''):
+        """What is wrong are the settings with these names, or else what `words` says. The log gets it once, the user
+        one alert until the files are good again."""
+        what_is_wrong = f"{', '.join(names)}; `bin/devloop workplace check` says why" if names else words
         if what_is_wrong != self.what_is_wrong:
             self.store.log(f'the settings are wrong, the last good ones stay: {what_is_wrong}')
             self.what_is_wrong = what_is_wrong
@@ -143,22 +150,39 @@ class SettingsReader:
         return lines
 
     def hold_until_next_story(self, settings, stories):
-        """Returns {group of rows: Wait} of what waits, and the lines for the log about what is new in it."""
-        waits, lines = {}, []
-        for rows in next_story_groups(self.last_good, settings):
-            names = changed_names(self.last_good, settings, rows)
-            wait = Wait([dotted(settings, row) for row in rows], stories)
-            seen = self.waits.get(rows)
+        """Returns {the names of what waits as one: Wait}."""
+        waits = {}
+        alone = [row for row in rows_with(EffectTime.NEXT_STORY) if not any(row in rows for rows in COMPARED)]
+        for names in (*COMPARED, *((name,) for name in changed_names(self.last_good, settings, alone))):
+            wait = Wait([dotted(settings, name) for name in names], stories)
+            seen = self.waits.get(names)
             if seen and seen.values == wait.values:
                 wait = seen
-            if not names or not set(wait.stories) & set(stories):
-                continue
-            waits[rows] = wait
-            if wait is not seen:
-                lines.append(f"{', '.join(names)}: the change waits until {', '.join(stories)} is closed")
-            for row in rows:
-                keep_value(settings, row, self.last_good)
-        return waits, lines
+            if changed_names(self.last_good, settings, names) and set(wait.stories) & set(stories):
+                waits[names] = wait
+                for name in names:
+                    keep_value(settings, name, self.last_good)
+        return waits
+
+    def hold_with_the_board(self, settings, waits):
+        """For files that are good, but not while a part of them waits: paca.enabled decides what may stand in the
+        tables of the board. What the check names waits too, for the same Stories; when that is not enough, all that is
+        new in these tables. Returns what the check still says."""
+        stories = [story for names, wait in waits.items() if names[0].startswith('paca.') for story in wait.stories]
+        for rows in (settings_named(self.check(settings)), BOARD_TABLES):
+            for name in changed_names(self.last_good, settings, rows):
+                waits[(name,)] = Wait([dotted(settings, name)], list(dict.fromkeys(stories)))
+                keep_value(settings, name, self.last_good)
+            errors = self.check(settings)
+            if not errors:
+                break
+        return errors
+
+    def lines_of_new_waits(self, read, waits):
+        """The lines for the log about what did not wait before this reading, or waits with another value now."""
+        return [f"{', '.join(changed_names(self.last_good, read, names))}: the change waits until "
+                f"{', '.join(wait.stories)} is closed"
+                for names, wait in waits.items() if wait != self.waits.get(names)]
 
     def lines_of_changes(self, settings, read, stories):
         """The lines for the log about what takes effect now, and about what was changed back before it did."""
