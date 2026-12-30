@@ -3,9 +3,9 @@ has a number of its own for how long.
 
 Looked at is the text of each Python file outside tests/. A file opens or serves a connection when it names one of the
 NETWORK_MODULES. It waits by the clock when it calls sleep(), Timer(), or wait() or join() with a time, when it gives a
-`timeout`, and when it adds to time.time() or time.monotonic(). A function of the kit with a parameter that is named
-like a time (TIME_NAME) counts as such a call too. A number is found in the time itself, and behind a name to which the
-same file gives it.
+`timeout`, also as the third argument of urlopen(), when it adds to time.time() or time.monotonic(), and when it divides
+a time by another (`//`). A function of the kit with a parameter that is named like a time (TIME_NAME) counts as such a
+call too. A number is found in the time itself, and behind a name to which the same file gives it.
 
 It cannot see:
 - shell scripts and systemd units: the `sleep 2` in services/start_in_tmux.sh, and RestartSec;
@@ -49,7 +49,7 @@ def functions_with_a_time(tree):
 
 # The name of a call -> the position of its time.
 WAITS = {**dict(found for tree in CODE.values() for found in functions_with_a_time(tree)),
-         'sleep': 0, 'Timer': 0, 'wait': 0, 'join': 0}
+         'sleep': 0, 'Timer': 0, 'wait': 0, 'join': 0, 'urlopen': 2}
 
 
 def is_time(call, value):
@@ -66,11 +66,14 @@ def times(tree):
     """Each time by which this file waits."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            yield from (keyword.value for keyword in node.keywords if TIME_NAME.search(keyword.arg or ''))
+            yield from (keyword.value for keyword in node.keywords if TIME_NAME.search(keyword.arg or '')
+                        or (last_name(node.func), keyword.arg) == ('Timer', 'interval'))
             position = WAITS.get(last_name(node.func), len(node.args))
             yield from (value for value in node.args[position:position + 1] if is_time(node, value))
         if isinstance(node, ast.BinOp) and CLOCKS & {ast.unparse(part) for part in operands(node)}:
             yield from (part for part in operands(node) if not isinstance(part, ast.Call))
+        if isinstance(getattr(node, 'op', None), ast.FloorDiv) and TIME_NAME.search(last_name(node.right)):
+            yield node.left     # how many waits fit in this time
 
 
 def connects_or_waits(tree):
@@ -133,7 +136,8 @@ class ConnectionsTest(unittest.TestCase):
                        'threading.Timer(pause, stop)', 'done.wait(pause)', 'thread.join(5)',
                        'thread.join(QUIET_SECONDS)', 'subprocess.run(gh, timeout=limit)', 'events.get(timeout=limit)',
                        'end = time.time() + limit', 'left = end - time.monotonic()', 'records_locked(cfg, limit)',
-                       'Cao(cfg, limit)'):
+                       'Cao(cfg, limit)', 'threading.Timer(interval=pause, function=stop)',
+                       'urlopen(request, None, limit)', 'range(limit // QUIET_SECONDS)'):
             self.assertTrue(connects_or_waits(ast.parse(source)), source)
         for source in ('import urllib.parse', 'from http import HTTPStatus', "', '.join(names)", 'thread.join()',
                        'server.wait()', "row.get('note', 5)", 'now = time.time()', 'subprocess.run(gh)',
@@ -145,7 +149,9 @@ class ConnectionsTest(unittest.TestCase):
                        'LIMIT = 7\nrun(gh, timeout=LIMIT)', 'def ask(limit=7): run(gh, timeout=limit)',
                        'self.limit = 7\nrun(gh, timeout=limit or self.limit)', 'end = time.monotonic() + LIMIT - 7',
                        "time.sleep(cfg['watch']['interval_seconds'] * 7)", 'records_locked(cfg, 7)',
-                       'records_locked(cfg, wait_seconds=7)', "cao.post(path, timeout=7)"):
+                       'records_locked(cfg, wait_seconds=7)', 'cao.post(path, timeout=7)',
+                       'threading.Timer(interval=7, function=stop)', 'urlopen(request, None, 7)',
+                       'range(7 // QUIET_SECONDS)'):
             self.assertEqual(numbers(ast.parse(source)), [7], source)
         for source in ('time.sleep(QUIET_SECONDS)', 'time.sleep(0)', 'PAGE_SIZE = 7\ntime.sleep(QUIET_SECONDS)',
                        "run(gh, 7, timeout=cfg['watch']['interval_seconds'])", 'now = int(time.time()) - 7'):

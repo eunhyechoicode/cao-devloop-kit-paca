@@ -1,4 +1,4 @@
-"""Every connection of the kit, and the seconds that the code fixes for them. Library only.
+"""Every connection of the kit's Python code, and the seconds that it fixes for them. Library only.
 
 Here a wait by the clock for something on this machine, such as a program or the kit's own records, is a connection too.
 An interval or a limit that a person may change stands in workplace.toml, and its entry in CONNECTIONS names it.
@@ -55,7 +55,7 @@ class Connection:
     started_by: str
     how_often: str
     settings: tuple[str, ...]   # those with its interval and its limits, by the names that dotted() takes
-    time_limit: str             # what the code fixes
+    time_limit: str             # what the code fixes; for an HTTP request of the kit it holds for each wait in it
     on_failure: str
     files: tuple[str, ...]      # that do it
 
@@ -77,28 +77,38 @@ CONNECTIONS = (
         settings=('paca_receiver.max_age_seconds',),
         time_limit=f'{START_TOOL_ANSWER_TIMEOUT_SECONDS} s for the tool; {CONNECTION_TIMEOUT_SECONDS} s for the '
                    f'receiver, {REPLY_SENDING_SECONDS} of them to send the answer',
-        on_failure='the tool says so in the chat and does not try again',
+        on_failure='the tool gives the Analyst the words for the person, and does not try again',
         files=('agents/analyst/start_tool.py', 'services/paca_receiver/request_handler.py',
                'services/paca_receiver/start_draft.py')),
     Connection(
         opened_by='devloop-paca-receiver', to='Paca', way=ConnectionWay.API_CALL,
         started_by='its own start, a board event, the end of a Story, a clearing that can go on, or the interval',
-        how_often='at once, and at the latest when the interval is over',
+        how_often=f'soon after each of these; the interval is looked at every {CHECK_EVERY_SECONDS} s',
         settings=('paca_receiver.read_interval_seconds',),
         time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
         on_failure='the next read tries again; the user is told after paca_receiver.read_error_limit in a row',
         files=('services/paca_receiver/board_reader.py', 'shared/paca/api.py')),
     Connection(
-        opened_by='a command of the kit, or the start of a draft', to='Paca', way=ConnectionWay.API_CALL,
-        started_by='an agent or a person who runs a command that reads or writes tasks, status, assignees or comments',
+        opened_by='devloop-paca-receiver, to start a draft', to='Paca', way=ConnectionWay.API_CALL,
+        started_by="a request of the Analyst's tool start_draft",
+        how_often='once for each request',
+        settings=(),
+        time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='nothing is tried again: the answer is refused, unknown, or started with its comment missing',
+        files=('services/paca_receiver/start_draft.py', 'shared/paca/api.py')),
+    Connection(
+        opened_by='a command of the kit', to='Paca', way=ConnectionWay.API_CALL,
+        started_by='an agent, a person or devloop-pr-watch that runs a command which reads or writes tasks, status, '
+                   'assignees or comments',
         how_often='when it is needed',
         settings=(),
         time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
-        on_failure='the command says so; the next devloop story makes up for a write of the last one',
+        on_failure='the command says so; a refused write stops the Story, and the next devloop story makes up for one '
+                   'that failed otherwise',
         files=('shared/paca/api.py',)),
     Connection(
         opened_by="Paca's MCP server, which devloop paca_mcp starts", to='Paca', way=ConnectionWay.API_CALL,
-        started_by='the conductor, who calls one of its tools',
+        started_by='its own start, and the conductor, who calls one of its tools',
         how_often='when it is needed',
         settings=(),
         time_limit=f'none for a call; {LAST_ERRORS_SECONDS} s for the last errors of a server that has ended',
@@ -118,11 +128,12 @@ CONNECTIONS = (
         how_often='when it is needed',
         settings=(),
         time_limit=f'{GITHUB_REQUEST_TIMEOUT_SECONDS} s for one request',
-        on_failure='the command ends with the error; the choice of a Story is made again at the next read of the board',
+        on_failure='a command ends with the error; an alert still goes to the webhook and the command for alerts; the '
+                   'choice of a Story is made again at the next read of the board',
         files=('shared/github/api.py',)),
     Connection(
         opened_by='the merge gate, with the program gh', to='GitHub', way=ConnectionWay.API_CALL,
-        started_by='a decision that turns auto-merge on or off',
+        started_by='auto-merge that has to be turned on or off',
         how_often='when it is needed',
         settings=(),
         time_limit=f'{GH_TIMEOUT_SECONDS} s for one command of gh',
@@ -170,13 +181,14 @@ CONNECTIONS = (
         time_limit=f'{CAO_REQUEST_TIMEOUT_SECONDS} s for one request; {LAUNCH_TIMEOUT_SECONDS} s for the first agent, '
                    f'with a look every {LAUNCH_CHECK_EVERY_SECONDS} s; {ADD_TIMEOUT_SECONDS} s for each other one; '
                    'none for the program cao',
-        on_failure='the command ends with the error',
+        on_failure='the command ends with the error; a group that could not be set is only a WARN',
         files=('commands/team.py', 'shared/cao/api.py')),
     Connection(
         opened_by='the kit', to='the webhook for alerts, whose address watch.notify_webhook_env names',
         way=ConnectionWay.WEBHOOK,
         started_by='an alert for the user',
-        how_often='once for each alert; devloop-pr-watch repeats one that lasts',
+        how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
+                  'of auto-merge that was turned off',
         settings=('watch.renotify_seconds',),
         time_limit=f'{ALERT_WEBHOOK_TIMEOUT_SECONDS} s',
         on_failure='the log names it; an alert that no channel took is sent again',
@@ -185,7 +197,8 @@ CONNECTIONS = (
         opened_by='the kit', to='the command for alerts, watch.notify_command, a program on this machine',
         way=ConnectionWay.API_CALL,
         started_by='an alert for the user',
-        how_often='once for each alert; devloop-pr-watch repeats one that lasts',
+        how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
+                  'of auto-merge that was turned off',
         settings=('watch.renotify_seconds',),
         time_limit='none',
         on_failure='the log names it; an alert that no channel took is sent again',
@@ -200,7 +213,7 @@ CONNECTIONS = (
         files=('services/paca_receiver/board_reader.py',)),
     Connection(
         opened_by='the merge gate', to="the lock on the kit's own records", way=ConnectionWay.POLLING,
-        started_by='a merge gate that starts while a devloop story command works',
+        started_by='a merge gate that starts while a devloop story command or another merge gate works',
         how_often=f'every {LOCK_RETRY_SECONDS} s until it has the lock',
         settings=(),
         time_limit=f'{LOCK_SECONDS} s; none for devloop story, which waits for the merge gate',
