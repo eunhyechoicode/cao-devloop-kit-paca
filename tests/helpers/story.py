@@ -9,7 +9,7 @@ import tomllib
 from shared.kit_folder import KIT_FOLDER
 from commands.story import main
 from shared.settings import load
-from tests.helpers.paca import DANA, STATUS, PacaCase, task, uid
+from tests.helpers.paca import DANA, STATUS, PacaCase, activity, member, task, uid
 
 ROOT = str(KIT_FOLDER)
 S = 'APPAI-456'
@@ -131,3 +131,44 @@ class StoryCase(PacaCase):
         self.st('verify', '--head', sha(head))
         self.result('verify', 'PASS', sha(head))
         self.result('final', 'PASS', sha(head))
+
+
+class OpenStoryCase(StoryCase):
+    """A Story that is open, in a project with a second person, Lee; a person can be asked about it."""
+
+    QUESTION = 'HUMAN_DECISION: which disk'
+
+    def setUp(self):
+        super().setUp()
+        self.server.lists['/members'].append(member(LEE, 'human', 'lee', 'Lee'))
+        self.open()
+        self.written()
+
+    def ask(self, who=DANA, note='which disk', code=0):
+        return self.st('block', '--reason', 'HUMAN_DECISION', '--note', note, '--ask', who, code=code)
+
+    def comment(self, author, text='The first.'):
+        new = dict(activity(27, 'comment', author, 'Name', {'text': text}), id=uid(next(self.server.ids)))
+        self.server.activities.setdefault(456, []).insert(0, new)
+        return new['id']
+
+    def question(self):
+        return self.record()['blocked']['question']
+
+    def on_story(self):
+        return self.item(S)['assignee_ids']
+
+    def failing(self, kind, how):
+        """Paca answers so from the first write of that kind on: a `comment`, or assignees with (`add`) or
+        without (`off`) a person."""
+        def answer():
+            _, _, body, _ = self.server.writes[-1]
+            if kind == ('comment' if 'content' in body else 'add' if len(body.get('assignee_ids', '-')) > 1 else 'off'):
+                self.server.instead = how
+        self.server.meanwhile = answer
+
+    def works(self):
+        self.server.meanwhile, self.server.instead, self.server.lose = lambda: None, None, None
+
+    def give_up(self, code=0):
+        return self.st('close', '--result', 'abandoned', code=code)
