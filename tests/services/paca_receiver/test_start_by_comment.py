@@ -10,8 +10,10 @@ from services.paca_receiver.start_by_comment import start_by_comment
 from services.paca_receiver.start_draft import Start
 from shared.paca.api import Paca
 from shared.store import Store
+from tests.helpers.github import GitHub
 from tests.helpers.paca import CONDUCTOR, DANA, HELPER, STATUS, TYPE, activity, block, member, uid
-from tests.helpers.receiver import DraftCase, Killed
+from tests.helpers.receiver import DraftCase, Killed, Passes
+from tests.helpers.story import OpenStoryCase, S
 
 LEE = uid(36)
 MENTION = {'type': 'teamMention', 'props': {'id': uid(44), 'name': 'Helper', 'avatar': ''}}
@@ -55,6 +57,12 @@ class StartByCommentTest(DraftCase):
     def log_text(self):
         with open(self.store.path('log.md')) as fh:
             return fh.read()
+
+    def new_log_lines(self):
+        """The lines since the last call, without their times."""
+        lines = [line.split(' UTC ')[-1] for line in self.log_text().splitlines()]
+        os.remove(self.store.path('log.md'))
+        return lines
 
     def nothing_happened(self, message=None):
         self.assertEqual(self.sent(), [], message)
@@ -168,14 +176,34 @@ class StartByCommentTest(DraftCase):
 
     def test_a_failed_check_is_named_once_on_the_draft(self):
         good = dict(self.draft)
-        for point, name, value in (('type', 'task_type_id', TYPE['Task']), ('status', 'status_id', STATUS['Todo']),
-                                   ('assignee', 'assignee_ids', [DANA]), ('reporter', 'reporter_id', DANA),
+        for point, name, value in (('assignee', 'assignee_ids', [DANA]), ('reporter', 'reporter_id', DANA),
                                    ('form', 'description', None), ('version', 'version', None)):
             self.draft.update(good, **{name: value})
             self.one_comment_names(point)
         self.draft.update(good)
         self.conf['accounts']['analyst'] = uid(45)      # no member of the project has this account
         self.one_comment_names('analyst')
+
+    def test_a_comment_on_what_is_no_draft_is_handled_with_one_line_in_the_log(self):
+        good = dict(self.draft)
+        for reason, change in (("its type is 'Task'", {'task_type_id': TYPE['Task']}),
+                               ("its status is 'In Progress'", {'status_id': STATUS['In Progress']}),
+                               ('the conductor is among its assignees', {'assignee_ids': [DANA, CONDUCTOR]})):
+            self.draft.update(good, **change)
+            comment_id, not_kept = self.comment(), self.comment()
+            self.start(comment_id)
+            self.assertEqual(self.new_log_lines(),
+                             [f'the comment {comment_id} starts nothing: DEV-20 is no draft, {reason}'])
+            self.start(comment_id)
+            self.assertEqual(self.new_log_lines(), [f'the comment {comment_id} was handled before'])
+            with mock.patch.object(Store, 'write', side_effect=OSError(28, 'No space left on device')):
+                self.start(not_kept)
+            self.assertEqual(self.new_log_lines(), [
+                f'the comment {not_kept} starts nothing, because it cannot be kept: No space left on device'])
+            self.draft.update(good)     # a draft now, but the comment was for what it was before
+            self.start(comment_id)
+            self.nothing_happened(reason)
+            self.new_log_lines()
 
     def test_a_board_without_the_status_todo_is_named_once_on_the_draft(self):
         statuses = self.server.lists['/task-statuses']
@@ -269,6 +297,40 @@ class StartByCommentTest(DraftCase):
         self.assertIn(f'the comment {comment_id} was not read, so it starts nothing: paca 503', self.log_text())
         self.nothing_happened()
         self.nothing_was_kept()
+
+    def test_an_error_of_paca_while_the_task_is_read_gets_one_line_in_the_log(self):
+        comment_id, read_task = self.comment(), Paca.task
+
+        def fails(paca, ref):       # the comment was read before
+            self.server.instead = (503, b'<html>\r\n  <h1>down</h1>\n\n</html>')
+            return read_task(paca, ref)
+        with mock.patch.object(Paca, 'task', fails):
+            self.start(comment_id)
+        self.assertEqual(self.new_log_lines(), [
+            f'the task {uid(120)} was not read, so the comment {comment_id} starts nothing: '
+            'paca 503: <html> <h1>down</h1> </html>'])
+        self.server.instead = None
+        self.start(comment_id)
+        self.assertEqual(self.new_log_lines(), [f'the comment {comment_id} was handled before'])
+        self.nothing_happened()
+
+
+class AnswerToTheConductorTest(Passes, OpenStoryCase):
+    """A Story in progress whose conductor has asked a person."""
+
+    def test_an_answer_that_is_a_wording_gets_no_comment_and_the_conductor_is_told(self):
+        self.gh = GitHub()
+        self.cfg['paca']['accounts']['analyst'] = uid(44)
+        self.ask()
+        self.assertEqual(self.status(), 'In Progress')
+        self.written()
+        comment_id = self.comment(DANA, '진행해')
+        start_by_comment(self.cfg, self.store, self.item(S)['id'], comment_id)
+        self.look()
+        self.assertEqual(self.written(), [])
+        message, = self.cao.messages
+        first, _, answer, *_ = message['message'].splitlines()
+        self.assertEqual((first, answer), (f'DEVLOOP ANSWER story={S}', f'comment {comment_id}'))
 
 
 if __name__ == '__main__':

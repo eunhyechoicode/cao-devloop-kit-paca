@@ -105,11 +105,16 @@ Capitals and spaces do not matter. One mention in front, picked from the editor'
 list, styled text. For a comment that fits, the receiver starts the draft as above, and its comment on the Story names
 yours and you as the author.
 
-When a check fails, the receiver writes one comment that names it, such as `status` (not in Refinement), `assignee`
-(somebody has it), `reporter` (not the Analyst's draft), `form` (not in the Story format), `changed` (changed just then)
-or `paca` (Paca could not be read, or refused the change). A comment is good for one start: after that nothing more is
-done for it, also when the receiver stopped in between, and one that came while the receiver did not run is not made up
-for. Then, and whenever nothing happens, look at the draft and write a new comment.
+On a task that is no draft, such a comment gets no answer either: on one that is no Story, not in Refinement, or
+assigned to the conductor. Only the receiver's log says why nothing was done. The comment starts nothing later either:
+when the task becomes a draft afterwards, write a new one.
+
+When a check of a draft fails, the receiver writes one comment that names it, such as `assignee` (somebody has it),
+`reporter` (not the Analyst's draft), `form` (not in the Story format), `changed` (changed just then) or `paca` (Paca
+could not be read, or refused the change). When Paca cannot be read before it is known whether the task is a draft, only
+the log says so. A comment is good for one start: after that nothing more is done for it, also when the receiver stopped
+in between, and one that came while the receiver did not run is not made up for. Then, and whenever nothing happens,
+look at the draft and write a new comment.
 
 This way needs `paca.accounts.analyst` and [the webhook](paca-webhook-plugin.md), but no secret and no tool of the
 Analyst. Without `paca.accounts.analyst` it does not exist.
