@@ -317,8 +317,7 @@ devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.
 - **The commands that use the settings read the files at each call**, the merge gate among them. For them nothing waits,
   also not what the programs keep for the next Story. So change the settings of all rows but the first between two
   Stories.
-- **What is right only together waits together**, such as an agent's ids in `members` and `accounts`. While
-  `paca.enabled` waits, so does a setting of the board that would be wrong without it.
+- **What is right only together waits together**, such as an agent's ids in `members` and `accounts`.
 - **`paused`** does not break off the round that is going on: its hand-over, or its clearing of the sessions, ends
   first.
 - **A program that starts takes the files as they are**, also what was waiting for the next Story.
