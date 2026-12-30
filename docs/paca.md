@@ -326,9 +326,10 @@ devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.
 
 **To restart** a program, run its `start.sh stop` and then its `start.sh`, in `services/paca_receiver/` or
 `services/pr_watch/`, or `systemctl --user restart` with its unit. `stop` finds the program by its `name`: stop it
-before you change that. For the team, close its session in CAO between two Stories, then run `bin/devloop team install`
-and `bin/devloop team up`, and restart both programs. For the conductor alone, close it in CAO between two Stories and
-run `bin/devloop team up --add-missing`.
+before you change that. With systemd a new `name` needs more than a restart: disable the old unit, and install one with
+the new name as the first lines of the `.service` file say. For the team, close its session in CAO between two Stories,
+then run `bin/devloop team install` and `bin/devloop team up`, and restart both programs. For the conductor alone, close
+it in CAO between two Stories and run `bin/devloop team up --add-missing`.
 
 #### In the middle of a Story
 
