@@ -3,7 +3,9 @@
 The Analyst is an agent that people talk to in Paca's chat. It asks what is meant, looks for similar work, reads the
 code and writes drafts in Refinement that the conductor can take unchanged. It runs in Paca and is no role of the kit.
 
-This page is for the person who installs Paca v0.24.0. **All of it is read in Paca's source and not tried.**
+This page is for the person who installs Paca v0.24.0. **All of it is read in Paca's source and not tried**,
+but for [the clone that stays at the newest commit](#keep-its-code-at-the-newest-commit): that section says for itself
+what was tried.
 
 The set-up is in `agents/analyst/`. The file for the import is `analyst.json`; `bin/devloop analyst` makes it from
 the texts beside it.
@@ -34,7 +36,7 @@ by hand, also with the role Analyst alone, and do step 6 with its id.
 |---|---|---|---|
 | LLM | a model key; it runs in a container on Paca's server | from the bundle | its role |
 | Provider CLI | an environment of the project in Paca, with the CLI signed in there | Claude Code: from its Skills tab, see below. Codex, Cursor and Gemini CLI: no way was found, so they get **neither** | its role, as long as the environment holds no other git login |
-| ACP | Paca's bridge on a person's machine, with a CLI signed in there and Paca's MCP server in it, set up with the agent's own key | Paca passes no skill on: install the skill in that CLI | trust: the CLI runs with that person's own logins, git and GitHub included |
+| ACP | Paca's bridge on a person's machine, with a CLI signed in there and Paca's MCP server in it, set up with the agent's own key. With Claude Code also [a clone that stays at the newest commit](#keep-its-code-at-the-newest-commit) | Paca passes no skill on: install the skill in that CLI | trust: the CLI runs with that person's own logins, git and GitHub included |
 
 `bin/devloop analyst skill` prints the skill:
 
@@ -44,6 +46,97 @@ by hand, also with the role Analyst alone, and do step 6 with its id.
 
 In every way Paca holds the writes on the board to the role: tasks only in Refinement, unassigned and in no sprint.
 Over ACP that is so only for what the CLI does with the agent's key.
+
+## Keep its code at the newest commit
+
+This is for ACP with Claude Code. A hook, a command that Claude Code runs by itself, updates the Analyst's clone of the
+repository before each message of a person. For the other two ways Paca prepares the code itself: do not use
+`analyst_clone make` there, no hook of the kit runs. In every way a draft that rests on code names the commit that was
+read, or says `unknown` when the Analyst does not know it.
+
+### Switch it on
+
+1. **The machine of the Analyst's Claude Code** needs a clone of this kit, the Python that
+   [.tool-versions](../.tool-versions) names, and access to the repository that works without a question: the update
+   never asks for a password.
+2. **Make the folder**, outside every git repository, as Claude Code would read that one's local settings too:
+
+   ```sh
+   bin/devloop analyst_clone make --repository ADDRESS --folder PATH
+   ```
+
+   It writes Claude Code's project settings at the top of the folder and clones into `clone/`. It refuses a folder with
+   something in it. Nobody works in the clone: the update throws local changes and extra files away.
+3. **Start the Analyst's Claude Code in that folder**, which over ACP means: start Paca's bridge there.
+4. **Install the skill `devloop-story` again** if the CLI has an older one. Its rules say what to do with the hook's line.
+
+Before each message the hook brings the clone to the newest commit of the origin's default branch and gives the Analyst
+one line: the commit and the branch, or that the code may be old and, when it can be read, the commit it is from. A
+failed update stops no message. Two chats at once wait for each other; the [time limits](connections.md) hold for that
+too. The Analyst gets no git and does not choose the branch.
+
+**When the kit or its Python moves to another path**, the hook's command in the settings is wrong, and no line comes.
+Remove the folder and make it again with the same command: `make` changes no folder that is there.
+
+### Check it
+
+Run this as the user and with the environment of the Analyst's Claude Code. It only reads:
+
+```sh
+bin/devloop analyst_clone check --folder PATH
+```
+
+It prints `OK ...`, or a line for each finding and then `FOUND` with their number, with exit status 1. The first word
+says where to look:
+
+| First word | What it finds |
+|---|---|
+| `USER`, `LOCAL`, `MANAGED` | a hook in these settings, or a switch there that turns the kit's hook or its limits off; `LOCAL` also a git repository around the folder |
+| `PROJECT` | the same in the folder's own settings, and there also a limit or the kit's hook that is missing or changed, or a hook whose Python is gone |
+| `PLUGIN` | each plugin that would be loaded, as it may bring hooks. Turn it off for this folder, or accept the finding |
+
+Then try it in chat:
+
+1. After a merge, ask about what was merged. The Analyst knows it, and names the new commit when you ask for it.
+2. Take the origin out of reach, but not the network, which the model needs: note what
+   `git -C PATH/clone remote get-url origin` prints, and set `https://origin.invalid/x.git` with
+   `git -C PATH/clone remote set-url origin`. Ask about the code: the Analyst says first that it may be old, and from
+   which commit it is. Then set the old address again.
+
+### What the check cannot see
+
+The kit cannot keep these out of the session, and its check does not name them:
+
+- what the command line and its environment bring: `--settings`, `--plugin-dir`, `--plugin-url`, `--add-dir`,
+  `CLAUDE_CODE_PLUGIN_DIRS`;
+- hooks, plugins and managed settings of a program that starts Claude Code through the Agent SDK. Whether the ACP
+  adapter brings any was not looked at;
+- settings from a server, a macOS configuration profile or a policy helper;
+- hooks in the head of a skill's or a subagent's file, also of the skills in the clone's own `.claude/`;
+- the plugins built into Claude Code, and a synced plugin that an organization requires;
+- a Python in the hook that is there but older than `.tool-versions` allows. No line comes then;
+- `statusLine`, `apiKeyHelper` and the like, which run commands and are no hooks.
+
+### What the settings deny
+
+They give the Analyst no new right. They deny the shell, writing, the web and the reading of key files; the lists are in
+`commands/analyst_folder/project_settings.py`. They do **not** cover:
+
+- a secret under another name in another place, or a key inside an ordinary file;
+- searches in full: by Claude Code's documentation the rules for reading hold for Grep and Glob only as far as it can;
+- MCP servers and connectors of the person's own login, and the files that an MCP server opens itself.
+
+### What was tried
+
+| Where | What was seen |
+|---|---|
+| One machine with macOS, over ACP (`claude-agent-acp` 0.107.0), with settings made by hand | the hook ran before every message, also in an open session, and its line reached the model. With the origin out of reach the Analyst said by itself that the code may be old |
+| Linux, Claude Code 2.1.358 as `claude -p`, in a folder that `make` made, with a throwaway repository | the line reached the model. A key file in the clone was refused, and the tools for the shell, writing and the web were gone. At the hook's time limit Claude Code ended the hook and its git |
+
+**Not tried:** the made folder over ACP, with a real Paca, on macOS or with a repository on GitHub; a person who
+interrupts the hook; the places of managed settings; `CLAUDE_CONFIG_DIR`; how synced plugins are stored. Only read in
+Claude Code's documentation: hooks also run for scheduled tasks and for reports of background subagents, and an
+interactive session needs the folder to be trusted.
 
 ## Let it start a draft that you approve
 
@@ -110,6 +203,9 @@ The Analyst tells you what the tool answers:
 - [ ] Ask it in chat for something small and vague. It asks back, then writes a draft: type Story, status Refinement,
       assigned to nobody.
 - [ ] The draft's description passes: `bin/devloop story_check <file>` prints `FITS`.
+- [ ] Ask for a draft that rests on code. It has the part `Code that was read`, with the commit or `unknown`.
+- [ ] With [the clone that stays at the newest commit](#check-it): `bin/devloop analyst_clone check` prints `OK`, or only
+      findings that you accept, and both trials in chat go as they are described there.
 - [ ] Ask for something large. It writes several Stories with `blocks` links, and no epic.
 - [ ] Report a bug. The draft is a Story too.
 - [ ] Before the tool is connected, ask it to move the draft to Todo, to assign the conductor and to push a commit. It
