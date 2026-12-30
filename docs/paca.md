@@ -60,7 +60,7 @@ in a text is not kept.
 So that no Story starts with what is left of the one before, the receiver empties the sessions of all seven agents once
 before each next Story. There is no timer. It waits until the last Story is closed with nothing left to report, no
 agent works or asks a person something, and no message waits for one. While the kit is `paused` no clearing
-starts; one that is going on ends first.
+starts, and one that waits goes no further; one that is clearing sessions right then ends first.
 
 1. The receiver asks the conductor to save what only its session knows. Planning goes on the board as [drafts](#drafts).
    Your standing instructions go into `state/notes.md` in the kit's folder: only the file's owner can read it, and it
@@ -304,19 +304,23 @@ devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.
 
 | A change takes effect | Settings |
 |---|---|
-| **at the next round** of each program | all that are not in the two rows below, such as `paused`, `mode`, `merge_policy`, `limits`, `paca.key_file`, and the intervals and limits in `paca_receiver` and `watch` |
+| **at the next round** of each program | all that are not in the rows below, such as `paused`, `mode`, `merge_policy`, `limits`, `paca.key_file`, and the intervals and limits in `paca_receiver` and `watch` |
 | **at the next Story**: when the Stories that were open when the program saw the change are closed; with none open, at the next round | `repo`, `base_branch`, `checks`, `doc_tasks`, and of `paca`: `enabled`, `url`, `project_id`, `task_prefix`, `statuses`, `types`, `members`, `accounts` |
 | **after a restart** of devloop-paca-receiver | of `paca_receiver`: `name`, `address`, `listen_on_every_interface`, `port`, `path`, `cert_file`, `key_file`, `secret_file`, `start_secret_file`; also when only what stands in one of the files is new |
 | **after a restart** of devloop-pr-watch | `watch.name` |
 | **after a restart** of the agent `devloop-conductor` | `paca.mcp` |
 | **after a restart** of the team, devloop-paca-receiver and devloop-pr-watch | `cao.session`, `cao.group`, and of each agent in `team`: `profile`, `provider`, `model`, `effort`, `workdir`. A new folder in `clones` changes the `workdir` that names it |
 
-- **A round** of the receiver comes every 5 seconds or sooner, but not before the last one has ended, and to clear the
-  sessions takes minutes. A webhook or a request of the Analyst's tool gets the settings that were read last. A round
+- **A round** of the receiver begins at most 5 seconds after the last one ended, and one that clears the sessions takes
+  minutes. A webhook or a request of the Analyst's tool gets the settings that were read last. A round
   of devloop-pr-watch is one look: the next one comes `watch.interval_seconds` after the last one ended, 300 by default.
-- **The commands of `bin/devloop` read the files at each call**, the merge gate too. For them nothing waits, also not
-  what the programs keep for the next Story. So change the settings of all rows but the first between two Stories.
-- **`paused`** does not break off what is going on: a hand-over or a clearing of the sessions ends first.
+- **The commands that use the settings read the files at each call**, the merge gate among them. For them nothing waits,
+  also not what the programs keep for the next Story. So change the settings of all rows but the first between two
+  Stories.
+- **What is right only together waits together**, such as an agent's ids in `members` and `accounts`. While
+  `paca.enabled` waits, so does a setting of the board that would be wrong without it.
+- **`paused`** does not break off the round that is going on: its hand-over, or its clearing of the sessions, ends
+  first.
 - **A program that starts takes the files as they are**, also what was waiting for the next Story.
 - **An environment variable** that a setting names, such as `watch.notify_webhook_env`, has the value that it had when
   the program started.
@@ -339,17 +343,21 @@ run `bin/devloop team up --add-missing`.
 
 #### When a file is wrong
 
-A program goes on with the last good settings as a whole: of a file with one mistake it takes nothing. Its log names
-what is wrong, and the person in `owner_login` gets one alert from each program that finds it, `[devloop] the settings
-are wrong`. No second one comes before the files are good again; one that could not be sent is tried again after
-5 minutes.
-When the files are good again, the log has a line, and the changes take effect.
+When a file cannot be read, or something that would take effect in this round is wrong, a program takes nothing of the
+files: it goes on with the last good settings as a whole. Its log names what is wrong, and the person in `owner_login`
+gets one alert from each program that finds it, `[devloop] the settings are wrong`. No second one comes before the
+files are good again; one that could not be sent is tried again after 5 minutes. When the files are good again, the log
+has a line, and the changes count as in the table above.
 
+- **A mistake in a setting that waits shows later**: when the next Story would bring it, or when a program that checks
+  it starts. The other changes in the file take effect until then. `bin/devloop workplace check` names it at once.
 - **devloop-pr-watch checks only its own table, `watch`**, and whether the files can be read. A wrong value elsewhere it
-  takes as it is, and only the receiver notices it. `bin/devloop workplace check` looks at everything.
-- **The commands have no last good settings.** When a file cannot be read, each of them ends with an error. The merge
-  gate does too, so it cannot turn auto-merge off until the file is good.
-- **Restart nothing while a file is wrong:** the program does not start again.
+  takes as it is; the receiver checks all settings.
+- **The commands have no last good settings.** When a file cannot be read, each command that uses the settings ends with
+  an error. The merge gate does too, so it cannot turn auto-merge off until the file is good.
+- **Before a restart run `bin/devloop workplace check`.** Neither program starts with a file that cannot be read. With
+  a mistake in it, or an empty setting that it needs, the receiver does not start; devloop-pr-watch does not start with
+  a mistake in `watch`.
 
 #### Where to see it
 
@@ -363,7 +371,7 @@ lines name the settings, never a value:
 | `<settings>: the change waits until <KEY> is closed` | at the next Story. `settings changed: ...` comes then |
 | `<settings>: the change takes effect after a restart of <what>` | the old value stays until you restart that |
 | `settings changed back, nothing waits for them: <settings>` | you took a change back before it took effect |
-| `the settings are wrong, the last good ones stay: <settings>; ...` | nothing of the files is taken. When a file cannot be read, the reason stands there |
+| `the settings are wrong, the last good ones stay: <settings>; ...` | [nothing of the files is taken](#when-a-file-is-wrong). When a file cannot be read, the reason can stand there instead of the settings |
 | `the settings are good again` | the files count again |
 | `the settings were not read again, the last good ones stay: <error>` | the reading itself failed; the next round tries again |
 

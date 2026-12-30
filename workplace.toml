@@ -4,7 +4,8 @@
 # `bin/devloop workplace check` says what is wrong or unfinished.
 # devloop-paca-receiver and devloop-pr-watch read both files again at each round, and a change takes effect then. Where
 # a comment says "next Story" it waits until the open Story is closed, and where it says "restart" until what it names
-# is started again. Each command reads the files when it is called: docs/paca.md, "When a change takes effect".
+# is started again. A command that uses the settings reads them when it is called, the merge gate too: docs/paca.md,
+# "When a change takes effect".
 
 repo = "your-org/your-repo"  # the GitHub repository that the team works on, as owner/name; next Story
 owner_login = "your-login"  # the GitHub account that opens the pull requests; alerts mention it
@@ -111,7 +112,7 @@ require_current_head = true  # stays true: an approval counts only for the commi
 approvers = []  # GitHub logins of people with write access; not owner_login and no bot
 
 # Each agent's clone of the repository: an absolute path or ~/. The conductor only reads in its own.
-# The workdir of an agent names one of these, so a new one needs the restart that [team] says.
+# The workdir of an agent can name one of these, and then a new one needs the restart that [team] says.
 [clones]
 devloop-conductor = ""
 devloop-developer = ""
