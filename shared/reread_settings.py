@@ -58,11 +58,6 @@ def rows_with(time):
     return [name for name, effect in EFFECTS.items() if effect.time == time]
 
 
-def waits_as_one(name):
-    """The names of all that waits together with this setting."""
-    return next((names for names in COMPARED if name.startswith(names)), (name,))
-
-
 def settings_named(lines):
     """The names of the settings with which these lines of the check begin. The rest of a line may repeat a value."""
     return list(dict.fromkeys(re.match(r'(?:"(?:\\.|[^"\\])*"|[^\s":])+', line)[0] for line in lines))
@@ -114,14 +109,11 @@ class SettingsReader:
             old_names = settings_named(line[2:] for line in lines if line.startswith('- '))
             return self.stay_with_last_good(old_names, ' '.join(lines))
         stories = list(open_stories(self.last_good))
-        without_story = copy.deepcopy(read)     # what this round would get with no Story open
-        lines = self.hold_until_restart(without_story, read)
-        settings = copy.deepcopy(without_story)
+        settings = copy.deepcopy(read)
+        lines = self.hold_until_restart(settings, read)
         waits = self.hold_until_next_story(settings, stories)
-        if self.check(settings):
-            errors = self.check(without_story) or self.hold_with_the_board(settings, waits)
-            if errors:
-                return self.stay_with_last_good(settings_named(errors))
+        if errors := self.check(settings):
+            return self.stay_with_last_good(settings_named(errors))
         if self.what_is_wrong:
             self.store.log('the settings are good again')
         lines = self.lines_of_changes(settings, read, stories) + lines
@@ -171,22 +163,6 @@ class SettingsReader:
                 for name in names:
                     keep_value(settings, name, self.last_good)
         return waits
-
-    def hold_with_the_board(self, settings, waits):
-        """For files that are good, but not while a part of them waits: paca.enabled decides what may stand in the
-        tables of the board. What the check names waits too, for the same Stories; when that is not enough, so does
-        paca.enabled itself. Returns what the check still says."""
-        stories = [story for names, wait in waits.items() if names[0].startswith('paca.') for story in wait.stories]
-        for needed in (settings_named(self.check(settings)), ['paca.enabled']):
-            for names in map(waits_as_one, needed):
-                if changed_names(self.last_good, settings, names):
-                    waits[names] = Wait([dotted(settings, name) for name in names], list(dict.fromkeys(stories)))
-                    for name in names:
-                        keep_value(settings, name, self.last_good)
-            errors = self.check(settings)
-            if not errors:
-                break
-        return errors
 
     def lines_of_new_waits(self, read, waits):
         """The lines for the log about what did not wait before this reading, or waits with another value now."""

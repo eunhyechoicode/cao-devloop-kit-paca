@@ -12,7 +12,7 @@ from setup.update.toml_text import toml_text
 from shared.alerts import notify_user
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.reread_settings import EFFECTS, SettingsReader
-from shared.settings import SETTINGS, board_on, deep_merge, dotted, load
+from shared.settings import SETTINGS, deep_merge, dotted, load
 from shared.settings_check import check_settings
 from shared.store import Store
 from shared.story.status import StoryState
@@ -36,7 +36,7 @@ RESTART_OF_TEAM = [f'team.devloop-{role}.{name}' for role in (
 
 
 def check(cfg):
-    return check_settings(cfg, board_on(cfg))[0]
+    return check_settings(cfg)[0]
 
 
 class SettingsReaderTest(unittest.TestCase):
@@ -228,57 +228,6 @@ class SettingsReaderTest(unittest.TestCase):
         self.next_story()
         self.save(ids(ID[2], ID[3]))
         self.assertEqual(self.round(*names), (ID[1:3], [f"{', '.join(names)}: the change waits until DEV-2 is closed"]))
-        self.notify.assert_not_called()
-
-    def test_only_what_is_wrong_without_the_new_paca_enabled_waits_with_it(self):
-        def switched_off(seconds, **paca):
-            return {'paca': {'enabled': False, **paca}, 'paca_receiver': {'read_interval_seconds': seconds}}
-        names = 'paca.enabled', 'paca_receiver.read_interval_seconds', 'paca.key_file'
-        self.story('DEV-1')
-        self.save(switched_off(47, key_file='zq'))      # no path: wrong while the board is on
-        self.assertEqual(self.round(*names), ([True, 47, ''], [
-            'settings changed: paca_receiver.read_interval_seconds',
-            'paca.enabled: the change waits until DEV-1 is closed',
-            'paca.key_file: the change waits until DEV-1 is closed']))
-        self.assertEqual(self.round(*names), ([True, 47, ''], []))
-        self.next_story()
-        self.save(switched_off(48, key_file='zq'))
-        self.assertEqual(self.round(*names)[0], [False, 48, 'zq'])
-        self.save({'paca': {'key_file': 'zq'}})     # on again, which waits, and wrong then
-        self.assertEqual(self.round(*names)[0], [False, 600, 'zq'])
-        self.story('DEV-2', StoryState.MERGED)
-        self.assertEqual(self.round(*names), ([False, 600, 'zq'], [f'{WRONG}paca.key_file{SAYS_WHY}']))
-
-    def test_paca_enabled_waits_longer_when_the_check_needs_another_setting_that_waits(self):
-        self.save({'paca': {'enabled': False, 'url': 'zq'}})
-        self.round()
-        self.story('DEV-1')
-        self.save({'paca': {'url': 'zq'}})
-        self.round()
-        self.next_story()
-        self.save({'paca': {'url': 'https://zq.example.com'}, 'paca_receiver': {'read_interval_seconds': 47}})
-        names = 'paca.enabled', 'paca.url', 'paca_receiver.read_interval_seconds'
-        self.assertEqual(self.round(*names), ([False, 'zq', 47], [
-            'settings changed: paca_receiver.read_interval_seconds', 'paca.url: the change waits until DEV-2 is closed',
-            'paca.enabled: the change waits until DEV-2 is closed']))
-        self.assertEqual(self.round(*names), ([False, 'zq', 47], []))
-        self.story('DEV-2', StoryState.MERGED)
-        self.assertEqual(self.round(*names)[0], [True, 'https://zq.example.com', 47])
-        self.notify.assert_not_called()
-
-    def test_a_member_waits_with_the_account_that_the_check_names_until_the_board_is_off(self):
-        same = {'members': {'devloop-filter': ID[2]}, 'accounts': {'devloop-filter': ID[2]}}   # wrong with the board on
-        self.story('DEV-1')
-        self.save({'paca': same})
-        self.round()
-        self.next_story()
-        self.save({'paca': {**same, 'enabled': False}})
-        names = 'paca.enabled', 'paca.members.devloop-filter', 'paca.accounts.devloop-filter'
-        self.assertEqual(self.round(*names), ([True, *ID[1:3]], [
-            f'{name}: the change waits until DEV-2 is closed' for name in names[:2]]))
-        self.assertEqual(self.round(*names), ([True, *ID[1:3]], []))
-        self.story('DEV-2', StoryState.MERGED)
-        self.assertEqual(self.round(*names)[0], [False, ID[2], ID[2]])
         self.notify.assert_not_called()
 
     def test_without_workplace_local_toml_the_shipped_values_hold(self):
