@@ -6,7 +6,8 @@ signed requests to start a draft.
 
 The server gives each connection to request_handler.py, which has a webhook checked by board_webhook.py and a request to
 start a draft by start_draft.py. The board reader (board_reader.py) runs beside the server and has handover.py read the
-board. The queue `board_events` connects the two: the request handler puts events in, the board reader takes them out.
+board, after start_by_comment.py has started the drafts that new comments ask for. The queue `board_events` connects the
+two: the request handler puts events in, the board reader takes them out.
 
 The settings are `paca_receiver` and `paca` in workplace.toml. Without all of them, or without a secret in the
 secret file (mode 0600), it does not start. The board reader reads them again at each of its turns, and a request works
@@ -62,7 +63,7 @@ def main():
     cfg = load_checked_settings()
     store = Store(cfg, 'devloop-paca-receiver')
     settings_reader = SettingsReader(cfg, store, why_receiver_cannot_start)
-    # An event only means "read the board again". Its content is not trusted.
+    # An event only means "read the board again", and a new comment before it. Its content is not trusted.
     board_events = queue.Queue(MAX_WAITING_EVENTS)
     try:
         server = IncomingRequestServer(settings_reader, store, board_events)    # puts events in

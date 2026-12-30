@@ -8,12 +8,14 @@ import unittest
 from unittest import mock
 
 from services.paca_receiver.board_reader import board_reader_loop
+from services.paca_receiver.board_webhook import check_webhook
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.reread_settings import SettingsReader
 from shared.settings import load
 from shared.settings_check import check_settings
 from shared.store import Store
-from tests.helpers.receiver import SettingsStay, settings
+from tests.helpers.paca import CONDUCTOR, DANA, STATUS, activity, block, uid
+from tests.helpers.receiver import SECRET, DraftCase, SettingsStay, body, settings, signed
 
 
 class Stop(BaseException):
@@ -164,6 +166,64 @@ class BoardReaderTest(unittest.TestCase):
         self.assertEqual((reads, why, self.given), ([5, 100], ['the start', 'a board event'], [self.cfg] * 2))
         with open(self.store.path('log.md')) as fh:
             self.assertIn('not read again, the last good ones stay: RuntimeError: no luck', fh.read())
+
+    def come(self, *names):
+        """Board events with all that one has; the ids of the task and of the comment have its place in `names`."""
+        for number, name in enumerate(names):
+            event = {'event': name, 'task_id': uid(100 + number), 'task_alias': f'DEV-{number}', 'actor_id': DANA,
+                     'actor': DANA}
+            self.board_events.put(dict(event, comment_id=uid(800 + number)) if 'comment' in name else event)
+
+    def test_each_new_comment_is_checked_before_the_one_read_of_its_turn(self):
+        reads_before, comment = [], 'task.comment.added'
+        with mock.patch('services.paca_receiver.board_reader.start_by_comment',
+                        side_effect=lambda *args: reads_before.append(len(self.reads))) as check:
+            reads, why = self.run_reader(lambda: self.come('task.updated', comment, 'task.created', comment),
+                                         lambda: self.come(comment), lambda: None, lambda: None)
+        self.assertEqual(check.mock_calls, [mock.call(self.cfg, self.store, uid(100 + number), uid(800 + number))
+                                            for number in (1, 3, 0)])
+        self.assertEqual(reads_before, [1, 1, 2])
+        self.assertEqual((reads, why), ([5, 5, 5, 605], ['the start', 'a board event', 'a board event',
+                                                         'the interval']))
+
+    def test_an_error_with_one_comment_ends_neither_the_check_of_the_next_nor_the_read(self):
+        with mock.patch('services.paca_receiver.board_reader.start_by_comment',
+                        side_effect=[KeyError('type'), None]) as check:
+            reads, why = self.run_reader(lambda: self.come(*['task.comment.added'] * 2), lambda: None)
+        self.assertEqual([call.args[3] for call in check.mock_calls], [uid(800), uid(801)])
+        self.assertEqual((reads, why), ([5, 5], ['the start', 'a board event']))
+        with open(self.store.path('log.md')) as fh:
+            self.assertIn(f"the check of the comment {uid(800)} ended with an error: KeyError('type')", fh.read())
+
+
+class CommentOnADraftTest(DraftCase):
+    """The webhook of a new comment, from its check to the read of the board, with the real start against the stand-in
+    for Paca."""
+
+    def status_at_the_read(self):
+        """DANA comments "start" on the draft. Returns the status of the draft when the board is read after that."""
+        self.cfg.update(settings(self.dir), paca=self.conf)
+        self.server.activities[20] = [activity(25, 'comment', DANA, 'Dana Kim', [block('paragraph', 'start')])]
+        raw = body('task.comment.added', task_id=uid(120), data={'comment_id': uid(525)})
+        board_events, found = BoardEvents(), []
+        board_events.put(check_webhook(self.cfg, SECRET.encode(), signed(raw), lambda n: raw[:n])[2])
+
+        def look(cfg, store):
+            found.append(self.draft['status_id'])
+            raise Stop
+        with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over', look), \
+                self.assertRaises(Stop):
+            board_reader_loop(SettingsStay(self.cfg), Store(self.cfg, 'devloop-paca-receiver'), board_events)
+        return found
+
+    def test_the_read_finds_the_draft_that_a_comment_started(self):
+        self.assertEqual(self.status_at_the_read(), [STATUS['Todo']])
+        self.assertEqual(self.draft['assignee_ids'], [CONDUCTOR])
+
+    def test_without_the_analyst_a_comment_leads_to_no_request(self):
+        self.conf['accounts']['analyst'] = ''
+        self.assertEqual(self.status_at_the_read(), [STATUS['Refinement']])
+        self.assertEqual((self.server.seen, self.sent()), ([], []))
 
 
 if __name__ == '__main__':

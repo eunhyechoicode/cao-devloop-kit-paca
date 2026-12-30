@@ -70,7 +70,8 @@ CONNECTIONS = (
         how_often='at once, for each event; it is only a hint to read the board',
         settings=('paca_receiver.max_age_seconds',),
         time_limit=f'{CONNECTION_TIMEOUT_SECONDS} s for one connection',
-        on_failure='Paca does not send it again: the next regular read of the board finds what it was about',
+        on_failure='Paca does not send it again: the next regular read of the board finds what it was about, but not a '
+                   'comment that was to start a draft',
         files=('services/paca_receiver/receiver.py', 'services/paca_receiver/request_handler.py',
                'services/paca_receiver/board_webhook.py')),
     Connection(
@@ -99,6 +100,16 @@ CONNECTIONS = (
         time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
         on_failure='nothing is tried again: the answer is refused, unknown, or started with its comment missing',
         files=('services/paca_receiver/start_draft.py', 'shared/paca/api.py')),
+    Connection(
+        opened_by='devloop-paca-receiver, to start a draft by a comment', to='Paca', way=ConnectionWay.API_CALL,
+        started_by='a board event about a new comment, when paca.accounts.analyst is set',
+        how_often='once for each of these events, before the board is read',
+        settings=(),
+        time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='nothing is tried again, and a lost event starts nothing until the person comments again; a comment '
+                   'on the draft names a check that failed, and the log has every other failure',
+        files=('services/paca_receiver/board_reader.py', 'services/paca_receiver/start_by_comment.py',
+               'services/paca_receiver/start_draft.py', 'shared/paca/api.py')),
     Connection(
         opened_by='a command of the kit', to='Paca', way=ConnectionWay.API_CALL,
         started_by='an agent, a person or devloop-pr-watch that runs a command which reads or writes tasks, status, '
