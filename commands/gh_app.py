@@ -17,32 +17,83 @@ user account. No dependencies: the App JWT is signed with the `openssl` CLI.
   devloop gh_app issue    --title TEXT --body-file FILE          (reuses an open issue with the same title)
   devloop gh_app get      PATH [--paginate]                       (read-only; prints JSON)
 
-Every body is leak-checked before it is sent (shared/leaks.py); a hit refuses the call.
+Every text is leak-checked before it is sent (shared/leaks.py); a hit refuses the call.
 The installation token is cached in state/gh-app-token.json (mode 0600) and never printed.
 """
 import argparse
 import json
 import sys
-import urllib.parse
 
 from shared.settings import load
-from shared.leaks import scan_text
 from shared.github.api import GitHubApp, GitHubError
+from shared.github.posts import (LeakFound, post_check_run, post_commit_status, post_issue_or_comment,
+                                 post_pull_request_comment, post_pull_request_review)
 
 
 def _read_body(path):
     with open(path, encoding='utf-8') as fh:
-        body = fh.read()
-    hits = scan_text(body)
-    if hits:
-        kinds = ', '.join(sorted({k for k, _ in hits}))
-        sys.exit(f'REFUSED leak_check: {kinds} in {path}\nhint: remove local paths, addresses, '
-                 f'tokens and e-mail addresses, then run the same command again')
-    return body
+        return fh.read()
 
 
 def _say(text):
     print(text, flush=True)
+
+
+def do_whoami(gh, args):
+    session = gh.session()
+    _say(json.dumps({'repo': session['repo'], 'bot_login': session['bot_login'],
+                     'installation_id': session['installation_id'], 'token_expires_at': session['expires_at'],
+                     'permissions': session['permissions']}, indent=2))
+
+
+def do_status(gh, args):
+    _say(post_commit_status(gh, args.sha, args.context, args.state, args.description, args.target_url))
+
+
+def do_check(gh, args):
+    if args.in_progress:
+        _say(post_check_run(gh, args.sha, args.name, args.title, 'Running.', details_url=args.details_url))
+        return
+    if not args.conclusion or not args.summary_file:
+        sys.exit('check needs --conclusion and --summary-file (or --in-progress)')
+    _say(post_check_run(gh, args.sha, args.name, args.title, _read_body(args.summary_file), args.conclusion,
+                        args.details_url))
+
+
+def do_review(gh, args):
+    _say(post_pull_request_review(gh, args.pr, args.event, _read_body(args.body_file), args.commit))
+
+
+def do_comment(gh, args):
+    _say(post_pull_request_comment(gh, args.pr, _read_body(args.body_file)))
+
+
+def do_issue(gh, args):
+    _say(post_issue_or_comment(gh, args.title, _read_body(args.body_file)))
+
+
+def do_get(gh, args):
+    print(json.dumps(gh.get(args.path, paginate=args.paginate), indent=2, ensure_ascii=False))
+
+
+COMMANDS = {'whoami': do_whoami, 'status': do_status, 'check': do_check, 'review': do_review, 'comment': do_comment,
+            'issue': do_issue, 'get': do_get}
+
+
+def leak_refusal(leak, path=None):
+    """The words for a refused text: they name its file, or else its argument, which is called like the text."""
+    if not path:
+        return f"REFUSED leak_check in --{leak.text_name.replace('_', '-')}"
+    return (f"REFUSED leak_check: {', '.join(leak.kinds)} in {path}\nhint: remove local paths, addresses, "
+            f'tokens and e-mail addresses, then run the same command again')
+
+
+def github_failure(command, error):
+    """The words for a GitHubError on the way of this command."""
+    hint = ''
+    if error.status in (401, 403):
+        hint = '\nhint: check the App permissions in docs/github-app.md and that the App is installed on the repo'
+    return f'FAILED {command}: {error}{hint}'
 
 
 def main():
@@ -79,57 +130,10 @@ def main():
     g.add_argument('--paginate', action='store_true')
     args = ap.parse_args()
 
-    cfg = load()
-    gh = GitHubApp(cfg)
+    gh = GitHubApp(load())
     try:
-        if args.cmd == 'whoami':
-            s = gh.session()
-            _say(json.dumps({'repo': s['repo'], 'bot_login': s['bot_login'], 'installation_id': s['installation_id'],
-                             'token_expires_at': s['expires_at'], 'permissions': s['permissions']}, indent=2))
-        elif args.cmd == 'status':
-            if scan_text(args.description):
-                sys.exit('REFUSED leak_check in --description')
-            body = {'state': args.state, 'context': args.context, 'description': args.description[:140]}
-            if args.target_url:
-                body['target_url'] = args.target_url
-            gh.post(f'/statuses/{args.sha}', body)
-            _say(f'STATUS {args.context}={args.state} sha={args.sha[:12]}')
-        elif args.cmd == 'check':
-            body = {'name': args.name, 'head_sha': args.sha, 'output': {'title': args.title[:255]}}
-            if args.in_progress:
-                body.update(status='in_progress')
-                body['output']['summary'] = 'Running.'
-            else:
-                if not args.conclusion or not args.summary_file:
-                    sys.exit('check needs --conclusion and --summary-file (or --in-progress)')
-                body.update(status='completed', conclusion=args.conclusion)
-                body['output']['summary'] = _read_body(args.summary_file)[:65000]
-            if args.details_url:
-                body['details_url'] = args.details_url
-            out = gh.post('/check-runs', body)
-            _say(f"CHECK {args.name}={body.get('conclusion', 'in_progress')} sha={args.sha[:12]} url={out.get('html_url')}")
-        elif args.cmd == 'review':
-            body = {'commit_id': args.commit, 'event': args.event, 'body': _read_body(args.body_file)}
-            out = gh.post(f'/pulls/{args.pr}/reviews', body)
-            _say(f"REVIEW {args.event} pr={args.pr} sha={args.commit[:12]} id={out.get('id')} url={out.get('html_url')}")
-        elif args.cmd == 'comment':
-            out = gh.post(f'/issues/{args.pr}/comments', {'body': _read_body(args.body_file)})
-            _say(f"COMMENT pr={args.pr} url={out.get('html_url')}")
-        elif args.cmd == 'issue':
-            body = _read_body(args.body_file)
-            q = urllib.parse.quote(gh.bot_login)
-            existing = [x for x in gh.get(f'/repos/{gh.owner}/{gh.name}/issues?state=open&creator={q}', paginate=True)
-                        if x.get('title') == args.title and 'pull_request' not in x]
-            if existing:
-                out = gh.post(f"/issues/{existing[0]['number']}/comments", {'body': body})
-                _say(f"ISSUE_COMMENT number={existing[0]['number']} url={out.get('html_url')}")
-            else:
-                out = gh.post('/issues', {'title': args.title, 'body': body})
-                _say(f"ISSUE number={out['number']} url={out['html_url']}")
-        elif args.cmd == 'get':
-            print(json.dumps(gh.get(args.path, paginate=args.paginate), indent=2, ensure_ascii=False))
+        COMMANDS[args.cmd](gh, args)
+    except LeakFound as leak:
+        sys.exit(leak_refusal(leak, getattr(args, f'{leak.text_name}_file', None)))
     except GitHubError as exc:
-        hint = ''
-        if exc.status in (401, 403):
-            hint = '\nhint: check the App permissions in docs/github-app.md and that the App is installed on the repo'
-        sys.exit(f'FAILED {args.cmd}: {exc}{hint}')
+        sys.exit(github_failure(args.cmd, exc))

@@ -19,25 +19,34 @@ The last line is the reply to send to the conductor.
 import argparse
 import os
 import shutil
-import subprocess
 import sys
 import time
 
+from commands.gh_app import github_failure, leak_refusal
 from shared.settings import load
-from shared.kit_folder import KIT_FOLDER
+from shared.github.api import GitHubApp, GitHubError
+from shared.github.posts import LeakFound, post_check_run, post_commit_status, post_pull_request_review
 from shared.story.flow import acting
 from shared.story.records import read_record
 from shared.story.status import ReviewStage, Verdict
 from shared.team.roles import Job, TeamRole
 from shared.leaks import scan_text
+from shared.line_breaks import with_lf_line_breaks
 
 
-def gh_app(*args):
-    res = subprocess.run([sys.executable, os.path.join(KIT_FOLDER, 'bin', 'devloop'), 'gh_app', *args],
-                         capture_output=True, text=True)
-    if res.returncode != 0:
-        sys.exit((res.stdout + res.stderr).strip() or f'devloop gh_app {args[0]} failed')
-    return res.stdout.strip()       # without a warning of the starter
+def call_or_exit(command, call, *args):
+    """What the call to GitHub returns. When it fails, the words are those of this command of `devloop gh_app`."""
+    try:
+        return call(*args)
+    except LeakFound as leak:
+        sys.exit(leak_refusal(leak))
+    except GitHubError as exc:
+        sys.exit(with_lf_line_breaks(github_failure(command, exc)).strip())
+
+
+def post_or_exit(command, post, *args):
+    """The line that says what was posted. A check name from the settings may have a CR in it."""
+    return with_lf_line_breaks(call_or_exit(command, post, *args))
 
 
 def keep_report(cfg, story, name, src):
@@ -79,9 +88,8 @@ def task_actor(cfg, story, task_key, stage):
     return acting(cfg, task, Job.REVIEWER if stage == ReviewStage.REVIEW else Job.FILTER)
 
 
-def pr_head(pr):
-    import json
-    return json.loads(gh_app('get', f'pulls/{pr}'))['head']['sha']
+def pr_head(gh, pr):
+    return call_or_exit('get', gh.get, f'pulls/{pr}')['head']['sha']
 
 
 def main():
@@ -113,31 +121,32 @@ def main():
         ctx = checks['task_review' if args.stage == ReviewStage.REVIEW else 'task_filter']
         who = name_of(cfg, task_actor(cfg, args.story, args.task, args.stage))
         desc = f"{args.verdict} by {who} ({args.task}): {summary_line(text)}"
-        print(gh_app('status', '--sha', head, '--context', ctx,
-                     '--state', 'success' if args.verdict == Verdict.PASS else 'failure', '--description', desc))
+        print(post_or_exit('status', post_commit_status, GitHubApp(cfg), head, ctx,
+                           'success' if args.verdict == Verdict.PASS else 'failure', desc))
         print(f"{args.stage.upper()} {args.task} {args.verdict} head={head} report={path}")
         return
 
-    current = pr_head(args.pr)
+    gh = GitHubApp(cfg)
+    current = pr_head(gh, args.pr)
     if current != head:
         print(f'STALE pr={args.pr} head={head[:12]} current={current[:12]}: nothing posted')
         sys.exit(2)
     if args.cmd == 'pr':
-        path, _ = keep_report(cfg, args.story, f'pr{args.pr}-verify-{head[:8]}-{stamp}.md', args.report)
+        path, text = keep_report(cfg, args.story, f'pr{args.pr}-verify-{head[:8]}-{stamp}.md', args.report)
         label = name_of(cfg, TeamRole.REVIEWER_HARD)
         if args.verdict == Verdict.ENV_FAIL:
             print(f'VERIFY pr={args.pr} ENV_FAIL head={head} report={path}')
             return
-        print(gh_app('check', '--sha', head, '--name', checks['codex'],
-                     '--conclusion', 'success' if args.verdict == Verdict.PASS else 'failure',
-                     '--title', f'{args.verdict}: build and tests by {label}', '--summary-file', path))
+        print(post_or_exit('check', post_check_run, gh, head, checks['codex'],
+                           f'{args.verdict}: build and tests by {label}', text,
+                           'success' if args.verdict == Verdict.PASS else 'failure'))
         print(f'VERIFY pr={args.pr} {args.verdict} head={head} report={path}')
         return
 
-    path, _ = keep_report(cfg, args.story, f'pr{args.pr}-final-{head[:8]}-{stamp}.md', args.report)
+    path, text = keep_report(cfg, args.story, f'pr{args.pr}-final-{head[:8]}-{stamp}.md', args.report)
     label = cfg['team'][TeamRole.CONDUCTOR]['label']
-    print(gh_app('review', '--pr', str(args.pr), '--event', args.verdict, '--body-file', path, '--commit', head))
-    print(gh_app('check', '--sha', head, '--name', checks['final'],
-                 '--conclusion', 'success' if args.verdict == 'APPROVE' else 'failure',
-                 '--title', f'{args.verdict}: acceptance review by {label}', '--summary-file', path))
+    print(post_or_exit('review', post_pull_request_review, gh, args.pr, args.verdict, text, head))
+    print(post_or_exit('check', post_check_run, gh, head, checks['final'],
+                       f'{args.verdict}: acceptance review by {label}', text,
+                       'success' if args.verdict == 'APPROVE' else 'failure'))
     print(f'FINAL pr={args.pr} {args.verdict} head={head} report={path}')

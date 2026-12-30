@@ -5,6 +5,7 @@ import sys
 
 from shared.github.checks import protected_contexts
 from shared.github.merge_decision import Decision
+from shared.github.posts import LeakFound, post_check_run
 from shared.settings import GateMode
 from shared.story.records import read_record, write_auto_merge, write_auto_merge_off_by_person, write_gate_wait
 from shared.story.status import StoryState
@@ -47,17 +48,18 @@ def set_policy_check(cfg, branch, head, decision, detail):
     if not name or name not in protected_contexts(branch):
         return
     from shared.github.api import GitHubApp
-    body = {'name': name, 'head_sha': head}
     if decision == Decision.ARM:
-        body.update(status='completed', conclusion='success', output={
-            'title': 'No open exception', 'summary': 'Within the size limit and not marked for approval, or '
-                                                     'approved by a designated person on this commit.'})
+        conclusion, title = 'success', 'No open exception'
+        summary = ('Within the size limit and not marked for approval, or approved by a designated person on this '
+                   'commit.')
     else:
-        body.update(status='in_progress', output={
-            'title': 'Waiting for a person to approve this commit',
-            'summary': f"Reason: {detail.split(' ', 1)[-1]}. An approval counts only on this commit."})
-    GitHubApp(cfg).post('/check-runs', body)
-    print(f"POLICY {name}={body.get('conclusion', 'in_progress')} sha={head[:12]}")
+        conclusion, title = None, 'Waiting for a person to approve this commit'
+        summary = f"Reason: {detail.split(' ', 1)[-1]}. An approval counts only on this commit."
+    try:
+        post_check_run(GitHubApp(cfg), head, name, title, summary, conclusion)
+    except LeakFound as leak:
+        sys.exit(f'REFUSED {leak}')
+    print(f"POLICY {name}={conclusion or 'in_progress'} sha={head[:12]}")
 
 
 def gh_pr(cfg, what, *args):

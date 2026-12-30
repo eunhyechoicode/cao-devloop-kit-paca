@@ -2,14 +2,36 @@
 import json
 import os
 import subprocess
-import sys
+import traceback
 import urllib.request
 
 from shared.leaks import scan_text
-from shared.github.api import GitHubApp
+from shared.line_breaks import with_lf_line_breaks
+from shared.github.api import GitHubApp, GitHubError
+from shared.github.posts import LeakFound, post_issue_or_comment
 from shared.paca.links import board_links, for_github
 
 WEBHOOK_TIMEOUT_SECONDS = 15
+FAILURE_MAX_CHARACTERS = 120     # of what GitHub or the leak check said, in the log
+
+
+def post_alert(gh, title, body, body_file):
+    """Post the alert as an issue. '' when GitHub took it, else why not, in the words of `devloop gh_app issue`."""
+    try:
+        post_issue_or_comment(gh, title, body)
+    except LeakFound as leak:
+        if leak.text_name == 'title':
+            return 'REFUSED leak_check in --title'
+        return (f"REFUSED leak_check: {', '.join(leak.kinds)} in {body_file}\nhint: remove local paths, addresses, "
+                'tokens and e-mail addresses, then run the same command again')
+    except GitHubError as exc:
+        hint = ''
+        if exc.status in (401, 403):
+            hint = '\nhint: check the App permissions in docs/github-app.md and that the App is installed on the repo'
+        return f'FAILED issue: {exc}{hint}'.strip()
+    except Exception:  # noqa: BLE001 - the webhook and the command are still tried
+        return traceback.format_exc().strip()
+    return ''
 
 
 def notify_user(cfg, store, title, body, dry_run=False, link=''):
@@ -32,10 +54,8 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
         body_file = store.path('notify-body.md')
         with open(body_file, 'w') as fh:
             fh.write(public + '\n')
-        res = subprocess.run([sys.executable, os.path.join(cfg['kit'], 'bin', 'devloop'), 'gh_app', 'issue',
-                              '--title', title, '--body-file', body_file], capture_output=True, text=True)
-        sent.append('github' if res.returncode == 0 else f"github_failed:{(res.stderr or res.stdout).strip()[:120]}")
-        del gh
+        failure = with_lf_line_breaks(post_alert(gh, title, with_lf_line_breaks(public + '\n'), body_file))
+        sent.append(f'github_failed:{failure[:FAILURE_MAX_CHARACTERS]}' if failure else 'github')
     except SystemExit as exc:
         sent.append(f'github_failed:{exc}')
     hook_env = cfg.get('watch', {}).get('notify_webhook_env') or ''
