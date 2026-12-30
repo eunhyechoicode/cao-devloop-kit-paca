@@ -57,7 +57,7 @@ class PostTest(unittest.TestCase):
                 end = main()
             except SystemExit as exc:
                 end = exc.code
-        said = [line.split(' report=')[0] for line in out.getvalue().splitlines()]
+        said = [line.split(' report=')[0] for line in out.getvalue().split('\n') if line]
         return end, [line for line in said if not line.startswith('REPORT ')]
 
     def test_each_verdict_is_posted_and_the_line_of_each_post_is_printed(self):
@@ -94,6 +94,18 @@ class PostTest(unittest.TestCase):
         self.github.post = mock.Mock(side_effect=GitHubError(502, 'a\r\nb\rc\r\n'))
         self.assertEqual(self.verdict('task', 'PASS', stage='review', task='K-2'),
                          ('FAILED status: github 502: a\nb\nc', []))
+
+    def test_the_line_of_a_post_has_lf_where_the_check_name_has_a_cr(self):
+        names = {'task_review': 'a\rb', 'codex': 'c\r\nd', 'final': 'e\rf'}
+        with mock.patch.dict(self.CFG, checks=names):
+            said = [self.verdict('task', 'PASS', stage='review', task='K-2')[1], self.verdict('pr', 'PASS', pr=7)[1],
+                    self.verdict('final', 'APPROVE', pr=7)[1][1:]]
+        self.assertEqual([lines[:2] for lines in said], [
+            ['STATUS a', f'b=success sha={HEAD[:12]}'],
+            ['CHECK c', f'd=success sha={HEAD[:12]} url=https://example.com/41'],
+            ['CHECK e', f'f=success sha={HEAD[:12]} url=https://example.com/41']])
+        self.assertEqual([body.get('context') or body.get('name') for path, body in self.github.posted
+                          if 'reviews' not in path], list(names.values()))
 
     def test_a_leak_that_only_the_shortened_line_of_the_report_has_is_refused(self):
         address = '10.' + '1.2.3'

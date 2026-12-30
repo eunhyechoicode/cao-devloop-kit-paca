@@ -44,6 +44,11 @@ def call_or_exit(command, call, *args):
         sys.exit(with_lf_line_breaks(github_failure(command, exc)).strip())
 
 
+def post_or_exit(command, post, *args):
+    """The line that says what was posted. A check name from the settings may have a CR in it."""
+    return with_lf_line_breaks(call_or_exit(command, post, *args))
+
+
 def keep_report(cfg, story, name, src):
     with open(src, encoding='utf-8') as fh:
         text = fh.read()
@@ -116,7 +121,7 @@ def main():
         ctx = checks['task_review' if args.stage == ReviewStage.REVIEW else 'task_filter']
         who = name_of(cfg, task_actor(cfg, args.story, args.task, args.stage))
         desc = f"{args.verdict} by {who} ({args.task}): {summary_line(text)}"
-        print(call_or_exit('status', post_commit_status, GitHubApp(cfg), head, ctx,
+        print(post_or_exit('status', post_commit_status, GitHubApp(cfg), head, ctx,
                            'success' if args.verdict == Verdict.PASS else 'failure', desc))
         print(f"{args.stage.upper()} {args.task} {args.verdict} head={head} report={path}")
         return
@@ -132,7 +137,7 @@ def main():
         if args.verdict == Verdict.ENV_FAIL:
             print(f'VERIFY pr={args.pr} ENV_FAIL head={head} report={path}')
             return
-        print(call_or_exit('check', post_check_run, gh, head, checks['codex'],
+        print(post_or_exit('check', post_check_run, gh, head, checks['codex'],
                            f'{args.verdict}: build and tests by {label}', text,
                            'success' if args.verdict == Verdict.PASS else 'failure'))
         print(f'VERIFY pr={args.pr} {args.verdict} head={head} report={path}')
@@ -140,8 +145,8 @@ def main():
 
     path, text = keep_report(cfg, args.story, f'pr{args.pr}-final-{head[:8]}-{stamp}.md', args.report)
     label = cfg['team'][TeamRole.CONDUCTOR]['label']
-    print(call_or_exit('review', post_pull_request_review, gh, args.pr, args.verdict, text, head))
-    print(call_or_exit('check', post_check_run, gh, head, checks['final'],
+    print(post_or_exit('review', post_pull_request_review, gh, args.pr, args.verdict, text, head))
+    print(post_or_exit('check', post_check_run, gh, head, checks['final'],
                        f'{args.verdict}: acceptance review by {label}', text,
                        'success' if args.verdict == 'APPROVE' else 'failure'))
     print(f'FINAL pr={args.pr} {args.verdict} head={head} report={path}')
