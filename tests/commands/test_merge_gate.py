@@ -653,7 +653,7 @@ class GateCommandTest(unittest.TestCase):
         pull = pr(auto_merge={'merge_method': 'squash'} if armed else None, state=state, merged=state == 'merged')
         branch = {'protection': {'required_status_checks': {'contexts': list(contexts)}}}
         app = mock.Mock()
-        app.return_value.post.side_effect = lambda path, body: calls.append(body.get('conclusion', body['status']))
+        app.return_value.post.side_effect = lambda _, body: calls.append(body.get('conclusion', body['status'])) or {}
         with mock.patch('commands.merge_gate.load', return_value=conf), \
                 mock.patch('commands.merge_gate.fetch_and_decide',
                            return_value=(decision, detail or f'{HEAD} x', pull, branch)), \
@@ -679,6 +679,10 @@ class GateCommandTest(unittest.TestCase):
     def test_the_policy_check_comes_before_auto_merge(self):
         self.assertEqual(self.go('ARM', '--arm'), (['success', f'arm {HEAD}'], 0))
         self.assertEqual(self.go('ARM', '--arm', contexts=()), ([f'arm {HEAD}'], 0))
+
+    def test_a_leak_in_the_reason_ends_the_gate_and_posts_nothing(self):
+        self.assertEqual(self.go('WAIT_HUMAN_APPROVAL', '--arm', detail=f'{HEAD} /home/' + 'someone/notes'),
+                         ([], 'REFUSED leak_check: home_path in the summary'))
 
     def test_waiting_for_a_person_keeps_the_check_open_and_auto_merge_off(self):
         self.assertEqual(self.go('WAIT_HUMAN_APPROVAL', '--arm'), (['in_progress', 'off'], 8))

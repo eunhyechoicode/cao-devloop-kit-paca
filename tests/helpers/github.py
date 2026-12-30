@@ -6,6 +6,7 @@ class GitHub:
     def __init__(self):
         self.branches, self.pulls, self.asked, self.down = [], [], [], None
         self.posted = []
+        self.owner, self.name = 'o', 'r'
 
     @property
     def bot_login(self):        # the App asks GitHub for its name too

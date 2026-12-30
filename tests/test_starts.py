@@ -25,7 +25,7 @@ STARTS = {
     'story': (['merged', '--story', 'K-1'], 'github_app.app_id'),
     'story_doc': (['check', '--story', 'K-1', '--into', '.'], 'MISSING doc-tasks/K-1-s/README.md'),
     'verdict': (['task', '--stage', 'review', '--task', 'K-2', '--story', 'K-1', '--head', 'a' * 40, '--report',
-                 'report.md', '--verdict', 'PASS'], 'github_app.app_id'),    # gh_app says it, which this starts
+                 'report.md', '--verdict', 'PASS'], 'github_app.app_id'),    # after the report is kept
     'workplace': (['render', str(ROOT / 'agents' / 'profiles' / 'devloop-conductor.md.tmpl'), 'out.md', '--role',
                    'devloop-conductor'], 'RENDERED out.md'),
 }

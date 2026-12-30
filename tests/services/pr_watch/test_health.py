@@ -13,6 +13,7 @@ from services.pr_watch.watch import armed_stories, open_story_note, stopped_stor
 from shared.cao.api import CaoError  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.store import Store  # noqa: E402
+from tests.helpers.github import GitHub  # noqa: E402
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900, 'renotify_seconds': 1800,
@@ -318,27 +319,44 @@ class NotifyTest(unittest.TestCase):
         cfg = {'kit': 'kit', 'owner_login': 'owner', 'watch': {'notify_webhook_env': 'HOOK', 'notify_command': 'say'}}
         for issue, hook, command in itertools.product((True, False), repeat=3):
             with self.subTest(issue=issue, hook=hook, command=command), tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), mock.patch('shared.alerts.GitHubApp'), \
+                    mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), \
+                    mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app, \
                     mock.patch('urllib.request.urlopen', side_effect=None if hook else OSError('refused')), \
-                    mock.patch('subprocess.run', side_effect=[mock.Mock(returncode=int(not ok), stderr='no')
-                                                              for ok in (issue, command)]):
+                    mock.patch('subprocess.run', return_value=mock.Mock(returncode=int(not command))):
+                app.return_value.down = None if issue else GitHubError(500, 'no')
                 cfg['state_dir'] = tmp
                 self.assertEqual(notify_user(cfg, Store(cfg, 'watch'), 't', 'b'), issue or hook or command)
 
+    def test_the_log_says_why_github_did_not_take_it_and_the_command_is_still_tried(self):
+        cfg = {'owner_login': 'owner', 'watch': {'notify_command': 'say'}}
+        email = 'dana@' + 'board-team.test'
+        for title, down, words in (
+                ('t', GitHubError(403, 'no'), 'FAILED issue: github 403: no\nhint: check the App permissions in '),
+                ('t', TimeoutError('timed out'), 'TimeoutError'),
+                (f'for {email}', None, 'REFUSED leak_check in --title')):
+            with self.subTest(words), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app, \
+                    mock.patch('subprocess.run', return_value=mock.Mock(returncode=0)):
+                app.return_value.down = down
+                store = Store({**cfg, 'state_dir': tmp}, 'watch')
+                self.assertTrue(notify_user(cfg, store, title, 'b'))
+                with open(store.path('log.md')) as fh:
+                    log = fh.read()
+                self.assertIn(f'-> github_failed:{words}', log)
+                self.assertTrue(log.endswith(', command\n'), log)
+                self.assertEqual(app.return_value.posted, [])
+
     def bodies(self, web, switch, note='Here or new?'):
         """What GitHub, the webhook and the command get of a stopped Story, through a tick of devloop-pr-watch."""
-        got = []
+        got, github = [], GitHub()
 
         def run(cmd, **kwargs):
-            if cmd == 'say':
-                got.append(kwargs['input'])
-            else:
-                self.assertEqual(cmd[1:4], [os.path.join('kit', 'bin', 'devloop'), 'gh_app', 'issue'])
-                with open(cmd[-1]) as fh:
-                    got.append(fh.read())
+            self.assertEqual(cmd, 'say')
+            got.append(kwargs['input'])
             return mock.Mock(returncode=0)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), \
-                mock.patch('shared.alerts.GitHubApp'), mock.patch('subprocess.run', side_effect=run), \
+                mock.patch('shared.alerts.GitHubApp', return_value=github), \
+                mock.patch('subprocess.run', side_effect=run), \
                 mock.patch('urllib.request.urlopen', side_effect=lambda req, **_: (
                     got.append(json.loads(req.data)['text']), mock.Mock())[1]), \
                 mock.patch('services.pr_watch.watch.GitHubApp', side_effect=GitHubError(0, 'no route')), \
@@ -348,6 +366,9 @@ class NotifyTest(unittest.TestCase):
                    'watch': {**LIMITS, 'notify_webhook_env': 'HOOK', 'notify_command': 'say'},
                    'paca': {'enabled': True, 'web_url': web}, 'doc_tasks': {'board_links': switch}}
             tick(cfg, Store(cfg, 'watch'))
+        [(path, issue)] = github.posted
+        self.assertEqual(path, '/issues')
+        got.insert(0, issue['body'])
         self.assertEqual(len(got), 3)
         for text in got:
             self.assertIn('In Paca: K-1', text)

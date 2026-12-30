@@ -80,13 +80,20 @@ COMMANDS = {'whoami': do_whoami, 'status': do_status, 'check': do_check, 'review
             'issue': do_issue, 'get': do_get}
 
 
-def leak_refusal(args, leak):
-    """The words for a refused text: they name its file, or else its argument. Both are called like the text."""
-    path = getattr(args, f'{leak.text_name}_file', None)
+def leak_refusal(leak, path=None):
+    """The words for a refused text: they name its file, or else its argument, which is called like the text."""
     if not path:
         return f"REFUSED leak_check in --{leak.text_name.replace('_', '-')}"
     return (f"REFUSED leak_check: {', '.join(leak.kinds)} in {path}\nhint: remove local paths, addresses, "
             f'tokens and e-mail addresses, then run the same command again')
+
+
+def github_failure(command, error):
+    """The words for a GitHubError on the way of this command."""
+    hint = ''
+    if error.status in (401, 403):
+        hint = '\nhint: check the App permissions in docs/github-app.md and that the App is installed on the repo'
+    return f'FAILED {command}: {error}{hint}'
 
 
 def main():
@@ -127,9 +134,6 @@ def main():
     try:
         COMMANDS[args.cmd](gh, args)
     except LeakFound as leak:
-        sys.exit(leak_refusal(args, leak))
+        sys.exit(leak_refusal(leak, getattr(args, f'{leak.text_name}_file', None)))
     except GitHubError as exc:
-        hint = ''
-        if exc.status in (401, 403):
-            hint = '\nhint: check the App permissions in docs/github-app.md and that the App is installed on the repo'
-        sys.exit(f'FAILED {args.cmd}: {exc}{hint}')
+        sys.exit(github_failure(args.cmd, exc))
