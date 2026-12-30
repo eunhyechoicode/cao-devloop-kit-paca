@@ -32,6 +32,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.paca.api import WriteOutcome
 from shared.paca.statuses import BoardStatus
 from shared.story.claims import ClaimState
+from shared.story.flow import NextStep
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
                                  TaskStatus, Verdict)
 from shared.team.clearing_state import ClearingState, SessionStep
@@ -56,7 +57,8 @@ FIELDS = {
     'verdict': Verdict, 'verify_verdict': Verdict, 'final_verdict': Verdict,
     'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole,
     'mode': GateMode, 'provider': Provider, 'terminal_status': TerminalStatus, 'READY': TerminalStatus,
-    'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult}
+    'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult,
+    'word': NextStep}
 # The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
 TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
           'STORY_MOVES': (BoardStatus, BoardStatus), 'statuses': (BoardStatus, None), 'reviews': (ReviewStage, None),
@@ -76,7 +78,11 @@ CALLS = {'begin_stop': (1, StopReason), 'end_without_merge': (1, StoryEnd), 'Sto
          'super().__init__': (2, WriteOutcome)}
 # A function -> the enum of what it returns, alone or with something else.
 RETURNS = {'decide': Decision, 'fetch_and_decide': Decision, 'result_of_run': CheckResult,
-           'result_of_commit_status': CheckResult, 'lane_of': Lane, 'take_next_clearing_step': ClearingWaitsFor}
+           'result_of_commit_status': CheckResult, 'lane_of': Lane, 'take_next_clearing_step': ClearingWaitsFor,
+           **dict.fromkeys(('next_step', 'story_is_stopped', 'story_is_closed', 'story_is_merged', 'sync_is_due',
+                            'tasks_are_not_planned', 'task_is_open', 'pull_request_is_missing',
+                            'task_records_are_outdated', 'verify_has_not_passed', 'final_review_has_not_passed',
+                            'auto_merge_is_on_for_this_head', 'merge_gate_is_next'), NextStep)}
 
 listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py', 'bin/devloop'],
                         cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
