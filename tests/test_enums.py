@@ -15,15 +15,16 @@ commands/story_commands/tasks.py the FAIL that `said` is compared with; in share
 `role`; in commands/story_doc.py the two keys of `outcome`; in
 commands/agent_tools.py the conductor in `places`; in shared/team/clear_sessions.py the ASKED of
 take_conductor_answer(); in commands/merge_gate.py the HOLD of record_in_use; in
-commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/handover.py the conductor in `terminal`; in
-services/pr_watch/github_poll.py the failure that `before` is compared with; in services/pr_watch/health.py the UNKNOWN
+commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/conductor_messages.py the conductor in
+`terminal`; in services/pr_watch/github_poll.py the failure that `before` is compared with; in
+services/pr_watch/health.py the UNKNOWN
 of a terminal without a status; in shared/story/flow.py the normal lane of acting() and BoardStatus.REFINEMENT, compared
 with `seen`."""
 import ast
 import subprocess
 import unittest
 
-from services.paca_receiver.handover import ClearingWaitsFor
+from services.paca_receiver.clearing_before_story import ClearingWaitsFor
 from shared.cao.api import TerminalStatus
 from shared.github.checks import CheckResult
 from shared.github.merge_decision import Decision

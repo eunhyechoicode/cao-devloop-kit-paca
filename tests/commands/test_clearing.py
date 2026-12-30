@@ -21,7 +21,8 @@ from tests.helpers.story import ROOT, S, StoryCase, sha
 from commands.clearing import main  # noqa: E402
 from commands.team import do_up  # noqa: E402
 from shared.fill_templates import render, template_path
-from services.paca_receiver.handover import clearing_can_go_on, take_next_clearing_step  # noqa: E402
+from services.paca_receiver.clearing_before_story import clearing_can_go_on, take_next_clearing_step  # noqa: E402
+from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
 from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
 from shared.settings import load
@@ -413,7 +414,7 @@ class BeforeAStoryTest(Seven, BoardCase):
                 for m in reversed(self.cao.messages)]
 
     def goes_on(self, waits):
-        with mock.patch('services.paca_receiver.handover.Cao', lambda cfg: self.cao):
+        with mock.patch('services.paca_receiver.clearing_before_story.Cao', lambda cfg: self.cao):
             return clearing_can_go_on(self.cfg, waits)
 
     def log(self):
@@ -539,9 +540,9 @@ class BeforeAStoryTest(Seven, BoardCase):
                 if 'answered' not in why:
                     self.answer()
                 comes()
-                with mock.patch('services.paca_receiver.handover.utcnow',
+                with mock.patch('services.paca_receiver.follow_up_claim.utcnow',
                                 lambda: utcnow() + timedelta(minutes=minutes)), \
-                        mock.patch('services.paca_receiver.handover.now', lambda: 'not again'):
+                        mock.patch('services.paca_receiver.clearing_before_story.now', lambda: 'not again'):
                     self.look()
                     self.look()
                 self.told(*told)
