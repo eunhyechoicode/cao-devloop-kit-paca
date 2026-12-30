@@ -167,6 +167,21 @@ class LinkTest(StoryCase):
         self.move('APPAI-457', 'In Progress')   # reopened by the person
         self.assertIn('CHANGED APPAI-457 status=todo', self.st('sync'))
 
+    def test_only_a_done_task_of_the_team_comes_with_the_address_of_its_reviewed_commit(self):
+        self.open()
+        self.add('APPAI-457')
+        self.st('sync')
+        self.st('planned')
+        self.do_task('APPAI-457', 10)
+        self.assertEqual(self.st('task', '--task', 'APPAI-457', '--status', 'done'),
+                         'TASK APPAI-457 status=done rounds=0\n'
+                         f'COMMIT https://github.com/owner/repo/commit/{sha(10)}\n')
+        self.assertNotIn('COMMIT', self.st('task', '--task', 'APPAI-457', '--status', 'review', '--head', sha(11)))
+        self.cfg['paca']['enabled'] = False                 # only then is a person's task set to done by a command
+        self.st('add-task', '--task', 'APPAI-458', '--summary', 'b', '--owner', 'human')
+        self.assertEqual(self.st('task', '--task', 'APPAI-458', '--status', 'done'),
+                         'TASK APPAI-458 status=done rounds=0\n')
+
     def test_a_board_that_cannot_be_read_changes_nothing(self):
         self.open()
         self.add('APPAI-457')

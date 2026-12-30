@@ -6,14 +6,19 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.update.toml_text import toml_text
 from setup.check import check
 from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.helpers.receiver import SECRET, certificate, settings
+from shared.paca.api import PacaError
 from shared.settings import PACA_NAMES, load
 from shared.settings_check import check_settings, errors_and_empty
+
+NOT_LINKED = ('PULL_REQUESTS the repository is not linked in Paca: a Story gets a comment with the address of its pull '
+              'request, and no link')
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -49,7 +54,7 @@ class CheckTest(PacaCase):
         next(m for m in self.server.lists['/members'] if m['id'] == member_id)['full_name'] = name
 
     def check(self):
-        return check({'paca': self.conf, 'paca_receiver': self.receiver})
+        return check({'repo': 'acme/web', 'paca': self.conf, 'paca_receiver': self.receiver})
 
     def found(self, *starts):
         """The check finds one line for each start, in this order, and no line holds a key or a secret."""
@@ -62,7 +67,7 @@ class CheckTest(PacaCase):
 
     def run_it(self):
         """devloop check as a process: its exit status and its lines. It writes nothing."""
-        for name, blocks in (('workplace.toml', self.shared),
+        for name, blocks in (('workplace.toml', {'repo': 'acme/web', **self.shared}),
                              ('workplace.local.toml', {'paca': self.conf, 'paca_receiver': self.receiver})):
             self.write(name, toml_text(blocks))
         before = sorted(os.walk(self.dir))
@@ -74,7 +79,23 @@ class CheckTest(PacaCase):
     def test_a_project_in_order(self):
         self.found()
         status, lines = self.run_it()
-        self.assertEqual((status, len(lines), lines[0][:3]), (0, 1, 'OK '))
+        self.assertEqual((status, lines[0], lines[1][:3], len(lines)), (0, NOT_LINKED, 'OK ', 2))
+
+    def test_whether_pull_requests_are_linked_on_the_board_does_not_count(self):
+        self.assertEqual(self.check(), ([], [NOT_LINKED]))
+        self.server.lists['/git/repositories'] = [{'id': uid(71), 'host': 'github.com', 'full_path': 'Acme/Web'}]
+        linked = ('PULL_REQUESTS the repository is linked in Paca: a pull request is linked to its Story and to each '
+                  'subtask of the team')
+        self.assertEqual(self.check(), ([], [linked]))
+        status, lines = self.run_it()
+        self.assertEqual((status, lines[0], lines[1][:3]), (0, linked, 'OK '))
+        for refused, words in ((403, "the conductor's role in Paca lacks git:read: a Story gets a comment"),
+                               (502, 'Paca does not tell whether the repository is linked: paca 502')):
+            with mock.patch('setup.check.linked_repository_id', side_effect=PacaError(refused, 'refused')):
+                lines, (line,) = self.check()
+            self.assertEqual((lines, line[:14 + len(words)]), ([], f'PULL_REQUESTS {words}'))
+        self.conf['enabled'] = False
+        self.assertEqual(self.check(), ([], []))
 
     def test_everything_that_differs_is_listed_in_one_run(self):
         lists = self.server.lists
@@ -96,18 +117,18 @@ class CheckTest(PacaCase):
         lines[0] = lines[0].replace('(workplace.toml)', '(workplace.local.toml)')       # the process has both files
         warning = ("WARN paca.members.devloop-reviewer: the agent's name is 'devloop-reviewer', "
                    "its display name in Paca is 'Dana Kim'")
-        self.assertEqual(self.run_it(), (1, lines + [warning, 'FOUND 10']))
+        self.assertEqual(self.run_it(), (1, lines + [warning, NOT_LINKED, 'FOUND 10']))
 
     def test_another_display_name_is_a_warning_that_does_not_count(self):
         self.server.lists['/members'].append(member(uid(30), 'agent', 'analyst', 'Any name', 'Analyst'))
         self.conf['accounts']['analyst'] = uid(40)
-        self.assertEqual(self.check(), ([], []))
+        self.assertEqual(self.check(), ([], [NOT_LINKED]))
         self.show_name(self.conf['members']['devloop-filter-hard'], 'Second filter')
         warning = ("WARN paca.members.devloop-filter-hard: the agent's name is 'devloop-filter-hard', "
                    "its display name in Paca is 'Second filter'")
-        self.assertEqual(self.check(), ([], [warning]))
+        self.assertEqual(self.check(), ([], [warning, NOT_LINKED]))
         status, lines = self.run_it()
-        self.assertEqual((status, lines[0], lines[1][:3], len(lines)), (0, warning, 'OK ', 2))
+        self.assertEqual((status, lines[:2], lines[2][:3], len(lines)), (0, [warning, NOT_LINKED], 'OK ', 3))
         self.conf['enabled'] = False
         self.assertEqual(self.check(), ([], []))
         self.conf.update(enabled=True, url='http://127.0.0.1:1')

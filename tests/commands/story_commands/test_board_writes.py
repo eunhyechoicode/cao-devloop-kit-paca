@@ -36,7 +36,7 @@ class WriteTest(TaskUnderWayCase):
                 if rounds < 2:
                     step('fixing')
                     self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'devloop-developer' + hard)])
-            self.assertEqual(step('done'), f'TASK {key} status=done rounds=2\n')
+            self.assertEqual(step('done').splitlines()[0], f'TASK {key} status=done rounds=2')
             self.assertEqual(self.written(), [(key, 'Done')])               # it keeps the assignee it has
             self.st('sync')
         self.st('pr', '--number', '7', '--head', sha(20))

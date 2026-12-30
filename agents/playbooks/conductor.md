@@ -367,7 +367,8 @@ After `SYNC_PROBLEMS`, exit 10, settle each one and run `sync` again; the loop g
 6. On `FILTER T PASS head=H`: record it (`--stage filter`). Then
    `devloop story task --story S --task T --status done`. The script refuses unless the review is recorded
    and the filter passed on that exact head. Add a comment to T with the lane, both verdicts, the
-   head SHA, and every blocker the filter dropped with its reason.
+   link that the script prints after `COMMIT`, not the bare SHA, and every blocker the filter dropped
+   with its reason.
    Measure the branch: `git -C <clones.devloop-conductor> fetch -q origin`, then
    `git -C <clones.devloop-conductor> diff --shortstat origin/<base_branch>...origin/<BRANCH>`. The task records
    add about 30 lines for each review. When that sum is over two thirds of `limits.max_changed_lines`

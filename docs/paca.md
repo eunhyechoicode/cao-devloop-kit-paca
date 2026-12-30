@@ -183,6 +183,17 @@ The same Story never starts again: for more work of the team make a new one.
 An ordinary pull request merges without a person. Two kinds wait for one, on GitHub and not on the board: [Pull requests
 that need a person](github-app.md#6-pull-requests-that-need-a-person).
 
+### Find the pull request and the commits
+
+- **The pull request** stands in the section **Pull requests** of the Story and of each subtask of the team, once it is
+  open. After the merge it stands there as merged. This needs [the repository to be connected in
+  Paca](#connect-the-repository). Without that, the Story gets one comment with the address while the pull request is
+  open, and the subtasks get nothing.
+- **The commit** of a subtask that passed its review is a link in the comment that ends the subtask.
+- **The result**, with the pull request and the verified commit, is a comment on the Story, as before.
+
+While auto-merge is on nothing is linked, so a link that is still missing then comes after the merge.
+
 ### When your change stopped the team
 
 The conductor tells you what is different and how the team left it. You can do one of two things:
@@ -261,11 +272,13 @@ accounts' ids come in step 2.
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `bin/devloop check` also compares the settings with the project: the statuses, the types, the members and the
    release. A `WARN` line of it names an agent whose account has another display name in Paca; it stops nothing,
-   because the ids decide.
+   because the ids decide. Its `PULL_REQUESTS` line says whether pull requests are linked on the board; it is no error
+   either.
 8. **The team and devloop-pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`,
    then `bin/devloop team up`, then `services/pr_watch/start.sh` (or the unit beside it). Without devloop-pr-watch no
    alert comes when a Story stops.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
+10. If you want the pull requests on the board, **the repository** ([below](#connect-the-repository)).
 
 ### Why service accounts and not agents
 
@@ -283,6 +296,33 @@ refuses to start a Story while one of `paca.members` is anything else.
 
 Make the API key on the account's page, **New key**. Paca shows it once. When it has an expiry date, the team stops on
 that day. The other six accounts need no key. No key belongs in `workplace.local.toml`.
+
+### Connect the repository
+
+Paca reads a pull request through its plugin **GitHub** (paca-plugin-github), which an administrator installs. The kit
+needs reading only, and only of the one repository in `repo`.
+
+1. On GitHub make a fine-grained personal access token, best of a machine user that can do no more than read this
+   repository. Choose only this repository, and read-only access to **Pull requests**; GitHub adds **Metadata**. Paca's
+   form asks for more, also for writing: the links do not need it. The other way, **App**, is not for reading only:
+   Paca makes a GitHub App that may write.
+2. In the project's Settings, Git, under **Connections**, add GitHub: connect with **Access token**, available to **This
+   project only**. Paste the token there and nowhere else: neither it nor another key belongs in the kit's files or in
+   chat.
+3. **Link a repository**: the one in `repo`, and no other. Paca then says that events from this repository aren't
+   reaching it, because the token may not add a webhook. Leave it so: the kit links the pull request again after the
+   merge, and Paca reads its state then.
+4. On the same page, under **Automation** and there **Advanced**, switch on **Pause automation** and save. Leave Paca's
+   own work on pull requests off: its automatic reviews, its answers and its merge ([why](#what-is-not-used)).
+5. `bin/devloop check` says in its `PULL_REQUESTS` line whether it worked.
+
+**An existing installation** also has to update the conductor's role, which needs the new action `git:read`: run
+`bin/devloop workplace policies` and paste `conductor.json` into the role again ([the
+steps](../setup/paca_policies/README.md#put-them-into-paca)). Until then the Story gets the comment instead of the
+links, also when the repository is connected.
+
+Nothing has to be restarted. While a pull request is open and not linked, each `devloop story` command that changes the
+record asks Paca once whether the repository is linked now.
 
 ### The settings
 
@@ -446,6 +486,7 @@ tried.
 |---|---|
 | Its own agents for code (a task assigned to an `agent`) | they would work past the kit's reviews. Only the Analyst runs in Paca, and it writes no code |
 | Its automatic reviews (an agent's Git tab, **Review every pull request**) | the merge gate counts only the kit's own reviews, each tied to one commit. Leave the switch off |
+| Its answers on GitHub (a mention, the label `paca`, feedback or a failed check on a pull request) | the kit's developers do every fix, and the kit's reviews follow. **Pause automation** in the project's Git settings stops these, and the automatic reviews too |
 | The automation action **Git: Merge Pull Request** | one place decides on a merge, `commands/merge_gate.py`. The action knows none of the gate's conditions |
 | Automatic assignment (the assignee **Auto**, by Jev AI) | an assignment to the conductor is your order to start. No program should give it |
 
@@ -544,6 +585,8 @@ stand-ins, and these never met a real Paca:
 - the receiver, what it tells the conductor, and its systemd unit;
 - the installation of the repackaged plugin;
 - the policy files, and what Paca refuses because of them;
+- everything with a linked repository: [connecting it](#connect-the-repository) with a token that only reads, the links
+  to the pull request before and after the merge, and the comment instead of them;
 - the form of the links, `<web address>/<KEY>`;
 - the real MCP server behind `commands/paca_mcp.py`, the plugins' modules included;
 - a start of the team through a real CAO, with its statuses and its inbox;

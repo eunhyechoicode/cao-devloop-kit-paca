@@ -217,7 +217,10 @@ def do_task(cfg, args, data):
     add_to_history(data, 'task', task=args.task, status=args.status, head=args.head, owner=task['owner'])
     to = '' if is_human(task) or args.status == TaskStatus.DONE else (
         f" to={acting(cfg, task, STATUS_JOB[args.status])}")
-    return f"TASK {args.task} status={args.status} rounds={task['rounds']}{to}", 0
+    line = f"TASK {args.task} status={args.status} rounds={task['rounds']}{to}"
+    if args.status == TaskStatus.DONE and not is_human(task):
+        line += f"\nCOMMIT https://github.com/{cfg['repo']}/commit/{task['head']}"
+    return line, 0
 
 
 def do_review(cfg, args, data):

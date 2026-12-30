@@ -12,6 +12,8 @@ The first word of a line says where to look:
                           Analyst, paca.accounts.analyst, is no agent of the project or has not just the role Analyst
   WARN                    an agent whose member has another display name in Paca. The ids in the settings decide who an
                           agent is, so the line is not counted and the exit status stays as it is
+  PULL_REQUESTS           whether a Story's pull request is linked on the board, or the Story gets a comment with its
+                          address instead. Not counted either
 
 While paca.accounts.analyst is empty nothing is said of an Analyst, and never of another agent in the project. A role
 is known by its name only: not what it allows, nor whether the agent has one in the workspace too.
@@ -25,6 +27,7 @@ import argparse
 import sys
 
 from shared.paca.api import Paca, PacaError
+from shared.paca.git_integration import linked_repository_id
 from shared.paca.roles import wrong_roles
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
@@ -66,10 +69,24 @@ def check_files(receiver):
     return lines
 
 
+def where_pull_requests_are_shown(paca, repo):
+    instead = 'a Story gets a comment with the address of its pull request, and no link'
+    try:
+        repository_id = linked_repository_id(paca, repo)
+    except PacaError as exc:
+        if exc.status == 403:
+            return f"PULL_REQUESTS the conductor's role in Paca lacks git:read: {instead}"
+        return f'PULL_REQUESTS Paca does not tell whether the repository is linked: {exc}'
+    if not repository_id:
+        return f'PULL_REQUESTS the repository is not linked in Paca: {instead}'
+    return ('PULL_REQUESTS the repository is linked in Paca: a pull request is linked to its Story and to each subtask '
+            'of the team')
+
+
 def read_from_paca(cfg):
-    """({part: what Paca has}, the lines for what it does not tell). A 403 or 404 is about one part; after any other
-    error nothing more is asked."""
-    paca, from_paca, lines = text_settings(cfg, 'paca'), {}, []
+    """({part: what Paca has}, the lines for what it does not tell, the line on pull requests, which does not count). A
+    403 or 404 is about one part; after any other error nothing more is asked."""
+    paca, from_paca, lines, uncounted = text_settings(cfg, 'paca'), {}, [], []
     connection = {name: paca.get(name, '') for name in ('url', 'project_id', 'key_file')}
     try:
         if not all(value == '' or fits(SETTINGS['paca'][name], value) for name, value in connection.items()):
@@ -82,10 +99,12 @@ def read_from_paca(cfg):
                 if exc.status not in (403, 404):
                     raise
                 lines.append(f'PACA the {part} cannot be read: {exc}')
+        if board_on(cfg):
+            uncounted.append(where_pull_requests_are_shown(client, cfg['repo']))
     except PacaError as exc:
         what = 'refuses the key' if exc.status == 401 else 'cannot be read'
         lines.append(f"PACA {what}, so nothing more is compared: {reason_without_path(exc, connection['key_file'])}")
-    return from_paca, lines
+    return from_paca, lines, uncounted
 
 
 def wrong_analyst(account, members):
@@ -129,19 +148,21 @@ def other_display_names(cfg, members):
 
 
 def check(cfg):
-    """(the lines for what does not fit, the warnings, which do not count)."""
+    """(the lines for what does not fit, the lines that do not count)."""
     settings_lines = [f'SETTINGS {line}' for errors, warnings in (check_paca(cfg), check_receiver(cfg))
                       for line in errors + warnings]
-    from_paca, unread_lines = read_from_paca(cfg)
+    from_paca, unread_lines, uncounted = read_from_paca(cfg)
     lines = (settings_lines + check_files(text_settings(cfg, 'paca_receiver')) + unread_lines
              + compare_with_settings(cfg, from_paca))
-    return lines, other_display_names(cfg, from_paca.get('members', [])) if board_on(cfg) else []
+    if board_on(cfg):
+        uncounted = other_display_names(cfg, from_paca.get('members', [])) + uncounted
+    return lines, uncounted
 
 
 def main():
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
-    lines, warnings = check(load())
-    for line in lines + warnings:
+    lines, uncounted = check(load())
+    for line in lines + uncounted:
         print(' '.join(line.split()))   # an answer that is quoted may have several lines
     print(f'FOUND {len(lines)}' if lines else 'OK nothing found: the settings, the project and the files fit')
     sys.exit(1 if lines else 0)
