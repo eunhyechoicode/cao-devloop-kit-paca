@@ -6,8 +6,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from commands.story_doc import (PLACEHOLDER, START, do_check, do_write, findings, index_page, read_reports,  # noqa: E402
-                                sentence, story_page, task_page)
+from commands.task_records.pages import PLACEHOLDER, START, index_page, sentence, story_page, task_page
+from commands.task_records.review_reports import findings, read_reports
+from commands.task_records.save_and_check import do_check, do_write
 from shared.paca.links import for_github
 from tests.helpers.old_kit import with_old_names
 
