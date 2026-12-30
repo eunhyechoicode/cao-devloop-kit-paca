@@ -128,12 +128,14 @@ class SettingsReaderTest(unittest.TestCase):
                 self.assertEqual(self.notify.call_args.args[2:], ALERT)
 
     def test_a_repaired_file_counts_and_the_next_wrong_one_gives_a_new_alert(self):
+        clock = self.enterContext(mock.patch('time.monotonic', return_value=0))
         self.notify.return_value = False        # no channel took it: it is tried again
         self.local.write_text('x')
         self.round()
         self.save({'mode': 'x'})
+        clock.return_value = 300
         self.assertEqual(self.round()[1], [f'{WRONG}mode{SAYS_WHY}'])
-        self.notify.return_value = True
+        self.notify.return_value, clock.return_value = True, 600
         self.assertEqual([self.round()[1], self.round()[1], self.notify.call_count], [[], [], 3])
         self.save({'owner_login': 'zq-new'})
         self.assertEqual(self.round('owner_login'),

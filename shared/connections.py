@@ -39,6 +39,7 @@ LAUNCH_CHECK_EVERY_SECONDS = 3      # between two looks whether it does
 ADD_TIMEOUT_SECONDS = 600           # for one agent that is added: CAO answers when it is ready
 
 ALERT_WEBHOOK_TIMEOUT_SECONDS = 15
+LOST_ALERT_RETRY_SECONDS = 300      # between two tries of the alert of wrong settings, while no channel takes it
 TOOL_TIMEOUT_SECONDS = 60           # for a search tool's --version, and for its --help
 
 
@@ -201,8 +202,9 @@ CONNECTIONS = (
                   'of auto-merge that was turned off',
         settings=('watch.renotify_seconds',),
         time_limit=f'{ALERT_WEBHOOK_TIMEOUT_SECONDS} s',
-        on_failure='the log names it; an alert that no channel took is sent again',
-        files=('shared/alerts.py',)),
+        on_failure='the log names it; an alert that no channel took is sent again, the one of wrong settings not '
+                   f'before {LOST_ALERT_RETRY_SECONDS} s are over',
+        files=('shared/alerts.py', 'shared/reread_settings.py')),
     Connection(
         opened_by='the kit', to='the command for alerts, watch.notify_command, a program on this machine',
         way=ConnectionWay.API_CALL,
@@ -211,8 +213,9 @@ CONNECTIONS = (
                   'of auto-merge that was turned off',
         settings=('watch.renotify_seconds',),
         time_limit='none',
-        on_failure='the log names it; an alert that no channel took is sent again',
-        files=('shared/alerts.py',)),
+        on_failure='the log names it; an alert that no channel took is sent again, the one of wrong settings not '
+                   f'before {LOST_ALERT_RETRY_SECONDS} s are over',
+        files=('shared/alerts.py', 'shared/reread_settings.py')),
     Connection(
         opened_by='devloop-paca-receiver', to="the kit's own records", way=ConnectionWay.POLLING,
         started_by='the interval, or a board event that comes before it is over',

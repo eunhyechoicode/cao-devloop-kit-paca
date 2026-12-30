@@ -6,10 +6,12 @@ What it knows is only in memory: a program that starts takes the files as they a
 """
 import copy
 import re
+import time
 from collections import namedtuple
 from enum import StrEnum
 
 from shared.alerts import notify_user
+from shared.connections import LOST_ALERT_RETRY_SECONDS
 from shared.settings import WrongSettingsFile, dotted, read_settings, toml_name
 from shared.story.records import open_stories
 from shared.team.roles import TeamRole
@@ -100,7 +102,7 @@ class SettingsReader:
         self.last_good, self.store, self.check = settings, store, check
         self.last_read = settings       # the last good reading, also with what waits
         self.waits = {}                 # {the names of what waits as one: Wait}
-        self.what_is_wrong, self.user_knows = '', False
+        self.what_is_wrong, self.user_knows, self.next_alert_at = '', False, 0
 
     def settings_for_this_round(self):
         """Read the files. Returns the new settings, or the last good ones as a whole when something is wrong. What it
@@ -126,17 +128,18 @@ class SettingsReader:
         for line in lines + self.lines_of_new_waits(read, waits):
             self.store.log(line)
         self.last_good, self.last_read, self.waits = settings, read, waits
-        self.what_is_wrong, self.user_knows = '', False
+        self.what_is_wrong, self.user_knows, self.next_alert_at = '', False, 0
         return settings
 
     def stay_with_last_good(self, names, words=''):
         """What is wrong are the settings with these names, or else what `words` says. The log gets it once, the user
-        one alert until the files are good again."""
+        one alert until the files are good again. One that no channel took is tried again, but not at each round."""
         what_is_wrong = f"{', '.join(names)}; `bin/devloop workplace check` says why" if names else words
         if what_is_wrong != self.what_is_wrong:
             self.store.log(f'the settings are wrong, the last good ones stay: {what_is_wrong}')
             self.what_is_wrong = what_is_wrong
-        if not self.user_knows:
+        if not self.user_knows and time.monotonic() >= self.next_alert_at:
+            self.next_alert_at = time.monotonic() + LOST_ALERT_RETRY_SECONDS
             self.user_knows = notify_user(
                 self.last_good, self.store, '[devloop] the settings are wrong',
                 f'workplace.toml or workplace.local.toml is wrong, so {self.store.name} goes on with the last good '

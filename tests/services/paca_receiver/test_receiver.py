@@ -294,6 +294,8 @@ class ServerTest(unittest.TestCase):
     def test_settings_with_which_it_does_not_start_are_wrong_while_it_runs_too(self):
         self.port = 9890
         self.write_settings()
+        with open(ROOT / 'workplace.local.example.toml', 'rb') as fh:
+            not_an_id = tomllib.load(fh)['paca']['project_id']
         with mock.patch.dict(os.environ, DEVLOOP_KIT=self.dir), mock.patch('sys.argv', ['paca_receiver']), \
                 mock.patch('services.paca_receiver.receiver.IncomingRequestServer') as server, \
                 mock.patch('services.paca_receiver.receiver.start_board_reader') as start_reader, \
@@ -301,10 +303,11 @@ class ServerTest(unittest.TestCase):
             main()
             settings_reader = start_reader.call_args.args[0]
             self.assertIs(server.call_args.args[0], settings_reader)
-            self.write_settings(project='')
-            self.assertEqual(settings_reader.settings_for_this_round()['paca']['project_id'], PROJECT)
-            notify.assert_called_once()
-        self.log('the settings are wrong, the last good ones stay: paca; ')
+            for project in (not_an_id, ''):
+                self.write_settings(project=project)
+                self.assertEqual(settings_reader.settings_for_this_round()['paca']['project_id'], PROJECT)
+                notify.assert_called_once()
+        self.log('the last good ones stay: paca.project_id; ', 'the last good ones stay: paca; ')
 
     def test_it_starts_only_with_complete_settings_and_a_secret(self):
         with socket.create_server(('127.0.0.1', 0)) as free:

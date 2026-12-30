@@ -137,6 +137,17 @@ class BoardReaderTest(unittest.TestCase):
         self.assertEqual((reads, why), ([5, 300, 500, 700], ['the start', *['the interval'] * 3]))
         notify.assert_called_once()
 
+    def test_an_alert_of_a_wrong_file_that_no_channel_took_is_not_tried_at_each_turn(self):
+        self.read_settings_from_files()
+        self.board_events.at, tries = {100: lambda: self.save('x')}, []
+
+        def notify_user(*args):
+            tries.append(self.board_events.now)
+            return len(tries) == 3
+        with mock.patch('shared.reread_settings.notify_user', notify_user):
+            self.run_reader(*[lambda: None] * 3)
+        self.assertEqual((self.reads, tries), ([5, 605, 1205], [100, 400, 700]))
+
     def test_a_read_has_what_was_saved_before_its_board_event_and_not_what_is_saved_during_it(self):
         self.read_settings_from_files()
         self.board_events.at = {100: lambda: (self.save('paused = true\n'), self.board_events.put({}))}
