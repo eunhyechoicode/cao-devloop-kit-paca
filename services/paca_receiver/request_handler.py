@@ -55,9 +55,8 @@ class IncomingRequestHandler(BaseHTTPRequestHandler):
         return self.server.start_secret and self.path == self.server.start_path
 
     def receive_board_webhook(self):
-        board_events = self.server.board_events
-        status, reason, board_event = check_webhook(self.server.cfg, self.server.webhook_secret, self.headers,
-                                                    self.rfile.read)
+        cfg, board_events = self.server.settings_reader.last_good, self.server.board_events
+        status, reason, board_event = check_webhook(cfg, self.server.webhook_secret, self.headers, self.rfile.read)
         if board_event:
             try:
                 board_events.put_nowait(board_event)
@@ -67,7 +66,7 @@ class IncomingRequestHandler(BaseHTTPRequestHandler):
         self.reply(status, reason)
 
     def start_draft(self):
-        cfg, store = self.server.cfg, self.server.store
+        cfg, store = self.server.settings_reader.last_good, self.server.store
         status, reason, key = check_start_request(cfg, store, self.server.start_secret, self.headers, self.rfile.read)
         answer_json = ''
         if key:

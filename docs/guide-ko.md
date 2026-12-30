@@ -390,6 +390,32 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 - `state/watch/`와 `state/paca-receiver/`에 있는 기록: 프로그램은 이제 `state/devloop-pr-watch/`와 `state/devloop-paca-receiver/`에 쓰고, 예전 기록을 이어받지 않습니다. 그래서 아직 해결되지 않은 일의 알림은 한 번 더 옵니다.
 - Paca에 있는 분석가와, CLI가 있는 컴퓨터에 복사해 둔 분석가의 도구: 그 CLI의 설정이 이 키트 폴더 안을 가리킬 때만 새 경로 `agents/analyst/start_tool.py`로 바꿉니다.
 
+## 설정을 바꿀 때
+
+설정은 키트 폴더의 `workplace.local.toml`에서 바꿉니다. 돌고 있는 두 프로그램은 회차(round)마다 설정 파일을 다시 읽습니다.
+쓰다 만 파일도 올바른 TOML이면 바뀐 설정으로 받아들여집니다. 그래서 옆에 새 파일을 다 써 놓고 이름을 바꿔 한 번에 저장합니다.
+그다음 `bin/devloop workplace check`로 확인합니다.
+
+| 언제부터 적용되나 | 설정의 예 |
+|---|---|
+| 각 프로그램의 다음 회차 | `paused`, `merge_policy`, `limits`, `watch.interval_seconds` |
+| 다음 Story. 열린 Story가 없으면 다음 회차 | `repo`, `base_branch`, `checks`, `doc_tasks`, 그리고 `paca`의 주소(`url`), 프로젝트, 상태와 유형의 이름, 멤버와 계정, `enabled` |
+| 다시 시작한 뒤 | `paca_receiver`의 이름, 주소, 포트, 경로, 인증서, 비밀 값 파일, `watch.name`, `paca.mcp`, `cao.session`, `cao.group`, 에이전트의 프로필, `provider`, 모델, effort, 작업 폴더 |
+
+모든 설정이 나뉜 표는 [paca.md](paca.md#when-a-change-takes-effect)에 있습니다.
+
+- `devloop-paca-receiver`의 회차는 길어야 5초 간격이지만, 하던 일이 끝나야 다음 회차가 옵니다. `devloop-pr-watch`는 `watch.interval_seconds`(기본값 300초)마다 봅니다.
+- `paused`를 켜도 이미 하고 있던 Story 전달이나 세션 비우기는 끝까지 갑니다.
+- 머지 게이트처럼 설정을 쓰는 명령은 실행할 때마다 파일을 읽으므로 다음 Story를 기다리지 않습니다. 다음 Story나 다시 시작하기를 기다리는 설정은 Story와 Story 사이에 바꾸세요.
+- Story 도중에 바꾼 `merge_policy`와 `limits`는 진행 중인 Story에도 적용됩니다. 그때까지 센 횟수는 그대로이고, 이미 멈춘 Story는 답할 때까지 멈춰 있습니다.
+- 파일을 읽을 수 없거나 이번 회차에 적용될 설정이 잘못되었으면, 프로그램은 마지막으로 올바르던 설정을 통째로 계속 쓰고 알림을 한 번 보냅니다. 고치면 로그에 `the settings are good again`이 남습니다.
+  기다리는 설정의 잘못은 그 설정이 적용될 때나 프로그램을 다시 시작할 때에야 드러납니다. `bin/devloop workplace check`는 바로 알려 줍니다.
+  `devloop-pr-watch`는 자기 표인 `watch`만 검사합니다.
+- 적용되었는지는 `state/devloop-paca-receiver/log.md`와 `state/devloop-pr-watch/log.md`에서 봅니다.
+  `settings changed: ...`는 지금 적용되었다는 뜻입니다. `... the change waits until <KEY> is closed`는 그 Story가 끝나기를, `... the change takes effect after a restart of ...`는 다시 시작하기를 기다린다는 뜻입니다.
+
+무엇을 어떻게 다시 시작하는지, 로그의 나머지 줄은 무슨 뜻인지는 [paca.md](paca.md#when-a-change-takes-effect)에 있습니다.
+
 ## 자세한 내용이 있는 곳
 
 아래 문서는 모두 영어입니다.

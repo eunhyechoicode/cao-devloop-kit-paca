@@ -12,7 +12,6 @@ Not seen in a trial, but read in CAO's source, so assumed here:
   `error`; while it works, asks a person or is `unknown`, the message waits in its inbox.
 """
 from shared.cao.api import CaoError, TerminalStatus
-from shared.settings import load
 from shared.story.claims import ClaimState
 from shared.story.records import open_stories
 from shared.team.clearing_state import ClearingState, read_clearing_file
@@ -74,7 +73,7 @@ def send_to_conductor(store, claims, claim, terminal, cao, first_line, rest):
 
 
 def is_paused(cfg, store):
-    if load(cfg['kit']).get('paused'):   # read from the file each time, so that it needs no restart
+    if cfg.get('paused'):
         store.log('the kit is paused: nothing is handed over')
         return True
 
