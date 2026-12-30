@@ -10,7 +10,8 @@
      waits for a person, when auto-merge was turned off or could not be checked, or when
      devloop-pr-watch cannot reach GitHub or CAO several times in a row.
 
-  devloop pr_watch run [--dry-run]     loop forever (systemd runs this)
+  devloop pr_watch run [--dry-run]     loop forever (systemd runs this); without --dry-run it reads the settings again
+                                       before each look
   devloop pr_watch once [--dry-run]    one tick, then exit; --dry-run delivers and notifies nothing
   devloop pr_watch test-notify         send one test alert through every configured user channel
 
@@ -38,6 +39,7 @@ from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubApp, GitHubError
 from shared.alerts import notify_user
 from shared.clock import time_text, utcnow
+from shared.reread_settings import SettingsReader
 from shared.store import Store
 from shared.old_pr_watch import old_pr_watch
 from shared.paca.statuses import BoardStatus
@@ -375,14 +377,27 @@ def save_for_next_look(look):
               f"{' (dry run)' if look.dry_run else ''}")
 
 
+def watch_errors(cfg):
+    """The check of the start and of each reading again: only the settings of its own table."""
+    return errors_and_empty(cfg, 'watch')[0]
+
+
+def settings_for_this_look(settings_reader, store):
+    """The last good settings also when the reading itself fails."""
+    try:
+        return settings_reader.settings_for_this_round()
+    except Exception as exc:  # noqa: BLE001 - whatever it is, the last good settings are there
+        store.log(f'the settings were not read again, the last good ones stay: {type(exc).__name__}: {exc}')
+        return settings_reader.last_good
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('cmd', choices=['run', 'once', 'test-notify'])
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
     cfg = load()
-    errors, _ = errors_and_empty(cfg, 'watch')
-    if errors:
+    if errors := watch_errors(cfg):
         sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
     store = Store(cfg, 'devloop-pr-watch')
     if args.cmd == 'test-notify':
@@ -390,7 +405,6 @@ def main():
                     'This is a test of the direct alert channel. Close this issue when you have seen it.')
         print('sent; see state/devloop-pr-watch/log.md')
         return
-    interval = cfg['watch']['interval_seconds']
     if args.cmd == 'once' and args.dry_run:
         # A dry run reads everything and changes nothing, so it may run next to the loop.
         lines, alerts = look_once(cfg, store, dry_run=True)
@@ -409,10 +423,13 @@ def main():
         lines, alerts = look_once(cfg, store, args.dry_run)
         print(f'tick done: {len(lines)} wake line(s), {len(alerts)} user alert(s)')
         return
-    store.log(f'devloop-pr-watch started, interval {interval}s')
+    store.log(f"devloop-pr-watch started, interval {cfg['watch']['interval_seconds']}s")
+    settings_reader = SettingsReader(cfg, store, watch_errors)
     while True:
         try:
+            if not args.dry_run:        # which alerts nobody, not of a wrong file either
+                cfg = settings_for_this_look(settings_reader, store)
             look_once(cfg, store, args.dry_run)
         except Exception as exc:  # noqa: BLE001 - one bad look must not end the loop
             store.log(f'tick crashed: {type(exc).__name__}: {exc}')
-        time.sleep(interval)
+        time.sleep(cfg['watch']['interval_seconds'])

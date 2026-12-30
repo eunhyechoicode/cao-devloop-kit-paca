@@ -2,11 +2,16 @@
 GitHub and CAO are the stand-ins of tests/helpers/."""
 import fcntl
 import os
+import shutil
 import unittest
 from unittest import mock
 
+from setup.update.toml_text import toml_text
 from shared.cao.api import CaoError
 from shared.github.api import GitHubError
+from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.reread_settings import SettingsReader
+from shared.settings import load
 from shared.story.claims import Claims
 from tests.helpers.paca import CONDUCTOR, DANA, STATUS, task, uid
 from tests.helpers.receiver import BoardCase, Killed, Passes
@@ -183,6 +188,23 @@ class HandOverTest(Passes, BoardCase):
         self.pause(False)
         self.look()
         self.assertEqual(self.handed(), ['DEV-8'])
+
+    def test_a_pause_that_is_saved_during_a_pass_holds_from_the_next_one(self):
+        def save(paused):
+            with open(os.path.join(self.dir, 'workplace.local.toml'), 'w') as fh:
+                fh.write(toml_text({'paused': paused, 'paca': self.cfg['paca']}))
+        shutil.copy(ROOT / 'workplace.toml', self.dir)
+        save(False)
+        settings_reader, read = SettingsReader(load(self.dir), self.store, lambda cfg: []), self.gh.get
+        self.cfg = settings_reader.settings_for_this_round()
+        with mock.patch.object(self.gh, 'get', lambda *a, **k: save(True) or read(*a, **k)):
+            self.look()
+        self.assertEqual(self.handed(), ['DEV-8'])
+        self.cao.messages.clear()
+        Claims(self.cfg).drop('DEV-8')
+        self.cfg = settings_reader.settings_for_this_round()
+        self.look()
+        self.assertEqual((self.handed(), self.claims()), ([], []))
 
     # What the user is told ------------------------------------------------------------
     def test_a_story_that_is_not_opened_in_time(self):

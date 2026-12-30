@@ -107,7 +107,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
         return clearing_waits_for
     with claims.locked():
         claims.check(key, story_id)   # `devloop story open` may have run since the list was read: then the pass ends
-        if is_paused(cfg, store):     # and so may the pause have begun
+        if is_paused(cfg, store):
             return
         claim = claims.put(key, story_id, ClaimState.SENDING)
         skip_mark = use_up_skip_mark(cfg, key)

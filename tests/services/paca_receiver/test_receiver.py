@@ -19,15 +19,16 @@ from unittest import mock
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.update.toml_text import toml_text
 from services.paca_receiver.board_reader import board_reader_loop, start_board_reader
-from services.paca_receiver.receiver import MAX_WAITING_EVENTS, IncomingRequestServer
+from services.paca_receiver.receiver import MAX_WAITING_EVENTS, IncomingRequestServer, main
 from services.paca_receiver.request_handler import IncomingRequestHandler  # only for the patches of names in that file
-from services.paca_receiver.start_draft import start_path
+from services.paca_receiver.start_draft import check_start_request, start_path
+from shared.reread_settings import SettingsReader  # only for the patch of a name in that file
 from shared.store import Store
 from shared.paca.api import PacaError
 from shared.settings import PACA_NAMES
 from tests.helpers.paca import PROJECT, uid
-from tests.helpers.receiver import (COMMENT, PACA_KEY, SECRET, START_SECRET, TEXT, asks, body, certificate, settings,
-                                    signed, start_body)
+from tests.helpers.receiver import (COMMENT, PACA_KEY, SECRET, START_SECRET, TEXT, SettingsStay, asks, body,
+                                    certificate, settings, signed, start_body)
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -74,10 +75,11 @@ class ServerTest(unittest.TestCase):
                 board_events.put({})
                 self.assertTrue(ended.wait(20))
         store, board_events = Store(self.cfg, 'devloop-paca-receiver'), queue.Queue(waiting)
-        server = IncomingRequestServer(self.cfg, store, board_events)
+        self.settings_reader = SettingsStay(self.cfg)
+        server = IncomingRequestServer(self.settings_reader, store, board_events)
         server.daemon_threads = False       # server_close() then waits for the threads of the requests
         with mock.patch('services.paca_receiver.board_reader.board_reader_loop', loop):
-            start_board_reader(self.cfg, store, board_events)
+            start_board_reader(self.settings_reader, store, board_events)
         self.addCleanup(end_reader)
         self.port = server.server_address[1]
         self.addCleanup(server.server_close)
@@ -159,6 +161,22 @@ class ServerTest(unittest.TestCase):
         text = self.log('200 DEV-8 by chat: {"result": "refused", "point": "type"}', '409 this request for DEV-8 was')
         for secret in (START_SECRET, SECRET, PACA_KEY, asks(raw)['X-Devloop-Signature'][7:]):
             self.assertNotIn(secret, text)
+
+    def test_a_request_works_with_one_set_of_settings_and_the_next_one_with_the_new(self):
+        self.start_with_its_secret()
+        new = dict(self.cfg, paca=dict(self.cfg['paca'], project_id=uid(2)),
+                   paca_receiver=dict(self.cfg['paca_receiver'], path='/new', secret_file='/nowhere'))
+
+        def check(*args):
+            self.settings_reader.last_good = new    # the board reader reads them in the middle of the request
+            return check_start_request(*args)
+        with mock.patch('services.paca_receiver.request_handler.check_start_request', check), \
+                mock.patch('services.paca_receiver.request_handler.start', return_value={}) as start:
+            self.assertEqual(self.send(body('task.created'))[0], 200)
+            for raw in (start_body('DEV-8'), start_body('DEV-9')):      # the paths and the secrets are still the first
+                self.assertEqual(self.send(raw, asks(raw), path='/paca/start')[0], 200)
+            self.assertEqual(self.send(body('task.created'))[0], 403)
+        self.assertEqual([call.args[:2] for call in start.mock_calls], [(self.cfg, 'DEV-8'), (new, 'DEV-9')])
 
     def test_the_answer_to_a_start_comes_before_the_connection_is_cut(self):
         go = threading.Event()
@@ -258,17 +276,35 @@ class ServerTest(unittest.TestCase):
     PACA = {'url': 'http://127.0.0.1:1', 'key_file': '/nowhere', 'task_prefix': 'DEV',
             'members': {role: uid(300 + i) for i, role in enumerate(PACA_NAMES['members'])}}
 
-    def run_it(self, project=PROJECT, **changes):
-        """The receiver as a process, with the settings of this test."""
+    def write_settings(self, project=PROJECT, **changes):
         shutil.copy(os.path.join(ROOT, 'workplace.toml'), self.dir)
         with open(os.path.join(self.dir, 'workplace.local.toml'), 'w') as fh:
             fh.write(toml_text({'paca': dict(self.PACA, project_id=project),
                                 'paca_receiver': dict(self.cfg['paca_receiver'], port=self.port, **changes)}))
+
+    def run_it(self, **changes):
+        """The receiver as a process, with the settings of this test."""
+        self.write_settings(**changes)
         res = subprocess.Popen([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'paca_receiver'], text=True,
                                env=dict(os.environ, DEVLOOP_KIT=self.dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(res.communicate)
         self.addCleanup(res.kill)
         return res
+
+    def test_settings_with_which_it_does_not_start_are_wrong_while_it_runs_too(self):
+        self.port = 9890
+        self.write_settings()
+        with mock.patch.dict(os.environ, DEVLOOP_KIT=self.dir), mock.patch('sys.argv', ['paca_receiver']), \
+                mock.patch('services.paca_receiver.receiver.IncomingRequestServer') as server, \
+                mock.patch('services.paca_receiver.receiver.start_board_reader') as start_reader, \
+                mock.patch('shared.reread_settings.notify_user') as notify:
+            main()
+            settings_reader = start_reader.call_args.args[0]
+            self.assertIs(server.call_args.args[0], settings_reader)
+            self.write_settings(project='')
+            self.assertEqual(settings_reader.settings_for_this_round()['paca']['project_id'], PROJECT)
+            notify.assert_called_once()
+        self.log('the settings are wrong, the last good ones stay: paca; ')
 
     def test_it_starts_only_with_complete_settings_and_a_secret(self):
         with socket.create_server(('127.0.0.1', 0)) as free:

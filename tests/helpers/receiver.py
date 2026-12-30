@@ -10,7 +10,6 @@ from datetime import timedelta
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from setup.update.toml_text import toml_text
 from services.paca_receiver.handover import read_board_and_hand_over
 from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
 from shared.clock import utcnow
@@ -77,6 +76,16 @@ def settings(folder, **changes):
         **{name: os.path.join(folder, name) for name in ('cert_file', 'key_file', 'secret_file')}}, **changes)}
 
 
+class SettingsStay:
+    """Stands in for the SettingsReader of a receiver whose settings nobody saves; a test may set others."""
+
+    def __init__(self, cfg):
+        self.last_good = cfg
+
+    def settings_for_this_round(self):
+        return self.last_good
+
+
 class Killed(BaseException):
     """The receiver is stopped at this point."""
 
@@ -91,13 +100,11 @@ class Passes:
         self.cfg.setdefault('paca_receiver', {'open_within_seconds': 900, 'read_error_limit': 3})
         self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'devloop-paca-receiver'), Cao(), [], True
         self.cfg['kit'] = self.cfg['state_dir']
-        self.pause(False)
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
             json.dump({'session': 'devloop', 'roles': {'devloop-conductor': {'id': 'c1'}}}, fh)
 
     def pause(self, paused):
-        with open(os.path.join(self.cfg['kit'], 'workplace.toml'), 'w') as fh:
-            fh.write(toml_text({'paused': paused}))
+        self.cfg['paused'] = paused
 
     def look(self):
         """One pass, and what it says that a clearing waits for."""

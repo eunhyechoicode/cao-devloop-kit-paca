@@ -4,7 +4,8 @@ Every connection of the kit: who opens it, what starts it, how often it comes, w
 happens when it fails. A wait by the clock for something on the same machine counts too.
 
 - **Settings** can be changed in `workplace.local.toml`. The table has the values that the kit is shipped with;
-  `bin/devloop connections` prints the list with those of your installation.
+  `bin/devloop connections` prints the list with those of your installation. A change holds from the next round of its
+  program, without a restart.
 - A **fixed time limit** stands in the code, in `shared/connections.py`, as does the whole list.
 
 Do not change the table by hand: `bin/devloop connections --markdown` prints it, in a kit without a

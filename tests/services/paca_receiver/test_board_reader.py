@@ -8,8 +8,12 @@ import unittest
 from unittest import mock
 
 from services.paca_receiver.board_reader import board_reader_loop
+from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.reread_settings import SettingsReader
+from shared.settings import load
+from shared.settings_check import check_settings
 from shared.store import Store
-from tests.helpers.receiver import settings
+from tests.helpers.receiver import SettingsStay, settings
 
 
 class Stop(BaseException):
@@ -17,11 +21,12 @@ class Stop(BaseException):
 
 
 class BoardEvents(queue.Queue):
-    """Waiting for a board event costs no time: the clock of the test goes on instead."""
+    """Waiting for a board event costs no time: the clock of the test goes on instead. What `at` has for a time is
+    called when a wait ends then, before the board event that it may put here is taken."""
 
     def __init__(self):
         super().__init__()
-        self.now = 0
+        self.now, self.at = 0, {}
 
     def get(self, block=True, timeout=None):
         try:
@@ -30,7 +35,8 @@ class BoardEvents(queue.Queue):
             self.now += timeout or 0
             if self.now > 5000:   # a read that the test waits for does not come
                 raise Stop from None
-            raise
+            self.at.pop(self.now, lambda: None)()
+            return super().get(False)
 
 
 class BoardReaderTest(unittest.TestCase):
@@ -39,11 +45,22 @@ class BoardReaderTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         self.cfg = settings(self.dir)
         self.store, self.board_events, self.reads = Store(self.cfg, 'devloop-paca-receiver'), BoardEvents(), []
+        self.given = []      # the settings of each read
+        self.settings_reader = SettingsStay(self.cfg)
 
     def record(self, key, state):
         os.makedirs(os.path.join(self.cfg['state_dir'], 'stories'), exist_ok=True)
         with open(os.path.join(self.cfg['state_dir'], 'stories', key + '.json'), 'w') as fh:
             json.dump({'story': key, 'state': state}, fh)
+
+    def read_settings_from_files(self):
+        """The settings are those that the kit is shipped with, and what save() has written."""
+        shutil.copy(ROOT / 'workplace.toml', self.dir)
+        self.settings_reader = SettingsReader(load(self.dir), self.store, lambda cfg: check_settings(cfg)[0])
+
+    def save(self, text):
+        with open(os.path.join(self.dir, 'workplace.local.toml'), 'w') as fh:
+            fh.write(text)
 
     def run_reader(self, *during):
         """Runs the board reader until it has read the board once for each of `during`, which are called in those reads.
@@ -52,13 +69,14 @@ class BoardReaderTest(unittest.TestCase):
 
         def look(cfg, store):
             self.reads.append(self.board_events.now)
+            self.given.append(cfg)
             waits = left.pop(0)()
             if not left:
                 raise Stop
             return waits
         with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over', look), \
                 self.assertRaises(Stop), mock.patch('time.monotonic', lambda: self.board_events.now):
-            board_reader_loop(self.cfg, self.store, self.board_events)
+            board_reader_loop(self.settings_reader, self.store, self.board_events)
         with open(self.store.path('log.md')) as fh:
             return self.reads, [line.split('the board is read: ')[1].strip() for line in fh if 'is read: ' in line]
 
@@ -109,6 +127,32 @@ class BoardReaderTest(unittest.TestCase):
         self.assertEqual(reads, [5, 605])
         with open(self.store.path('log.md')) as fh:
             self.assertIn("the board reader goes on after an error: RuntimeError('no luck')", fh.read())
+
+    def test_a_saved_interval_holds_from_the_next_turn_and_a_broken_file_ends_nothing(self):
+        self.read_settings_from_files()
+        self.board_events.at = {300: lambda: self.save('[paca_receiver]\nread_interval_seconds = 200\n'),
+                                350: lambda: self.save('[paca_receiver]\nread_interval_seconds = ')}
+        with mock.patch('shared.reread_settings.notify_user', return_value=True) as notify:
+            reads, why = self.run_reader(*[lambda: None] * 4)
+        self.assertEqual((reads, why), ([5, 300, 500, 700], ['the start', *['the interval'] * 3]))
+        notify.assert_called_once()
+
+    def test_a_read_has_what_was_saved_before_its_board_event_and_not_what_is_saved_during_it(self):
+        self.read_settings_from_files()
+        self.board_events.at = {100: lambda: (self.save('paused = true\n'), self.board_events.put({}))}
+        during = []
+        reads, _ = self.run_reader(lambda: None, lambda: (self.save('paused = false\n'),
+                                                          during.append(self.given[-1]['paused'])), lambda: None)
+        self.assertEqual((reads, during), ([5, 100, 700], [True]))
+        self.assertEqual([cfg['paused'] for cfg in self.given], [False, True, False])
+
+    def test_a_reading_of_the_settings_that_fails_loses_no_board_event(self):
+        self.board_events.at = {100: lambda: self.board_events.put({})}
+        with mock.patch.object(self.settings_reader, 'settings_for_this_round', side_effect=RuntimeError('no luck')):
+            reads, why = self.run_reader(lambda: None, lambda: None)
+        self.assertEqual((reads, why, self.given), ([5, 100], ['the start', 'a board event'], [self.cfg] * 2))
+        with open(self.store.path('log.md')) as fh:
+            self.assertIn('not read again, the last good ones stay: RuntimeError: no luck', fh.read())
 
 
 if __name__ == '__main__':

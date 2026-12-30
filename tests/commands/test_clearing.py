@@ -570,7 +570,7 @@ class BeforeAStoryTest(Seven, BoardCase):
                 self.assertEqual((self.look(), self.goes_on('install'), progress()), (waits, False, before))
             self.told(f'DEV-8 waits, and no session is cleared: {problem}.', 'the conductor is not running')
             self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
-        profile.write_text('Read `KIT/workplace.toml` now.')
+        profile.write_text('Read `KIT/team.json` now.')
         self.cfg['team'][LAST]['profile'] = f'the_{LAST}'
         self.assertTrue(self.goes_on('install'))
 

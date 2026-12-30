@@ -3,6 +3,7 @@ setup/clones.sh, which calls GitHub with the program gh. Library only.
 
 Here a wait by the clock for something on this machine, such as a program or the kit's own records, is a connection too.
 An interval or a limit that a person may change stands in workplace.toml, and its entry in CONNECTIONS names it.
+A change of a setting that an entry names holds from the next round of its program, without a restart.
 """
 from dataclasses import dataclass
 from enum import StrEnum

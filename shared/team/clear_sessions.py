@@ -18,7 +18,6 @@ from shared.team.record import read_team
 from shared.team.roles import ROLE_ORDER, Provider, TeamRole
 from shared.cao.api import READY, CaoError, TerminalStatus
 from shared.story.records import now, open_stories
-from shared.settings import load
 
 # What differs between the programs: the command that empties a session.
 CLEAR_COMMANDS = {Provider.CLAUDE_CODE: '/clear', Provider.CODEX: '/clear'}
@@ -42,7 +41,7 @@ def why_clearing_must_wait(cfg, cao, output_generations=None):
     output_generations = {} if output_generations is None else output_generations
     for seconds in (0, QUIET_SECONDS):
         time.sleep(seconds)
-        if load(cfg['kit']).get('paused'):      # read from the file each time, as the receiver does
+        if cfg.get('paused'):
             return 'the kit is paused'
         stories = open_stories(cfg)
         if stories:
