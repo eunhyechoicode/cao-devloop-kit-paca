@@ -60,7 +60,7 @@ class StartByCommentTest(DraftCase):
 
     def new_log_lines(self):
         """The lines since the last call, without their times."""
-        lines = [line.split(' UTC ')[1] for line in self.log_text().splitlines()]
+        lines = [line.split(' UTC ')[-1] for line in self.log_text().splitlines()]
         os.remove(self.store.path('log.md'))
         return lines
 
@@ -302,12 +302,13 @@ class StartByCommentTest(DraftCase):
         comment_id, read_task = self.comment(), Paca.task
 
         def fails(paca, ref):       # the comment was read before
-            self.server.instead = (503, b'down')
+            self.server.instead = (503, b'<html>\r\n  <h1>down</h1>\n\n</html>')
             return read_task(paca, ref)
         with mock.patch.object(Paca, 'task', fails):
             self.start(comment_id)
         self.assertEqual(self.new_log_lines(), [
-            f'the task {uid(120)} was not read, so the comment {comment_id} starts nothing: paca 503: down'])
+            f'the task {uid(120)} was not read, so the comment {comment_id} starts nothing: '
+            'paca 503: <html> <h1>down</h1> </html>'])
         self.server.instead = None
         self.start(comment_id)
         self.assertEqual(self.new_log_lines(), [f'the comment {comment_id} was handled before'])

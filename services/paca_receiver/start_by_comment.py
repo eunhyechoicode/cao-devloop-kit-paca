@@ -53,7 +53,8 @@ def start_by_comment(cfg, store, task_id, comment_id):
     try:
         task = paca.task(task_id)
     except PacaError as exc:
-        return write_log(store, f'the task {task_id} was not read, so the comment {comment_id} starts nothing: {exc}')
+        error = ' '.join(str(exc).split())      # in one line, also when Paca's answer has several
+        return write_log(store, f'the task {task_id} was not read, so the comment {comment_id} starts nothing: {error}')
     if reason := why_no_draft(cfg['paca'], task):
         return write_log(store, f"the comment {comment_id} starts nothing: {task['key']} is no draft, {reason}")
     work = Start(cfg, task_id, StartWay.COMMENT,
