@@ -23,7 +23,17 @@ fi
 # and a new tmux server gives the same pane ids again: only the pane with this start's process is the right one.
 end_copy() {
   tmux if-shell -F -t "$PANE" "#{==:#{pane_pid},$PROCESS}" "pipe-pane -t $PANE" 2>/dev/null || true
-  rm -f "$COPY"
+  rm -f "$COPY" 2>/dev/null || true         # a failure here would be the exit code of the start
+}
+
+# The command that writes the copy. tmux reads it as a format with the time in it, so a # of the path is ## and a % is
+# %%. Then a shell reads it, so an ' is '\''. The '' after ## is nothing to the shell; without it tmux does not make
+# one # of the two when a [ follows.
+copy_command() {
+  local path="$COPY" apostrophe="'\\''" number_sign="##''"
+  path="${path//\'/$apostrophe}"
+  path="${path//\#/$number_sign}"
+  echo "cat > '${path//%/%%}'"
 }
 
 # What the program of this start wrote last, without the colors that Python gives a traceback in a window: a token with
@@ -38,15 +48,20 @@ case "${1:-start}" in
     if tmux has-session -t "=$NAME" 2>/dev/null; then echo "RUNNING $NAME"; exit 0; fi
     # The session ends with its program, and its window with it. So tmux also copies what the program writes to a file,
     # until this script ends. One call of tmux does both, so that the copy has the first line too.
-    COPY="$(mktemp)" PANE='' PROCESS=''
+    # The program starts without a copy too: when no file can be made, or when tmux gives the session another name, as
+    # it does when there is a dot in it. ^.{top-left} is the program's pane also when a hook of the user opened another.
+    COPY="$(mktemp 2>/dev/null || true)" PANE='' PROCESS='' CODE=1
     trap end_copy EXIT              # also when somebody stops this script
+    if [[ $COPY == [!/]* ]]; then COPY="$PWD/$COPY"; fi         # the tmux server runs in another folder
     MADE="$(tmux new-session -d -P -F '#{pane_id} #{pane_pid}' -s "$NAME" -c "${KIT//\#/##}" \
-      "python3 '$KIT/bin/devloop' $COMMAND" \; pipe-pane -t "=$NAME:" "cat > '$COPY'")"
-    PANE="${MADE% *}" PROCESS="${MADE#* }"
+      "python3 '$KIT/bin/devloop' $COMMAND" \
+      ${COPY:+\; pipe-pane -t "=$NAME:^.{top-left}" "$(copy_command)"} 2>&1)" || CODE=$?
+    if [[ ! $MADE =~ (%[0-9]+)\ ([0-9]+) ]]; then echo "$MADE" >&2; exit "$CODE"; fi
+    PANE="${BASH_REMATCH[1]}" PROCESS="${BASH_REMATCH[2]}"
     sleep 2
     if tmux has-session -t "=$NAME" 2>/dev/null; then echo "STARTED $NAME"; exit 0; fi
     echo "FAILED to start $NAME: run bin/devloop $COMMAND to see why"
-    show_last_lines
+    if [ -n "$COPY" ]; then show_last_lines; fi
     exit 1
     ;;
   status)
