@@ -3,7 +3,7 @@ from enum import StrEnum
 
 
 class TaskStatus(StrEnum):
-    """Where the work on a task stands. The board shows something else: TASK_TO_BOARD in flow.py says what."""
+    """Where the work on a task stands. The board shows something else: TASK_TO_BOARD in task_status.py says what."""
     TODO = 'todo'
     IMPLEMENTING = 'implementing'
     REVIEW = 'review'

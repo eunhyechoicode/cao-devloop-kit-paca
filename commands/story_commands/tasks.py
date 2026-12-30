@@ -6,12 +6,14 @@ from commands.story_commands.board import reading, write_first
 from commands.story_commands.limits import limit_check, stop_at_limit
 from shared.paca.api import Paca
 from shared.settings import board_on
-from shared.story.flow import (STATUS_JOB, acting, armed_on_head, compare_links, compare_story, is_human, open_human,
-                               status_name, stopped_on_board, taken_by_person)
+from shared.story.compare_subtasks import compare_links
 from shared.story.read_board import is_set_back, read_story, read_subtasks_and_status
+from shared.story.record_questions import armed_on_head, is_human, open_human, taken_by_person
 from shared.story.records import add_to_history, now, write_record
 from shared.story.status import ReviewStage, StopReason, TaskOwner, TaskSource, TaskStatus, Verdict
 from shared.story.stops import end_stop, stop_besides_refinement
+from shared.story.story_on_board import compare_story, status_name, stopped_on_board
+from shared.story.task_status import STATUS_JOB, acting
 from shared.team.roles import Job
 
 

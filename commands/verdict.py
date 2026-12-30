@@ -26,9 +26,9 @@ from commands.gh_app import github_failure, leak_refusal
 from shared.settings import load
 from shared.github.api import GitHubApp, GitHubError
 from shared.github.posts import LeakFound, post_check_run, post_commit_status, post_pull_request_review
-from shared.story.flow import acting
 from shared.story.records import read_record
 from shared.story.status import ReviewStage, Verdict
+from shared.story.task_status import acting
 from shared.team.roles import Job, TeamRole
 from shared.leaks import scan_text
 from shared.line_breaks import with_lf_line_breaks

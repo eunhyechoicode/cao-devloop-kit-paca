@@ -18,8 +18,9 @@ take_conductor_answer(); in commands/merge_gate.py the HOLD of record_in_use; in
 commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/conductor_messages.py the conductor in
 `terminal`; in services/pr_watch/github_poll.py the failure that `before` is compared with; in
 services/pr_watch/health.py the UNKNOWN
-of a terminal without a status; in shared/story/flow.py the normal lane of acting(), BoardStatus.REFINEMENT, compared
-with `seen`, and the two MemberType.HUMAN: `kind` is in none of the tables, as other files still
+of a terminal without a status; in shared/story/task_status.py the normal lane of acting(); in
+shared/story/story_on_board.py BoardStatus.REFINEMENT, compared with `seen`; in shared/story/admission.py and
+shared/story/compare_subtasks.py the two MemberType.HUMAN: `kind` is in none of the tables, as other files still
 have its words typed."""
 import ast
 import subprocess
@@ -33,7 +34,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.paca.api import WriteOutcome
 from shared.paca.statuses import BoardStatus
 from shared.story.claims import ClaimState
-from shared.story.flow import NextStep
+from shared.story.next_step import NextStep
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
                                  TaskStatus, Verdict)
 from shared.team.clearing_state import ClearingState, SessionStep

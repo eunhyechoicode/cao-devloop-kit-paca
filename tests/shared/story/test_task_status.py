@@ -1,7 +1,7 @@
-"""Which role has a task, and the words of the next step."""
+"""Which role has a task."""
 import unittest
 
-from shared.story.flow import NextStep, acting
+from shared.story.task_status import acting
 from shared.team.roles import Job, Lane
 
 
@@ -14,13 +14,6 @@ class ActingTest(unittest.TestCase):
                                          {'lane': Lane.NORMAL, 'rounds': fixes}, job) for job in Job],
                                  ['devloop-developer', f'devloop-reviewer{hard}', f'devloop-filter{hard}'],
                                  (limit, fixes))
-
-
-class NextStepTest(unittest.TestCase):
-    def test_the_words_are_those_that_the_conductors_playbook_reads(self):
-        self.assertEqual(sorted(NextStep), [
-            'AFTER_MERGE', 'ALL_DONE', 'ARMED', 'BLOCKED', 'CLOSE', 'CLOSED', 'DISARM', 'FINAL_REVIEW', 'FIX_NEEDED',
-            'GATE', 'NEXT', 'PLAN', 'REFRESH_DOCS', 'REPORT', 'SYNC_FIRST', 'VERIFY', 'VERIFY_SENT', 'WAIT_HUMAN'])
 
 
 if __name__ == '__main__':

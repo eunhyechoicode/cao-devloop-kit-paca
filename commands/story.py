@@ -114,7 +114,7 @@ from commands.story_commands.start import do_describe, do_open
 from commands.story_commands.stops import do_block, do_resume
 from commands.story_commands.tasks import do_add_task, do_drop_task, do_planned, do_review, do_sync, do_task
 from shared.settings import load
-from shared.story.flow import REPORT_STEPS
+from shared.story.next_step import REPORT_STEPS
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, TaskOwner, TaskSource, TaskStatus,
                                  Verdict)
 from shared.team.roles import Lane

@@ -2,10 +2,12 @@
 import sys
 
 from shared.paca.api import PacaError
-from shared.story.flow import compare_links, compare_story, is_human
+from shared.story.compare_subtasks import compare_links
 from shared.story.read_board import StoryLost, read_subtasks_and_status
+from shared.story.record_questions import is_human
 from shared.story.records import read_record
 from shared.story.status import TaskStatus
+from shared.story.story_on_board import compare_story
 from shared.settings import board_on
 
 

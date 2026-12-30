@@ -7,8 +7,9 @@ from shared.paca.roles import check_roles
 from shared.paca.statuses import BoardStatus
 from shared.settings import board_on
 from shared.settings_check import check_paca, check_receiver, require_valid
+from shared.story.admission import not_admitted
 from shared.story.claims import Claims, ClaimState, Refused
-from shared.story.flow import not_admitted, on_board
+from shared.story.compare_subtasks import on_board
 from shared.story.records import add_to_history, now, read_record, write_record
 from shared.story.status import StoryState
 from shared.team.clear_sessions import forget_last_clearing

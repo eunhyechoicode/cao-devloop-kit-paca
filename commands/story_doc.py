@@ -38,9 +38,10 @@ import sys
 from shared.leaks import scan_text
 from shared.paca.links import board_links, for_github, task_link
 from shared.settings import load
-from shared.story.flow import acting, is_human
+from shared.story.record_questions import is_human
 from shared.story.records import read_record
 from shared.story.status import PullRequestStage, ReviewStage, TaskSource, Verdict
+from shared.story.task_status import acting
 from shared.team.roles import OLD_NAMES, Job
 from shared.write_file import write_in_one_step
 

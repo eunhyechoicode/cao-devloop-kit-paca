@@ -3,9 +3,11 @@ Library only."""
 import json
 import os
 
-from shared.story.flow import STEPS, is_human, next_step, timing
+from shared.story.next_step import next_step
+from shared.story.record_questions import is_human
 from shared.story.records import read_record, records_dir
 from shared.story.status import TaskStatus
+from shared.story.timing import STEPS, timing
 
 
 def do_show(cfg, args):

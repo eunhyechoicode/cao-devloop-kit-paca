@@ -9,13 +9,14 @@ from collections import namedtuple
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.statuses import BoardStatus
 from shared.settings import board_on
-from shared.story.flow import (STATUS_JOB, TASK_TO_BOARD, acting, is_human, set_board_status, status_name, status_of,
-                               stopped_on_board, taken_by_person)
 from shared.story.read_board import TaskChanged, find_posted_question, read_before_write, read_story
+from shared.story.record_questions import is_human, taken_by_person
 from shared.story.records import now, write_record
 from shared.story.status import CLOSED, StopReason, StoryEnd, TaskStatus
 from shared.story.stops import (begin_stop, end_without_merge, has_unposted_question, is_being_given_up,
                                 open_question)
+from shared.story.story_on_board import set_board_status, status_name, stopped_on_board
+from shared.story.task_status import STATUS_JOB, TASK_TO_BOARD, acting, status_of
 from shared.team.roles import TeamRole
 
 # What is due for one task: its `key`, its `board` in the record, the `fields` that have to be there, {field: value},

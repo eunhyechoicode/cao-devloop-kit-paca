@@ -11,7 +11,7 @@ import time
 from contextlib import contextmanager
 
 from shared.clock import time_text, utcnow
-from shared.story.flow import work_snapshot
+from shared.story.record_questions import work_snapshot
 from shared.story.status import CLOSED
 from shared.write_file import write_in_one_step
 

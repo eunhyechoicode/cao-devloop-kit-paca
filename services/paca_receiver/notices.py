@@ -16,7 +16,9 @@ Assumed, because the trial did not show it:
 """
 from collections import namedtuple
 
-from shared.story.flow import compare_links, open_human, stopped_on_board  # noqa: E402
+from shared.story.compare_subtasks import compare_links
+from shared.story.record_questions import open_human
+from shared.story.story_on_board import stopped_on_board
 from shared.paca.statuses import BoardStatus
 from shared.story.read_board import StoryLost, StoryStopped, find_answer, is_set_back, read_story, read_subtasks
 from shared.story.records import open_stories  # noqa: E402

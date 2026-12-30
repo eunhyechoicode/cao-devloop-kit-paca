@@ -6,7 +6,7 @@ from datetime import datetime
 
 from shared.github.approvals import approved_by, approvers, feedback, has_label, latest_opinions, marked_for_approval
 from shared.github.checks import CheckResult, newest_check_results, protected_contexts, required_contexts
-from shared.story.flow import is_human
+from shared.story.record_questions import is_human
 from shared.story.status import CLOSED, StopReason, StoryState, TaskStatus
 
 

@@ -5,11 +5,13 @@ from contextlib import contextmanager
 
 from commands.story_commands.board import give_up
 from shared.settings import board_on
-from shared.story.flow import NextStep, UnknownStatus, closed_as, next_step, set_board_status, stopped_on_board
+from shared.story.next_step import NextStep, closed_as, next_step
 from shared.story.read_board import StoryLost, StoryStopped
 from shared.story.records import now, read_record, records_locked, write_record
 from shared.story.status import CLOSED, StopReason
 from shared.story.stops import begin_stop, end_without_merge, is_being_given_up
+from shared.story.story_on_board import set_board_status, stopped_on_board
+from shared.story.task_status import UnknownStatus
 from shared.story.write_board import write_what_is_due
 
 
