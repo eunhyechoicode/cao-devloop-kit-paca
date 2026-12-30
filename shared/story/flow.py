@@ -20,6 +20,7 @@ result belongs to.
 from datetime import datetime
 from enum import StrEnum
 
+from shared.paca.api import MemberType
 from shared.paca.statuses import BoardStatus
 from shared.settings import board_on
 from shared.story.status import (CLOSED, PullRequestStage, ReviewStage, StopReason, StoryEnd, TaskOwner, TaskStatus,
@@ -74,7 +75,7 @@ def not_admitted(cfg, story, members, blockers):
     """Why a Story, as Paca has it, may not start, or None."""
     conf = cfg['paca']
     names = {m['id']: m['name'] for m in members}
-    team = [m['id'] for m in members if m['kind'] != 'human']
+    team = [m['id'] for m in members if m['kind'] != MemberType.HUMAN]
     # Someone who left the project is still an assignee, and nothing says any more what they were.
     people = [names.get(a, f'{a} (no member any more)') for a in story['assignees'] if a not in team]
     start, done = [conf['statuses'][k] for k in STARTS], conf['statuses'][BoardStatus.DONE]
@@ -360,7 +361,7 @@ def classify(cfg, item):
     """(owner, problem) from the assignees, {member id: kind}. A human member makes it that person's, and
     so does one who left the project (no kind: nothing says any more what they were). Otherwise it is
     the team's, also when nobody is assigned. A role is a member of the settings who is still there."""
-    person = any(kind in ('human', None) for kind in item['assignees'].values())
+    person = any(kind in (MemberType.HUMAN, None) for kind in item['assignees'].values())
     role = any(kind and member in cfg['paca']['members'].values() for member, kind in item['assignees'].items())
     owner = TaskOwner.HUMAN if person else TaskOwner.AI
     return owner, 'is assigned to a person and to a role at once' if person and role else None
@@ -389,50 +390,80 @@ def compare_links(cfg, data, linked):
     seen = set()
     for item in relevant(cfg, linked):
         key = item['key']
-        if key in seen:
-            continue
-        seen.add(key)
-        owner, why = classify(cfg, item)
-        board_done = item['status'] == done_name
-        task = recorded.get(key)
-        if not task and (armed_on_head(data) or data.get('merged')):
-            out['late'].append(key)
-            continue
-        if why:
-            out['problems'].append(f'ASSIGNEE_CONFLICT {key} {why}')
-            continue
-        if owner == TaskOwner.AI and not item['status']:
-            out['problems'].append(f'NO_STATUS {key} has no status on the board')
-            continue
-        if owner == TaskOwner.AI and board_done and (not task or task['status'] != TaskStatus.DONE):
-            out['problems'].append(f'DONE_WITHOUT_REVIEW {key} is Done on the board without its reviews')
-            continue
-        if owner == TaskOwner.AI and (not task or task['status'] == TaskStatus.TODO or not task.get('board')):
-            out['seen'][key] = on_board(item)
-        if not task:
-            out['new'].append({'key': key, 'type': item['type'], 'summary': item['title'], 'owner': owner,
-                               'status': TaskStatus.DONE if board_done else TaskStatus.TODO})
-            continue
-        if task.get('owner', TaskOwner.AI) != owner:
-            if task['status'] != TaskStatus.TODO or data.get('merged'):
-                out['problems'].append(f'OWNER_CHANGED {key} is already {task["status"]} as '
-                                       f"{task.get('owner', TaskOwner.AI)}")
-                if owner == TaskOwner.HUMAN:
-                    out['taken'][key] = on_board(item)
-                continue
-            # The mark goes too: with it, a task of the team would never be built.
-            out['changed'].setdefault(key, {}).update(owner=owner, after_merge=False)
-        if owner == TaskOwner.HUMAN:
-            task_status = TaskStatus.DONE if board_done else TaskStatus.TODO
-            if task['status'] != task_status:
-                out['changed'].setdefault(key, {})['status'] = task_status
-        elif task['status'] == TaskStatus.DONE and not board_done:
-            out['problems'].append(f'NOT_DONE_ON_BOARD {key} passed its reviews but the board says '
-                                   f"{item.get('status')}")
-    for key, task in recorded.items():
-        if key not in seen and not task.get('detached'):
-            out['problems'].append(f"NOT_A_SUBTASK {key} is no longer a subtask of {data['story']}")
+        if key not in seen:
+            seen.add(key)
+            compare_subtask(cfg, data, item, recorded.get(key), done_name, out)
+    out['problems'] += no_subtasks_any_more(data, recorded, seen)
     return out
+
+
+# The steps of compare_links(). `task` is the record of the subtask `item`, or None; `out` is its result.
+
+def compare_subtask(cfg, data, item, task, done_name, out):
+    key = item['key']
+    owner, conflict = classify(cfg, item)
+    board_done = item['status'] == done_name
+    if not task and (armed_on_head(data) or data.get('merged')):
+        out['late'].append(key)
+        return
+    problem = problem_on_board(item, task, owner, conflict, board_done)
+    if problem:
+        out['problems'].append(problem)
+        return
+    if owner == TaskOwner.AI and (not task or task['status'] == TaskStatus.TODO or not task.get('board')):
+        out['seen'][key] = on_board(item)
+    if not task:
+        out['new'].append({'key': key, 'type': item['type'], 'summary': item['title'], 'owner': owner,
+                           'status': TaskStatus.DONE if board_done else TaskStatus.TODO})
+        return
+    if task.get('owner', TaskOwner.AI) != owner:
+        if task['status'] != TaskStatus.TODO or data.get('merged'):
+            refuse_new_owner(item, task, owner, out)
+            return
+        # The mark goes too: with it, a task of the team would never be built.
+        out['changed'][key] = {'owner': owner, 'after_merge': False}
+    compare_task_status(item, task, owner, board_done, out)
+
+
+def problem_on_board(item, task, owner, conflict, board_done):
+    """The problem that ends the look at a subtask, or None."""
+    key = item['key']
+    if conflict:
+        return f'ASSIGNEE_CONFLICT {key} {conflict}'
+    if owner == TaskOwner.HUMAN:
+        return None
+    if not item['status']:
+        return f'NO_STATUS {key} has no status on the board'
+    if board_done and (not task or task['status'] != TaskStatus.DONE):
+        return f'DONE_WITHOUT_REVIEW {key} is Done on the board without its reviews'
+    return None
+
+
+def refuse_new_owner(item, task, owner, out):
+    """A task that was started, or any after the merge, keeps the owner it has in the record."""
+    key = item['key']
+    out['problems'].append(f'OWNER_CHANGED {key} is already {task["status"]} as '
+                           f"{task.get('owner', TaskOwner.AI)}")
+    if owner == TaskOwner.HUMAN:
+        out['taken'][key] = on_board(item)
+
+
+def compare_task_status(item, task, owner, board_done, out):
+    """The record follows the board for a person's task; for one of the team a difference is a problem."""
+    key = item['key']
+    if owner == TaskOwner.HUMAN:
+        task_status = TaskStatus.DONE if board_done else TaskStatus.TODO
+        if task['status'] != task_status:
+            out['changed'].setdefault(key, {})['status'] = task_status
+        return
+    if task['status'] == TaskStatus.DONE and not board_done:
+        out['problems'].append(f"NOT_DONE_ON_BOARD {key} passed its reviews but the board says {item['status']}")
+
+
+def no_subtasks_any_more(data, recorded, seen):
+    """A problem line for each recorded task that is not on the board under the Story and was not detached."""
+    return [f"NOT_A_SUBTASK {key} is no longer a subtask of {data['story']}"
+            for key, task in recorded.items() if key not in seen and not task.get('detached')]
 
 
 def compare_story(cfg, data, shown):

@@ -71,6 +71,13 @@ class WriteOutcome(StrEnum):
     UNKNOWN = 'unknown'             # it may have been done
 
 
+class MemberType(StrEnum):
+    """What a member of a project is, Paca's member_type."""
+    HUMAN = 'human'
+    AGENT = 'agent'
+    SERVICE_ACCOUNT = 'service_account'
+
+
 class PacaError(RuntimeError):
     """`outcome` says what became of a write: '' it was not done, else a WriteOutcome."""
     WORDS = {'': '', WriteOutcome.CONFLICT: 'nothing was changed: ',
@@ -171,7 +178,7 @@ class Paca:
                 for x in self._items('/custom-fields')]
 
     def members(self):
-        """`kind` is human, agent or service_account; `account` is the id of the account behind the member;
+        """`kind` is a MemberType; `account` is the id of the account behind the member;
         `roles` are the names of its roles in this project."""
         return [{'id': x['id'], 'name': x['full_name'] or x['username'], 'kind': x['member_type'],
                  'account': x.get('agent_id') or x.get('service_account_id') or x['user_id'],
