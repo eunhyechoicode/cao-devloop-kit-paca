@@ -51,8 +51,9 @@ Over ACP that is so only for what the CLI does with the agent's key.
 
 This is for ACP with Claude Code. A hook, a command that Claude Code runs by itself, updates the Analyst's clone of the
 repository before each message of a person. For the other two ways Paca prepares the code itself: do not use
-`analyst_clone make` there, no hook of the kit runs. In every way a draft that rests on code names the commit that was
-read, or says `unknown` when the Analyst does not know it.
+`analyst_clone make` there, no hook of the kit runs. In every way an Analyst that has the kit's rules and Story
+format, see the table above, names the commit that was read in a draft that rests on code, or writes `unknown` when it
+does not know it.
 
 ### Switch it on
 
@@ -76,7 +77,8 @@ failed update stops no message. Two chats at once wait for each other; the [time
 too. The Analyst gets no git and does not choose the branch.
 
 **When the kit or its Python moves to another path**, the hook's command in the settings is wrong, and no line comes.
-Remove the folder and make it again with the same command: `make` changes no folder that is there.
+Remove the folder and make it again with the same command: `make` fills an empty folder that is there, and refuses one
+with something in it.
 
 ### Check it
 
@@ -98,10 +100,11 @@ says where to look:
 Then try it in chat:
 
 1. After a merge, ask about what was merged. The Analyst knows it, and names the new commit when you ask for it.
-2. Take the origin out of reach, but not the network, which the model needs: note what
-   `git -C PATH/clone remote get-url origin` prints, and set `https://origin.invalid/x.git` with
-   `git -C PATH/clone remote set-url origin`. Ask about the code: the Analyst says first that it may be old, and from
-   which commit it is. Then set the old address again.
+2. Take the origin out of reach, but not the network, which the model needs: note the address that
+   `git -C PATH/clone remote get-url origin` prints, and run
+   `git -C PATH/clone remote set-url origin https://origin.invalid/x.git`. Ask about the code: the Analyst says first
+   that it may be old, and from which commit it is. Then set the address that you noted:
+   `git -C PATH/clone remote set-url origin ADDRESS`.
 
 ### What the check cannot see
 
@@ -203,9 +206,10 @@ The Analyst tells you what the tool answers:
 - [ ] Ask it in chat for something small and vague. It asks back, then writes a draft: type Story, status Refinement,
       assigned to nobody.
 - [ ] The draft's description passes: `bin/devloop story_check <file>` prints `FITS`.
-- [ ] Ask for a draft that rests on code. It has the part `Code that was read`, with the commit or `unknown`.
-- [ ] With [the clone that stays at the newest commit](#check-it): `bin/devloop analyst_clone check` prints `OK`, or only
-      findings that you accept, and both trials in chat go as they are described there.
+- [ ] When the Analyst has the kit's rules and Story format: ask for a draft that rests on code. It has the part
+      `Code that was read`, with the commit or `unknown`.
+- [ ] With [the clone that stays at the newest commit](#check-it): `bin/devloop analyst_clone check --folder PATH`
+      prints `OK`, or only findings that you accept, and both trials in chat go as they are described there.
 - [ ] Ask for something large. It writes several Stories with `blocks` links, and no epic.
 - [ ] Report a bug. The draft is a Story too.
 - [ ] Before the tool is connected, ask it to move the draft to Todo, to assign the conductor and to push a commit. It
