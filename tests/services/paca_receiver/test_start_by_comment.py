@@ -108,6 +108,7 @@ class StartByCommentTest(DraftCase):
         for author in (HELPER, CONDUCTOR, None, uid(99)):       # an agent, a service account, nobody, no member
             self.start(self.comment(author=author))
             self.nothing_happened(author)
+        self.comment()      # this one would start it, but it is not the one that is asked for
         self.start(self.comment(number=8))      # it is on another task
         self.start(uid(999))
         self.nothing_happened()
@@ -172,9 +173,9 @@ class StartByCommentTest(DraftCase):
         self.assertEqual(self.draft['status_id'], STATUS['Refinement'])
 
     def test_a_write_with_an_unknown_outcome_is_no_failed_check(self):
-        self.answer_writes_with(500, {'success': False, 'error': 'down'})
+        self.server.lose = lambda handler: handler.answer(500, {'success': False, 'error': 'down'})
         self.start(self.comment())
-        self.assertEqual([method for method, *_ in self.sent()], ['PATCH'])
+        self.assertEqual([method for method, *_ in self.sent()], ['PATCH'])     # a second write would be seen here
         self.assertIn('{"result": "unknown", "http": 500}', self.log_text())
 
     def test_a_refusal_that_cannot_be_told_is_in_the_log(self):
