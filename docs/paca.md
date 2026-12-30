@@ -321,8 +321,8 @@ needs reading only, and only of the one repository in `repo`.
 steps](../setup/paca_policies/README.md#put-them-into-paca)). Until then the Story gets the comment instead of the
 links, also when the repository is connected.
 
-Nothing has to be restarted. While a pull request is open and not linked, each `devloop story` command that changes the
-record asks Paca once whether the repository is linked now.
+Nothing has to be restarted. While a pull request is not linked, a later `devloop story` command tries again, but not
+while auto-merge is on or the Story is stopped for Refinement.
 
 ### The settings
 

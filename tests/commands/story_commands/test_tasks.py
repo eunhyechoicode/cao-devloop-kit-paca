@@ -172,7 +172,11 @@ class LinkTest(StoryCase):
         self.add('APPAI-457')
         self.st('sync')
         self.st('planned')
-        self.do_task('APPAI-457', 10)
+        self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
+        self.st('task', '--task', 'APPAI-457', '--status', 'review', '--base', sha(9), '--head', sha(10))
+        for stage in ('review', 'filter'):
+            self.st('review', '--task', 'APPAI-457', '--stage', stage, '--verdict', 'PASS', '--head', sha(10),
+                    '--report', 'r')
         self.assertEqual(self.st('task', '--task', 'APPAI-457', '--status', 'done'),
                          'TASK APPAI-457 status=done rounds=0\n'
                          f'COMMIT https://github.com/owner/repo/commit/{sha(10)}\n')
