@@ -63,9 +63,9 @@ def find_or_add_comment(cfg, data, paca):
     found by its text."""
     read_story(cfg, data, paca)
     text = f"Pull request: https://github.com/{cfg['repo']}/pull/{data['pr']}"
-    conductor = cfg['paca']['members'][TeamRole.CONDUCTOR]
+    own = cfg['paca']['members'][TeamRole.CONDUCTOR], {'text': text}
     for comment in paca.comments(data['story_id']):
-        if (comment['author'], comment['content']) == (conductor, {'text': text}):
+        if (comment['author'], comment['content']) == own:
             return comment['id']
     return None if data.get('merged') else paca.add_comment(data['story_id'], text)
 
