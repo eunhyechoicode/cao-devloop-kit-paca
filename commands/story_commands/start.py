@@ -1,7 +1,6 @@
 """How a Story starts: the commands open and describe of devloop story. Library only."""
 import sys
 
-from commands.clearing import drop as drop_clearing
 from commands.story_commands.board import reading
 from shared.paca.api import Paca, PacaError
 from shared.paca.roles import check_roles
@@ -12,6 +11,7 @@ from shared.story.claims import Claims, ClaimState, Refused
 from shared.story.flow import not_admitted, on_board
 from shared.story.records import add_to_history, now, read_record, write_record
 from shared.story.status import StoryState
+from shared.team.clear_sessions import forget_last_clearing
 
 
 def admitted(cfg, args):
@@ -62,7 +62,7 @@ def do_open(cfg, args, data):
                               '`KIT/bin/devloop clearing skip --by WHO` before that: then it comes without a clearing')
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
-        drop_clearing(cfg)      # one that waits half-way must not go on after this Story
+        forget_last_clearing(cfg)       # one that waits half-way must not go on after this Story
         write_record(cfg, data)
         claims.put(args.story, story_id, ClaimState.ACCEPTED)
     return f'OPENED {args.story} branch={args.branch}', 0

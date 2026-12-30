@@ -12,7 +12,7 @@ The message is there: it was delivered. It is not: the claim is dropped, and the
 was delivered is never sent again; when the conductor does not open it in time, the user is told. A notice goes the
 same way. It is kept until the board or the record no longer shows what it is about: after that it would be new.
 
-Before that Story the team's seven sessions are cleared (commands/clearing.py), one step in each pass: the conductor is
+Before that Story the team's seven sessions are cleared (clear_sessions.py), one step in each pass: the conductor is
 asked to save what only its session knows, the sessions are cleared after its answer, and then the Story is chosen
 anew and handed over. The question goes the way of a notice. What a clearing waits for is what
 read_board_and_hand_over() returns, and clearing_can_go_on() sees on this machine alone when the next pass is
@@ -41,20 +41,19 @@ Two events of Paca for the same change lead to one read or to two. The second on
 from datetime import datetime
 from enum import StrEnum
 
-from commands.clearing import (Waits, ask as ask_conductor, clear as clear_sessions, drop as drop_clearing,
-                               read as read_clearing, safe as safe_to_clear, use_skip)
 from shared.alerts import notify_user  # noqa: E402
 from shared.clock import utcnow  # noqa: E402
-from shared.team.clearing_state import RUNS, ClearingState
+from shared.team.clear_sessions import (ClearingMustWait, clear_sessions, forget_last_clearing, get_or_start_clearing,
+                                        use_up_skip_mark, why_clearing_must_wait)
+from shared.team.clearing_state import RUNNING_STATES, ClearingState, read_clearing_file
 from shared.team.installed_profiles import file_that_is_gone
 from shared.team.record import OTHER_PROFILES, other_profiles, read_team  # noqa: E402
-from shared.team.roles import TeamRole
+from shared.team.roles import ROLE_ORDER, TeamRole
 from shared.cao.api import Cao, CaoError  # noqa: E402
 from shared.github.api import GitHubApp  # noqa: E402
 from shared.paca.api import Paca  # noqa: E402
 from shared.story.claims import Claims, ClaimState
 from shared.story.records import now, open_stories
-from commands.team import ROLE_ORDER
 from shared.settings import load
 from services.paca_receiver.choose import choose_next_story
 from services.paca_receiver.notices import Notice, next_notice
@@ -141,7 +140,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
             alerts.keep_all_with_prefix(f'story:{skipped.key}:')
     if not choice.story:
         if not claims.given():      # a Story whose message is not settled may have to go again
-            drop_clearing(cfg)
+            forget_last_clearing(cfg)
         store.write('waits.json', {})
         return store.log('no Story to hand over')
     key, story_id = choice.story['key'], choice.story['id']
@@ -157,7 +156,7 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts):
         if is_paused(cfg, store):     # and so may the pause have begun
             return
         claim = claims.put(key, story_id, ClaimState.SENDING)
-        skip_mark = use_skip(cfg, key)
+        skip_mark = use_up_skip_mark(cfg, key)
     if skip_mark:
         store.log(f"{key} goes without a clearing: the mark of {skip_mark['by']}, set at {skip_mark['at']}")
     send_to_conductor(store, claims, claim, terminal, cao, f'DEVLOOP DISPATCH story={key}',
@@ -178,22 +177,22 @@ def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
         alerts.tell_user_once(f'profile:{problem}', f'{key} was not started: the profiles are old',
                               f'{key} waits, and no session is cleared: {problem}.')
         return ClearingWaitsFor.INSTALL
-    clearing_file = read_clearing(cfg)
+    clearing_file = read_clearing_file(cfg)
     last_clearing = clearing_file.get('clearing') or {}
     if 'skip' in clearing_file:
         return ''
-    if last_clearing.get('story') != key or last_clearing['state'] in RUNS:
+    if last_clearing.get('story') != key or last_clearing['state'] in RUNNING_STATES:
         if last_clearing.get('state') == ClearingState.FAILED:
             report_failed_clearing(store, alerts, last_clearing)   # another Story came first before this was told
         try:
-            last_clearing = ask_conductor(cfg, cao, key)
+            last_clearing = get_or_start_clearing(cfg, cao, key)
             if last_clearing['state'] == ClearingState.ASKED:
                 send_notices(cfg, store, claims, paca, cao, alerts, ask_to_save=True)
                 report_waiting_story(cfg, store, alerts, key,
                                      f"the conductor has not answered clearing {last_clearing['id']}")
                 return ClearingWaitsFor.ANSWER
             last_clearing = clear_sessions(cfg, cao)
-        except Waits as exc:
+        except ClearingMustWait as exc:
             report_waiting_story(cfg, store, alerts, key, exc)
             return ClearingWaitsFor.SAFE
         for role, session in last_clearing['sessions'].items():
@@ -235,12 +234,12 @@ def clearing_can_go_on(cfg, waits_for):
     """Is there a next step for a clearing that read_board_and_hand_over() said waits? Asks neither Paca nor GitHub."""
     if waits_for == ClearingWaitsFor.INSTALL:
         return not old_profiles_problem(cfg)
-    clearing_file = read_clearing(cfg)
+    clearing_file = read_clearing_file(cfg)
     if 'skip' in clearing_file or (waits_for == ClearingWaitsFor.ANSWER and
                                    clearing_file.get('clearing', {}).get('state') != ClearingState.ASKED):
         return True
     try:
-        return waits_for == ClearingWaitsFor.SAFE and not safe_to_clear(cfg, Cao(cfg))
+        return waits_for == ClearingWaitsFor.SAFE and not why_clearing_must_wait(cfg, Cao(cfg))
     except (CaoError, OSError):
         return True     # the pass fails too then, and counts it
 
@@ -250,7 +249,7 @@ def send_notices(cfg, store, claims, paca, cao, alerts, ask_to_save=False):
     `ask_to_save`."""
     stories = open_stories(cfg)
     next_notices = {key: next_notice(cfg, record, paca) for key, record in stories.items()}
-    last_clearing = read_clearing(cfg).get('clearing') or {}
+    last_clearing = read_clearing_file(cfg).get('clearing') or {}
     if last_clearing.get('state') == ClearingState.ASKED:
         next_notices[f"clearing {last_clearing['id']}"] = Notice('save', f"DEVLOOP SAVE clearing={last_clearing['id']}",
                                                           SAVE.format(last_clearing['id']), True)

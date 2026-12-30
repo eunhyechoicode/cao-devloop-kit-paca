@@ -60,7 +60,7 @@ A reviewer checks new names against these rules.
   `== 'done'`. It stands beside the thing it describes, in `shared/` only when two or more files outside use it.
   There is no `enums.py`. A member is its word in `str()`, an f-string and JSON, but not in `repr()` or a printed list,
   so the `choices` of a command are plain words: `[status.value for status in TaskStatus]`.
-- **Imports have one form:** `from commands.team import ROLE_ORDER` and `from shared.store import Store`, with the
+- **Imports have one form:** `from shared.team.roles import ROLE_ORDER` and `from shared.store import Store`, with the
   kit's own folder on Python's search path and never `commands/` or `shared/` itself. With two forms Python loads a file
   twice, and an exception or a lock exists two times.
 - **Only `bin/devloop` has a line that changes the search path.** For the tests their command puts the kit's
