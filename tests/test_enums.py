@@ -10,7 +10,7 @@ command as `choices` or `default`: many of these words also mean something else,
 is written out and gets no name there nothing says what has the field, so its `stage` is always taken for a
 ReviewStage; so is that of one made with `dict(stage=...)`, also when it gets a name.
 
-Fifteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
+Seventeen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
 commands/story_commands/tasks.py the FAIL that `said` is compared with; in shared/story/write_board.py the conductor in
 `role`; in commands/story_doc.py the two keys of `outcome`; in
 commands/agent_tools.py the conductor in `places`; in shared/team/clear_sessions.py the ASKED of
@@ -18,8 +18,10 @@ take_conductor_answer(); in commands/merge_gate.py the HOLD of record_in_use; in
 commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/conductor_messages.py the conductor in
 `terminal`; in services/pr_watch/github_poll.py the failure that `before` is compared with; in
 services/pr_watch/health.py the UNKNOWN
-of a terminal without a status; in shared/story/flow.py the normal lane of acting() and BoardStatus.REFINEMENT, compared
-with `seen`."""
+of a terminal without a status; in shared/story/task_status.py the normal lane of acting(); in
+shared/story/story_on_board.py BoardStatus.REFINEMENT, compared with `seen`; in shared/story/admission.py and
+shared/story/compare_subtasks.py the two MemberType.HUMAN: `kind` is in none of the tables, as other files still
+have its words typed."""
 import ast
 import subprocess
 import unittest
@@ -32,6 +34,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.paca.api import WriteOutcome
 from shared.paca.statuses import BoardStatus
 from shared.story.claims import ClaimState
+from shared.story.next_step import NextStep
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
                                  TaskStatus, Verdict)
 from shared.team.clearing_state import ClearingState, SessionStep
@@ -56,7 +59,8 @@ FIELDS = {
     'verdict': Verdict, 'verify_verdict': Verdict, 'final_verdict': Verdict,
     'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole,
     'mode': GateMode, 'provider': Provider, 'terminal_status': TerminalStatus, 'READY': TerminalStatus,
-    'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult}
+    'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult,
+    'word': NextStep}
 # The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
 TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
           'STORY_MOVES': (BoardStatus, BoardStatus), 'statuses': (BoardStatus, None), 'reviews': (ReviewStage, None),
@@ -76,7 +80,11 @@ CALLS = {'begin_stop': (1, StopReason), 'end_without_merge': (1, StoryEnd), 'Sto
          'super().__init__': (2, WriteOutcome)}
 # A function -> the enum of what it returns, alone or with something else.
 RETURNS = {'decide': Decision, 'fetch_and_decide': Decision, 'result_of_run': CheckResult,
-           'result_of_commit_status': CheckResult, 'lane_of': Lane, 'take_next_clearing_step': ClearingWaitsFor}
+           'result_of_commit_status': CheckResult, 'lane_of': Lane, 'take_next_clearing_step': ClearingWaitsFor,
+           **dict.fromkeys(('next_step', 'story_is_stopped', 'story_is_closed', 'story_is_merged', 'sync_is_due',
+                            'tasks_are_not_planned', 'task_is_open', 'pull_request_is_missing',
+                            'task_records_are_outdated', 'verify_has_not_passed', 'final_review_has_not_passed',
+                            'auto_merge_is_on_for_this_head', 'merge_gate_is_next'), NextStep)}
 
 listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py', 'bin/devloop'],
                         cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()

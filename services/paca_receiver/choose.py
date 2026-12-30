@@ -4,9 +4,9 @@ choose_next_story() looks at the board in Paca, at this machine's records and li
 nothing and takes no lock: whoever hands the Story over checks the list again, under its lock (Claims.check).
 
 It looks at the Stories in Backlog and Todo that are assigned to the conductor. Who created or changed one plays no
-part. A Story is chosen when it may start (not_admitted() in shared/story/flow.py, the rule of `devloop story open`),
-has no record, branch or pull request yet, and no other Story is open here or was handed over. Of several, the one
-with the highest importance is chosen, then the one with the lowest number. In Paca v0.24.0 a higher importance is
+part. A Story is chosen when it may start (not_admitted() in shared/story/admission.py, the rule of `devloop story
+open`), has no record, branch or pull request yet, and no other Story is open here or was handed over. Of several, the
+one with the highest importance is chosen, then the one with the lowest number. In Paca v0.24.0 a higher importance is
 more important.
 
 Paca refuses a link that would close a circle of blockers. One that is there all the same is found through any
@@ -14,7 +14,8 @@ unfinished blockers, waiting Stories or not, because no Story in it would ever s
 """
 from collections import namedtuple
 
-from shared.story.flow import STARTS, find_shortest_path, not_admitted, unfinished  # noqa: E402
+from shared.story.admission import STARTS, not_admitted, unfinished
+from shared.story.story_on_board import find_shortest_path
 from shared.paca.api import PacaError  # noqa: E402
 from shared.paca.roles import check_roles  # noqa: E402
 from shared.paca.statuses import BoardStatus

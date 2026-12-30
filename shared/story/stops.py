@@ -8,9 +8,10 @@ already. The stop for that lies over the other one, which waits in it as `under`
 import sys
 
 from shared.paca.statuses import BoardStatus
-from shared.story.flow import stopped_on_board, task_under_way
+from shared.story.record_questions import task_under_way
 from shared.story.records import add_to_history, now
 from shared.story.status import StopReason, StoryState
+from shared.story.story_on_board import stopped_on_board
 from shared.team.roles import TeamRole
 
 

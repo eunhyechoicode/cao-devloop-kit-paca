@@ -40,7 +40,7 @@ ON_PURPOSE = {
                                ['devloop-watch', 'pr-watch', 'devloop-watch']),
     'shared/team/roles.py': ('the jobs', ["'developer'", "'reviewer'", "'filter'"]),
     'shared/story/status.py': ('the status of a task and the stage of a review', ["'filter'", "'filter'"]),
-    'shared/story/flow.py': ('the status of a task', ['`filter`']),
+    'shared/story/task_status.py': ('the status of a task', ['`filter`']),
     'commands/agent_tools.py': ('the folders of the clones', ['`developer`', '`reviewer_hard`'])}
 
 

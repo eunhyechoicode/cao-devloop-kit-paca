@@ -42,7 +42,7 @@ from shared.old_pr_watch import old_pr_watch
 from shared.paca.statuses import BoardStatus
 from shared.team.record import read_team
 from shared.team.roles import TeamRole
-from shared.story.flow import closed_as
+from shared.story.next_step import closed_as
 from shared.story.status import CLOSED, StoryState
 from shared.github.checks import required_contexts
 from shared.github.merge_decision import EXIT_CODES, Decision

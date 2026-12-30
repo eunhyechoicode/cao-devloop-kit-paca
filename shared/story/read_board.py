@@ -8,9 +8,10 @@ them, `sent` is a write whose outcome is not known yet.
 """
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.statuses import BoardStatus
-from shared.story.flow import on_board, relevant, status_name, stopped_on_board
+from shared.story.compare_subtasks import on_board, relevant
 from shared.story.status import StoryEnd
 from shared.story.stops import has_unposted_question, is_being_given_up, open_question
+from shared.story.story_on_board import status_name, stopped_on_board
 from shared.team.roles import TeamRole
 
 

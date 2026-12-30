@@ -3,7 +3,7 @@ import sys
 
 from commands.story_commands.limits import limit_check, stop_at_limit
 from shared.settings import board_on
-from shared.story.flow import open_before_merge, work_snapshot
+from shared.story.record_questions import open_before_merge, work_snapshot
 from shared.story.records import add_to_history, now
 from shared.story.status import PullRequestStage, StoryState, Verdict
 

@@ -1,7 +1,7 @@
 """Which role has a task."""
 import unittest
 
-from shared.story.flow import acting
+from shared.story.task_status import acting
 from shared.team.roles import Job, Lane
 
 
