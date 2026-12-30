@@ -1,4 +1,5 @@
-"""Every connection of the kit's Python code, and the seconds that it fixes for them. Library only.
+"""Every connection of the kit: those of its Python code, with the seconds that it fixes for them, and that of
+setup/clones.sh, which calls GitHub with the program gh. Library only.
 
 Here a wait by the clock for something on this machine, such as a program or the kit's own records, is a connection too.
 An interval or a limit that a person may change stands in workplace.toml, and its entry in CONNECTIONS names it.
@@ -147,6 +148,14 @@ CONNECTIONS = (
         time_limit=f'{DOWNLOAD_TIMEOUT_SECONDS} s for one file',
         on_failure='the command ends with FAILED and writes nothing',
         files=('setup/repackage.py',)),
+    Connection(
+        opened_by='setup/clones.sh, with the program gh', to='GitHub', way=ConnectionWay.API_CALL,
+        started_by='a person who sets the kit up',
+        how_often="once for the owner's id, unless DEVLOOP_GIT_EMAIL is set, and once for each clone that is missing",
+        settings=(),
+        time_limit='none',
+        on_failure='the script ends there with the error of gh; a new start keeps the clones that are made',
+        files=('setup/clones.sh',)),
     Connection(
         opened_by='devloop-pr-watch', to='the CAO server', way=ConnectionWay.POLLING,
         started_by='the interval',

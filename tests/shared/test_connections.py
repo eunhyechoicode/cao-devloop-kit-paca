@@ -107,7 +107,7 @@ class ConnectionsTest(unittest.TestCase):
                 self.assertIsInstance(connection.way, ConnectionWay)
                 self.assertEqual([part for part in astuple(connection) if part == ''], [])
                 self.assertTrue(connection.files)
-                self.assertEqual([file for file in connection.files if Path(file) not in CODE], [])
+                self.assertEqual([file for file in connection.files if not (ROOT / file).is_file()], [])
 
     def test_the_entries_name_each_setting_with_a_time_and_no_other(self):
         settings = tomllib.loads((ROOT / 'workplace.toml').read_text(encoding='utf-8'))

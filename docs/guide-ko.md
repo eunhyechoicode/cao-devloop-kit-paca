@@ -402,5 +402,6 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 | 팀의 계정이 Paca에서 할 수 있는 일 | [setup/paca_policies/README.md](../setup/paca_policies/README.md) |
 | 분석가를 두는 방법 | [paca-analyst.md](paca-analyst.md) |
 | GitHub App과 브랜치 보호 | [github-app.md](github-app.md) |
+| 무엇이 무엇과 어떻게 연결되는지, 얼마나 자주, 시간 제한은 얼마인지 | [connections.md](connections.md) |
 | 레포에 남는 작업 기록 | [doc-tasks.md](doc-tasks.md) |
 | 원래 키트의 시험에서 알게 된 것 | [test-run.md](test-run.md) |
