@@ -102,12 +102,12 @@ def unknown_values(story):
 
 def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_status, branch,
            task_statuses, bot_login, review_decision=None, files=None, app_counts=None,
-           label_events=None, unreviewed=(), board_differences=()):
+           label_events=None, unreviewed=(), link_holds=()):
     """Pure decision. Inputs are GitHub's own JSON. Returns (decision, detail).
 
     app_counts    whether GitHub counts the App's approval of this head (None: not known)
     unreviewed    what unreviewed_ranges() found
-    board_differences  what the function of that name in commands/gate/facts.py found
+    link_holds    what board_differences() found
     """
     owner = cfg['owner_login']
     base = cfg['base_branch']
@@ -128,7 +128,7 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
         return Decision.DENY, 'story_closed'
     head, armed = pr['head']['sha'], bool(pr.get('auto_merge'))
 
-    hold, wait = unknown_values(story) + list(board_differences), []
+    hold, wait = unknown_values(story) + list(link_holds), []
     if not armed and head in [(story.get(k) or {}).get('head') for k in ('armed', 'auto_merge_off')]:
         hold.append('auto_merge_turned_off')
     blocked = (story.get('blocked') or {}).get('reason')
@@ -211,10 +211,11 @@ def decide(cfg, story, pr, commits, reviews, comments, check_runs, combined_stat
         if not app_counts:
             hold.append('approval_not_counted')
 
-    # 4. Required checks. One without a name gets None for it. The runs first: a commit status counts before a run.
-    states = newest_check_results([dict(run, name=run.get('name')) for run in check_runs], {})
-    named = (dict(status, context=status.get('context')) for status in (combined_status or {}).get('statuses', []))
-    states |= newest_check_results([], {'statuses': named})
+    # 4. Required checks. A run without a name and a status without a context can be none of them.
+    named_runs = [run for run in check_runs if run.get('name') is not None]
+    named_statuses = [status for status in (combined_status or {}).get('statuses', [])
+                      if status.get('context') is not None]
+    states = newest_check_results(named_runs, {'statuses': named_statuses})
     for ctx in required_contexts(branch, cfg):
         check_result = states.get(ctx)
         if check_result == CheckResult.FAILURE:

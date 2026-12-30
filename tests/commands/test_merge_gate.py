@@ -135,6 +135,14 @@ class MergeGateTest(unittest.TestCase):
         runs, passed = [dict(RUNS[0], conclusion='failure'), *RUNS[1:]], {'context': 'test', 'state': 'success'}
         self.assertEqual(run(check_runs=runs, combined_status={'statuses': [passed]})[0], 'ARM')
 
+    def test_checks_without_a_name_and_a_null_combined_answer_change_nothing(self):
+        for what, runs, combined in (
+                ('run', [*RUNS, {'status': 'completed', 'conclusion': 'failure'}], {'statuses': []}),
+                ('status', RUNS, {'statuses': [{'state': 'failure'}]}),
+                ('null', RUNS, None)):
+            with self.subTest(what):
+                self.assertEqual(run(check_runs=runs, combined_status=combined), ('ARM', f'{HEAD} lines=35'))
+
     def test_owner_comment_after_last_commit_holds_until_acked(self):
         comments = [{'id': 99, 'user': {'login': 'owner'}, 'created_at': '2026-12-13T10:10:00Z'}]
         self.assertEqual(run(comments=comments), ('HOLD', 'human_feedback:comment:99'))
@@ -216,7 +224,7 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(run(branch=branch, check_runs=RUNS[:1])[0], 'WAIT')
 
     def test_links_and_stops_hold(self):
-        self.assertEqual(run(board_differences=['board:NEW:K-9']), ('HOLD', 'board:NEW:K-9'))
+        self.assertEqual(run(link_holds=['board:NEW:K-9']), ('HOLD', 'board:NEW:K-9'))
         self.assertEqual(run(story=dict(story(), blocked={'reason': 'DEPENDENCY'})),
                          ('HOLD', 'story_blocked:DEPENDENCY'))
 
@@ -365,13 +373,13 @@ class BoardHoldTest(StoryCase):
                 self.st('add-task', '--task', 'APPAI-459', '--summary', 'Buy it', '--owner', 'human', *mark)
                 self.add('APPAI-459', who=[DANA])
                 self.st('sync')
-                waits = 'human_task_open:APPAI-459' in run(story=self.record(), board_differences=self.holds())[1]
+                waits = 'human_task_open:APPAI-459' in run(story=self.record(), link_holds=self.holds())[1]
                 self.assertEqual((waits, self.holds()), (not mark, []))
                 self.move('APPAI-459', 'Done')
                 self.assertEqual(self.holds(), [] if mark else ['board:CHANGED:APPAI-459'])
                 if not mark:
                     self.st('sync')
-                    self.assertNotIn('APPAI-459', run(story=self.record(), board_differences=self.holds())[1])
+                    self.assertNotIn('APPAI-459', run(story=self.record(), link_holds=self.holds())[1])
                     self.move('APPAI-459', 'Todo')                # and it is open again
                     self.assertEqual(self.holds(), ['board:CHANGED:APPAI-459'])
         self.move('APPAI-459', 'Todo')

@@ -26,35 +26,36 @@ ANSWERS = {
     'review_facts': ('APPROVED', True),
     'pulls/7/files?per_page=100': ['a file'],
     'board_differences': ['board:NEW:K-9']}
+ALL_PAGES = {'pulls/7/commits', 'pulls/7/reviews', 'issues/7/comments', 'issues/7/events', 'pulls/7/files?per_page=100'}
 
 
 class FactsTest(unittest.TestCase):
     def fetch(self, **pull):
-        """(what was asked, one after the other, the facts)"""
+        """([(what was asked, whether for all pages)], one after the other, the facts)"""
         asked = []
 
-        def answer(request):
-            asked.append(request)
+        def answer(request, paginate=False):
+            asked.append((request, paginate))
             return {**ANSWERS, 'pulls/7': {**PULL, **pull}}[request]
-        github = mock.Mock(get=lambda path, paginate=False: answer(path), bot_login='bot')
+        github = mock.Mock(get=answer, bot_login='bot')
         with mock.patch('shared.github.approvals.review_facts', lambda *_: answer('review_facts')), \
                 mock.patch('commands.gate.facts.board_differences', lambda *_: answer('board_differences')):
             return asked, fetch_facts({'base_branch': 'main'}, github, STORY)
 
     def test_everything_is_asked_for_once_and_the_board_last(self):
         asked, facts = self.fetch()
-        self.assertEqual(asked, list(ANSWERS))
+        self.assertEqual(asked, [(request, request in ALL_PAGES) for request in ANSWERS])
         self.assertEqual(facts, {
             'pr': PULL, 'commits': ANSWERS['pulls/7/commits'], 'reviews': ['a review'], 'comments': ['a comment'],
             'label_events': ['an event'], 'check_runs': ['a run'], 'combined_status': {'statuses': ['a status']},
             'branch': {'protection': 'of main'},
             'task_statuses': {FIRST: {'devloop/review': 'failure'}, SECOND: {'devloop/review': 'success'}},
             'unreviewed': [(SECOND, ['late.py']), ('m', [])], 'review_decision': 'APPROVED', 'app_counts': True,
-            'files': ['a file'], 'bot_login': 'bot', 'board_differences': ['board:NEW:K-9']})
+            'files': ['a file'], 'bot_login': 'bot', 'link_holds': ['board:NEW:K-9']})
 
     def test_of_a_pull_request_that_is_not_open_nothing_else_is_asked(self):
         asked, facts = self.fetch(state='closed')
-        self.assertEqual((asked, facts['pr']['state']), (['pulls/7'], 'closed'))
+        self.assertEqual((asked, facts['pr']['state']), ([('pulls/7', False)], 'closed'))
 
 
 if __name__ == '__main__':

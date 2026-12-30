@@ -40,7 +40,7 @@ def fetch_facts(cfg, gh, story):
     facts['review_decision'], facts['app_counts'] = review_facts(gh, number, head)
     facts['files'] = gh.get(f'pulls/{number}/files?per_page=100', paginate=True)
     facts['bot_login'] = gh.bot_login
-    facts['board_differences'] = board_differences(cfg, story)
+    facts['link_holds'] = board_differences(cfg, story)
     return facts
 
 

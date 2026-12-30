@@ -30,6 +30,13 @@ class ChecksTest(unittest.TestCase):
         combined = {'statuses': [{'context': 'test', 'state': 'success'}]}
         self.assertEqual(newest_check_results(runs, combined), {'test': 'success'})
 
+    def test_a_check_without_a_name_and_a_null_combined_answer_are_errors(self):
+        for what, runs, combined, error in (('run', [{'status': 'completed'}], {}, KeyError),
+                                            ('status', [], {'statuses': [{'state': 'success'}]}, KeyError),
+                                            ('null', [], None, AttributeError)):
+            with self.subTest(what), self.assertRaises(error):
+                newest_check_results(runs, combined)
+
 
 if __name__ == '__main__':
     unittest.main()
