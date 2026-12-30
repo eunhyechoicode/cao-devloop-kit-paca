@@ -4,9 +4,7 @@ import json
 import os
 import re
 import sys
-import tomllib
 
-from shared.kit_folder import KIT_FOLDER
 from shared.settings import (ADDED, AGENTS_WITH_ACCOUNT, BOARD_TABLES, MAY_BE_MISSING, PACA_NAMES, RENAMED, SETTINGS,
                              SWITCH, Text, board_on, dotted, toml_name)
 from shared.team.roles import Provider, TeamRole
@@ -40,16 +38,13 @@ def in_words(row):
 
 
 def file_of(cfg, path):
-    """The name of the file that gives this setting its value, or None when it is in neither."""
-    for name in ('workplace.local.toml', 'workplace.toml'):
-        file = os.path.join(cfg.get('kit') or KIT_FOLDER, name)
-        if os.path.exists(file):
-            with open(file, 'rb') as fh:
-                node = tomllib.load(fh)
-            for key in path:
-                node = node.get(key) if isinstance(node, dict) else None
-            if node is not None:
-                return name
+    """The name of the file that gives this setting its value, or None when it is in neither. It is known from the
+    reading that made `cfg`: settings that no file gave have none."""
+    for name, node in getattr(cfg, 'files', {}).items():
+        for key in path:
+            node = node.get(key) if isinstance(node, dict) else None
+        if node is not None:
+            return name
     return None
 
 

@@ -1,5 +1,6 @@
 """The settings of this install: which there are, and how they are read, workplace.toml deep-merged with
-workplace.local.toml. load() is the one function that puts the two files together; every other script uses it.
+workplace.local.toml. read_settings() is the one function that puts the two files together. A command calls it through
+load(), which ends the command when it cannot; a program that runs all the time, through shared/reread_settings.py.
 shared/settings_check.py checks them. Library only.
 
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name
@@ -268,26 +269,43 @@ NO_TOML_FILES = ('configuration_error: the settings are TOML now, and the TOML f
                  '`bin/devloop workplace convert`')
 
 
-def load(kit=None):
-    kit = kit or os.environ.get('DEVLOOP_KIT') or str(KIT_FOLDER)
+class WrongSettingsFile(Exception):
+    """The two files give no settings; the message says why. When a file could not be read or is no TOML, the error that
+    says so is its cause."""
+
+
+class Settings(dict):
+    """The settings of one reading, with what stood in each file then: `files` is {name of the file: its tables}."""
+    files = {}
+
+
+def read_file(kit, name):
+    try:
+        with open(os.path.join(kit, name), 'rb') as fh:
+            return tomllib.load(fh)
+    except (OSError, ValueError) as exc:        # ValueError: also a text that is not UTF-8
+        raise WrongSettingsFile(f'{name} cannot be read: {exc}') from exc
+
+
+def read_settings(kit):
+    """What load() gives, but what is wrong with the files is a WrongSettingsFile and ends no program."""
     if not os.path.exists(os.path.join(kit, 'workplace.toml')) and os.path.exists(os.path.join(kit, 'workplace.json')):
-        sys.exit(NO_TOML_FILES)
+        raise WrongSettingsFile(NO_TOML_FILES)
     local = os.path.join(kit, 'workplace.local.toml')
     if not os.path.exists(local) and os.path.exists(os.path.join(kit, 'workplace.local.json')):
-        sys.exit('configuration_error: the settings are TOML now, and here is only workplace.local.json\n'
-                 'hint: `bin/devloop workplace convert` makes workplace.local.toml of it')
-    with open(os.path.join(kit, 'workplace.toml'), 'rb') as fh:
-        cfg = tomllib.load(fh)
+        raise WrongSettingsFile(
+            'configuration_error: the settings are TOML now, and here is only workplace.local.json\n'
+            'hint: `bin/devloop workplace convert` makes workplace.local.toml of it')
+    shipped, own = read_file(kit, 'workplace.toml'), {}
     if os.path.exists(local):
-        with open(local, 'rb') as fh:
-            own = tomllib.load(fh)
+        own = read_file(kit, 'workplace.local.toml')
         if found := list(old_names(own)):       # not in the check: most commands of a Story do not ask it
-            sys.exit('configuration_error:\n' + '\n'.join(
+            raise WrongSettingsFile('configuration_error:\n' + '\n'.join(
                 f'- {old} is from an older kit: use {new}; `bin/devloop workplace convert` changes it '
                 '(workplace.local.toml)' for old, new in found) + '\nhint: the command refuses while a Story is open: '
                 'close that Story first, with the kit from before the update')
-        cfg = deep_merge(cfg, own)
-    cfg = _prepared(cfg)
+    cfg = Settings(_prepared(deep_merge(shipped, own)))
+    cfg.files = {'workplace.local.toml': own, 'workplace.toml': shipped}
     cfg['kit'] = kit
     for role in TeamRole:
         if workdir := dotted(cfg, f'team.{role}.workdir'):
@@ -295,6 +313,15 @@ def load(kit=None):
     cfg['state_dir'] = os.path.join(kit, 'state')
     cfg['work_dir'] = os.path.join(kit, 'work')
     return cfg
+
+
+def load(kit=None):
+    try:
+        return read_settings(kit or os.environ.get('DEVLOOP_KIT') or str(KIT_FOLDER))
+    except WrongSettingsFile as exc:
+        if exc.__cause__:
+            raise exc.__cause__ from None
+        sys.exit(str(exc))
 
 
 def public_view(cfg):
