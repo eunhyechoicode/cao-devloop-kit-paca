@@ -11,7 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from commands.merge_gate import board_holds, comparer, decide, gh_pr, main, unreviewed_ranges  # noqa: E402
+from commands.gate.auto_merge import gh_pr
+from commands.gate.facts import board_differences, comparer, unreviewed_ranges
+from commands.merge_gate import decide, main
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.story.records import RecordInUse, records_locked, write_auto_merge
 from tests.helpers.story import S, StoryCase, sha
@@ -128,6 +130,18 @@ class MergeGateTest(unittest.TestCase):
     def test_newest_check_run_wins(self):
         rerun = RUNS + [dict(RUNS[0], conclusion='failure', completed_at='2026-12-13T09:00:00Z')]
         self.assertEqual(run(check_runs=rerun)[0], 'ARM')
+
+    def test_a_commit_status_counts_before_a_run_of_the_same_name(self):
+        runs, passed = [dict(RUNS[0], conclusion='failure'), *RUNS[1:]], {'context': 'test', 'state': 'success'}
+        self.assertEqual(run(check_runs=runs, combined_status={'statuses': [passed]})[0], 'ARM')
+
+    def test_checks_without_a_name_and_a_null_combined_answer_change_nothing(self):
+        for what, runs, combined in (
+                ('run', [*RUNS, {'status': 'completed', 'conclusion': 'failure'}], {'statuses': []}),
+                ('status', RUNS, {'statuses': [{'state': 'failure'}]}),
+                ('null', RUNS, None)):
+            with self.subTest(what):
+                self.assertEqual(run(check_runs=runs, combined_status=combined), ('ARM', f'{HEAD} lines=35'))
 
     def test_owner_comment_after_last_commit_holds_until_acked(self):
         comments = [{'id': 99, 'user': {'login': 'owner'}, 'created_at': '2026-12-13T10:10:00Z'}]
@@ -327,7 +341,7 @@ class BoardHoldTest(StoryCase):
     def holds(self):
         """The gate writes nothing, on the board and in the record, whatever it finds."""
         before = self.record()
-        found = board_holds(self.cfg, before)
+        found = board_differences(self.cfg, before)
         self.assertEqual((self.server.writes, self.record()), ([], before))
         return found
 
@@ -337,7 +351,7 @@ class BoardHoldTest(StoryCase):
         self.assertIn('/tasks/by-number/456', [path for path, _ in self.server.seen])
         self.assertEqual([path for path, _ in self.server.seen if 'activities' in path], [])   # no comment is read
         self.move(S, 'Todo')
-        with mock.patch('commands.merge_gate.board_on', return_value=False):
+        with mock.patch('commands.gate.facts.board_on', return_value=False):
             self.assertEqual(self.holds(), [])
 
     def test_a_subtask_that_is_not_in_the_record_holds(self):
@@ -430,10 +444,10 @@ class BoardHoldTest(StoryCase):
             {} if path.startswith(('commits/', 'branches/')) else []
         with mock.patch('commands.merge_gate.load', return_value=self.cfg), \
                 mock.patch('commands.merge_gate.check_settings', return_value=([], [])), \
-                mock.patch('commands.merge_gate.unreviewed_ranges', return_value=[]), \
+                mock.patch('commands.gate.facts.unreviewed_ranges', return_value=[]), \
                 mock.patch('commands.merge_gate.LOCK_SECONDS', 0.2), mock.patch('shared.github.api.GitHubApp', app), \
                 mock.patch('shared.github.approvals.review_facts', return_value=('APPROVED', True)), \
-                mock.patch('commands.merge_gate.gh_pr', side_effect=gh_pr) as gh, \
+                mock.patch('commands.gate.auto_merge.gh_pr', side_effect=gh_pr) as gh, \
                 mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', S, *flags]), \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), \
                 self.assertRaises(SystemExit) as end:
@@ -598,7 +612,8 @@ class WrongSettingTest(unittest.TestCase):
         pull = pr(auto_merge={'merge_method': 'squash'} if armed else None)
         with mock.patch.dict(os.environ, DEVLOOP_KIT=kit), contextlib.redirect_stdout(out), \
                 mock.patch('shared.github.api.GitHubApp.get', return_value=pull), \
-                mock.patch('commands.merge_gate.gh_pr', side_effect=lambda cfg, what, *args: asked.append(args[2])), \
+                mock.patch('commands.gate.auto_merge.gh_pr',
+                           side_effect=lambda cfg, what, *args: asked.append(args[2])), \
                 mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', 'K-1', flag]), \
                 self.assertRaises(SystemExit) as stop:
             main()
@@ -643,14 +658,14 @@ class GateCommandTest(unittest.TestCase):
                            return_value=(decision, detail or f'{HEAD} x', pull, branch)), \
                 mock.patch('commands.merge_gate.story_pull', return_value=pull), \
                 mock.patch('commands.merge_gate.records_locked', lambda *a: contextlib.nullcontext()), \
-                mock.patch('commands.merge_gate.write_auto_merge',
+                mock.patch('commands.gate.auto_merge.write_auto_merge',
                            side_effect=lambda c, s, h: calls.append(f'record {h}')), \
-                mock.patch('commands.merge_gate.write_auto_merge_off_by_person',
+                mock.patch('commands.gate.auto_merge.write_auto_merge_off_by_person',
                            side_effect=lambda *a: calls.append('off')), \
-                mock.patch('commands.merge_gate.write_gate_wait', side_effect=lambda *a: calls.append('wait')), \
+                mock.patch('commands.gate.auto_merge.write_gate_wait', side_effect=lambda *a: calls.append('wait')), \
                 mock.patch('shared.github.api.GitHubApp', app), \
-                mock.patch('commands.merge_gate.arm', side_effect=lambda c, s, n, h: calls.append(f'arm {h}')), \
-                mock.patch('commands.merge_gate.disarm', side_effect=lambda *a: calls.append('disarm')), \
+                mock.patch('commands.gate.auto_merge.arm', side_effect=lambda c, s, n, h: calls.append(f'arm {h}')), \
+                mock.patch('commands.gate.auto_merge.disarm', side_effect=lambda *a: calls.append('disarm')), \
                 mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', 'K-1', *flags]), \
                 contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as end:
             main()

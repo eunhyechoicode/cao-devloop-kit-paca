@@ -1,4 +1,4 @@
-"""Reads a Story and its subtasks from the Paca board as they are now, for commands/story.py, commands/merge_gate.py and
+"""Reads a Story and its subtasks from the Paca board as they are now, for commands/story.py, commands/gate/facts.py and
 devloop-paca-receiver. Nothing is written here, neither to the board nor to a file; shared/story/write_board.py writes
 to the board. Two functions change the record that they are given, and leave the writing of it to their caller:
 read_before_write() and its step accept_on_story(). Library only.

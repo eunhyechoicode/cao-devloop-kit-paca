@@ -122,9 +122,9 @@ def has_record(cfg, key):
 
 
 def write_auto_merge(cfg, key, head, why=None):
-    """Called by commands/merge_gate.py once GitHub's auto-merge is on for this head (None: it is off). `why` is the
-    decision for which --guard turned it off: `next` shows it, and devloop-pr-watch tells it. Like the next two it takes
-    no lock: the gate has it for its whole run."""
+    """Called by commands/gate/auto_merge.py once GitHub's auto-merge is on for this head (None: it is off). `why` is
+    the decision for which --guard turned it off: `next` shows it, and devloop-pr-watch tells it. Like the next two it
+    takes no lock: the gate has it for its whole run."""
     data = read_record(cfg, key)
     if (data.get('armed') or {}).get('head') == head:
         return   # known already (or off, and known to be off)
@@ -141,7 +141,7 @@ def write_auto_merge(cfg, key, head, why=None):
 
 
 def write_auto_merge_off_by_person(cfg, key, head):
-    """Called by commands/merge_gate.py when GitHub shows auto-merge off although the gate had switched it on
+    """Called by commands/gate/auto_merge.py when GitHub shows auto-merge off although the gate had switched it on
     and did not switch it off: a person stopped this head. Only their word starts it again
     (`resume --merge-allowed`)."""
     data = read_record(cfg, key)

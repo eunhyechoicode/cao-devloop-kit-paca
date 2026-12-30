@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.merge_gate import EXIT  # noqa: E402
+from shared.github.merge_decision import EXIT_CODES
 
 LAUNCHER = ROOT / 'bin' / 'devloop'
 # Says what it got and ends as END asks for.
@@ -80,7 +80,7 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual((code, json.loads(out), err), (0, [['devloop story', *args], 'one\ntwo'], ''))
 
     def test_it_ends_as_the_command_does(self):
-        for code in {*EXIT.values(), 2, 4, 10, 11, 12}:
+        for code in {*EXIT_CODES.values(), 2, 4, 10, 11, 12}:
             with self.subTest(code):
                 self.assertEqual(self.start('story', end=f'sys.exit({code})')[::2], (code, ''))
         self.assertEqual(self.start('story', end='5')[::2], (5, ''))       # a code that main() gives back

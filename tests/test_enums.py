@@ -23,9 +23,9 @@ import subprocess
 import unittest
 
 from commands.clearing import SessionStep
-from commands.merge_gate import Decision
 from services.paca_receiver.handover import ClearingWaitsFor
 from shared.github.checks import CheckResult
+from shared.github.merge_decision import Decision
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.paca.api import WriteOutcome
 from shared.paca.statuses import BoardStatus
@@ -61,7 +61,7 @@ TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus,
           'team': (TeamRole, None), 'members': (TeamRole, None), 'roles': (TeamRole, None),
           'ROLE_NAMES': (TeamRole, None), 'TOOL_ROLES': (None, TeamRole),
           'CONDUCTOR_FILE': (Provider, None), 'CLEAR': (Provider, None),
-          'EXIT': (Decision, None), 'states': (None, CheckResult), 'checks': (None, CheckResult),
+          'EXIT_CODES': (Decision, None), 'states': (None, CheckResult), 'checks': (None, CheckResult),
           'check_results': (None, CheckResult), 'WORDS': (WriteOutcome, None)}
 # A function -> (the position of the argument, its enum), such as begin_stop(data, reason, ...).
 CALLS = {'begin_stop': (1, StopReason), 'end_without_merge': (1, StoryEnd), 'StoryLost': (0, StoryEnd),
@@ -72,8 +72,8 @@ CALLS = {'begin_stop': (1, StopReason), 'end_without_merge': (1, StoryEnd), 'Sto
          'step': (3, SessionStep), 'claims.put': (2, ClaimState), 'PacaError': (2, WriteOutcome),
          'super().__init__': (2, WriteOutcome)}
 # A function -> the enum of what it returns, alone or with something else.
-RETURNS = {'decide': Decision, 'fetch_and_decide': Decision, 'lane_of': Lane,
-           'take_next_clearing_step': ClearingWaitsFor}
+RETURNS = {'decide': Decision, 'fetch_and_decide': Decision, 'result_of_run': CheckResult,
+           'result_of_commit_status': CheckResult, 'lane_of': Lane, 'take_next_clearing_step': ClearingWaitsFor}
 
 listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py', 'bin/devloop'],
                         cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
@@ -179,8 +179,9 @@ class EnumTest(unittest.TestCase):
                        "[stage for stage in ('review', x)]", "STATUS_JOB = {x: 'filter'}", "args.lane == 'hard'",
                        "conf['members']['devloop-conductor']", "acting(cfg, task, 'filter')",
                        "acting(cfg, task, ReviewStage.FILTER)",
-                       "EXIT['HOLD']", "def decide(): return 'DENY', 'paused'", "cur['checks'].get(name) == 'success'",
-                       "decision == Verdict.PASS", "exc.outcome != 'unknown'", "raise PacaError(0, why, 'conflict')",
+                       "EXIT_CODES['HOLD']", "def decide(): return 'DENY', 'paused'",
+                       "cur['checks'].get(name) == 'success'", "decision == Verdict.PASS",
+                       "exc.outcome != 'unknown'", "raise PacaError(0, why, 'conflict')",
                        "cfg.get('mode') == 'observe'", "spec['provider'] == 'codex'", "CLEAR = {'codex': x}",
                        "waits_for == 'safe'", "def take_next_clearing_step(cfg): return 'mark'"):
             self.assertEqual(len(wrong_values(source)), 1, source)

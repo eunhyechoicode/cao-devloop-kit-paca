@@ -11,7 +11,9 @@ import unittest
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER
-from commands.merge_gate import board_holds, decide, fetch_and_decide, turn_off  # noqa: E402
+from commands.gate.auto_merge import turn_off
+from commands.gate.facts import board_differences
+from commands.merge_gate import decide, fetch_and_decide
 from shared.paca.api import Paca, PacaError  # noqa: E402
 from shared.story.claims import Claims  # noqa: E402
 from shared.story.records import record_path, write_auto_merge, write_auto_merge_off_by_person, write_record
@@ -228,7 +230,7 @@ class NoBoardTest(StoryCase):
                 mock.patch('shared.github.api.GitHubApp', side_effect=ConnectionError), \
                 self.assertRaises(ConnectionError):
             fetch_and_decide(self.cfg, S)              # the settings do not stop it: it asks GitHub
-        self.assertEqual(board_holds(self.cfg, self.record()), [])
+        self.assertEqual(board_differences(self.cfg, self.record()), [])
         self.merged = True
         self.st('merged')
         self.st('result', '--tests', 'all passed')
@@ -1196,7 +1198,7 @@ class AskTest(StoryCase):
                         'head': {'sha': sha(20)}, 'auto_merge': {'merge_method': 'squash'}}
                 self.assertEqual(decide(self.cfg, self.record(), pull, [], [], [], [], {}, {}, {}, 'bot'),
                                  ('DENY', 'story_closed'))
-                with mock.patch('commands.merge_gate.gh_pr') as gh, contextlib.redirect_stdout(io.StringIO()):
+                with mock.patch('commands.gate.auto_merge.gh_pr') as gh, contextlib.redirect_stdout(io.StringIO()):
                     self.assertTrue(turn_off(self.cfg, S, pull))
                 self.assertIn('--disable-auto', gh.call_args.args)
                 self.assertTrue(self.next().startswith(f'CLOSED abandoned {how}'))
@@ -1279,7 +1281,7 @@ class AskTest(StoryCase):
         self.assertIn(f'CLOSED {S} abandoned', self.give_up())
         self.assertEqual((self.written(), self.next()), ([], 'CLOSED abandoned'))
         self.server.instead = (503, b'down')
-        self.assertEqual(board_holds(self.cfg, self.record()), [])      # the gate has the same switch
+        self.assertEqual(board_differences(self.cfg, self.record()), [])      # the gate has the same switch
 
     def test_giving_up_stops_at_a_write_that_paca_refuses(self):
         for kind, asks, what, done in (
@@ -2130,7 +2132,7 @@ class KeepTest(StoryCase):
         self.assertNotIn('kept', self.record()['tasks'][0]['board'])
 
     def test_the_storys_status_stays_until_its_own_changes_and_the_gate_waits(self):
-        holds = lambda: board_holds(self.cfg, self.record())
+        holds = lambda: board_differences(self.cfg, self.record())
         for verdict in ('FAIL', 'PASS'):
             with self.subTest(verdict):
                 self.setUp()
