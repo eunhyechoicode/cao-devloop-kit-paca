@@ -30,7 +30,7 @@ These rules hold for new and changed code; no other file is changed for them. `s
 - **One file for each role, and one file that only puts them together** (there: `receiver.py`).
 - **A value that a person may change stands in the TOML settings and nowhere else**, such as `read_interval_seconds`
   under `[paca_receiver]` in `workplace.toml`. **What breaks the kit when it is changed stands in the code, once**,
-  with its name and unit: `CONNECTION_TIMEOUT_SECONDS = 10` in `request_handler.py`, as `start_tool.py` waits 15.
+  with its name and unit: `CONNECTION_TIMEOUT_SECONDS = 10` in `shared/connections.py`, as `start_tool.py` waits 15.
 
 A reviewer checks new names against these rules.
 

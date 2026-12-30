@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 
+from shared.connections import GH_TIMEOUT_SECONDS
 from shared.github.checks import protected_contexts
 from shared.github.merge_decision import Decision
 from shared.github.posts import LeakFound, post_check_run
@@ -10,7 +11,6 @@ from shared.settings import GateMode
 from shared.story.records import read_record, write_auto_merge, write_auto_merge_off_by_person, write_gate_wait
 from shared.story.status import StoryState
 
-GH_TIMEOUT_SECONDS = 60      # for one command of gh
 # Auto-merge must not stay on.
 STOPS = (Decision.HOLD, Decision.WAIT_HUMAN_APPROVAL, Decision.ESCALATE_SIZE, Decision.DENY)
 

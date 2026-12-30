@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 
+from shared.connections import TOOL_TIMEOUT_SECONDS
 from shared.leaks import scan_text
 from shared.settings import CLONE_ROLES, agent_tools_on, board_on, load
 from shared.settings_check import require_valid
@@ -39,7 +40,6 @@ ROLE_NAMES = {TeamRole.CONDUCTOR: 'the conductor',
               **{lane_role(job, lane): f'the {job}' for job in Job for lane in Lane}}
 # The file the conductor's CLI reads in the kit folder. Neither is ever committed.
 CONDUCTOR_FILE = {Provider.CLAUDE_CODE: 'CLAUDE.local.md', Provider.CODEX: 'AGENTS.override.md'}
-TOOL_TIMEOUT_SECONDS = 60       # for a search tool's --version, and for its --help
 
 INTRO = """## Finding code
 

@@ -359,7 +359,7 @@ class PacaTest(PacaCase):
                              (lambda paca: paca.answer(504, b'{"succ', {'Content-Length': '90'}), 504)):
             self.server.lose = lose
             for write in self.each_write():
-                with unittest.mock.patch('shared.paca.api.TIMEOUT', 0.5):
+                with unittest.mock.patch('shared.paca.api.PACA_REQUEST_TIMEOUT_SECONDS', 0.5):
                     error = self.fails(write)
                 self.assertEqual((error.status, error.outcome, len(self.sent())), (status, 'unknown', 1))
                 self.assertIn('the outcome of this write is unknown', str(error))

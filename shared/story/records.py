@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 
 from shared.clock import time_text, utcnow
+from shared.connections import LOCK_RETRY_SECONDS
 from shared.story.record_questions import work_snapshot
 from shared.story.status import CLOSED
 from shared.write_file import write_in_one_step
@@ -47,7 +48,7 @@ def records_locked(cfg, wait_seconds=None):
                 fcntl.flock(fh, fcntl.LOCK_EX | (0 if wait_seconds is None else fcntl.LOCK_NB))
                 break
             except BlockingIOError:     # only with wait_seconds
-                time.sleep(0.1)
+                time.sleep(LOCK_RETRY_SECONDS)
                 if time.monotonic() >= deadline:     # by the clock: on a loaded machine a sleep lasts longer
                     raise RecordInUse from None
         try:

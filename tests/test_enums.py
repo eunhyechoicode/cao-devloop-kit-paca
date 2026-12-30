@@ -28,6 +28,7 @@ import unittest
 
 from services.paca_receiver.clearing_before_story import ClearingWaitsFor
 from shared.cao.api import TerminalStatus
+from shared.connections import ConnectionWay
 from shared.github.checks import CheckResult
 from shared.github.merge_decision import Decision
 from shared.kit_folder import KIT_FOLDER as ROOT
@@ -60,7 +61,7 @@ FIELDS = {
     'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole,
     'mode': GateMode, 'provider': Provider, 'terminal_status': TerminalStatus, 'READY': TerminalStatus,
     'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult,
-    'word': NextStep}
+    'word': NextStep, 'Connection.way': ConnectionWay}
 # The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
 TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
           'STORY_MOVES': (BoardStatus, BoardStatus), 'statuses': (BoardStatus, None), 'reviews': (ReviewStage, None),

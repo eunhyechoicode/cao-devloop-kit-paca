@@ -4,7 +4,8 @@ import io
 import unittest
 from unittest import mock
 
-from services.paca_receiver.request_handler import CONNECTION_TIMEOUT_SECONDS, IncomingRequestHandler
+from services.paca_receiver.request_handler import IncomingRequestHandler
+from shared.connections import CONNECTION_TIMEOUT_SECONDS
 from tests.helpers.receiver import signed
 
 

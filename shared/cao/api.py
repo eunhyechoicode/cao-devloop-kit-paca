@@ -10,9 +10,8 @@ import urllib.request
 from enum import StrEnum
 
 from shared.cao.token import cao_token
+from shared.connections import CAO_REQUEST_TIMEOUT_SECONDS
 from shared.settings import dotted
-
-REQUEST_TIMEOUT_SECONDS = 20
 
 
 class TerminalStatus(StrEnum):
@@ -37,7 +36,7 @@ class CaoError(RuntimeError):
 
 
 class Cao:
-    def __init__(self, cfg, timeout=REQUEST_TIMEOUT_SECONDS):
+    def __init__(self, cfg, timeout=CAO_REQUEST_TIMEOUT_SECONDS):
         self.base = (dotted(cfg, 'cao.api') or 'http://127.0.0.1:9889').rstrip('/')
         self.token = cao_token(cfg)
         self.timeout = timeout

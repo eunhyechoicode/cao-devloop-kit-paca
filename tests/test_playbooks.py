@@ -44,12 +44,12 @@ LEFT_OVER = {f'workplace.{end}' for end in ('json', 'local.json', 'local.json.ol
 
 
 def is_old(name):
-    """commands/<name>.py says what the file of a command does, and so do the files of services/ and setup/. Any other
-    name of a file that the launcher starts is old, and so is a start with python. Python may start other files. A file
-    in tests/ is old when it does not stand there."""
+    """commands/<name>.py says what the file of a command does, and so do the files of services/, setup/ and shared/.
+    Any other name of a file that the launcher starts is old, and so is a start with python. Python may start other
+    files. A file in tests/ is old when it does not stand there."""
     if test := re.search(r'\btests/[\w/]+\.py$', name):
         return not (ROOT / test[0]).exists()
-    if re.fullmatch(r'(?:commands|services|setup)/[\w/]+\.py', name):
+    if re.fullmatch(r'(?:commands|services|setup|shared)/[\w/]+\.py', name):
         return not (ROOT / name).exists()
     return bool(re.search(r'\b(?:services|setup)/', name)) or re.search(r'(<?[\w-]+>?)\.py$', name)[1] in COMMANDS
 
@@ -110,16 +110,18 @@ class PlaybooksTest(unittest.TestCase):
                                    'KIT/bin/devloop story open, setup/clones.sh, python3 commands/story.py'),
                          ['KIT/bin/story.py', 'story.py', 'commands/none.py', 'python3 commands/story.py'])
         self.assertEqual(old_forms('paca-receiver/receiver.py, `systemd/`, KIT/pr-watch/start.sh, '
-                                   'python3 services/pr_watch/watch.py, check.py, services/none.py'),
+                                   'python3 services/pr_watch/watch.py, check.py, services/none.py, '
+                                   'shared/none.py'),
                          ['paca-receiver/receiver.py', 'systemd/', 'pr-watch/start.sh',
-                          'python3 services/pr_watch/watch.py', 'check.py', 'services/none.py'])
+                          'python3 services/pr_watch/watch.py', 'check.py', 'services/none.py', 'shared/none.py'])
         self.assertEqual(old_forms('KIT/playbooks/filter.md, `playbooks/*.md`, python3 paca-analyst/build.py skill, '
                                    '[a](../paca-policies/README.md#b), bin/clones.sh, agents/<name>.md.tmpl'),
                          ['playbooks/filter.md', 'playbooks/*.md', 'paca-analyst/build.py', 'paca-policies/README.md',
                           'bin/clones.sh', 'agents/<name>.md.tmpl'])
         self.assertEqual(old_forms('services/pr_watch/watch.py, setup/check.py, start_tool.py, pr-watch/start.sh stop, '
                                    'state/devloop-paca-receiver/log.md, ~/.config/systemd/user/, devloop-pr-watch, '
-                                   'python3 agents/analyst/build.py skill, bin/automerge_gate.py'), [])
+                                   'python3 agents/analyst/build.py skill, bin/automerge_gate.py, '
+                                   'shared/connections.py'), [])
         self.assertEqual(old_forms('KIT/agents/playbooks/filter.md, agents/profiles/*.md.tmpl, setup/paca_policies/, '
                                    'state/paca-policies/, docs/paca-analyst.md, the skill `paca-analyst`'), [])
         self.assertEqual(old_forms('python3 -m unittest discover -s tests, tests/test_kit.py, ../tests/test_check.py'),

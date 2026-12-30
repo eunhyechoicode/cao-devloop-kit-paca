@@ -1,0 +1,247 @@
+"""Every connection of the kit: those of its Python code, with the seconds that it fixes for them, and that of
+setup/clones.sh, which calls GitHub with the program gh. Library only.
+
+Here a wait by the clock for something on this machine, such as a program or the kit's own records, is a connection too.
+An interval or a limit that a person may change stands in workplace.toml, and its entry in CONNECTIONS names it.
+"""
+from dataclasses import dataclass
+from enum import StrEnum
+
+# Paca and the Analyst's tool to the receiver.
+CONNECTION_TIMEOUT_SECONDS = 10     # for one connection, from the handshake to the answer
+REPLY_SENDING_SECONDS = 2           # of these, kept to send the answer to a request to start a draft
+# Longer than CONNECTION_TIMEOUT_SECONDS. start_tool.py is copied to another machine alone, so it has this number too.
+START_TOOL_ANSWER_TIMEOUT_SECONDS = 15
+
+CHECK_EVERY_SECONDS = 5     # between two looks of the receiver at the records of this machine
+
+PACA_REQUEST_TIMEOUT_SECONDS = 20
+LAST_ERRORS_SECONDS = 5     # for the last lines of errors of Paca's MCP server that has ended
+
+GITHUB_REQUEST_TIMEOUT_SECONDS = 30
+GH_TIMEOUT_SECONDS = 60             # for one command of gh
+DOWNLOAD_TIMEOUT_SECONDS = 60       # for one file of the webhook plugin's release
+
+LOCK_SECONDS = 10           # the merge gate waits so long for the lock on the records
+LOCK_RETRY_SECONDS = 0.1    # between two tries to get it
+# Of devloop-pr-watch for the merge gate about one Story: one look must not hang on it, and the next one tries again.
+# Longer than LOCK_SECONDS and GH_TIMEOUT_SECONDS together, or it would cut off a gate that only waits.
+GATE_SECONDS = 120
+
+CAO_REQUEST_TIMEOUT_SECONDS = 20
+QUIET_SECONDS = 3       # without output, before a session counts as ready: longer than CAO's 2 from paste to Enter
+# For a session to be empty, and for its answer. Under two times QUIET_SECONDS no session would ever count as ready, and
+# the receiver reads no board while it waits.
+SESSION_TIMEOUT_SECONDS = 120
+LAUNCH_TIMEOUT_SECONDS = 180        # until CAO shows the agent that was launched
+LAUNCH_CHECK_EVERY_SECONDS = 3      # between two looks whether it does
+ADD_TIMEOUT_SECONDS = 600           # for one agent that is added: CAO answers when it is ready
+
+ALERT_WEBHOOK_TIMEOUT_SECONDS = 15
+TOOL_TIMEOUT_SECONDS = 60           # for a search tool's --version, and for its --help
+
+
+class ConnectionWay(StrEnum):
+    """How one side reaches the other. A program on this machine that is asked once counts as an API call."""
+    WEBHOOK = 'webhook'         # one side tells the other that something happened, and needs no answer
+    API_CALL = 'API call'       # one side asks when it needs the answer
+    POLLING = 'polling'         # one side asks again and again, whether something happened or not
+
+
+@dataclass(frozen=True)
+class Connection:
+    opened_by: str              # from
+    to: str
+    way: ConnectionWay
+    started_by: str
+    how_often: str
+    settings: tuple[str, ...]   # those with its interval and its limits, by the names that dotted() takes
+    time_limit: str             # what the code fixes; for an HTTP request of the kit it holds for each wait in it
+    on_failure: str
+    files: tuple[str, ...]      # that do it
+
+
+CONNECTIONS = (
+    Connection(
+        opened_by='Paca', to='devloop-paca-receiver', way=ConnectionWay.WEBHOOK,
+        started_by='a task that is created or changed, or a new comment',
+        how_often='at once, for each event; it is only a hint to read the board',
+        settings=('paca_receiver.max_age_seconds',),
+        time_limit=f'{CONNECTION_TIMEOUT_SECONDS} s for one connection',
+        on_failure='Paca does not send it again: the next regular read of the board finds what it was about',
+        files=('services/paca_receiver/receiver.py', 'services/paca_receiver/request_handler.py',
+               'services/paca_receiver/board_webhook.py')),
+    Connection(
+        opened_by="the Analyst's tool start_draft", to='devloop-paca-receiver', way=ConnectionWay.API_CALL,
+        started_by='a person who approves a draft in the chat with the Analyst',
+        how_often='once for each draft',
+        settings=('paca_receiver.max_age_seconds',),
+        time_limit=f'{START_TOOL_ANSWER_TIMEOUT_SECONDS} s for the tool; {CONNECTION_TIMEOUT_SECONDS} s for the '
+                   f'receiver, {REPLY_SENDING_SECONDS} of them to send the answer',
+        on_failure='the tool gives the Analyst the words for the person, and does not try again',
+        files=('agents/analyst/start_tool.py', 'services/paca_receiver/request_handler.py',
+               'services/paca_receiver/start_draft.py')),
+    Connection(
+        opened_by='devloop-paca-receiver', to='Paca', way=ConnectionWay.API_CALL,
+        started_by='its own start, a board event, the end of a Story, a clearing that can go on, or the interval',
+        how_often=f'soon after each of these; the interval is looked at every {CHECK_EVERY_SECONDS} s',
+        settings=('paca_receiver.read_interval_seconds',),
+        time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='the next read tries again; the user is told after paca_receiver.read_error_limit in a row',
+        files=('services/paca_receiver/board_reader.py', 'shared/paca/api.py')),
+    Connection(
+        opened_by='devloop-paca-receiver, to start a draft', to='Paca', way=ConnectionWay.API_CALL,
+        started_by="a request of the Analyst's tool start_draft",
+        how_often='once for each request',
+        settings=(),
+        time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='nothing is tried again: the answer is refused, unknown, or started with its comment missing',
+        files=('services/paca_receiver/start_draft.py', 'shared/paca/api.py')),
+    Connection(
+        opened_by='a command of the kit', to='Paca', way=ConnectionWay.API_CALL,
+        started_by='an agent, a person or devloop-pr-watch that runs a command which reads or writes tasks, status, '
+                   'assignees or comments',
+        how_often='when it is needed',
+        settings=(),
+        time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='the command says so; a refused write stops the Story, and the next devloop story makes up for one '
+                   'that failed otherwise',
+        files=('shared/paca/api.py',)),
+    Connection(
+        opened_by="Paca's MCP server, which devloop paca_mcp starts", to='Paca', way=ConnectionWay.API_CALL,
+        started_by='its own start, and the conductor, who calls one of its tools',
+        how_often='when it is needed',
+        settings=(),
+        time_limit=f'none for a call; {LAST_ERRORS_SECONDS} s for the last errors of a server that has ended',
+        on_failure='the conductor gets the error of the server; when the server ends, so does devloop paca_mcp',
+        files=('commands/paca_mcp.py',)),
+    Connection(
+        opened_by='devloop-pr-watch', to='GitHub', way=ConnectionWay.POLLING,
+        started_by='the interval: GitHub does not call the kit',
+        how_often='once in each look, for the pull requests of the Stories',
+        settings=('watch.interval_seconds', 'watch.renotify_seconds'),
+        time_limit=f'{GITHUB_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='the next look tries again; the user is told after watch.poll_error_limit in a row',
+        files=('services/pr_watch/watch.py', 'shared/github/api.py')),
+    Connection(
+        opened_by='the kit, as its GitHub App', to='GitHub', way=ConnectionWay.API_CALL,
+        started_by='a review, a check, an issue for the user, the merge gate, or the choice of the next Story',
+        how_often='when it is needed',
+        settings=(),
+        time_limit=f'{GITHUB_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='a command ends with the error; an alert still goes to the webhook and the command for alerts; the '
+                   'choice of a Story is made again at the next read of the board',
+        files=('shared/github/api.py',)),
+    Connection(
+        opened_by='the merge gate, with the program gh', to='GitHub', way=ConnectionWay.API_CALL,
+        started_by='auto-merge that has to be turned on or off',
+        how_often='when it is needed',
+        settings=(),
+        time_limit=f'{GH_TIMEOUT_SECONDS} s for one command of gh',
+        on_failure='the merge gate ends with FAILED',
+        files=('commands/gate/auto_merge.py',)),
+    Connection(
+        opened_by='devloop repackage', to='GitHub', way=ConnectionWay.API_CALL,
+        started_by="a person who prepares Paca's webhook plugin",
+        how_often='once for each file of the release',
+        settings=(),
+        time_limit=f'{DOWNLOAD_TIMEOUT_SECONDS} s for one file',
+        on_failure='the command ends with FAILED and writes nothing',
+        files=('setup/repackage.py',)),
+    Connection(
+        opened_by='setup/clones.sh, with the program gh', to='GitHub', way=ConnectionWay.API_CALL,
+        started_by='a person who sets the kit up',
+        how_often="once for the owner's id, unless DEVLOOP_GIT_EMAIL is set, and once for each clone that is missing",
+        settings=(),
+        time_limit='none',
+        on_failure='the script ends there with the error of gh; a new start keeps the clones that are made',
+        files=('setup/clones.sh',)),
+    Connection(
+        opened_by='devloop-pr-watch', to='the CAO server', way=ConnectionWay.POLLING,
+        started_by='the interval',
+        how_often='once in each look, for every agent',
+        settings=('watch.interval_seconds', 'watch.idle_no_report_seconds', 'watch.processing_stall_seconds',
+                  'watch.renotify_seconds'),
+        time_limit=f'{CAO_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='the next look tries again; the user is told after two in a row',
+        files=('services/pr_watch/watch.py', 'shared/cao/api.py')),
+    Connection(
+        opened_by='devloop-paca-receiver and devloop-pr-watch', to='the CAO server', way=ConnectionWay.API_CALL,
+        started_by='a message for the conductor',
+        how_often='when it is needed',
+        settings=('paca_receiver.open_within_seconds',),
+        time_limit=f'{CAO_REQUEST_TIMEOUT_SECONDS} s for one request',
+        on_failure='the next read of the board, or the next look, settles whether it is sent again',
+        files=('shared/cao/api.py',)),
+    Connection(
+        opened_by='devloop-paca-receiver', to='the CAO server', way=ConnectionWay.API_CALL,
+        started_by='the clearing of the sessions before the next Story',
+        how_often=f'once for each Story; while it is not safe yet, again {CHECK_EVERY_SECONDS} s after each look',
+        settings=('paca_receiver.open_within_seconds',),
+        time_limit=f'{CAO_REQUEST_TIMEOUT_SECONDS} s for one request; {SESSION_TIMEOUT_SECONDS} s for a session to be '
+                   f'empty and again for its answer, with a look every {QUIET_SECONDS} s',
+        on_failure='the Story waits and the user is told; when CAO gave no answer, the next read of the board goes on',
+        files=('shared/team/clear_sessions.py', 'shared/cao/api.py')),
+    Connection(
+        opened_by='devloop team', to='the CAO server', way=ConnectionWay.API_CALL,
+        started_by='a person who starts the team or looks at it',
+        how_often='when it is needed',
+        settings=(),
+        time_limit=f'{CAO_REQUEST_TIMEOUT_SECONDS} s for one request; {LAUNCH_TIMEOUT_SECONDS} s for the first agent, '
+                   f'with a look every {LAUNCH_CHECK_EVERY_SECONDS} s; {ADD_TIMEOUT_SECONDS} s for each other one; '
+                   'none for the program cao',
+        on_failure='the command ends with the error; a group that could not be set is only a WARN',
+        files=('commands/team.py', 'shared/cao/api.py')),
+    Connection(
+        opened_by='the kit', to='the webhook for alerts, whose address watch.notify_webhook_env names',
+        way=ConnectionWay.WEBHOOK,
+        started_by='an alert for the user',
+        how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
+                  'of auto-merge that was turned off',
+        settings=('watch.renotify_seconds',),
+        time_limit=f'{ALERT_WEBHOOK_TIMEOUT_SECONDS} s',
+        on_failure='the log names it; an alert that no channel took is sent again',
+        files=('shared/alerts.py',)),
+    Connection(
+        opened_by='the kit', to='the command for alerts, watch.notify_command, a program on this machine',
+        way=ConnectionWay.API_CALL,
+        started_by='an alert for the user',
+        how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
+                  'of auto-merge that was turned off',
+        settings=('watch.renotify_seconds',),
+        time_limit='none',
+        on_failure='the log names it; an alert that no channel took is sent again',
+        files=('shared/alerts.py',)),
+    Connection(
+        opened_by='devloop-paca-receiver', to="the kit's own records", way=ConnectionWay.POLLING,
+        started_by='the interval, or a board event that comes before it is over',
+        how_often=f'every {CHECK_EVERY_SECONDS} s: did a Story end, and can a clearing go on?',
+        settings=(),
+        time_limit='none',
+        on_failure='the log names the error, and the next look comes',
+        files=('services/paca_receiver/board_reader.py',)),
+    Connection(
+        opened_by='the merge gate', to="the lock on the kit's own records", way=ConnectionWay.POLLING,
+        started_by='a merge gate that starts while a devloop story command or another merge gate works',
+        how_often=f'every {LOCK_RETRY_SECONDS} s until it has the lock',
+        settings=(),
+        time_limit=f'{LOCK_SECONDS} s; none for devloop story, which waits for the merge gate',
+        on_failure='the merge gate says HOLD record_in_use and does nothing',
+        files=('commands/merge_gate.py', 'shared/story/records.py')),
+    Connection(
+        opened_by='devloop-pr-watch', to='the merge gate, a program on this machine', way=ConnectionWay.POLLING,
+        started_by='the interval',
+        how_often='once in each look, for every Story whose auto-merge is on',
+        settings=('watch.interval_seconds', 'watch.renotify_seconds'),
+        time_limit=f'{GATE_SECONDS} s for one Story',
+        on_failure='the conductor and the user are told, and the next look tries again',
+        files=('services/pr_watch/watch.py',)),
+    Connection(
+        opened_by='devloop agent_tools', to='a search tool, a program on this machine', way=ConnectionWay.API_CALL,
+        started_by='a person or an agent who has the section about the tools written or checked',
+        how_often='when it is needed',
+        settings=(),
+        time_limit=f'{TOOL_TIMEOUT_SECONDS} s for its version, and for each help text',
+        on_failure='its version counts as unknown, and its help text as empty',
+        files=('commands/agent_tools.py',)),
+)

@@ -15,12 +15,11 @@ import threading
 import time
 from enum import Enum
 
+from shared.connections import CHECK_EVERY_SECONDS
 from shared.story.records import open_stories
 from services.paca_receiver.clearing_before_story import clearing_can_go_on
 from services.paca_receiver.handover import read_board_and_hand_over
 from services.paca_receiver.receiver_log import write_log
-
-CHECK_EVERY_SECONDS = 5     # seconds between two looks at the records of this machine
 
 
 class ReadReason(Enum):

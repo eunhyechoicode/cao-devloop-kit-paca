@@ -12,16 +12,15 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
+from shared.connections import CONNECTION_TIMEOUT_SECONDS, REPLY_SENDING_SECONDS
 from services.paca_receiver.board_webhook import check_webhook
 from services.paca_receiver.receiver_log import write_log
 from services.paca_receiver.start_draft import check_start_request, start
 
-CONNECTION_TIMEOUT_SECONDS = 10     # for one connection, from the handshake to the answer
-
 
 class IncomingRequestHandler(BaseHTTPRequestHandler):
     def handle(self):
-        self.reply_by = time.monotonic() + CONNECTION_TIMEOUT_SECONDS - 2     # 2 seconds to send it
+        self.reply_by = time.monotonic() + CONNECTION_TIMEOUT_SECONDS - REPLY_SENDING_SECONDS
         hang_up_timer = threading.Timer(CONNECTION_TIMEOUT_SECONDS, self.hang_up)
         hang_up_timer.daemon = True
         hang_up_timer.start()

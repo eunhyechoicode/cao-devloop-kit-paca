@@ -268,6 +268,8 @@ belongs there, `bin/devloop workplace check` prints an `ERROR` for it. The empty
 members' ids, the receiver's address, the Analyst's account. The paths are examples, and only
 `bin/devloop check` looks whether the files are there.
 
+What connects to Paca, how often and with which time limits: [connections.md](connections.md).
+
 | Setting | What it is |
 |---|---|
 | `paca.enabled` | `true`. With `false` the scripts write nothing to the board and give no links, the conductor has no board tools, and `bin/devloop story open` starts a Story without asking Paca: the other settings of `paca` and `paca_receiver` need no value for it. Finish such a Story before you set `true` |

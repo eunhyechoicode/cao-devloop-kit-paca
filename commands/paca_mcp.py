@@ -34,6 +34,7 @@ import subprocess
 import sys
 import threading
 
+from shared.connections import LAST_ERRORS_SECONDS
 from shared.paca.api import Paca, PacaError
 from shared.paca.mcp_tools import TOOLS
 from shared.paca.statuses import BoardStatus
@@ -43,7 +44,6 @@ from shared.settings_check import require_valid
 
 PASSED = ('PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
           'NODE_EXTRA_CA_CERTS')
-LAST_ERRORS_SECONDS = 5     # for the last lines of errors of a server that has ended
 
 # A tool that is not free in what it sets -> the forms of a call, one of which it has to have: {field: what it may be},
 # with () for anything. A field with a ? may be left out, any other has to be there, and none may be added, but for
