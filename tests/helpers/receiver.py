@@ -17,7 +17,7 @@ from shared.store import Store
 from shared.story.claims import Claims
 from tests.helpers.cao import Cao
 from tests.helpers.github import GitHub
-from tests.helpers.paca import CONDUCTOR, DANA, PROJECT, PacaCase, task, uid
+from tests.helpers.paca import CONDUCTOR, DANA, HELPER, PROJECT, PacaCase, story, task, uid
 
 SECRET = 'the-shared-secret'
 START_SECRET = 'the-secret-of-the-start'
@@ -69,11 +69,12 @@ def certificate(folder):
 
 
 def settings(folder, **changes):
-    return {'state_dir': os.path.join(folder, 'state'), 'paca': {'project_id': PROJECT}, 'paca_receiver': dict({
-        'address': '127.0.0.1', 'port': 0, 'path': '/paca', 'max_body_bytes': 5000, 'max_age_seconds': 300,
-        'read_interval_seconds': 600, 'open_within_seconds': 900, 'listen_on_every_interface': False,
-        'read_error_limit': 3, 'start_secret_file': '', 'name': 'devloop-paca-receiver',
-        **{name: os.path.join(folder, name) for name in ('cert_file', 'key_file', 'secret_file')}}, **changes)}
+    return {'state_dir': os.path.join(folder, 'state'), 'paca': {'project_id': PROJECT, 'accounts': {'analyst': ''}},
+            'paca_receiver': dict({
+                'address': '127.0.0.1', 'port': 0, 'path': '/paca', 'max_body_bytes': 5000, 'max_age_seconds': 300,
+                'read_interval_seconds': 600, 'open_within_seconds': 900, 'listen_on_every_interface': False,
+                'read_error_limit': 3, 'start_secret_file': '', 'name': 'devloop-paca-receiver',
+                **{name: os.path.join(folder, name) for name in ('cert_file', 'key_file', 'secret_file')}}, **changes)}
 
 
 class SettingsStay:
@@ -156,3 +157,17 @@ class BoardCase(PacaCase):
         os.makedirs(os.path.join(self.cfg['state_dir'], 'stories'), exist_ok=True)
         with open(os.path.join(self.cfg['state_dir'], 'stories', key + '.json'), 'w') as fh:
             json.dump({'story': key, 'state': state, 'story_id': story_id}, fh)
+
+
+class DraftCase(PacaCase):
+    """A board with one draft of the Analyst that may be started, DEV-20."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            shared = tomllib.load(fh)['paca']
+        self.conf = self.cfg['paca']
+        self.conf.update(statuses=shared['statuses'], types=shared['types'], members={'devloop-conductor': CONDUCTOR},
+                         accounts={'analyst': uid(44)})     # the account of HELPER
+        self.draft = dict(task(20, 'Story', 'Refinement'), reporter_id=HELPER, description=story())
+        self.server.tasks.append(self.draft)

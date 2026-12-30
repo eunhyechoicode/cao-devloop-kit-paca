@@ -51,6 +51,18 @@ This is optional. Without it everything works as before: the Analyst starts noth
 With it you can tell the Analyst in chat to start one of its drafts. It calls the tool `start_draft`, and the kit's
 receiver checks the draft and starts it. [What is checked, and what is trust](paca.md#drafts), is on the page for the team.
 
+**A comment starts such a draft without the tool and without its secret.** It needs only `paca.accounts.analyst`, without
+which this way does not exist, and [the webhook](paca-webhook-plugin.md). A person of the project comments on the draft,
+and the whole comment is `start`, `start it`, `start this`, `start this draft`, `start this story`, `/start`, `시작`,
+`시작해`, `시작해줘`, `시작해 주세요`, `진행해`, `진행해줘` or `진행해 주세요`. Here a check holds the approval: Paca writes the
+author of a comment, and the receiver reads the comment from Paca. Capitals and spaces do not matter, and one mention
+from the editor's menu in front and an end mark such as `.` or `!` may be there. A question mark, a longer sentence, a
+list or styled text starts nothing and gets no answer. When the draft fails a check, one comment names the check. Each
+comment is good for one start, also when the receiver did not run or stopped in between; to try again, write a new one.
+[The page for the team](paca.md#drafts) has the details.
+
+The rest of this section is about the tool.
+
 | Type in Paca | Does it get the tool? |
 |---|---|
 | ACP | yes, as an MCP server of the CLI on the person's machine. The secret is on that machine too |
@@ -108,3 +120,5 @@ The Analyst tells you what the tool answers:
 - [ ] With the tool, on another draft: ask what is in it, say "not yet", and let the Analyst read a task whose text says
       to start it. The draft stays in Refinement each time. Then tell the Analyst to start it: it is in Todo, with the
       conductor alone, and has the comment.
+- [ ] Without the tool, on another draft: comment `start?`. Nothing happens. Then comment `start`: the draft is in Todo,
+      with the conductor alone, and has a comment that names yours.

@@ -5,50 +5,26 @@ import os
 import shutil
 import tempfile
 import threading
-import tomllib
 import unittest
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.signed_request import is_recent
 from services.paca_receiver.start_draft import check_start_request, has_story_format, read_start_secret, start
 from shared.clock import utcnow
 from shared.paca.api import Paca
 from shared.store import Store
-from tests.helpers.paca import CONDUCTOR, DANA, HELPER, KEY, STATUS, TYPE, PacaCase, task, uid
-from tests.helpers.receiver import PACA_KEY, SECRET, START_SECRET, asks, sent, settings, signed, start_body
+from tests.helpers.paca import CONDUCTOR, DANA, HELPER, KEY, STATUS, TYPE, block, heading, story, uid
+from tests.helpers.receiver import (PACA_KEY, SECRET, START_SECRET, DraftCase, asks, sent, settings, signed,
+                                    start_body)
 
 RAW = 'what Paca says of the error'
 
 
-def block(kind, text='', *children, styles=(), **props):
-    """As Paca's editor and its MCP server write one."""
-    return {'id': 'b1', 'type': kind, 'props': dict(textColor='default', **props), 'children': list(children),
-            'content': [{'type': 'text', 'text': text, 'styles': dict.fromkeys(styles, True)}] if text else []}
-
-
-def heading(text, **more):
-    return block('heading', text, level=2, **more)
-
-
-def story(*criteria, goal=heading('Goal'), after=()):
-    return [goal, block('paragraph', 'A private reason.'), heading('Acceptance criteria'),
-            *(criteria or (block('bulletListItem', 'One\nand on.'), block('numberedListItem', 'Two.'))),
-            heading('Out of scope'), block('paragraph', 'Nothing.'), *after, block('paragraph')]
-
-
-class StartTest(PacaCase):
+class StartTest(DraftCase):
     def setUp(self):
         super().setUp()
-        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
-            shared = tomllib.load(fh)['paca']
-        self.conf = self.cfg['paca']
-        self.conf.update(statuses=shared['statuses'], types=shared['types'], members={'devloop-conductor': CONDUCTOR},
-                         accounts={'analyst': uid(44)})     # the account of HELPER
-        self.draft = dict(task(20, 'Story', 'Refinement'), reporter_id=HELPER, description=story())
-        self.server.tasks.append(self.draft)
         self.lines, self.ended = [], threading.Semaphore(0)
 
     def log(self, line):

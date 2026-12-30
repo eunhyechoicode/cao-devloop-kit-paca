@@ -51,6 +51,23 @@ def activity(number, kind, actor, name, content):
     return dict(out, actor_id=actor) if actor else out
 
 
+def block(kind, text='', *children, styles=(), **props):
+    """As Paca's editor and its MCP server write one."""
+    return {'id': 'b1', 'type': kind, 'props': dict(textColor='default', **props), 'children': list(children),
+            'content': [{'type': 'text', 'text': text, 'styles': dict.fromkeys(styles, True)}] if text else []}
+
+
+def heading(text, **more):
+    return block('heading', text, level=2, **more)
+
+
+def story(*criteria, goal=heading('Goal'), after=()):
+    """The description of a Story, in the form that commands/story_check.py checks."""
+    return [goal, block('paragraph', 'A private reason.'), heading('Acceptance criteria'),
+            *(criteria or (block('bulletListItem', 'One\nand on.'), block('numberedListItem', 'Two.'))),
+            heading('Out of scope'), block('paragraph', 'Nothing.'), *after, block('paragraph')]
+
+
 class StandIn(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass

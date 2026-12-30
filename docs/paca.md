@@ -17,7 +17,7 @@ has seen.
 | You, a person of the project | ask for Stories, approve drafts, answer questions, do the tasks assigned to you, approve exceptional pull requests on GitHub | — |
 | `devloop-conductor` | writes Stories and drafts, splits a Story into subtasks, sets the status and the assignees of what the team works on, asks you | touch a task that is assigned to a person |
 | the other six roles | code, reviews, filters. On the board they are only assignees: they show who has a task now | read or write the board |
-| devloop-paca-receiver, a program | [clears the agents' sessions](#the-sessions-are-cleared-before-each-story) before the next Story; tells the conductor of that Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge; [starts a draft](#drafts) when the Analyst reports your approval | change anything else on the board |
+| devloop-paca-receiver, a program | [clears the agents' sessions](#the-sessions-are-cleared-before-each-story) before the next Story; tells the conductor of that Story, of your answer, of a Story that you took away, stopped or let go on, and of your task after the merge; [starts a draft](#drafts) of the Analyst when the Analyst reports your approval or you comment on the draft that it should start, and says in a comment when your comment could not start it | change anything else on the board |
 | devloop-pr-watch, a program | watches GitHub and the agents, and alerts the person in `owner_login` | change anything on the board |
 | the Analyst, if you have one | talks a vague idea through with you in Paca's chat and writes drafts ([its page](paca-analyst.md)) | start a draft without your word, write code |
 
@@ -94,6 +94,26 @@ conductor, with the conductor's key, and the Story waits for its turn. The recei
 it, that the Analyst reported your approval and that no program checked it; when that write fails, the Story is started
 all the same.
 
+A fourth way, also only for a draft of the Analyst, is **a comment on the draft**. Any person of the project may write
+it. The whole comment has to be one of these:
+
+- `start`, `start it`, `start this`, `start this draft`, `start this story`, `/start`
+- `시작`, `시작해`, `시작해줘`, `시작해 주세요`, `진행해`, `진행해줘`, `진행해 주세요`
+
+Capitals and spaces do not matter. One mention in front, picked from the editor's menu, may be there, and so may `.`,
+`!`, `…`, `。` or `！` at the end. Anything else starts nothing and gets no answer: a question mark, a longer sentence, a
+list, styled text. For a comment that fits, the receiver starts the draft as above, and its comment on the Story names
+yours and you as the author.
+
+When a check fails, the receiver writes one comment that names it, such as `status` (not in Refinement), `assignee`
+(somebody has it), `reporter` (not the Analyst's draft), `form` (not in the Story format), `changed` (changed just then)
+or `paca` (Paca could not be read, or refused the change). A comment is good for one start: after that nothing more is
+done for it, also when the receiver stopped in between, and one that came while the receiver did not run is not made up
+for. Then, and whenever nothing happens, look at the draft and write a new comment.
+
+This way needs `paca.accounts.analyst` and [the webhook](paca-webhook-plugin.md), but no secret and no tool of the
+Analyst. Without `paca.accounts.analyst` it does not exist.
+
 **This is a rule the conductor follows, and not a lock.** Paca would also let the conductor's account move a draft of
 its own or of the Analyst without your word. You can check it: the **Activity** of the draft shows who moved it and
 when, once you switch it from Comments to **All activity**. To take the move back, open the menu of that entry and
@@ -101,12 +121,14 @@ choose **Revert** (on both entries, when the status and the assignee have one ea
 and assigned to nobody. If the team had begun by then, it stops for good, as when you [take a Story
 over](#take-a-story-over).
 
-**In the Analyst's chat, one part is checked and one is trust.**
+**In the Analyst's chat, one part is checked and one is trust. With a comment on the draft, both are checked.**
 
 - **Checked by the program:** which draft can start (a Story in Refinement, assigned to nobody, reported by the Analyst,
   in the Story format), and to what: Todo, with the conductor.
 - **Trust:** that a person really asked. The chat is private in Paca, so only the Analyst saw it. Whoever holds the
   tool's secret can start any such draft, and nothing else.
+- **With a comment, that a person asked is checked too:** Paca itself writes the author of a comment, and the receiver
+  reads the comment from Paca. The author has to be a person of the project.
 - "Reported by the Analyst" means its reporter now, and whoever may write the task can change that. What you approve is
   the draft as it stands when the receiver reads it, so read it before you say yes.
 
@@ -497,7 +519,7 @@ Say these in chat:
 
 - your own task for before the merge is Done, when the team asked no question about it; also one that was still open
   when somebody merged the pull request by hand;
-- you wrote a comment on a Story when the team had asked nothing.
+- you wrote a comment on a Story when the team had asked nothing, unless the comment [started a draft](#drafts).
 
 To give a Story up, tell the conductor: it writes why on the Story and leaves it in Refinement with itself as the only
 assignee. It is no draft then, and it never starts again.
