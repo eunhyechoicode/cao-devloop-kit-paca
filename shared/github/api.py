@@ -1,7 +1,7 @@
 """A client for GitHub as the kit's GitHub App (the bot), not as the repository owner. Library only.
 
 The App's JWT is signed with the `openssl` CLI. The installation token is cached in state/gh-app-token.json (mode 0600)
-and never printed. What a caller posts is sent as it is: the leak check is in commands/gh_app.py.
+and never printed. What a caller posts is sent as it is: the leak check is in shared/github/posts.py.
 """
 import base64
 import calendar
