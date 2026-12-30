@@ -74,6 +74,14 @@ class StartByCommentTest(DraftCase):
                       record[2]['content']['text'])
         self.assertIn(f'start of {uid(120)} by comment: {{"result": "started"}}', self.log_text())
 
+    def test_a_comment_after_it_does_not_hide_the_one_that_starts_the_draft(self):
+        comment_id = self.comment()
+        self.comment('thanks', author=LEE)
+        self.start(comment_id)
+        self.assertEqual([method for method, *_ in self.sent()], ['PATCH', 'POST'])
+        self.assertIn(f'the comment {comment_id} on this Story, written by the member {DANA}',
+                      self.comments_written()[0])
+
     def test_each_wording_fits(self):
         contents = ['start', 'start it', 'start this', 'start this draft', 'start this story', '/start', '시작', '시작해',
                     '시작해줘', '시작해 주세요', '진행해', '진행해줘', '진행해 주세요', 'START This  Draft', ' startit ', '시작해주세요!',
@@ -148,18 +156,31 @@ class StartByCommentTest(DraftCase):
             self.assertIn(f'the comment {ids[number]} on this Story, written by the member {author}',
                           records[f'/tasks/{uid(number)}/activities/comments'])
 
+    def one_comment_names(self, point):
+        """A new comment of a person starts nothing: all that is written is one comment with this point."""
+        self.server.writes.clear()
+        comment_id = self.comment()
+        self.start(comment_id)
+        self.assertEqual([write[:2] for write in self.sent()],
+                         [('POST', f'/tasks/{uid(120)}/activities/comments')], point)
+        self.assertIn(f'not started by the comment {comment_id}: the check "{point}" failed',
+                      self.comments_written()[0])
+
     def test_a_failed_check_is_named_once_on_the_draft(self):
         good = dict(self.draft)
         for point, name, value in (('type', 'task_type_id', TYPE['Task']), ('status', 'status_id', STATUS['Todo']),
                                    ('assignee', 'assignee_ids', [DANA]), ('reporter', 'reporter_id', DANA),
                                    ('form', 'description', None), ('version', 'version', None)):
             self.draft.update(good, **{name: value})
-            self.server.writes.clear()
-            comment_id = self.comment()
-            self.start(comment_id)
-            told, = self.comments_written()
-            self.assertEqual(len(self.sent()), 1, point)
-            self.assertIn(f'not started by the comment {comment_id}: the check "{point}" failed', told)
+            self.one_comment_names(point)
+        self.draft.update(good)
+        self.conf['accounts']['analyst'] = uid(45)      # no member of the project has this account
+        self.one_comment_names('analyst')
+
+    def test_a_board_without_the_status_todo_is_named_once_on_the_draft(self):
+        statuses = self.server.lists['/task-statuses']
+        self.server.lists['/task-statuses'] = [status for status in statuses if status['name'] != 'Todo']
+        self.one_comment_names('paca')
 
     def test_a_draft_that_was_changed_meanwhile_is_named_once(self):
         def changes():

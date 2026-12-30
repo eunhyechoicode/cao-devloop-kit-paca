@@ -39,6 +39,7 @@ import hashlib
 import json
 import re
 import threading
+from enum import StrEnum
 
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.statuses import BoardStatus
@@ -48,9 +49,17 @@ from shared.team.roles import TeamRole
 from shared.private_file import read_private
 from services.paca_receiver.signed_request import check_signed_body, is_recent, read_secret
 
+
+class StartWay(StrEnum):
+    """How a person approves the start of a draft."""
+    CHAT = 'chat'           # in a chat with the Analyst, whose tool sends the signed request
+    COMMENT = 'comment'     # by a comment on the draft
+
+
 # way -> the comment on the Story, for a way that has the same one for each start
-APPROVAL_COMMENTS = {'chat': 'Started after a chat with the Analyst. The Analyst reported that a person approved this '
-                             'draft there. No program checked that approval, because the chat is private.'}
+APPROVAL_COMMENTS = {
+    StartWay.CHAT: 'Started after a chat with the Analyst. The Analyst reported that a person approved this draft '
+                   'there. No program checked that approval, because the chat is private.'}
 LIST_ITEM_TYPES = ('bulletListItem', 'numberedListItem', 'checkListItem', 'toggleListItem')
 ONE_AT_A_TIME = threading.Lock()     # for the starts
 STARTS_LOCK = threading.Lock()   # for starts.json

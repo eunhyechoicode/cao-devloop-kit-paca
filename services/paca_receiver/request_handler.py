@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler
 from shared.connections import CONNECTION_TIMEOUT_SECONDS, REPLY_SENDING_SECONDS
 from services.paca_receiver.board_webhook import check_webhook
 from services.paca_receiver.receiver_log import write_log
-from services.paca_receiver.start_draft import check_start_request, start
+from services.paca_receiver.start_draft import StartWay, check_start_request, start
 
 
 class IncomingRequestHandler(BaseHTTPRequestHandler):
@@ -70,7 +70,7 @@ class IncomingRequestHandler(BaseHTTPRequestHandler):
         status, reason, key = check_start_request(cfg, store, self.server.start_secret, self.headers, self.rfile.read)
         answer_json = ''
         if key:
-            answer_json = json.dumps(start(cfg, key, 'chat', self.reply_by - time.monotonic(),
+            answer_json = json.dumps(start(cfg, key, StartWay.CHAT, self.reply_by - time.monotonic(),
                                            lambda line: write_log(store, line)))
             reason = f'{key} by chat: {answer_json}'
         self.reply(status, reason, answer_json.encode())

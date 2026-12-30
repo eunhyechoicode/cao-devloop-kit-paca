@@ -20,7 +20,7 @@ import threading
 
 from shared.paca.api import MemberType, Paca, PacaError
 from services.paca_receiver.receiver_log import write_log
-from services.paca_receiver.start_draft import Start
+from services.paca_receiver.start_draft import Start, StartWay
 
 WORDINGS = ('start', 'start it', 'start this', 'start this draft', 'start this story', '/start',
             '시작', '시작해', '시작해줘', '시작해 주세요', '진행해', '진행해줘', '진행해 주세요')
@@ -46,7 +46,8 @@ def start_by_comment(cfg, store, task_id, comment_id):
         return write_log(store, f'the comment {comment_id} was not read, so it starts nothing: {exc}')
     if not note_as_handled(store, comment_id):
         return
-    work = Start(cfg, task_id, 'comment', APPROVAL_COMMENT.format(comment_id=comment_id, author=comment['author']))
+    work = Start(cfg, task_id, StartWay.COMMENT,
+                 APPROVAL_COMMENT.format(comment_id=comment_id, author=comment['author']))
     work.run(lambda line: write_log(store, line))
     if work.answer['result'] != 'refused':
         return
