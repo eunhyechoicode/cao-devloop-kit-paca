@@ -106,7 +106,8 @@ list, styled text. For a comment that fits, the receiver starts the draft as abo
 yours and you as the author.
 
 On a task that is no draft, such a comment gets no answer either: on one that is no Story, not in Refinement, or
-assigned to the conductor. Only the receiver's log says why nothing was done.
+assigned to the conductor. Only the receiver's log says why nothing was done. The comment starts nothing later either:
+when the task becomes a draft afterwards, write a new one.
 
 When a check of a draft fails, the receiver writes one comment that names it, such as `assignee` (somebody has it),
 `reporter` (not the Analyst's draft), `form` (not in the Story format), `changed` (changed just then) or `paca` (Paca
