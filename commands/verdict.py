@@ -22,9 +22,9 @@ import shutil
 import sys
 import time
 
-from commands.gh_app import github_failure, leak_refusal
 from shared.settings import load
 from shared.github.api import GitHubApp, GitHubError
+from shared.github.error_messages import github_error_message, leak_found_message
 from shared.github.posts import LeakFound, post_check_run, post_commit_status, post_pull_request_review
 from shared.story.records import read_record
 from shared.story.status import ReviewStage, Verdict
@@ -39,9 +39,9 @@ def call_or_exit(command, call, *args):
     try:
         return call(*args)
     except LeakFound as leak:
-        sys.exit(leak_refusal(leak))
+        sys.exit(leak_found_message(leak))
     except GitHubError as exc:
-        sys.exit(with_lf_line_breaks(github_failure(command, exc)).strip())
+        sys.exit(with_lf_line_breaks(github_error_message(command, exc)).strip())
 
 
 def post_or_exit(command, post, *args):

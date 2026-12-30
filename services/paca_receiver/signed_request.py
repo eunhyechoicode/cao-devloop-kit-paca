@@ -8,9 +8,9 @@ import hmac
 import re
 from datetime import datetime
 
-from shared.clock import utcnow  # noqa: E402
-from shared.paca.api import PacaError  # noqa: E402
-from shared.private_file import read_private  # noqa: E402
+from shared.clock import utcnow
+from shared.paca.api import PacaError
+from shared.private_file import read_private
 
 
 def check_signed_body(receiver, secret, signature_header, headers, read):

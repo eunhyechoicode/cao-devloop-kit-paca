@@ -3,9 +3,9 @@ of tests/helpers/paca.py, and GitHub gives two canned answers."""
 import os
 import unittest
 
-from services.paca_receiver.choose import choose_next_story  # noqa: E402
-from shared.github.api import GitHubError  # noqa: E402
-from shared.story.claims import Claims  # noqa: E402
+from services.paca_receiver.choose import choose_next_story
+from shared.github.api import GitHubError
+from shared.story.claims import Claims
 from tests.helpers.paca import CONDUCTOR, DANA, HELPER, STATUS, task, uid
 from tests.helpers.receiver import BoardCase
 

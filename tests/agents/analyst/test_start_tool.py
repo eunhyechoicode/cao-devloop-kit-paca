@@ -11,9 +11,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from agents.analyst.start_tool import POINTS, __file__ as start_tool, start
-from shared.store import Store  # noqa: E402
-from services.paca_receiver.request_handler import tls_context  # noqa: E402
-from services.paca_receiver.start_draft import __doc__ as start_draft_text, check_start_request  # noqa: E402
+from shared.store import Store
+from services.paca_receiver.request_handler import tls_context
+from services.paca_receiver.start_draft import __doc__ as start_draft_text, check_start_request
 from tests.helpers.receiver import START_SECRET, certificate, settings
 
 
@@ -58,6 +58,14 @@ class StartToolTest(unittest.TestCase):
             took = check_start_request(self.cfg, Store(self.cfg, 'devloop-paca-receiver'), START_SECRET.encode(),
                                        headers, lambda n: raw)
             self.assertEqual((path, took), ('/paca/start', (200, 'accepted', 'DEV-8')))
+
+    def test_the_secret_is_the_bytes_of_its_file(self):
+        secret = b'\xff\r\n\xfe'       # no UTF-8, and a line break that a read as text changes
+        self.secret.write_bytes(secret + b'\n')
+        self.says('Started: DEV-8')
+        (_, headers, raw), = self.server.seen
+        self.assertEqual(check_start_request(self.cfg, Store(self.cfg, 'devloop-paca-receiver'), secret, headers,
+                                             lambda n: raw), (200, 'accepted', 'DEV-8'))
 
     def test_each_answer_in_words(self):
         rows = start_draft_text.split('of the checks:')[1].strip().splitlines()

@@ -7,7 +7,7 @@ from unittest import mock
 
 from commands.gate.decision import decide
 from services.pr_watch.watch import armed_stories, watched_prs
-from shared.paca.api import Paca, PacaError  # noqa: E402
+from shared.paca.api import Paca, PacaError
 from shared.story.records import open_stories
 from tests.helpers.old_kit import with_old_names
 from tests.helpers.story import S, StoryCase, sha

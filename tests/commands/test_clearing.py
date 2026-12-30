@@ -18,15 +18,15 @@ from tests.helpers.receiver import BoardCase, Killed, Passes, settings
 from tests.helpers.github import GitHub
 from tests.helpers.paca import uid
 from tests.helpers.story import ROOT, S, StoryCase, sha
-from commands.clearing import main  # noqa: E402
-from commands.team import do_up  # noqa: E402
+from commands.clearing import main
+from commands.team import do_up
 from shared.fill_templates import render, template_path
-from services.paca_receiver.clearing_before_story import clearing_can_go_on, take_next_clearing_step  # noqa: E402
+from services.paca_receiver.clearing_before_story import clearing_can_go_on, take_next_clearing_step
 from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
-from shared.cao.api import Cao as RealCao, CaoError  # noqa: E402
-from shared.clock import utcnow  # noqa: E402
+from shared.cao.api import Cao as RealCao, CaoError
+from shared.clock import utcnow
 from shared.settings import load
-from shared.story.claims import Claims  # noqa: E402
+from shared.story.claims import Claims
 from shared.team.clear_sessions import (ROLE_QUESTION, ClearingMustWait, clear_sessions, get_or_start_clearing,
                                         use_up_skip_mark, why_clearing_must_wait)
 from shared.team.clearing_state import change_clearing_file, read_clearing_file

@@ -87,6 +87,25 @@ class ImportTest(unittest.TestCase):
                           for _, module, _ in imports(path)
                           if module.startswith(PACKAGES) and not module.startswith('shared.')], [])
 
+    def test_no_command_or_service_imports_from_another_command(self):
+        """What two of them need stands in shared/. A command and its own folder in commands/ are one."""
+        found = [(path, line, module) for path in TREES if path.parts[0] in ('commands', 'services')
+                 for line, module, _ in imports(path) if module.startswith('commands.')]
+
+        def commands_with(file):
+            """The commands that a file is part of: one directly in commands/ is a command itself, and one in a folder
+            there is part of every file outside the folder that imports from it, which should be one command."""
+            if file.parts[0] != 'commands':
+                return set()
+            if file.parent == Path('commands'):
+                return {file}
+            folder = file.parts[:2]
+            return {path.with_suffix('') for path, _, module in found
+                    if path.parts[:2] != folder and tuple(module.split('.')[:2]) == folder}
+
+        self.assertEqual([f'{path}:{line} {module}' for path, line, module in found
+                          if commands_with(path.with_suffix('')) != commands_with(Path(*module.split('.')))], [])
+
     def test_no_file_imports_from_a_test_file(self):
         """What several test files use stands in tests/helpers/."""
         self.assertEqual([f'{path}:{line} {module}' for path in TREES for line, module, _ in imports(path)

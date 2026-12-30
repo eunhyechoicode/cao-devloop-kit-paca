@@ -7,10 +7,10 @@ import unittest
 from unittest import mock
 
 from tests.helpers.receiver import Killed, Passes
-from services.paca_receiver.notices import next_notice  # noqa: E402
-from shared.cao.api import CaoError  # noqa: E402
-from shared.paca.api import Paca  # noqa: E402
-from shared.story.claims import Claims, Refused  # noqa: E402
+from services.paca_receiver.notices import next_notice
+from shared.cao.api import CaoError
+from shared.paca.api import Paca
+from shared.story.claims import Claims, Refused
 from shared.story.records import write_record
 from tests.helpers.github import GitHub
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, activity, member, uid

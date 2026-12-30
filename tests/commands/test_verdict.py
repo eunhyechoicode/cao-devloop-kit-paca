@@ -114,6 +114,12 @@ class PostTest(unittest.TestCase):
                          ('REFUSED leak_check in --description', []))
         self.assertEqual(self.github.posted, [])
 
+    def test_a_leak_in_the_file_of_the_report_is_refused_before_anything_is_posted(self):
+        report = 'Looks right.\nSee /home/' + 'someone/notes'       # the line that is posted has none
+        end, _ = self.verdict('task', 'PASS', report, stage='review', task='K-2')
+        self.assertEqual(self.github.posted, [])
+        self.assertRegex(end, r'\AREFUSED leak_check: home_path in .*/report\.md\nhint: ')
+
 
 if __name__ == '__main__':
     unittest.main()
