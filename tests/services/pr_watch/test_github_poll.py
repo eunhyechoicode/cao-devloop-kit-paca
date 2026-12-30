@@ -120,6 +120,18 @@ class DiffTest(unittest.TestCase):
         approved = snap(checks=green, approved_on_head=True, review_decision='APPROVED', app_counts=True)
         self.assertEqual(kinds(diff(waiting, approved)), ['human_approved'])
 
+    def test_the_line_of_an_approval_names_a_person_only_when_an_approver_approved(self):
+        for approvers, app_counts, text in (
+                (['dana'], True, 'approved by a person'), (['dana'], False, 'approved by a person'),
+                ([], True, "GitHub reports it as approved, and counts the App's approval"),
+                ([], False, 'GitHub reports it as approved')):
+            with self.subTest(approvers=approvers, app_counts=app_counts):
+                # approved_on_head says the opposite: only app_counts is asked
+                approved = snap(review_decision='APPROVED', approved_by=approvers, app_counts=app_counts,
+                                approved_on_head=not app_counts)
+                [event] = diff(snap(review_decision='REVIEW_REQUIRED'), approved)
+                self.assertEqual((event['kind'], event['detail']), ('human_approved', f'pr#5 head=aaaaaaaa {text}'))
+
 
 if __name__ == '__main__':
     unittest.main()

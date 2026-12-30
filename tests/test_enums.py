@@ -10,20 +10,22 @@ command as `choices` or `default`: many of these words also mean something else,
 is written out and gets no name there nothing says what has the field, so its `stage` is always taken for a
 ReviewStage; so is that of one made with `dict(stage=...)`, also when it gets a name.
 
-Fourteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
+Fifteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
 commands/story_commands/tasks.py the FAIL that `said` is compared with; in shared/story/write_board.py the conductor in
 `role`; in commands/story_doc.py the two keys of `outcome`; in
 commands/agent_tools.py the conductor in `places`; in commands/clearing.py the ASKED of answer_with(); in
 commands/merge_gate.py the HOLD of record_in_use; in
 commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/handover.py the conductor in `terminal`; in
-services/pr_watch/github_poll.py the failure that `before` is compared with; in shared/story/flow.py the normal lane of
-acting() and BoardStatus.REFINEMENT, compared with `seen`."""
+services/pr_watch/github_poll.py the failure that `before` is compared with; in services/pr_watch/health.py the UNKNOWN
+of a terminal without a status; in shared/story/flow.py the normal lane of acting() and BoardStatus.REFINEMENT, compared
+with `seen`."""
 import ast
 import subprocess
 import unittest
 
 from commands.clearing import SessionStep
 from services.paca_receiver.handover import ClearingWaitsFor
+from shared.cao.api import TerminalStatus
 from shared.github.checks import CheckResult
 from shared.github.merge_decision import Decision
 from shared.kit_folder import KIT_FOLDER as ROOT
@@ -52,7 +54,7 @@ FIELDS = {
     'stage': ReviewStage, 'STAGES': ReviewStage, 'pr_result.stage': PullRequestStage,
     'verdict': Verdict, 'verify_verdict': Verdict, 'final_verdict': Verdict,
     'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole,
-    'mode': GateMode, 'provider': Provider,
+    'mode': GateMode, 'provider': Provider, 'terminal_status': TerminalStatus, 'READY': TerminalStatus,
     'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult}
 # The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
 TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
@@ -183,12 +185,14 @@ class EnumTest(unittest.TestCase):
                        "cur['checks'].get(name) == 'success'", "decision == Verdict.PASS",
                        "exc.outcome != 'unknown'", "raise PacaError(0, why, 'conflict')",
                        "cfg.get('mode') == 'observe'", "spec['provider'] == 'codex'", "CLEAR = {'codex': x}",
+                       "terminal_status == 'error'", "READY = ('idle', x)",
                        "waits_for == 'safe'", "def take_next_clearing_step(cfg): return 'mark'"):
             self.assertEqual(len(wrong_values(source)), 1, source)
         for source in ("task['status'] == TaskStatus.DONE", "pull['state'] == 'open'", "cmd == 'review'",
                        "log(data, 'pr')", "{'pr': number}", "m['kind'] == 'human'", "queue.get() == 'done'",
                        "body.update(status='completed', conclusion='success')", "got['status'] == 'failed'",
-                       "answer.get('delivery') == 'failed'", "{'result': 'unknown'}", "update(record)"):
+                       "run.get('status') != 'completed'", "answer.get('delivery') == 'failed'",
+                       "{'result': 'unknown'}", "update(record)"):
             self.assertEqual(wrong_values(source), [], source)
 
     def test_two_enums_for_a_field_of_one_name_are_told_apart(self):

@@ -7,12 +7,26 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from enum import StrEnum
 
 from shared.cao.token import cao_token
 from shared.settings import dotted
 
-READY = ('idle', 'completed')       # CAO's words for a terminal that is ready for input
 REQUEST_TIMEOUT_SECONDS = 20
+
+
+class TerminalStatus(StrEnum):
+    """CAO's words for the status of a terminal. CAO may send one that is not here: compare with the members, and never
+    call the enum with a word from CAO, which raises then."""
+    IDLE = 'idle'
+    PROCESSING = 'processing'
+    COMPLETED = 'completed'
+    WAITING_USER_ANSWER = 'waiting_user_answer'     # it shows a prompt that only a person can answer
+    ERROR = 'error'
+    UNKNOWN = 'unknown'
+
+
+READY = (TerminalStatus.IDLE, TerminalStatus.COMPLETED)     # the terminal is ready for input
 
 
 class CaoError(RuntimeError):

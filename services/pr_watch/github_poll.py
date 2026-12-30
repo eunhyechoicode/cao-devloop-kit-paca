@@ -11,7 +11,8 @@ Events (each names the PR and head):
   human_feedback    the owner or an approver commented  -> conductor reads it (as data) and decides
   human_changes_requested
                     a person requested changes          -> conductor reads it and makes a Bug
-  human_approved    an approver approved this head      -> conductor runs the merge gate again
+  human_approved    an approver approved this head, or GitHub asked for a review and now reports the
+                    pull request as approved            -> conductor runs the merge gate again
   human_approval_withdrawn
                     that approval was dismissed or replaced -> conductor runs the merge gate, which
                     turns auto-merge off when the approval was needed
@@ -73,64 +74,101 @@ def uncounted(snap):
         and not snap.get('app_counts')
 
 
-def diff(prev, cur):
-    """Events between two snapshots of one PR. prev=None means first sight: only terminal
-    states and readiness are reported, so a restart does not replay old history."""
-    events = []
-    n, head = cur['number'], cur['head'][:8]
+def event(cur, kind, what):
+    return {'pr': cur['number'], 'head': cur['head'], 'kind': kind, 'detail': f"pr#{cur['number']} {what}"}
 
-    def ev(kind, detail=''):
-        events.append({'pr': n, 'head': cur['head'], 'kind': kind, 'detail': detail})
 
-    if cur['merged'] and not (prev or {}).get('merged'):
-        ev('merged', f'pr#{n} merged')
-        return events
-    if cur['state'] == 'closed' and (prev or {}).get('state') != 'closed':
-        ev('closed', f'pr#{n} closed without merge')
-        return events
-    if cur['state'] != 'open':
-        return events
-    if prev:
-        if cur['mergeable_state'] == 'dirty' and prev.get('mergeable_state') != 'dirty':
-            ev('conflict', f'pr#{n} head={head} conflicts with the base branch')
-        same_head = prev.get('head') == cur['head']
-        if not same_head and (prev.get('auto_merge') or cur['auto_merge']):
-            ev('head_moved', f'pr#{n} head={head} is a new commit on an armed pull request')
-        for name, check_result in sorted(cur['checks'].items()):
-            before = prev.get('checks', {}).get(name) if same_head else None
-            if check_result == CheckResult.FAILURE and before != CheckResult.FAILURE:
-                ev('check_failed', f'pr#{n} head={head} check {name} failed')
-        new_items = [x for x in cur['owner_items'] if x not in set(prev.get('owner_items', []))]
-        if new_items:
-            ev('human_feedback', f"pr#{n} new feedback from a person: {', '.join(new_items)}")
-        asked = [x for x in cur.get('changes_requested', []) if x not in prev.get('changes_requested', [])]
-        if asked:
-            ev('human_changes_requested', f"pr#{n} head={head} a person requested changes: {', '.join(asked)}")
-        had, has = set(prev.get('approved_by', [])), set(cur.get('approved_by', []))
-        if same_head and (has - had or (prev.get('review_decision') == 'REVIEW_REQUIRED'
-                                        and cur.get('review_decision') == 'APPROVED')):
-            ev('human_approved', f'pr#{n} head={head} approved by a person')
-        if same_head and had - has:
-            ev('human_approval_withdrawn', f"pr#{n} head={head} no longer approved by {', '.join(sorted(had - has))}")
-        if bool(cur.get('needs_approval')) != bool(prev.get('needs_approval')):
-            ev('approval_label', f"pr#{n} head={head} a person's approval is "
-                                 f"{'now' if cur.get('needs_approval') else 'no longer'} asked for")
-    if uncounted(cur):
-        if not prev or prev.get('uncounted_head') != cur['head']:
-            ev('approval_not_counted', f'pr#{n} head={head} approved by the App but GitHub does not count it')
-        cur['uncounted_head'] = cur['head']
-    if stalled(cur) and stalled(prev or {}) and prev.get('head') == cur['head'] \
-            and prev.get('stalled_head') != cur['head']:
-        ev('armed_not_merging', f'pr#{n} head={head} armed and mergeable but not merged')
+def event_on_head(cur, kind, what):
+    """An event whose line names the head too."""
+    return event(cur, kind, f"head={cur['head'][:8]} {what}")
+
+
+def approval_text(prev, cur):
+    """What `human_approved` says when nobody has pushed since the last snapshot; '' without a new approval. GitHub's
+    decision can change without a new approver, and GitHub does not say why."""
+    if set(cur.get('approved_by', [])) - set(prev.get('approved_by', [])):
+        return 'approved by a person'
+    if prev.get('review_decision') != 'REVIEW_REQUIRED' or cur.get('review_decision') != 'APPROVED':
+        return ''
+    if cur.get('app_counts'):
+        return "GitHub reports it as approved, and counts the App's approval"
+    return 'GitHub reports it as approved'
+
+
+def find_changes(prev, cur):
+    """What is new in an open pull request since the last snapshot."""
+    events, same_head = [], prev.get('head') == cur['head']
+    if cur['mergeable_state'] == 'dirty' and prev.get('mergeable_state') != 'dirty':
+        events.append(event_on_head(cur, 'conflict', 'conflicts with the base branch'))
+    if not same_head and (prev.get('auto_merge') or cur['auto_merge']):
+        events.append(event_on_head(cur, 'head_moved', 'is a new commit on an armed pull request'))
+    for name, check_result in sorted(cur['checks'].items()):
+        before = prev.get('checks', {}).get(name) if same_head else None
+        if check_result == CheckResult.FAILURE and before != CheckResult.FAILURE:
+            events.append(event_on_head(cur, 'check_failed', f'check {name} failed'))
+    new_items = [x for x in cur['owner_items'] if x not in set(prev.get('owner_items', []))]
+    if new_items:
+        events.append(event(cur, 'human_feedback', f"new feedback from a person: {', '.join(new_items)}"))
+    asked = [x for x in cur.get('changes_requested', []) if x not in prev.get('changes_requested', [])]
+    if asked:
+        events.append(event_on_head(cur, 'human_changes_requested', f"a person requested changes: {', '.join(asked)}"))
+    if same_head and (text := approval_text(prev, cur)):
+        events.append(event_on_head(cur, 'human_approved', text))
+    withdrawn = sorted(set(prev.get('approved_by', [])) - set(cur.get('approved_by', [])))
+    if same_head and withdrawn:
+        events.append(event_on_head(cur, 'human_approval_withdrawn', f"no longer approved by {', '.join(withdrawn)}"))
+    if bool(cur.get('needs_approval')) != bool(prev.get('needs_approval')):
+        events.append(event_on_head(cur, 'approval_label', "a person's approval is "
+                                    f"{'now' if cur.get('needs_approval') else 'no longer'} asked for"))
+    return events
+
+
+def find_and_remember_uncounted_approval(prev, cur):
+    """Told once for each head: `uncounted_head` remembers it."""
+    if not uncounted(cur):
+        return []
+    cur['uncounted_head'] = cur['head']
+    if prev.get('uncounted_head') == cur['head']:
+        return []
+    return [event_on_head(cur, 'approval_not_counted', 'approved by the App but GitHub does not count it')]
+
+
+def find_and_remember_stalled_merge(prev, cur):
+    """Told once for each head: `stalled_head` remembers it, also while the pull request does not stall."""
+    if stalled(cur) and stalled(prev) and prev.get('head') == cur['head'] and prev.get('stalled_head') != cur['head']:
         cur['stalled_head'] = cur['head']
-    elif prev and prev.get('stalled_head'):
+        return [event_on_head(cur, 'armed_not_merging', 'armed and mergeable but not merged')]
+    if prev.get('stalled_head'):
         cur['stalled_head'] = prev['stalled_head']
+    return []
+
+
+def find_and_remember_ready_head(prev, cur):
+    """Told when the head becomes ready, and again for each WAIT of the gate: `ready_head` and `gate_wait_told`
+    remember it."""
     ready = (cur['approved_on_head'] and not uncounted(cur) and not cur['auto_merge']
              and all(cur['checks'].get(c) == CheckResult.SUCCESS for c in cur['required']))
-    was_ready = bool(prev) and prev.get('ready_head') == cur['head']
-    told = (prev or {}).get('gate_wait_told')
-    if ready and (not was_ready or (cur.get('gate_wait') and cur['gate_wait'] != told)):
-        ev('ready_for_gate', f'pr#{n} head={head} approved and all required checks green')
+    told = prev.get('gate_wait_told')
     cur['ready_head'] = cur['head'] if ready else None
     cur['gate_wait_told'] = cur.get('gate_wait') if ready else told
-    return events
+    waits_again = cur.get('gate_wait') and cur['gate_wait'] != told
+    if ready and (prev.get('ready_head') != cur['head'] or waits_again):
+        return [event_on_head(cur, 'ready_for_gate', 'approved and all required checks green')]
+    return []
+
+
+def diff(prev, cur):
+    """Events between two snapshots of one PR. prev=None means first sight: only terminal
+    states and readiness are reported, so a restart does not replay old history. What was told
+    is remembered in `cur`, which the next look gets as `prev`."""
+    first_sight, prev = not prev, prev or {}
+    if cur['merged'] and not prev.get('merged'):
+        return [event(cur, 'merged', 'merged')]
+    if cur['state'] == 'closed' and prev.get('state') != 'closed':
+        return [event(cur, 'closed', 'closed without merge')]
+    if cur['state'] != 'open':
+        return []
+    return [*([] if first_sight else find_changes(prev, cur)),
+            *find_and_remember_uncounted_approval(prev, cur),
+            *find_and_remember_stalled_merge(prev, cur),
+            *find_and_remember_ready_head(prev, cur)]
