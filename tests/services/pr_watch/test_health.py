@@ -9,7 +9,7 @@ from unittest import mock
 
 from shared.alerts import notify_user  # noqa: E402
 from services.pr_watch.health import evaluate as evaluate_health  # noqa: E402
-from services.pr_watch.watch import armed_stories, open_story_note, stopped_stories, tick, watched_prs  # noqa: E402
+from services.pr_watch.watch import armed_stories, look_once, open_story_note, stopped_stories, watched_prs  # noqa: E402
 from shared.cao.api import CaoError  # noqa: E402
 from shared.github.api import GitHubError  # noqa: E402
 from shared.store import Store  # noqa: E402
@@ -266,7 +266,7 @@ class ArmedStoryTest(unittest.TestCase):
                 mock.patch('services.pr_watch.watch.GitHubApp', side_effect=github):
             cao.return_value.session_terminals.side_effect = cao_read
             cao.return_value.deliver.side_effect = deliver
-            tick(self.cfg, self.store)
+            look_once(self.cfg, self.store)
         self.bodies = [c.args[3] for c in notify.call_args_list]
         return [c.args[2] for c in cao.return_value.deliver.call_args_list], [c.args[2] for c in notify.call_args_list]
 
@@ -298,7 +298,7 @@ class ArmedStoryTest(unittest.TestCase):
             self.cfg['cao'], self.asked = {name: ['x']}, []
             with mock.patch.dict('os.environ', CAO_AUTH_LOCAL_TOKEN=''), \
                     self.assertRaises((AttributeError, TypeError)):
-                tick(self.cfg, self.store)
+                look_once(self.cfg, self.store)
             self.assertEqual(self.asked, [['K-1', '--guard']], name)
 
     def test_an_alert_that_no_channel_took_is_sent_again(self):
@@ -375,7 +375,7 @@ class NotifyTest(unittest.TestCase):
             cfg = {'kit': 'kit', 'state_dir': tmp, 'owner_login': 'owner', 'base_branch': 'main',
                    'watch': {**LIMITS, 'notify_webhook_env': 'HOOK', 'notify_command': 'say'},
                    'paca': {'enabled': True, 'web_url': web}, 'doc_tasks': {'board_links': switch}}
-            tick(cfg, Store(cfg, 'watch'))
+            look_once(cfg, Store(cfg, 'watch'))
         [(path, issue)] = github.posted
         self.assertEqual(path, '/issues')
         got.insert(0, issue['body'])

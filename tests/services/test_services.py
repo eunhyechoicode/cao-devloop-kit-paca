@@ -153,6 +153,19 @@ class ServicesTest(unittest.TestCase):
         code, out = start_sh('start')
         self.assertEqual((code, out[:out.find(session)]), (1, 'FAILED to start '))
 
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_start_sh_without_an_argument_starts_and_a_wrong_one_shows_its_usage(self):
+        """Both read in one script, which has the name and the argument of the start.sh that was called."""
+        self.own_tmux()
+        for name, (folder, *_, default) in PROGRAMS.items():
+            log = self.kit / 'state' / folder / 'log.md'
+            log.parent.mkdir(parents=True)
+            log.write_text('a line that only status shows\n')
+            self.run_words(self.kit / 'own' / 'tmux', 'new-session', '-d', '-s', default, '-c', self.kit, 'sleep 60')
+            start_sh = self.kit / 'services' / name / 'start.sh'
+            self.assertEqual(self.run_words(start_sh), (0, f'RUNNING {default}\n'))
+            self.assertEqual(self.run_words(start_sh, 'restart'), (2, f'usage: {start_sh} [start|status|stop]\n'))
+
     def beside_another_kit(self, name):
         """The program of the first kit runs, a stand-in; the second kit has the same names, and then its own."""
         *_, variable, default = PROGRAMS[name]
