@@ -72,7 +72,8 @@ def times(tree):
             yield from (value for value in node.args[position:position + 1] if is_time(node, value))
         if isinstance(node, ast.BinOp) and CLOCKS & {ast.unparse(part) for part in operands(node)}:
             yield from (part for part in operands(node) if not isinstance(part, ast.Call))
-        if isinstance(getattr(node, 'op', None), ast.FloorDiv) and TIME_NAME.search(last_name(node.right)):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.FloorDiv) \
+                and TIME_NAME.search(last_name(node.right)):
             yield node.left     # how many waits fit in this time
 
 
@@ -141,7 +142,7 @@ class ConnectionsTest(unittest.TestCase):
             self.assertTrue(connects_or_waits(ast.parse(source)), source)
         for source in ('import urllib.parse', 'from http import HTTPStatus', "', '.join(names)", 'thread.join()',
                        'server.wait()', "row.get('note', 5)", 'now = time.time()', 'subprocess.run(gh)',
-                       'records_locked(cfg)', 'super().__init__(status, detail)'):
+                       'records_locked(cfg)', 'super().__init__(status, detail)', 'count //= 2'):
             self.assertFalse(connects_or_waits(ast.parse(source)), source)
 
     def test_which_numbers_are_found(self):
