@@ -130,9 +130,11 @@ class StoryDocTest(unittest.TestCase):
         with mock.patch('builtins.open', side_effect=no_file), mock.patch('os.open', side_effect=no_file), \
                 mock.patch('os.listdir', side_effect=no_file):
             task = task_page(self.cfg, st, st['tasks'][0], '', reports)
+            persons_task = task_page(self.cfg, st, {'key': 'K-4', 'owner': 'human'}, '', reports)
             page = story_page(self.cfg, st, 4, reports)
             index = index_page(self.cfg, [('K-1-points-summary', page)])
         self.assertIn('Totals can overflow.', task)
+        self.assertIn('| Done by | a person |', persons_task)
         self.assertIn('Unchecked addition rounds totals.', page)
         self.assertIn('| [K-1](K-1-points-summary/README.md) | Points summary | 2 | [#4]', index)
 
