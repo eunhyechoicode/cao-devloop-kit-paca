@@ -33,6 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from shared.connections import DOWNLOAD_TIMEOUT_SECONDS
 from shared.kit_folder import KIT_FOLDER
 
 VERSION = 'v0.2.1'
@@ -40,7 +41,6 @@ RELEASE = f'https://github.com/Paca-AI/paca-plugin-webhook/releases/download/{VE
 REDIRECT = 'release-assets.githubusercontent.com'
 CHECKSUMS, MANIFEST = 'checksums.txt', 'webhook-plugin-manifest.tar.gz'
 FILES = ('webhook-backend-wasm.tar.gz', 'webhook-frontend-dist.tar.gz', 'webhook-migrations.tar.gz', MANIFEST)
-DOWNLOAD_TIMEOUT_SECONDS = 60       # for one file
 
 
 class OnlyGitHub(urllib.request.HTTPRedirectHandler):

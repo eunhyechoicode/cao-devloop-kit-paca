@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 
+from shared.connections import GATE_SECONDS
 from shared.paca.links import task_link
 from shared.settings import board_on, load
 from shared.settings_check import errors_and_empty
@@ -52,9 +53,6 @@ from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
 
 SENDER = 'devloop-pr-watch'
-# For one Story: one look must not hang on it, and the next one tries again. Longer than the gate's LOCK_SECONDS and
-# GH_TIMEOUT_SECONDS together, or it would cut off a gate that only waits.
-GATE_SECONDS = 120
 
 
 # ---------------------------------------------------------------------------------------

@@ -73,12 +73,11 @@ import sys
 from commands.gate.auto_merge import STOPS, follow_decision, turn_off
 from commands.gate.decision import decide
 from commands.gate.facts import fetch_facts, story_pull
+from shared.connections import LOCK_SECONDS
 from shared.github.merge_decision import EXIT_CODES, Decision
 from shared.settings import board_on, load
 from shared.settings_check import check_settings
 from shared.story.records import RecordInUse, read_record, records_locked
-
-LOCK_SECONDS = 10            # for the lock on the records
 
 
 def fetch_and_decide(cfg, story_key):

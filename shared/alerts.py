@@ -5,13 +5,13 @@ import subprocess
 import traceback
 import urllib.request
 
+from shared.connections import ALERT_WEBHOOK_TIMEOUT_SECONDS
 from shared.leaks import scan_text
 from shared.line_breaks import with_lf_line_breaks
 from shared.github.api import GitHubApp, GitHubError
 from shared.github.posts import LeakFound, post_issue_or_comment
 from shared.paca.links import board_links, for_github
 
-WEBHOOK_TIMEOUT_SECONDS = 15
 FAILURE_MAX_CHARACTERS = 120     # of what GitHub or the leak check said, in the log
 
 
@@ -64,7 +64,7 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
         try:
             req = urllib.request.Request(url, data=json.dumps({'text': f'{title}\n{direct}'}).encode(),
                                          headers={'Content-Type': 'application/json'}, method='POST')
-            urllib.request.urlopen(req, timeout=WEBHOOK_TIMEOUT_SECONDS).read()
+            urllib.request.urlopen(req, timeout=ALERT_WEBHOOK_TIMEOUT_SECONDS).read()
             sent.append('webhook')
         except Exception as exc:  # noqa: BLE001 - any failure is just logged
             sent.append(f'webhook_failed:{type(exc).__name__}')

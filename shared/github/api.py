@@ -13,12 +13,12 @@ import time
 import urllib.error
 import urllib.request
 
+from shared.connections import GITHUB_REQUEST_TIMEOUT_SECONDS
 from shared.settings_check import error_line, wrong_settings
 from shared.write_file import write_in_one_step
 
 API = 'https://api.github.com'
 UA = 'cao-devloop-kit'
-REQUEST_TIMEOUT_SECONDS = 30
 TOKEN_LEFT_SECONDS = 300     # a kept token that ends sooner is not used any more
 
 
@@ -42,7 +42,7 @@ def _request(method, url, token, body=None, accept='application/vnd.github+json'
         headers['Content-Type'] = 'application/json'
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as resp:
+        with urllib.request.urlopen(req, timeout=GITHUB_REQUEST_TIMEOUT_SECONDS) as resp:
             raw = resp.read()
             return (json.loads(raw) if raw else None), resp.headers
     except urllib.error.HTTPError as exc:

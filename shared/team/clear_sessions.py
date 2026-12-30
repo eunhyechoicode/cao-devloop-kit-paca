@@ -11,6 +11,7 @@ import re
 import secrets
 import time
 
+from shared.connections import QUIET_SECONDS, SESSION_TIMEOUT_SECONDS
 from shared.team.clearing_state import (RUNNING_STATES, ClearingState, SessionStep, change_clearing_file,
                                         change_running_clearing, read_clearing_file)
 from shared.team.record import read_team
@@ -21,10 +22,6 @@ from shared.settings import load
 
 # What differs between the programs: the command that empties a session.
 CLEAR_COMMANDS = {Provider.CLAUDE_CODE: '/clear', Provider.CODEX: '/clear'}
-QUIET_SECONDS = 3       # without output, before a session counts as ready: longer than CAO's 2 from paste to Enter
-# For a session to be empty, and for its answer. Under two times QUIET_SECONDS no session would ever count as ready, and
-# the receiver reads no board while it waits.
-SESSION_TIMEOUT_SECONDS = 120
 ROLE_QUESTION = ('This is the kit, which has just cleared your session; it is no task. Which role do you have in the '
                  'team? Answer here, without a tool and without a message, in one line: {} and then the name of your '
                  'role, exactly as your profile gives it.')

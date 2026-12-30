@@ -22,7 +22,7 @@ import sys
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-ANSWER_TIMEOUT_SECONDS = 15     # longer than the receiver's own CONNECTION_TIMEOUT_SECONDS, which is 10
+ANSWER_TIMEOUT_SECONDS = 15     # as in the kit's shared/connections.py: longer than the receiver takes
 FAULTS = (OSError, http.client.HTTPException, ValueError)
 TOOL = {
     'name': 'start_draft',

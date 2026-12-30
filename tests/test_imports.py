@@ -10,16 +10,12 @@ import unittest
 from pathlib import Path
 
 from shared.kit_folder import KIT_FOLDER as ROOT
+from tests.helpers.python_files import LAUNCHER, TREES
 
 PACKAGES = ('agents', 'commands', 'services', 'setup', 'shared', 'tests')     # the folders with Python files
-LAUNCHER = Path('bin/devloop')          # it is Python too, but nothing can import it
 KIT_LINE = 'sys.path.insert(0, str(Path(__file__).resolve().parents[1]))'     # how it finds the kit's folder
 LOADERS = {'runpy', 'importlib'}    # they load a file by its path or by a text, so it could be loaded a second time
 
-listed = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.py', LAUNCHER],
-                        cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
-TREES = {Path(name): ast.parse((ROOT / name).read_text(encoding='utf-8'))
-         for name in sorted(set(listed)) if (ROOT / name).exists()}
 # The one name by which each file is imported.
 MODULES = {'.'.join(path.with_suffix('').parts): path for path in TREES
            if path.name != '__init__.py' and path != LAUNCHER}

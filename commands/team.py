@@ -29,6 +29,7 @@ import sys
 import time
 import urllib.parse
 
+from shared.connections import ADD_TIMEOUT_SECONDS, LAUNCH_CHECK_EVERY_SECONDS, LAUNCH_TIMEOUT_SECONDS
 from shared.old_pr_watch import old_pr_watch
 from shared.team.installed_profiles import file_that_is_gone, installed_profile, is_installed_for
 from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_file
@@ -39,9 +40,6 @@ from shared.settings_check import require_valid
 from shared.story.records import now, open_stories, refuse_with_open_story
 from shared.cao.api import Cao, CaoError
 from shared.cao.token import cao_token
-
-LAUNCH_TIMEOUT_SECONDS = 180    # until CAO shows the agent that was launched
-ADD_TIMEOUT_SECONDS = 600       # for one agent that is added: CAO answers when it is ready
 
 
 def session_name(cfg):
@@ -155,7 +153,7 @@ def wait_for(cfg, cao, profile, seconds=LAUNCH_TIMEOUT_SECONDS):
         found = current(cfg, cao).get(profile)
         if found:
             return found[0]
-        time.sleep(3)
+        time.sleep(LAUNCH_CHECK_EVERY_SECONDS)
     return None
 
 

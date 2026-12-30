@@ -58,10 +58,10 @@ import urllib.parse
 import urllib.request
 from enum import StrEnum
 
+from shared.connections import PACA_REQUEST_TIMEOUT_SECONDS
 from shared.paca.key import read_key
 from shared.settings import UUID
 
-TIMEOUT = 20      # seconds, for one request
 PAGE_SIZE = 100   # the most that every list accepts
 
 
@@ -127,7 +127,7 @@ class Paca:
         maybe_done = '' if method == 'GET' else WriteOutcome.UNKNOWN
         try:
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
-            with self._open(req, timeout=TIMEOUT) as resp:
+            with self._open(req, timeout=PACA_REQUEST_TIMEOUT_SECONDS) as resp:
                 answer = json.loads(resp.read())
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
