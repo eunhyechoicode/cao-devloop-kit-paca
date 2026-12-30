@@ -123,14 +123,19 @@ class ServicesTest(unittest.TestCase):
         tmux.write_text('#!/bin/sh\nfor look in $FAILS; do case "$*" in *"$look"*) exit 1; esac; done\n'
                         f'exec {shutil.which("tmux")} -L test -f /dev/null "$@"\n')
         tmux.chmod(0o755)
-        self.files = self.kit / "it's #S #[x] %Y"        # those that start.sh makes while it waits; tmux and a shell
-        self.files.mkdir()                               # read this name, and each of its signs says something to one
-        self.env.update(PATH=f"{tmux.parent}:{self.env['PATH']}", TMUX_TMPDIR=str(self.kit), LC_ALL='C',
-                        TMPDIR=str(self.files))
+        mktemp, self.files = tmux.with_name('mktemp'), tmux.with_name('files')      # it notes what start.sh makes
+        mktemp.write_text(f'#!/bin/sh\n{shutil.which("mktemp")} "$@" | tee -a "${{0%/*}}/files"\n')
+        mktemp.chmod(0o755)
+        self.files.touch()
+        self.addCleanup(lambda: [path.unlink() for path in self.files_left()])
+        self.env.update(PATH=f"{tmux.parent}:{self.env['PATH']}", TMUX_TMPDIR=str(self.kit), LC_ALL='C')
         self.addCleanup(self.run_words, tmux, 'kill-server')
 
-    def run_words(self, *words, cwd='/', **env):
-        done = subprocess.run(words, cwd=cwd, env={**self.env, **env}, capture_output=True, text=True)
+    def files_left(self):
+        return [path for path in map(Path, self.files.read_text().splitlines()) if path.exists()]
+
+    def run_words(self, *words, **env):
+        done = subprocess.run(words, cwd='/', env={**self.env, **env}, capture_output=True, text=True)
         return done.returncode, done.stdout
 
     def start_and_stop(self, name):
@@ -170,7 +175,7 @@ class ServicesTest(unittest.TestCase):
             'FAILED to start test-why: run bin/devloop pr_watch run to see why',
             *map(str, range(13, 31)), '(a line with a secret was left out)', why]))
         self.assertNotIn('test-why', self.run_words(self.kit / 'own' / 'tmux', 'list-sessions')[1])
-        self.assertEqual(list(self.files.iterdir()), [])
+        self.assertEqual(self.files_left(), [])
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
     def test_a_program_that_has_ended_does_not_run_while_its_start_waits(self):
@@ -216,35 +221,76 @@ class ServicesTest(unittest.TestCase):
         self.assertEqual(self.run_words(*self.watch_start_sh('start', 'test-end')), (0, 'STARTED test-end\n'))
         copied, process = self.run_words(self.kit / 'own' / 'tmux', 'list-panes', '-t', '=test-end:',
                                          '-F', '#{pane_pipe} #{pane_pid}')[1].split()
-        self.assertEqual((copied, list(self.files.iterdir())), ('0', []))
+        self.assertEqual((copied, self.files_left()), ('0', []))
         os.kill(int(process), signal.SIGTERM)
         self.wait_for_session('test-end', there=False)
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
-    def test_a_start_answers_the_same_when_it_can_keep_no_copy(self):
+    def test_a_start_answers_the_same_whatever_its_copy_meets(self):
         self.own_tmux()
-        tmux, rm = self.kit / 'own' / 'tmux', self.kit / 'no rm' / 'rm'
-        rm.parent.mkdir()
-        rm.write_text('#!/bin/sh\nexit 3\n')
-        rm.chmod(0o755)
-        no_file, no_rm = {'TMPDIR': '/nowhere'}, {'PATH': f"{rm.parent}:{self.env['PATH']}"}
-        self.run_words(tmux, 'new-session', '-d', '-s', 'other', 'sleep 60')      # so the tmux server runs in /
+        fails = {}
+        for tool in ('mktemp', 'rm'):
+            path = self.kit / f'no {tool}' / tool
+            path.parent.mkdir()
+            path.write_text('#!/bin/sh\nexit 3\n')
+            path.chmod(0o755)
+            fails[tool] = {'PATH': f"{path.parent}:{self.env['PATH']}"}
         self.stand_in('raise SystemExit("the reason")')
-        starts = {'test-no-file': (no_file, []), 'test.dot': ({}, []), 'test-no-rm': (no_rm, ['the reason']),
-                  'test-relative': ({'TMPDIR': self.files.name}, ['the reason'])}
+        starts = {'test-no-file': (fails['mktemp'], []), 'test-no-rm': (fails['rm'], ['the reason']),
+                  'test.dot': ({}, []), "test it's": ({}, ['the reason']),
+                  'test-folder': ({'TMPDIR': '/nowhere'}, ['the reason'])}
         with ThreadPoolExecutor() as pool:
-            answers = pool.map(lambda name: self.run_words(*self.watch_start_sh('start', name), cwd=self.kit,
-                                                           **starts[name][0]), starts)
+            answers = pool.map(lambda name: self.run_words(*self.watch_start_sh('start', name), **starts[name][0]),
+                               starts)
             for (name, (_, why)), (code, out) in zip(starts.items(), answers):
                 self.assertEqual((code, out.splitlines()), (1, [
                     f'FAILED to start {name}: run bin/devloop pr_watch run to see why', *why]))
         self.stand_in_that_waits('the reason')
-        self.run_words(tmux, 'set-hook', '-g', 'after-new-session', "split-window 'sleep 60'")
-        starts = {'test-no-file': no_file, 'test-no-rm': no_rm}
         with ThreadPoolExecutor() as pool:
-            answers = pool.map(lambda name: self.run_words(*self.watch_start_sh('start', name), **starts[name]), starts)
-            self.assertEqual(list(answers), [(0, f'STARTED {name}\n') for name in starts])
-        self.assertEqual(self.run_words(tmux, 'list-panes', '-a', '-F', '#{pane_pipe}')[1], '0\n' * 5)
+            answers = pool.map(lambda tool: self.run_words(*self.watch_start_sh('start', tool), **fails[tool]), fails)
+            self.assertEqual(list(answers), [(0, 'STARTED mktemp\n'), (0, 'STARTED rm\n')])
+        pipes = self.run_words(self.kit / 'own' / 'tmux', 'list-panes', '-a', '-F', '#{pane_pipe}')[1]
+        self.assertEqual(pipes, '0\n0\n')
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_a_start_leaves_what_the_user_has_in_tmux_alone(self):
+        """Each case has a tmux server of its own. The user's logger gets what the program writes after the start, no
+        other pane has a pipe then, and what a pane of the user's shows is never the reason of a failed start."""
+        self.own_tmux()
+        self.stand_in_that_waits('the later line')
+        tmux, logger = self.kit / 'own' / 'tmux', 'cat >> "$TMUX_TMPDIR/log"'
+        new_session = 'set-hook', '-g', 'after-new-session'
+        cases = {'a pane': (*new_session, "split-window -b 'sleep 60'"),
+                 'a pane that ends': (*new_session, "split-window -b 'echo no reason; sleep 1'"),
+                 'a window that ends': (*new_session, "new-window -b 'echo no reason; sleep 1'"),
+                 'a window that stays': ('set-option', '-g', 'remain-on-exit', 'on'),
+                 'a logger': (*new_session, f"pipe-pane '{logger}'"),
+                 'a late logger': ('set-hook', '-g', 'session-created', f"pipe-pane -o '{logger}'"),
+                 'a late logger of windows': ('set-hook', '-g', 'window-linked', f"pipe-pane -o '{logger}'"),
+                 'a logger during the wait': ()}
+        servers = {case: {'TMUX_TMPDIR': str(self.kit / case)} for case in cases}
+        for case, server in servers.items():
+            (self.kit / case).mkdir()
+            self.addCleanup(self.run_words, tmux, 'kill-server', **server)
+            self.run_words(tmux, 'new-session', '-d', '-s', 'other', 'sleep 60', **server)
+            if cases[case]:
+                self.run_words(tmux, *cases[case], **server)
+        for case in ('a pane that ends', 'a window that ends', 'a window that stays'):
+            (self.kit / case / 'go on').touch()                     # so the program ends at once
+        starts = {case: self.start_in_background('test', **server) for case, server in servers.items()}
+        self.wait_for_session('test', there=True, **servers['a logger during the wait'])
+        self.run_words(tmux, 'pipe-pane', '-t', '=test:', logger, **servers['a logger during the wait'])
+        failed = 'FAILED to start test: run bin/devloop pr_watch run to see why\n'
+        for case, server in servers.items():
+            self.assertEqual((case, starts[case].communicate()[0]),
+                             (case, failed if case.endswith('that ends') else 'STARTED test\n'))
+            pipes = self.run_words(tmux, 'list-panes', '-a', '-F', '#{pane_pipe}', **server)[1].split()
+            self.assertEqual((case, pipes.count('1')), (case, 1 if 'logger' in case else 0))
+            (self.kit / case / 'go on').touch()
+            if 'logger' in case:
+                log = self.kit / case / 'log'
+                self.wait_until(f'{case}: it has the later line', lambda: 'the later line' in log.read_text())
+        self.assertEqual(self.files_left(), [])
 
     def stand_in(self, *lines):
         """Puts a program of these lines in the place of devloop-pr-watch."""
@@ -252,26 +298,33 @@ class ServicesTest(unittest.TestCase):
         (self.kit / 'services' / 'pr_watch' / 'watch.py').write_text(f'def main():\n{text}')
 
     def stand_in_that_waits(self, reason):
-        """It ends with this reason as soon as the kit has a file `go on`."""
-        self.stand_in('import pathlib, time', f'while not pathlib.Path({str(self.kit / "go on")!r}).exists():',
+        """It ends with this reason as soon as there is a file `go on` in the folder of its tmux server: most are in the
+        kit."""
+        self.stand_in('import os, pathlib, time',
+                      'while not pathlib.Path(os.environ["TMUX_TMPDIR"], "go on").exists():',
                       '    time.sleep(0.02)', f'raise SystemExit({reason!r})')
 
     def watch_start_sh(self, word, session, kit=None):
         return 'env', f'DEVLOOP_WATCH_SESSION={session}', (kit or self.kit) / 'services' / 'pr_watch' / 'start.sh', word
 
-    def start_in_background(self, session):
-        start = subprocess.Popen(self.watch_start_sh('start', session), cwd='/', env=self.env, text=True,
+    def start_in_background(self, session, **env):
+        start = subprocess.Popen(self.watch_start_sh('start', session), cwd='/', env={**self.env, **env}, text=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(start.communicate)
         self.addCleanup(start.kill)
         return start
 
-    def wait_for_session(self, session, there):
+    def wait_for_session(self, session, there, **env):
+        words = self.kit / 'own' / 'tmux', 'has-session', '-t', f'={session}'
+        self.wait_until(f'{session}: there is {"a" if there else "no"} session',
+                        lambda: (self.run_words(*words, **env)[0] == 0) == there)
+
+    def wait_until(self, what, is_so):
         for _ in range(500):
-            if (self.run_words(self.kit / 'own' / 'tmux', 'has-session', '-t', f'={session}')[0] == 0) == there:
+            if is_so():
                 return
             time.sleep(0.01)
-        self.fail(f'{session}: no session' if there else f'{session}: the session is still there')
+        self.fail(f'not so after 5 seconds: {what}')
 
     def beside_another_kit(self, name):
         """The program of the first kit runs, a stand-in; the second kit has the same names, and then its own."""
