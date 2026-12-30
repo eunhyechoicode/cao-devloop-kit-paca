@@ -59,6 +59,14 @@ class StartToolTest(unittest.TestCase):
                                        headers, lambda n: raw)
             self.assertEqual((path, took), ('/paca/start', (200, 'accepted', 'DEV-8')))
 
+    def test_the_secret_is_the_bytes_of_its_file(self):
+        secret = b'\xff\r\n\xfe'       # no UTF-8, and a line break that a read as text changes
+        self.secret.write_bytes(secret + b'\n')
+        self.says('Started: DEV-8')
+        (_, headers, raw), = self.server.seen
+        self.assertEqual(check_start_request(self.cfg, Store(self.cfg, 'devloop-paca-receiver'), secret, headers,
+                                             lambda n: raw), (200, 'accepted', 'DEV-8'))
+
     def test_each_answer_in_words(self):
         rows = start_draft_text.split('of the checks:')[1].strip().splitlines()
         self.assertEqual({n for row in rows for n in row.strip().split('  ')[0].split(', ')}, set(POINTS))

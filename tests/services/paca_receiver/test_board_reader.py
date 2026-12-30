@@ -88,6 +88,13 @@ class BoardReaderTest(unittest.TestCase):
                 'DEV-3 ended', 'the board is read: a Story ended', *(f'{key} ended' for key in others),
                 'the board is read: a Story ended'])
 
+    def test_the_end_of_a_story_that_started_after_the_last_read_leads_to_a_read(self):
+        def open_stories(cfg):
+            return ['DEV-3'] if self.board_events.now == 15 else []
+        with mock.patch('services.paca_receiver.board_reader.open_stories', open_stories):
+            reads, why = self.run_reader(lambda: None, lambda: None)
+        self.assertEqual((reads, why), ([5, 20], ['the start', 'a Story ended']))
+
     def test_a_clearing_that_waits_leads_to_a_read_when_it_can_go_on(self):
         with mock.patch('services.paca_receiver.board_reader.clearing_can_go_on',
                         side_effect=[False, False, True]) as can_go_on:

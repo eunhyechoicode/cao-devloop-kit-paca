@@ -8,11 +8,12 @@ import threading
 import tomllib
 import unittest
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.signed_request import is_recent
-from services.paca_receiver.start_draft import check_start_request, has_story_format, start
+from services.paca_receiver.start_draft import check_start_request, has_story_format, read_start_secret, start
 from shared.clock import utcnow
 from shared.paca.api import Paca
 from shared.store import Store
@@ -227,6 +228,16 @@ class CheckStartRequestTest(unittest.TestCase):
         self.assertEqual(self.decide(raw)[::2], (503, None))
         with open(path) as fh:
             self.assertEqual(fh.read(), '{"half')
+
+    def test_the_start_secret_is_the_bytes_of_its_file(self):
+        secret = b'\xff\r\n\xfe'       # no UTF-8, and a line break that a read as text changes
+        self.cfg['paca']['key_file'] = os.path.join(self.dir, 'paca.key')
+        self.cfg['paca_receiver']['start_secret_file'] = os.path.join(self.dir, 'start_secret_file')
+        for name, content in (('secret_file', b'one'), ('paca.key', b'two'), ('start_secret_file', secret + b'\n')):
+            file = Path(self.dir, name)
+            file.write_bytes(content)
+            file.chmod(0o600)
+        self.assertEqual(read_start_secret(self.cfg), secret)
 
 
 if __name__ == '__main__':
