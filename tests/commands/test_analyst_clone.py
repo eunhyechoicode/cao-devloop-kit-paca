@@ -380,11 +380,19 @@ class CheckTest(AnalystCloneCase):
         self.assertNotIn(self.KEY, printed.getvalue())
         return findings
 
-    def test_a_hook_in_the_settings_of_the_user_is_found(self):
-        for folder, env in ((self.users, {}), (self.home / 'other', {'CLAUDE_CONFIG_DIR': str(self.home / 'other')})):
-            file = self.write(folder / 'settings.json', {'hooks': {'PostToolUse': self.HOOKS, 'Stop': self.HOOKS}})
-            self.assertEqual(self.check(**env), [f'USER {file}: a hook for {event}'
-                                                 for event in ('PostToolUse', 'Stop')])
+    def test_a_hook_in_another_settings_file_is_found(self):
+        self.write(self.managed / 'managed-settings.d' / '.hidden.json', {'hooks': {'Stop': self.HOOKS}})   # not read
+        other = self.home / 'other'
+        for where, file, env in (('USER', self.users / 'settings.json', {}),
+                                 ('USER', other / 'settings.json', {'CLAUDE_CONFIG_DIR': str(other)}),
+                                 ('LOCAL', self.folder / '.claude' / 'settings.local.json', {}),
+                                 ('MANAGED', self.managed / 'managed-settings.json', {}),
+                                 ('MANAGED', self.managed / 'managed-settings.d' / '10-more.json', {})):
+            with self.subTest(file=file):
+                self.write(file, {'hooks': {'PostToolUse': self.HOOKS, 'Stop': self.HOOKS}})
+                self.assertEqual(self.check(**env), [f'{where} {file}: a hook for PostToolUse',
+                                                     f'{where} {file}: a hook for Stop'])
+                file.unlink()
 
     def test_a_settings_file_that_cannot_be_read_is_a_finding(self):
         file = self.write(self.users / 'settings.json', [])
@@ -393,77 +401,58 @@ class CheckTest(AnalystCloneCase):
             finding, = self.check()
             self.assertIn(f'USER {file}: cannot be read', finding)
 
-    def test_a_hook_in_the_local_settings_is_found(self):
-        """In the folder, and at the root of a repository that it is in, but not when that root is the home folder."""
-        work = self.home / 'work'
-        self.folder = work / 'analyst'
+    def test_a_folder_in_a_git_repository_is_a_finding(self):
+        """Not when the repository is the home folder: then Claude Code reads no local settings there."""
+        (self.home / '.git').mkdir()
+        self.assertEqual(self.check(), [])
+        self.folder = self.home / 'work' / 'analyst'
         self.make()
-        findings = [f"LOCAL {self.write(place / '.claude' / 'settings.local.json', {'hooks': {'Stop': self.HOOKS}})}: "
-                    'a hook for Stop' for place in (self.folder, work, self.home)]
-        for root, found in ((self.home, findings[:1]), (work, findings[:2])):
-            (root / '.git').mkdir()
-            self.assertEqual(self.check(), found)
-
-    def test_a_hook_in_managed_settings_is_found(self):
-        files = [self.write(self.managed / name, {'hooks': {'Stop': self.HOOKS}})
-                 for name in ('managed-settings.json', 'managed-settings.d/10-more.json')]
-        self.write(self.managed / 'managed-settings.d' / '.hidden.json', {'hooks': {'Stop': self.HOOKS}})
-        self.assertEqual(self.check(), [f'MANAGED {file}: a hook for Stop' for file in files])
+        (self.home / 'work' / '.git').write_text('gitdir: elsewhere')       # as in a linked worktree
+        finding, = self.check()
+        self.assertIn(f"LOCAL {self.home / 'work'}: a git repository with the folder in it", finding)
 
     def test_managed_settings_that_let_only_their_own_count_are_found(self):
-        switches = ('allowManagedHooksOnly', 'allowManagedPermissionRulesOnly')
-        file = self.write(self.managed / 'managed-settings.json', dict.fromkeys(switches, True))
-        self.assertEqual(self.check(), [f"MANAGED {file}: {switch} turns the kit's hook or its limits off"
-                                        for switch in switches])
+        for switch, value in (('allowManagedHooksOnly', True), ('allowManagedPermissionRulesOnly', True),
+                              ('strictPluginOnlyCustomization', True),
+                              ('strictPluginOnlyCustomization', ['skills', 'hooks'])):
+            with self.subTest(switch=switch, value=value):
+                file = self.write(self.managed / 'managed-settings.json', {switch: value})
+                self.assertEqual(self.check(), [f"MANAGED {file}: {switch} turns the kit's hook or its limits off"])
+        self.write(file, {'strictPluginOnlyCustomization': ['skills']})
+        self.assertEqual(self.check(), [])
 
-    def plugin(self, folder, name, *events, **more):
-        self.write(folder / '.claude-plugin' / 'plugin.json', {'name': name, **more})
-        return self.write(folder / 'hooks' / 'hooks.json', {'hooks': {event: self.HOOKS for event in events}})
-
-    def test_a_hook_of_an_enabled_plugin_from_a_marketplace_is_found(self):
-        records, own = self.users / 'plugins', self.home / 'own'
-        names = ('copied', 'off', 'off-here')
-        market = records / 'marketplaces' / 'far'
-        self.write(self.users / 'settings.json', {'enabledPlugins': {
-            'copied@far': True, 'off@far': False, 'off-here@far': True, 'missing@far': True, 'in-place@near': True}})
-        self.write(self.folder / '.claude' / 'settings.local.json', {'enabledPlugins': {'off-here@far': False}})
-        for file, name, source, place in (('known_marketplaces.json', 'near', 'directory', own),
-                                          ('known_marketplaces_claudeai.json', 'far', 'other', market)):
-            self.write(records / file, {name: {'source': {'source': source}, 'installLocation': str(place)}})
-        self.write(records / 'installed_plugins.json', {'plugins': {
-            f'{name}@{origin}': [{'installPath': str(records / 'cache' / name)}]
-            for name, origin in (*((name, 'far') for name in names), ('in-place', 'near'))}})
-        far = self.write(market / '.claude-plugin' / 'marketplace.json', {'plugins': [
-            {'name': name, 'source': f'./{name}', 'hooks': {'Stop': self.HOOKS}} for name in names]})
-        self.write(own / '.claude-plugin' / 'marketplace.json', {'plugins': [{'name': 'in-place', 'source': './it'}]})
-        for name in (*names, 'in-place'):
-            self.plugin(records / 'cache' / name, name, 'PostToolUse',
-                        hooks=['./more.json', {'SessionStart': self.HOOKS}])
-        copied = records / 'cache' / 'copied'
-        more = self.write(copied / 'more.json', {'hooks': {'SessionEnd': self.HOOKS}})
-        self.plugin(market / 'copied', 'copied', 'PreCompact')      # its copy runs, and not this one
-        near = self.write(self.plugin(own / 'it', 'in-place'), {'modules': ['./it.js']})
+    def test_a_plugin_that_would_be_loaded_is_found(self):
+        """Enabled in a settings file, or in a folder from which Claude Code loads it without an entry there."""
+        user = self.write(self.users / 'settings.json', {'enabledPlugins': {
+            'on@market': True, 'off@market': False, 'off-here@market': True, 'off@skills-dir': False}})
+        local = self.write(self.folder / '.claude' / 'settings.local.json', {'enabledPlugins': {
+            'off-here@market': False, 'on-here@market': True}})
+        skills = self.users / 'skills'
+        ours, synced = self.folder / '.claude' / 'skills' / 'four', self.users / 'plugins' / 'synced' / 'five'
+        for folder, manifest in ((ours, {'name': 'ours'}), (skills / 'one', {'name': 'mine'}),
+                                 (synced, {'name': 'online'}), (skills / 'two', {'name': 'off'}),
+                                 (skills / 'three', {'name': 'asleep', 'defaultEnabled': False})):
+            self.write(folder / '.claude-plugin' / 'plugin.json', manifest)
         self.assertEqual(self.check(), [
-            f'PLUGIN {far}: a hook for Stop of copied@far',
-            f"PLUGIN {copied / '.claude-plugin' / 'plugin.json'}: a hook for SessionStart of copied@far",
-            f"PLUGIN {copied / 'hooks' / 'hooks.json'}: a hook for PostToolUse of copied@far",
-            f'PLUGIN {more}: a hook for SessionEnd of copied@far',
-            'PLUGIN missing@far is enabled, but its files were not found: its hooks are not known',
-            f'PLUGIN {near}: a module with hooks of in-place@near'])
-
-    def test_a_hook_of_an_enabled_plugin_from_no_marketplace_is_found(self):
-        self.write(self.users / 'settings.json', {'enabledPlugins': {'off@skills-dir': False}})
-        found = [f'PLUGIN {self.plugin(folder / name, name, 'Stop')}: a hook for Stop of {name}@{origin}'
-                 for folder, name, origin in ((self.users / 'skills', 'mine', 'skills-dir'),
-                                              (self.folder / '.claude' / 'skills', 'ours', 'skills-dir'),
-                                              (self.users / 'plugins' / 'synced', 'online', 'synced'))]
-        self.plugin(self.users / 'skills' / 'off', 'off', 'Stop')
-        self.plugin(self.users / 'skills' / 'asleep', 'asleep', 'Stop', defaultEnabled=False)
-        self.assertEqual(self.check(), found)
+            f'PLUGIN {shown_by}: {plugin} is enabled and may bring hooks' for shown_by, plugin in (
+                (ours, 'ours@skills-dir'), (skills / 'one', 'mine@skills-dir'), (synced, 'online@synced'),
+                (user, 'on@market'), (local, 'on-here@market'))])
 
     def test_with_only_the_kits_hook_nothing_is_found(self):
         self.write(self.users / 'settings.json', {'model': 'opus', 'hooks': {'Stop': []}})
         self.assertEqual(self.check(), [])
+
+    def test_only_the_path_of_python_may_differ_in_the_kits_hook(self):
+        kits = self.project.read_text()
+        other_path = self.home / 'python3'
+        other_path.symlink_to(sys.executable)
+        for python, more, found in ((other_path, '', 0), (other_path, ' --more', 1), (shutil.which('true'), '', 1)):
+            with self.subTest(python=python, more=more):
+                settings = json.loads(kits)
+                hook, = settings['hooks']['UserPromptSubmit'][0]['hooks']
+                hook['command'] = hook['command'].replace(sys.executable, str(python), 1) + more
+                self.write(self.project, settings)
+                self.assertEqual(len(self.check()), found)
 
     def test_project_settings_that_are_no_longer_the_kits_are_found(self):
         kits = json.loads(self.project.read_text())

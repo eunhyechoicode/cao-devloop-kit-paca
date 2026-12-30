@@ -11,8 +11,9 @@ Analyst reads the code there, and a hook of Claude Code keeps it at the newest c
                           Analyst: the commit and the branch, or that the code may be old and the commit it is from
   devloop analyst_clone check --folder PATH
                           a person, as the user and with the environment of the Analyst's Claude Code: a line for each
-                          hook that would run in the folder besides the kit's own, and for each limit of its project
-                          settings that does not hold; then how many. Exit status 1 if there is one, else 0
+                          hook that would run in the folder besides the kit's own, for each plugin that would be loaded
+                          there, as it may bring hooks, and for each limit of the project settings that does not hold;
+                          then how many. Exit status 1 if there is one, else 0
 
 It reads no settings of the kit. The update never asks for a password, so the machine needs access to the repository
 that works without a question; `make` asks for none either, and fails where the update would.
@@ -22,7 +23,7 @@ Code gives the line to the Analyst only then.
 
 The first word of a line of the check says where to look: in the settings of the USER, the PROJECT settings, the LOCAL
 ones of the project, the MANAGED ones of an organization, or at a PLUGIN. No line repeats what a hook runs: it could
-hold a key. The check sees only files with settings and plugins: no option of the command line, no settings that a
+hold a key. The check sees only settings files and folders of plugins: no option of the command line, no settings that a
 server or the management of the machine gives, and no hook in the file of a skill or a subagent.
 """
 import argparse

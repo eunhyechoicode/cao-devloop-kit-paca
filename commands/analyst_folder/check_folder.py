@@ -1,18 +1,29 @@
-"""Checks what Claude Code would do in the Analyst's folder: which hooks run there besides the kit's own, and whether
-the limits of the folder's project settings hold. It only reads. Where the files stand, and which plugin is enabled, is
-from Claude Code's documentation: settings, hooks, managed settings, and how plugins load."""
+"""Checks what Claude Code would load in the Analyst's folder: which hooks besides the kit's own and which plugins, and
+whether the limits of the folder's project settings hold. It only reads. Where the files stand, and which plugin is
+loaded, is from Claude Code's documentation: settings, hooks, managed settings, and how plugins load."""
 import json
 import os
+import shlex
 import sys
+from enum import StrEnum
 from pathlib import Path
 
 from commands.analyst_folder.clone_mark import clone_in, open_mark
 from commands.analyst_folder.project_settings import project_settings
 
 MANAGED_FOLDERS = (Path('/etc/claude-code'), Path('/Library/Application Support/ClaudeCode'))      # Linux, macOS
-# With one of the first two the kit's hook does not run, with the last one no deny of the project settings counts.
-SWITCHES = ('disableAllHooks', 'allowManagedHooksOnly', 'allowManagedPermissionRulesOnly')
-NO_MARKETPLACES = ('skills-dir', 'synced', 'inline', 'builtin')     # what else stands after the @ of a plugin
+# With one of the first three the kit's hook does not run, with the last one no deny of the project settings counts.
+SWITCHES = ('disableAllHooks', 'allowManagedHooksOnly', 'strictPluginOnlyCustomization',
+            'allowManagedPermissionRulesOnly')
+
+
+class WhereToLook(StrEnum):
+    """The first word of a finding."""
+    USER = 'USER'
+    PROJECT = 'PROJECT'
+    LOCAL = 'LOCAL'
+    MANAGED = 'MANAGED'
+    PLUGIN = 'PLUGIN'
 
 
 def check_folder(folder):
@@ -21,119 +32,90 @@ def check_folder(folder):
     if not mark:
         sys.exit(f'REFUSED `devloop analyst_clone make` did not make {clone.parent}')
     mark.close()
-    check = FolderCheck(clone.parent)
-    check.check_settings()
-    check.check_plugins()
-    findings = dict.fromkeys(' '.join(finding.split()) for finding in check.findings)
+    findings = findings_in(clone.parent, Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude'))
     for finding in findings:
-        print(finding)
-    print(f'FOUND {len(findings)}' if findings else "OK nothing found: no hook but the kit's own, and the limits hold")
+        print(' '.join(finding.split()))
+    print(f'FOUND {len(findings)}' if findings else
+          "OK nothing found: no hook but the kit's own, no plugin, and the limits hold")
     sys.exit(1 if findings else 0)
 
 
+def findings_in(folder, users_folder):
+    findings = [f'{WhereToLook.LOCAL} {root}: a git repository with the folder in it, so Claude Code reads its local '
+                'settings too' for root in folder.parents if (root / '.git').exists() and root != Path.home().resolve()]
+    plugins = {plugin: (True, place) for plugin, place in plugins_without_an_entry(folder, users_folder).items()}
+    for where, file in settings_files(folder, users_folder):
+        settings = read_object(file)
+        if settings is None:
+            findings.append(f'{where} {file}: cannot be read as a JSON object, so nothing is known about it')
+            continue
+        kits = project_settings(folder) if where == WhereToLook.PROJECT else {}
+        findings += [f'{where} {file}: {problem}' for problem in problems_in(settings, kits)]
+        plugins |= {plugin: (enabled, file) for plugin, enabled in part(settings, 'enabledPlugins').items()}
+    return findings + [f'{WhereToLook.PLUGIN} {shown_by}: {plugin} is enabled and may bring hooks'
+                       for plugin, (enabled, shown_by) in plugins.items() if enabled]
+
+
 def settings_files(folder, users_folder):
-    """Whose settings they are, and the file. What a later file says goes before what an earlier one says."""
-    root = next((place for place in (folder, *folder.parents) if (place / '.git').exists()), folder)
-    # In a repository the local settings stand at its root, but not when that is the home folder.
-    local_folders = {folder: None} if root == Path.home().resolve() else {folder: None, root: None}
+    """Where each stands. What a later one says of a plugin goes before what an earlier one says."""
     managed = [file for place in MANAGED_FOLDERS for file in (
         place / 'managed-settings.json', *sorted(place.glob('managed-settings.d/[!.]*.json')))]
-    return [('USER', users_folder / 'settings.json'), ('PROJECT', folder / '.claude' / 'settings.json'),
-            *(('LOCAL', place / '.claude' / 'settings.local.json') for place in local_folders),
-            *(('MANAGED', file) for file in managed)]
+    return [(WhereToLook.USER, users_folder / 'settings.json'),
+            (WhereToLook.PROJECT, folder / '.claude' / 'settings.json'),
+            (WhereToLook.LOCAL, folder / '.claude' / 'settings.local.json'),
+            *((WhereToLook.MANAGED, file) for file in managed)]
 
 
-def part(found, name):
-    """The object with this name. What has another form is of no use to Claude Code either."""
-    return found[name] if isinstance(found.get(name), dict) else {}
-
-
-class FolderCheck:
-    def __init__(self, folder):
-        self.folder, self.findings = folder, []
-        self.users_folder = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude')
-        self.enabled = {}       # plugin: true or false, as the settings say
-
-    def read(self, where, file):
-        """The JSON object in this file; an empty one when there is no file."""
-        try:
-            found = json.loads(file.read_bytes())
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError):
-            found = None
-        if isinstance(found, dict):
-            return found
-        self.findings.append(f'{where} {file}: cannot be read as a JSON object, so nothing is known about it')
+def read_object(file):
+    """The JSON object in this file: an empty one when there is no file, None when it cannot be read."""
+    try:
+        found = json.loads(file.read_bytes())
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
 
-    def find_hooks(self, where, file, hooks, owner=''):
-        """A finding names the event and never the command, which could hold a key."""
-        self.findings += [f'{where} {file}: a hook for {event}{owner}' for event, groups in hooks.items() if groups]
 
-    def check_settings(self):
-        for where, file in settings_files(self.folder, self.users_folder):
-            settings = self.read(where, file)
-            hooks = part(settings, 'hooks')
-            if where == 'PROJECT':
-                self.compare_with_the_kits(file, hooks, part(settings, 'permissions').get('deny') or [])
-            self.find_hooks(where, file, hooks)
-            self.findings += [f"{where} {file}: {switch} turns the kit's hook or its limits off"
-                              for switch in SWITCHES if settings.get(switch)]
-            self.enabled |= part(settings, 'enabledPlugins')
+def part(settings, name):
+    """The object with this name. What has another form is of no use to Claude Code either."""
+    return settings[name] if isinstance(settings.get(name), dict) else {}
 
-    def compare_with_the_kits(self, file, hooks, denied):
-        """It takes the event of the kit's hook out of `hooks`: the others are left."""
-        kits = project_settings(self.folder)
-        for event, groups in kits['hooks'].items():
-            if hooks.pop(event, None) != groups:
-                self.findings.append(f"PROJECT {file}: for {event} there is not just the hook that `make` writes")
-        missing = [rule for rule in kits['permissions']['deny'] if rule not in denied]
-        if missing:
-            self.findings.append(f"PROJECT {file}: does not deny {', '.join(missing)}")
 
-    def check_plugins(self):
-        records = self.users_folder / 'plugins'
-        for origin, place, pattern in (('skills-dir', self.users_folder / 'skills', '*'),
-                                       ('skills-dir', self.folder / '.claude' / 'skills', '*'),
-                                       ('synced', records / 'synced', '**')):
-            for file in sorted(place.glob(f'{pattern}/.claude-plugin/plugin.json')):
-                manifest = self.read('PLUGIN', file)
-                plugin = f"{manifest.get('name')}@{origin}"
-                if self.enabled.get(plugin, manifest.get('defaultEnabled', True)):
-                    self.check_plugin(plugin, file.parents[1])
-        marketplaces = (self.read('PLUGIN', records / 'known_marketplaces.json')
-                        | self.read('PLUGIN', records / 'known_marketplaces_claudeai.json'))
-        installs = part(self.read('PLUGIN', records / 'installed_plugins.json'), 'plugins')
-        for plugin, is_on in self.enabled.items():
-            name, _, origin = plugin.rpartition('@')
-            if is_on and origin not in NO_MARKETPLACES:
-                folders = [Path(install['installPath']) for install in installs.get(plugin, [])]
-                self.check_marketplace_plugin(plugin, name, part(marketplaces, origin), folders)
+def problems_in(settings, kits):
+    """`kits` is what `make` writes into this file. A problem names the event of a hook and never its command, which
+    could hold a key."""
+    hooks, kits_hooks = part(settings, 'hooks'), part(kits, 'hooks')
+    denied = part(settings, 'permissions').get('deny') or []
+    missing = [rule for rule in part(kits, 'permissions').get('deny', []) if rule not in denied]
+    return [*(f'a hook for {event}' for event, groups in hooks.items() if groups and event not in kits_hooks),
+            *(f'for {event} there is not just the hook that `make` writes' for event, groups in kits_hooks.items()
+              if not is_the_kits_hook(hooks.get(event), groups)),
+            *(f"{switch} turns the kit's hook or its limits off" for switch in SWITCHES
+              if settings.get(switch) is True or 'hooks' in (settings.get(switch) or [])),
+            *([f"does not deny {', '.join(missing)}"] if missing else [])]
 
-    def check_marketplace_plugin(self, plugin, name, marketplace, folders):
-        if marketplace:
-            root = Path(marketplace['installLocation'])
-            file = root / '.claude-plugin' / 'marketplace.json'
-            entry = next((one for one in self.read('PLUGIN', file).get('plugins', []) if one['name'] == name), {})
-            self.find_hooks('PLUGIN', file, part(entry, 'hooks'), f' of {plugin}')
-            # From a marketplace in a folder of this machine it runs where it stands there, not as the installed copy.
-            if marketplace['source']['source'] == 'directory' and isinstance(entry.get('source'), str):
-                folders = [root / entry['source']]
-        folders = [folder for folder in folders if folder.is_dir()]
-        if not folders:
-            self.findings.append(f'PLUGIN {plugin} is enabled, but its files were not found: its hooks are not known')
-        for folder in folders:
-            self.check_plugin(plugin, folder)
 
-    def check_plugin(self, plugin, folder):
-        file, owner = folder / '.claude-plugin' / 'plugin.json', f' of {plugin}'
-        declared = self.read('PLUGIN', file).get('hooks', [])
-        declared = declared if isinstance(declared, list) else [declared]
-        for hooks in [one for one in declared if isinstance(one, dict)]:
-            self.find_hooks('PLUGIN', file, hooks, owner)
-        for file in [folder / path for path in ('hooks/hooks.json', *declared) if isinstance(path, str)]:
-            found = self.read('PLUGIN', file)
-            self.find_hooks('PLUGIN', file, part(found, 'hooks'), owner)
-            if found.get('modules'):    # hooks as functions of JavaScript, which name their events there
-                self.findings.append(f'PLUGIN {file}: a module with hooks{owner}')
+def is_the_kits_hook(groups, kits_groups):
+    """Only the path of Python may differ: `make` may have run with another one than this check."""
+    try:
+        python = shlex.split(groups[0]['hooks'][0]['command'])[0]
+    except (LookupError, TypeError, ValueError):
+        return False
+    hook = kits_groups[0]['hooks'][0]
+    command = hook['command'].replace(shlex.quote(sys.executable), shlex.quote(python), 1)
+    return Path(python).resolve().name.startswith('python') and groups == [{'hooks': [hook | {'command': command}]}]
+
+
+def plugins_without_an_entry(folder, users_folder):
+    """The plugins that Claude Code loads from these folders when no settings file names them, each with its folder.
+    Only a manifest has the name for the id, and says whether the plugin starts enabled."""
+    plugins = {}
+    for place, pattern, origin in ((folder / '.claude', 'skills/*', 'skills-dir'),
+                                   (users_folder, 'skills/*', 'skills-dir'),
+                                   (users_folder, 'plugins/synced/**', 'synced')):
+        for file in sorted(place.glob(f'{pattern}/.claude-plugin/plugin.json')):
+            manifest, plugin_folder = read_object(file) or {}, file.parents[1]
+            if manifest.get('defaultEnabled', True):
+                plugins[f"{manifest.get('name', plugin_folder.name)}@{origin}"] = plugin_folder
+    return plugins
