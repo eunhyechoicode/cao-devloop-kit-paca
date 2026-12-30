@@ -108,6 +108,7 @@ class PullRequestOnBoardTest(StoryCase):
         self.st('drop-task', '--task', 'APPAI-457', '--note', 'not wanted')     # done: it stays in the record
         self.take_out('APPAI-461')
         self.give('APPAI-462', DANA)
+        self.give('APPAI-464')                  # Dana's in the record still
         self.add('APPAI-465')                   # not in the record yet
         self.server.failing = {}
         self.linked()
