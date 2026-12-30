@@ -125,6 +125,16 @@ CONNECTIONS = (
                    'that failed otherwise',
         files=('shared/paca/api.py',)),
     Connection(
+        opened_by="devloop story, with Paca's Git integration", to='Paca', way=ConnectionWay.API_CALL,
+        started_by='a command that changes the record of a Story whose pull request is not linked to each of its tasks',
+        how_often='once for each task while the pull request is open, and once more after the merge; without a linked '
+                  'repository each such command asks whether there is one now',
+        settings=(),
+        time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request, in which Paca asks GitHub for the pull request',
+        on_failure='the command says so and goes on; the next one tries again, until the Story is closed',
+        files=('commands/story_commands/pull_request_on_board.py', 'shared/paca/git_integration.py',
+               'shared/paca/api.py')),
+    Connection(
         opened_by="Paca's MCP server, which devloop paca_mcp starts", to='Paca', way=ConnectionWay.API_CALL,
         started_by='its own start, and the conductor, who calls one of its tools',
         how_often='when it is needed',

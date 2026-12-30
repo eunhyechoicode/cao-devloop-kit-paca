@@ -147,6 +147,7 @@ A Story that you or a script stopped keeps the status it had. Any `devloop story
 |---|---|
 | `BOARD_BEHIND` | Paca was not reached. The command itself is recorded, and the next one writes what is missing |
 | `BOARD_REFUSED`, exit 11 | Paca refused the write, or a person changed the task meanwhile. The Story is stopped: tell the user what the line says has to be put right on the board, and then `resume`. For a subtask that Paca refused, and for a person's change that is to stay: see below |
+| `NOT_SHOWN` | the pull request is not linked in Paca yet, or its address is not on the Story. Nothing waits for it: go on as if the line were not there |
 | `PACA_UNREADABLE` | nothing was recorded: run it again. Several times: stop with `INFRASTRUCTURE` |
 | `BLOCKED ... reason=REFINEMENT`, exit 11 | a person stopped the Story on the board (section 7) |
 | `RECORDED ... hand nothing over now` | the step is recorded, but the Story stands in Refinement: send no message for it. `next` names it when the Story goes on |
@@ -366,7 +367,8 @@ After `SYNC_PROBLEMS`, exit 10, settle each one and run `sync` again; the loop g
 6. On `FILTER T PASS head=H`: record it (`--stage filter`). Then
    `devloop story task --story S --task T --status done`. The script refuses unless the review is recorded
    and the filter passed on that exact head. Add a comment to T with the lane, both verdicts, the
-   head SHA, and every blocker the filter dropped with its reason.
+   link that the script prints after `COMMIT`, not the bare SHA, and every blocker the filter dropped
+   with its reason.
    Measure the branch: `git -C <clones.devloop-conductor> fetch -q origin`, then
    `git -C <clones.devloop-conductor> diff --shortstat origin/<base_branch>...origin/<BRANCH>`. The task records
    add about 30 lines for each review. When that sum is over two thirds of `limits.max_changed_lines`

@@ -36,10 +36,11 @@ class WriteTest(TaskUnderWayCase):
                 if rounds < 2:
                     step('fixing')
                     self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'devloop-developer' + hard)])
-            self.assertEqual(step('done'), f'TASK {key} status=done rounds=2\n')
+            self.assertEqual(step('done').splitlines()[0], f'TASK {key} status=done rounds=2')
             self.assertEqual(self.written(), [(key, 'Done')])               # it keeps the assignee it has
             self.st('sync')
         self.st('pr', '--number', '7', '--head', sha(20))
+        self.assertEqual(self.written(), [(S, 'Pull request: https://github.com/owner/repo/pull/7')])
         self.st('docs', '--head', sha(20))
         self.assertEqual(self.st('verify', '--head', sha(20)), f'VERIFY pr=7 story={S} head={sha(20)}\n')
         self.assertEqual(self.written(), [(S, 'Review')])
@@ -69,7 +70,7 @@ class WriteTest(TaskUnderWayCase):
             self.move(key, 'Done')
         self.assertIn('SYNCED', self.st('sync'))
         self.st('pr', '--number', '7', '--head', sha(20))
-        self.assertEqual(self.written(), [])
+        self.assertEqual(self.written(), [(S, 'Pull request: https://github.com/owner/repo/pull/7')])
 
     def test_a_write_that_did_not_reach_paca_is_made_by_the_next_command(self):
         self.started()

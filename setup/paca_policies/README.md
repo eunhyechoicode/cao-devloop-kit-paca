@@ -25,7 +25,16 @@ take a workspace role from them.
 4. On the project's Team page give the first role to the conductor's account and the second to the other six. Take
    every other role from them, there and under Administration: an account may do whatever any one of its roles allows.
 
-When an id changes, repeat step 2 and paste the files into the same two roles.
+When an id changes, or an update of the kit changes a template, repeat step 2 and paste the files into the same two
+roles. The newest change is the action `git:read` in `conductor.json`.
+
+## What `git:read` is for
+
+With it the conductor's account can ask Paca whether the repository is linked, and link a Story's pull request to the
+Story and its subtasks ([docs/paca.md](../../docs/paca.md#connect-the-repository)). Without it the Story gets a comment
+with the address instead. The action allows more than the kit uses: the account can ask Paca for a credential that reads
+the repository. With a GitHub App that is a short-lived one. With an access token it is the token itself, with all that
+the token may do, so give Paca one that only reads.
 
 ## What the conductor may change
 

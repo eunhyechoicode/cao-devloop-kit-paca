@@ -277,6 +277,11 @@ auto-merge가 켜져 있으면 키트가 끕니다. 다만 다음에 확인할 �
 승인자는 `merge_policy.approvers`에 적힌 사람입니다. GitHub에서 PR의 가장 새 커밋에 **Approve**를 남깁니다.
 보드나 채팅에서 한 말은 이 승인을 대신하지 못합니다. 미리 준비할 것은 [github-app.md](github-app.md#6-pull-requests-that-need-a-person)에 있습니다.
 
+PR은 Paca에서도 찾을 수 있습니다. Story와 팀이 맡은 하위 작업마다 **Pull requests**(한국어 화면에서는 **풀 리퀘스트**) 칸에 PR이 연결되고, 머지한 뒤에는 머지된 것으로 표시됩니다.
+Paca에 레포가 연결되어 있을 때만 그렇습니다. 연결되어 있지 않으면 PR이 열려 있는 동안 Story에 PR 주소가 댓글로 하나 달립니다.
+연결하는 방법은 [paca.md](paca.md#connect-the-repository)에 있습니다.
+하위 작업을 끝내는 댓글에는 검토를 통과한 커밋의 링크가 있습니다.
+
 머지가 끝나면 지휘자가 Story에 결과를 댓글로 남깁니다. 한 일, PR, 검증한 커밋, 테스트 결과, 남은 확인이 적혀 있습니다.
 같은 글이 PR에도 올라갑니다. 그다음 Story가 Done이 됩니다.
 하위 작업마다 무엇이 바뀌었고 어떤 검토를 받았는지는 레포의 `doc-tasks/`에 남습니다([doc-tasks.md](doc-tasks.md)).

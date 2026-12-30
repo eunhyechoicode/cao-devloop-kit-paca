@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A client for one Paca project (https://github.com/Paca-AI/paca), with the key of a service
 account (never printed). It reads, and it writes three things only: a task's status, a task's
-assignees (or both in one request) and a comment. Library only.
+assignees (or both in one request) and a comment. The link of a pull request to a task is in
+shared/paca/git_integration.py. Library only.
 
 Statuses and types go in and come out by name, members by their member id: Paca gives a service
 account no user name, and two members may have the same display name. Every call that takes a task
@@ -15,9 +16,9 @@ undoes nothing: a caller that needs two writes handles the case that only the fi
 Written from the source of the one supported Paca release (PACA_VERSION in shared/settings.py). A trial
 by hand on a real server of that release did the reads and the three writes, and confirmed 5 and the
 empty status filter of 3. It did not try the version check (11) or a list of more than one page (2).
-What the client assumes, each with a test in tests/shared/paca/test_paca_api.py:
+What the client assumes, each with a test in tests/shared/paca/:
 
- 1. An answer is {"success": true, "data": {...}}; an error has an HTTP status of 400 or more.
+ 1. An answer is {"success": true, "data": {...}}, but for 19 and 20; an error has an HTTP status of 400 or more.
  2. A list is data.items, with data.next_cursor as long as more follows; page_size may be 100.
  3. The task list takes ids joined by commas in status_ids, assignee_ids and task_type_ids, and a
     task has to match all three. An empty filter is no filter: every task comes back.
@@ -49,6 +50,12 @@ What the client assumes, each with a test in tests/shared/paca/test_paca_api.py:
     as Markdown. Either is missing when the task has none. (Read in the source, not tried.)
 18. A PATCH with status_id and assignee_ids changes both or neither, and is one change for the version. (Read in the
     source, not tried.)
+19. GET git/repositories needs git:read, else the answer is 403. Its data is a plain list of all linked repositories,
+    without items and pages. Each has an id, its host (github.com) and its full_path, owner/name, in which upper and
+    lower case are the same. (Read in the source, not tried.)
+20. POST tasks/<id>/git/change-requests takes {"repository_id": ..., "number": "<number>"} and needs tasks:write on the
+    task and git:read. Paca asks GitHub for the pull request first. The answer is 204 without a body, also when the
+    pull request is linked to the task already. (Read in the source, not tried.)
 """
 import http.client
 import json
@@ -113,8 +120,9 @@ class Paca:
             raise PacaError(0, exc) from None
         return self._key
 
-    def _call(self, method, path, body=None, version=None, base=None, **params):
-        """The `data` of Paca's answer. With a version, the request holds only for that one."""
+    def _call(self, method, path, body=None, version=None, base=None, data_type=dict, **params):
+        """The `data` of Paca's answer, a dict or, as data_type says, a list. With None the answer has to be a 204, which
+        has no body. With a version, the request holds only for that one."""
         key = self.key()
         url = (base or self.base) + path + ('?' + urllib.parse.urlencode(params) if params else '')
         headers = {'Accept': 'application/json', 'X-API-Key': key}
@@ -128,6 +136,8 @@ class Paca:
         try:
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
             with self._open(req, timeout=PACA_REQUEST_TIMEOUT_SECONDS) as resp:
+                if data_type is None and resp.status == 204:
+                    return None
                 answer = json.loads(resp.read())
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
@@ -147,7 +157,7 @@ class Paca:
             raise PacaError(0, detail.replace(key, '<key>')[:200],
                             '' if isinstance(exc, urllib.error.URLError) else maybe_done) from None
         data = answer.get('data') if isinstance(answer, dict) and answer.get('success') is True else None
-        if not isinstance(data, dict):
+        if data_type is None or not isinstance(data, data_type):
             raise PacaError(0, f'{method} {path}: this is not an answer of Paca', maybe_done)
         return data
 

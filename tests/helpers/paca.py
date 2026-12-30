@@ -101,7 +101,7 @@ class StandIn(BaseHTTPRequestHandler):
             return self.answer(status, {'success': False, 'error_code': data, 'error': 'refused'})
         if paca.lose:   # done, and the answer does not arrive as it should
             return paca.lose(self)
-        self.answer(status, {'success': True, 'data': data})
+        self.answer(status, b'' if status == 204 else {'success': True, 'data': data})
 
     do_POST = do_PATCH
 
@@ -120,6 +120,9 @@ class StandIn(BaseHTTPRequestHandler):
                 new = dict(activity(26, 'comment', CONDUCTOR, 'Conductor', body['content']), id=uid(next(self.server.ids)))
                 self.server.activities.setdefault(t['task_number'], []).insert(0, new)
                 return 201, new
+            if (self.command, path) == ('POST', here + '/git/change-requests'):
+                self.server.linked_pull_requests.add((t['id'], body['repository_id'], body['number']))
+                return 204, None
         return 404, 'TASK_NOT_FOUND'
 
     def do_GET(self):
@@ -137,7 +140,7 @@ class StandIn(BaseHTTPRequestHandler):
         data = self.data(path, query)
         if data is None:
             return self.answer(404, {'success': False, 'error_code': 'TASK_NOT_FOUND', 'error': 'task not found'})
-        if isinstance(data, list):
+        if isinstance(data, list) and path != '/git/repositories':     # the one list without pages
             start = int(query.get('cursor', 0))
             more = start + 2 < len(data)
             data = {'items': data[start:start + 2], 'next_cursor': str(start + 2) if more else None}
@@ -204,7 +207,9 @@ class PacaCase(unittest.TestCase):
             '/members': [member(DANA, 'human', 'dana', 'Dana Kim'),
                          member(CONDUCTOR, 'service_account', '', 'Conductor'),
                          member(DEVELOPER, 'service_account', '', 'Developer'),
-                         member(HELPER, 'agent', 'helper', '', 'Editor', 'Viewer')]}
+                         member(HELPER, 'agent', 'helper', '', 'Editor', 'Viewer')],
+            '/git/repositories': []}
+        self.server.linked_pull_requests = set()    # (task id, repository id, number)
         self.server.tasks = [
             task(7, 'Story', 'Backlog', [CONDUCTOR], 5),
             task(8, 'Story', 'Todo', [DANA, CONDUCTOR], 30),
