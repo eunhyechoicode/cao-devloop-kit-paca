@@ -78,9 +78,9 @@ class AnalystCloneCase(unittest.TestCase):
     def update(self, folder=None, **how):
         return self.line_of(self.start('update', '--folder', folder or self.folder, **how))
 
-    def other_git(self, command, first):
+    def other_git(self, command, first, folder='bin'):
         """The PATH with a git that does `first` before it does this command."""
-        program = self.home / 'bin' / 'git'
+        program = self.home / folder / 'git'
         program.parent.mkdir(exist_ok=True)
         program.write_text(OTHER_GIT.format(command=command, first=first, git=shutil.which('git')))
         program.chmod(0o755)
@@ -123,6 +123,11 @@ class UpdateTest(AnalystCloneCase):
         self.assertIn(f'at commit {second}, the newest one of the branch trunk/next.', self.update())
         self.assert_clone_is_whole_at(second)
 
+    def test_the_name_of_the_branch_may_have_a_space_that_git_allows(self):
+        self.git(self.origin, 'branch', '-m', 'trunk', 'release\u00a0branch')
+        second = self.push_commit('two', {'code.py': 'two'}, branch='release\u00a0branch')
+        self.assertIn(f'at commit {second}, the newest one of the branch release\u00a0branch.', self.update())
+
     def test_what_was_changed_in_the_clone_is_gone(self):
         second = self.push_commit('two', {'code.py': 'two'})
         self.change_the_clone()
@@ -136,6 +141,25 @@ class UpdateTest(AnalystCloneCase):
         self.assertEqual(self.update(), f'The code in clone/ may be old: it is from commit {self.first}. The update '
                          'failed: git ls-remote ended with exit status 128.\n')
         self.assert_clone_is_whole_at(self.first)
+
+    def test_what_was_put_into_the_folder_of_a_submodule_is_gone(self):
+        self.git(self.team, '-c', 'protocol.file.allow=always', 'submodule', 'add', str(self.origin), 'lib')
+        self.push_commit('two', {'code.py': 'two'})
+        self.update()
+        third = self.push_commit('three', {'code.py': 'three'})
+        for origin_is_there in (True, False):
+            with self.subTest(origin_is_there=origin_is_there):
+                for name in ('extra.py', 'extra.log'):
+                    (self.clone / 'lib' / name).write_text('extra')
+                if not origin_is_there:
+                    self.origin.rename(self.home / 'away')
+                self.assertIn(f'commit {third}', self.update())
+                self.assertEqual(list((self.clone / 'lib').iterdir()), [])
+
+    def test_the_reading_of_the_commit_after_a_failure_ends_at_the_limit_too(self):
+        self.origin.rename(self.home / 'away')
+        line = self.update(limits=(3, 1), PATH=self.other_git('rev-parse', f'sleep {LONG}'))
+        self.assertIn('may be old: its commit could not be read. The update failed: git ls-remote ended', line)
 
     def test_it_ends_at_the_limit_with_every_git_that_it_started(self):
         self.push_commit('two', {'code.py': 'two'})
@@ -154,9 +178,9 @@ class UpdateTest(AnalystCloneCase):
     def test_after_a_checkout_that_was_cut_off_the_next_update_leaves_the_clone_whole(self):
         second = self.push_commit('two', {'code.py': 'two', 'new.py': 'two'})
         half = f'touch .git/index.lock .git/HEAD.lock .git/objects/pack/tmp_pack_x; echo two > new.py; sleep {LONG}'
-        line = self.update(limits=(4, 1), PATH=self.other_git('checkout', half))
-        self.assertIn(f'from commit {self.first}. The update failed: git checkout took too long, and some files may be '
-                      'from the newer commit already.', line)
+        line = self.update(limits=(4, 1), PATH=self.other_git('read-tree', half))
+        self.assertIn(f'from commit {self.first}. The update failed: git read-tree took too long, and some files may '
+                      'be from the newer commit already.', line)
         self.assertIn(second, self.update())
         self.assert_clone_is_whole_at(second)
         self.assertEqual(list(self.clone.glob('.git/objects/pack/tmp_*')), [])
@@ -177,6 +201,21 @@ class UpdateTest(AnalystCloneCase):
             self.git(self.clone, 'checkout', '--quiet', '--detach', second)
             self.assertEqual(self.line_of(waiting), f'The code in clone/ may be old: it is from commit {second}. The '
                              'update failed: another update did not end in time.\n')
+
+    def test_no_other_update_moves_the_clone_between_the_reading_of_the_commit_and_the_line(self):
+        """The first one is about to move HEAD when the wait of the second one is over. It goes on when the second one
+        has read the commit, or after 3 seconds; and that one then gives the first one a second to move HEAD."""
+        second = self.push_commit('two', {'code.py': 'two'})
+        moves, read, git = self.home / 'moves', self.home / 'read', shutil.which('git')
+        first = self.start('update', '--folder', self.folder, PATH=self.other_git(
+            'update-ref', f"touch '{moves}'; for i in 1 2 3 4 5 6; do [ -e '{read}' ] || sleep 0.5; done"))
+        while not moves.exists() and first.poll() is None:
+            time.sleep(0.05)
+        line = self.update(limits=(8, 7), PATH=self.other_git(
+            'rev-parse', f"commit=$('{git}' \"$@\"); touch '{read}'; sleep 1; echo $commit; exit", folder='bin2'))
+        self.assertEqual(line, f'The code in clone/ may be old: it is from commit {second}. The update failed: another '
+                         'update did not end in time.\n')
+        self.assertIn(f'at commit {second}', self.line_of(first))
 
     def test_a_hook_that_is_ended_leaves_no_git(self):
         started = self.home / 'started'

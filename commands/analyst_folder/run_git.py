@@ -29,6 +29,7 @@ def run_git(command, *args, clone=None, deadline=None):
     environment = {name: value for name, value in os.environ.items() if name not in REPOSITORY_VARIABLES}
     with subprocess.Popen(['git', *NO_BACKGROUND_PROCESSES, *in_clone, command, *args], cwd=clone,
                           env=environment | NO_QUESTIONS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+                          errors='surrogateescape',     # a name of a branch or a file may be no UTF-8
                           start_new_session=True) as git:       # so it has no terminal, and a process group of its own
         try:
             printed, _ = git.communicate(timeout=None if deadline is None else max(0, deadline - time.monotonic()))
