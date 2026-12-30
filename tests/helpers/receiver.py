@@ -17,7 +17,7 @@ from shared.store import Store
 from shared.story.claims import Claims
 from tests.helpers.cao import Cao
 from tests.helpers.github import GitHub
-from tests.helpers.paca import CONDUCTOR, DANA, PROJECT, PacaCase, task, uid
+from tests.helpers.paca import CONDUCTOR, DANA, HELPER, PROJECT, PacaCase, story, task, uid
 
 SECRET = 'the-shared-secret'
 START_SECRET = 'the-secret-of-the-start'
@@ -156,3 +156,17 @@ class BoardCase(PacaCase):
         os.makedirs(os.path.join(self.cfg['state_dir'], 'stories'), exist_ok=True)
         with open(os.path.join(self.cfg['state_dir'], 'stories', key + '.json'), 'w') as fh:
             json.dump({'story': key, 'state': state, 'story_id': story_id}, fh)
+
+
+class DraftCase(PacaCase):
+    """A board with one draft of the Analyst that may be started, DEV-20."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
+            shared = tomllib.load(fh)['paca']
+        self.conf = self.cfg['paca']
+        self.conf.update(statuses=shared['statuses'], types=shared['types'], members={'devloop-conductor': CONDUCTOR},
+                         accounts={'analyst': uid(44)})     # the account of HELPER
+        self.draft = dict(task(20, 'Story', 'Refinement'), reporter_id=HELPER, description=story())
+        self.server.tasks.append(self.draft)

@@ -10,7 +10,7 @@ command as `choices` or `default`: many of these words also mean something else,
 is written out and gets no name there nothing says what has the field, so its `stage` is always taken for a
 ReviewStage; so is that of one made with `dict(stage=...)`, also when it gets a name.
 
-Seventeen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
+Eighteen members in the code stand in such places: in commands/story.py the defaults of --source and --owner; in
 commands/story_commands/tasks.py the FAIL that `said` is compared with; in shared/story/write_board.py the conductor in
 `role`; in commands/task_records/pages.py the two keys of `outcome`; in
 commands/agent_tools.py the conductor in `places`; in shared/team/clear_sessions.py the ASKED of
@@ -19,9 +19,9 @@ commands/paca_mcp.py the conductor in board_ids(); in services/paca_receiver/con
 `terminal`; in services/pr_watch/github_poll.py the failure that `before` is compared with; in
 services/pr_watch/health.py the UNKNOWN
 of a terminal without a status; in shared/story/task_status.py the normal lane of acting(); in
-shared/story/story_on_board.py BoardStatus.REFINEMENT, compared with `seen`; in shared/story/admission.py and
-shared/story/compare_subtasks.py the two MemberType.HUMAN: `kind` is in none of the tables, as other files still
-have its words typed."""
+shared/story/story_on_board.py BoardStatus.REFINEMENT, compared with `seen`; in shared/story/admission.py,
+shared/story/compare_subtasks.py and services/paca_receiver/start_by_comment.py the three MemberType.HUMAN: `kind` is
+in none of the tables, as other files still have its words typed."""
 import ast
 import subprocess
 import unittest

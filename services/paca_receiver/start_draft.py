@@ -1,5 +1,6 @@
 """Starts a draft of the Analyst that a person has approved: it gets the status Todo and the conductor as its only
-assignee, with the conductor's key. Library only; request_handler.py calls start() for a signed request.
+assignee, with the conductor's key. Library only; request_handler.py calls start() for a signed request, and
+start_by_comment.py uses Start for a person's comment on the draft.
 
 A request to start a draft goes to the webhook's path with /start behind it. That path exists only when
 paca_receiver.start_secret_file names a file (mode 0600) with a secret that is neither the webhook's nor the
@@ -9,10 +10,14 @@ most max_age_seconds from now, either way. The request itself does the work, not
 be busy for minutes. The answer is 200 with the JSON of start(), or 409 when this very request was accepted before
 (starts.json holds it until its time has run out). With any other status it has started nothing.
 
-No program can check the approval. A chat with the Analyst is private in Paca, so for the way `chat` there is only the
+For the way `chat` no program can check the approval. A chat with the Analyst is private in Paca, so there is only the
 Analyst's word, and the comment on the Story says so. Whoever can sign a request can start any draft that passes the
-points below. What is approved is the draft as it stands when it is read here: the write is bound to that version, and
-is not tried again when the draft was changed since. start() answers with one of these:
+points below. For the way `comment` Paca names the author, so start_by_comment.py checks the approval, and the comment
+on the Story names that comment and its author. That way has the draft's id instead of its key, and waits for the end:
+its answer is never `time`.
+
+What is approved is the draft as it stands when it is read here: the write is bound to that version, and is not tried
+again when the draft was changed since. The answer is one of these:
 
   {"result": "started"}                         a comment on the Story says which way was used
   {"result": "started", "record": "missing"}    that comment failed, or was not there in time
@@ -21,7 +26,7 @@ is not tried again when the draft was changed since. start() answers with one of
 
 and with `http`, Paca's status (0: no answer), when that is the reason. The points, in the order of the checks:
 
-  project                 the project has no task with this key
+  project                 the project has no task with this key or id
   analyst                 paca.accounts.analyst is empty, or not the account of an agent in the project
   type, status, assignee  it is no Story, not in Refinement, or somebody has it
   reporter                its reporter is not the Analyst
@@ -37,12 +42,13 @@ import threading
 
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.statuses import BoardStatus
+from shared.settings import UUID
 from shared.story.story_format import read_goal_criteria_and_errors
 from shared.team.roles import TeamRole
 from shared.private_file import read_private
 from services.paca_receiver.signed_request import check_signed_body, is_recent, read_secret
 
-# way -> the comment on the Story
+# way -> the comment on the Story, for a way that has the same one for each start
 APPROVAL_COMMENTS = {'chat': 'Started after a chat with the Analyst. The Analyst reported that a person approved this '
                              'draft there. No program checked that approval, because the chat is private.'}
 LIST_ITEM_TYPES = ('bulletListItem', 'numberedListItem', 'checkListItem', 'toggleListItem')
@@ -107,7 +113,7 @@ def read_start_secret(cfg):
 def start(cfg, key, way, seconds, log):
     """The answer for the draft `key`, after `seconds` at the latest. A timeout of a request to Paca holds for each wait
     and not for all of it, so the work has a thread of its own, and this one waits for it."""
-    work = Start(cfg, key, way)
+    work = Start(cfg, key, way, APPROVAL_COMMENTS[way])
     threading.Thread(target=work.run, args=(log,), daemon=True).start()
     work.done.wait(seconds)
     with work.answer_lock:
@@ -116,10 +122,11 @@ def start(cfg, key, way, seconds, log):
 
 
 class Start:
-    """`answer` is at every moment what can be said then, so it also holds when the time runs out."""
+    """`answer` is at every moment what can be said then, so it also holds when the time runs out. `ref` is the draft's
+    key or its id, and `approval_comment` the text of the comment on the Story."""
 
-    def __init__(self, cfg, key, way):
-        self.cfg, self.key, self.way = cfg, key, way
+    def __init__(self, cfg, ref, way, approval_comment):
+        self.cfg, self.ref, self.way, self.approval_comment = cfg, ref, way, approval_comment
         self.answer, self.time_is_up = refused('time'), False
         self.answer_lock, self.done = threading.Lock(), threading.Event()
 
@@ -128,16 +135,16 @@ class Start:
             with ONE_AT_A_TIME:
                 self.answer = self.check_and_start()
         finally:
-            log(f'start of {self.key} by {self.way}: {json.dumps(self.answer)}')    # also when nobody waits any more
+            log(f'start of {self.ref} by {self.way}: {json.dumps(self.answer)}')    # also when nobody waits any more
             self.done.set()
 
     def check_and_start(self):
         conf = self.cfg['paca']
-        if self.key.rpartition('-')[0] != conf['task_prefix']:
+        if not re.fullmatch(UUID, self.ref) and self.ref.rpartition('-')[0] != conf['task_prefix']:
             return refused('project')
         try:
             paca = Paca(self.cfg)
-            draft = paca.task(self.key)
+            draft = paca.task(self.ref)
             point = first_wrong_point(conf, draft, paca.members())
         except PacaError as exc:
             return refused('project' if exc.status == 404 and 'TASK_NOT_FOUND' in str(exc) else 'paca', exc.status)
@@ -157,7 +164,7 @@ class Start:
             return refused('changed' if exc.outcome == WriteOutcome.CONFLICT else 'paca', exc.status)
         self.answer = {'result': 'started', 'record': 'missing'}
         try:
-            paca.add_comment(draft['id'], APPROVAL_COMMENTS[self.way])
+            paca.add_comment(draft['id'], self.approval_comment)
         except PacaError as exc:
             return dict(self.answer, http=exc.status)
         return {'result': 'started'}
