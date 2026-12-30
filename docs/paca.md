@@ -7,8 +7,10 @@ answers questions, and can take a Story over at any time.
 [For the people on the board](#who-does-what) comes first, [the set-up](#set-up) after it.
 
 This page is for Paca **v0.24.0**. What it says about Paca's own pages and buttons was read in Paca's source and
-documentation at that release and not tried. [One list](#never-tried-on-a-real-paca) names everything that no real Paca
-has seen.
+documentation at that release and not tried. Two whole Stories ran on a real Paca, with the kit as it was before its
+code was put in order (up to 274e7ce). The present code was tested with stand-ins only and has not run yet as an
+installed kit with a real Paca and a real CAO.
+[One table](#what-was-tried-on-a-real-paca-and-what-was-not) says what was seen and what was not tried.
 
 ## Who does what
 
@@ -580,29 +582,43 @@ runs another. So a newer Paca needs a change of the kit first. What to compare w
 - the assumptions on [the page on the roles](../setup/paca_policies/README.md#assumptions);
 - the steps on [the plugin's page](paca-webhook-plugin.md), [the Analyst's page](paca-analyst.md) and this one.
 
-## Never tried on a real Paca
+## What was tried on a real Paca, and what was not
 
-A trial by hand on a real server of v0.24.0 showed how Paca reads and writes tasks and how the plugin sends. What [the
-plugin's page](paca-webhook-plugin.md) marks as tried comes from it too. The kit's own parts were tested only with
-stand-ins, and these never met a real Paca:
+**Seen** means: seen on a real Paca v0.24.0, in trials with the kit as it was before its code was put in order, up to
+274e7ce. The present code was tested with stand-ins only and has not run yet as an installed kit with a real Paca and a
+real CAO.
 
-- a whole Story, from the assignment to the merge;
-- the receiver, what it tells the conductor, and its systemd unit;
-- the installation of the repackaged plugin;
-- the policy files, and what Paca refuses because of them;
-- everything with a linked repository: [connecting it](#connect-the-repository) with a token that only reads, the links
-  to the pull request before and after the merge, and the comment instead of them;
-- the form of the links, `<web address>/<KEY>`;
-- the real MCP server behind `commands/paca_mcp.py`, the plugins' modules included;
-- a start of the team through a real CAO, with its statuses and its inbox;
-- the import of the Analyst, and everything else on its page;
-- a person's change that stays, and a subtask put right after Paca refused it;
-- a stop through Refinement and the way back, also after devloop-pr-watch's note with `AGENT_FAILURE`;
-- in `shared/paca/api.py`: the check of a task's version before a write, a list of more than one page, the server's
-  release, and the roles and accounts of members;
-- the steps in Paca's pages here: the status, the accounts, the views, Revert.
+| Part | State |
+|---|---|
+| a whole Story, from Todo and the assignment to the merge | seen, two Stories |
+| the webhook, the receiver, the hand-over of a Story | seen |
+| the clearing of all seven sessions before a Story | seen twice, 7 of 7, each window checked by a person's eye |
+| the repackaged webhook plugin | seen, installed over the API |
+| the two roles: what they allow | seen |
+| the two roles: what Paca refuses because of them | **not tried** |
+| the real MCP server behind `commands/paca_mcp.py` | seen; the modules of plugins in it were not looked at |
+| the team started through a real CAO, its statuses and its inbox | seen |
+| `bin/devloop check`, the server's release, the kinds of members | seen |
+| the Analyst over ACP, made by hand: chat, drafts, its refusal to start one | seen |
+| the Analyst's import from the bundle; the ways LLM and Provider CLI | **not tried** |
+| an answer to a question, a takeover, a stop through Refinement and the way back, a person's change that stays, a subtask put right after Paca refused it | **not tried** |
+| a write refused over the task's version, a list of more than one page | **not tried** |
+| the link `<web address>/<KEY>`, opened by a person | **not tried** |
+| the systemd units; the views and Revert; the set-up steps on Paca's pages (done over the API instead) | **not tried** |
+| new since then: the start of a draft by the Analyst's tool and by a comment, a changed setting while the programs run, the Analyst's clone that updates itself, the links to the pull request | **not tried** on a real Paca |
 
-The clearing of the sessions depends on CAO and not on Paca. Seen in a trial through CAO, once for each of the two
-programs and with one agent: `/clear` emptied a session whose turn had ended, and the agent kept its terminal, its role
-and its inbox. Only read in CAO's source: how to tell that a session is ready, and what a person's typing in a window
-changes. A clearing of the whole team was not tried. The head of `commands/clearing.py` has the rest.
+Not tried either:
+
+- [connecting the repository](#connect-the-repository) with a token that only reads, and the comment instead of the links;
+- the way back from Refinement after devloop-pr-watch's note with `AGENT_FAILURE`;
+- what the receiver tells the conductor beyond the hand-over of a Story;
+- the names of the roles and the ids of the accounts of members, as `shared/paca/api.py` reads them;
+- everything else on [the Analyst's page](paca-analyst.md), but for what that page itself says was tried.
+
+An earlier trial by hand showed how Paca reads and writes tasks and how the plugin sends. What [the plugin's
+page](paca-webhook-plugin.md) marks as tried comes from it.
+
+The clearing of the sessions depends on CAO and not on Paca. Besides the two clearings of the whole team, a trial through
+CAO, once for each of the two programs and with one agent, showed: `/clear` emptied a session whose turn had ended, and
+the agent kept its terminal, its role and its inbox. Only read in CAO's source: how to tell that a session is ready, and
+what a person's typing in a window changes. The head of `commands/clearing.py` has the rest.

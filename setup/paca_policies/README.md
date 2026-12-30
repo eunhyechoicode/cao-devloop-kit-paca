@@ -64,7 +64,12 @@ What the conditions of Paca cannot say:
 
 ## Assumptions
 
-Read in the source of Paca v0.24.0 and not tried. No Paca server has seen these files, the filled ones included.
+What the two roles allow was seen on a real Paca v0.24.0, with the kit as it was before its code was put in order (up to
+274e7ce). What Paca refuses because of them was not tried. The present code was tested with stand-ins only and has not
+run yet as an installed kit with a real Paca and a real CAO
+([what was tried and what was not](../../docs/paca.md#what-was-tried-on-a-real-paca-and-what-was-not)).
+
+These points are read in the source of Paca v0.24.0, and none of them was tried for itself:
 
 - The form of a policy, its actions, operators and condition keys; that a role with conditions is edited as JSON.
 - `task.assignee_id` and `task.reporter_id` hold ids of accounts, not of members. The reporter of a new task is the

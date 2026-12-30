@@ -8,10 +8,11 @@
 사람과 팀은 보드 하나를 같이 씁니다. 보드는 [Paca](https://github.com/Paca-AI/paca)의 프로젝트입니다.
 사람은 무엇을 만들지 정하고 팀의 질문에 답합니다. 원하면 언제든 Story를 넘겨받습니다.
 
-**실제 Paca 보드에서 진행해 본 Story는 아직 하나도 없습니다.**
-키트의 각 부분은 실제 Paca를 흉내 낸 대역으로만 테스트했습니다.
+**실제 Paca 보드에서 Story 두 개를 Todo부터 머지까지 진행해 봤습니다.**
+그때 쓴 것은 코드를 정리하기 전의 키트(커밋 274e7ce까지)입니다.
+지금 코드는 대역으로만 테스트했습니다. 설치해서 실제 Paca, 실제 CAO와 함께 돌려 본 적은 아직 없습니다.
 Paca 화면에 대한 설명은 Paca v0.24.0의 소스와 문서를 읽고 쓴 것이고, 직접 눌러 보지는 않았습니다.
-아직 해 보지 못한 것은 [paca.md](paca.md#never-tried-on-a-real-paca)에 모두 적혀 있습니다.
+해 본 것과 아직 해 보지 못한 것은 [paca.md의 표](paca.md#what-was-tried-on-a-real-paca-and-what-was-not)에 적혀 있습니다.
 
 이 레포는 [jedikim/cao-devloop-kit](https://github.com/jedikim/cao-devloop-kit)의 포크이고, Paca 보드에서만 동작합니다.
 원래 키트는 [CAO](https://github.com/awslabs/cli-agent-orchestrator)(CLI Agent Orchestrator)의 예제

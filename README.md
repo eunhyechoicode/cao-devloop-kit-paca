@@ -452,13 +452,20 @@ says `FAILED launch devloop-conductor`: do step 2 then, and start the team.
 
 ## Test run
 
-No Story has run on a Paca board yet. The runs in [docs/test-run.md](docs/test-run.md), on a public
+Two Stories ran on a real Paca board, from Todo to the merge, with the kit as it was before its code was put
+in order (up to 274e7ce). The present code was tested with stand-ins only and has not run yet as an installed
+kit with a real Paca and a real CAO
+([what was tried and what was not](docs/paca.md#what-was-tried-on-a-real-paca-and-what-was-not)).
+
+The runs in [docs/test-run.md](docs/test-run.md), on a public
 [test repository](https://github.com/jedikim/cao-devloop-testbed), were made with the original kit and
 its board.
 
 ## Known issues
 
-- **Paca:** [what was never tried on a real server](docs/paca.md#never-tried-on-a-real-paca), and
+- **Paca:** the present code has not run yet with a real Paca and a real CAO, only with stand-ins. The kit
+  before its code was put in order (up to 274e7ce) has, but not every part of it:
+  [what was tried and what was not](docs/paca.md#what-was-tried-on-a-real-paca-and-what-was-not). And
   [what the team's roles cannot limit](setup/paca_policies/README.md#what-the-conductor-may-change).
 - **Replies need the `discovery` grant.** A worker's reply to the conductor is a `send_message`
   to a sibling, which CAO allows only with `discovery` in the sender's `allowedTools` and a shared
