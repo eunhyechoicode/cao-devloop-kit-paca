@@ -3,12 +3,14 @@ start_by_comment() is called with the ids of a board event task.comment.added.
 
 The comment is read from Paca, which writes the author of each comment itself. So here a check holds the approval: the
 author is a member of the kind human, and the whole comment is one of WORDINGS, the fixed texts that start a draft.
-Anything else starts nothing and gets no answer. start_draft.py checks the draft and starts it; when a check fails
-there, one comment on the draft names it.
+Anything else starts nothing and gets no answer. Nor does such a comment on a task that is no draft, where it may be the
+answer to a question of the conductor: only the log says why nothing was done. start_draft.py checks the draft and
+starts it; when a check fails there, one comment on the draft names it.
 
-One comment is handled once. Its id is in handled_comments.json before anything is written to Paca, so after a stop in
-between nothing more is done for it. The ids are never dropped, unlike those of starts.json: a comment has no time after
-which it is refused, and it would start the draft again after a move back to Refinement.
+One comment is handled once. Its id is in handled_comments.json before the task is read and before anything is written
+to Paca, so nothing more is done for it after a stop in between, nor when the task was no draft or could not be read.
+The ids are never dropped, unlike those of starts.json: a comment has no time after which it is refused, and it would
+start the draft again after a move back to Refinement.
 
 Read in the source of the supported Paca release, not tried: the editor and Paca's MCP server write a comment as
 BlockNote blocks, the editor without empty blocks at the end. A mention is an inline item of the type teamMention, also
@@ -19,6 +21,8 @@ import json
 import threading
 
 from shared.paca.api import MemberType, Paca, PacaError
+from shared.paca.statuses import BoardStatus
+from shared.team.roles import TeamRole
 from services.paca_receiver.receiver_log import write_log
 from services.paca_receiver.start_draft import Start, StartWay
 
@@ -46,6 +50,12 @@ def start_by_comment(cfg, store, task_id, comment_id):
         return write_log(store, f'the comment {comment_id} was not read, so it starts nothing: {exc}')
     if not note_as_handled(store, comment_id):
         return
+    try:
+        task = paca.task(task_id)
+    except PacaError as exc:
+        return write_log(store, f'the task {task_id} was not read, so the comment {comment_id} starts nothing: {exc}')
+    if reason := why_no_draft(cfg['paca'], task):
+        return write_log(store, f"the comment {comment_id} starts nothing: {task['key']} is no draft, {reason}")
     work = Start(cfg, task_id, StartWay.COMMENT,
                  APPROVAL_COMMENT.format(comment_id=comment_id, author=comment['author']))
     work.run(lambda line: write_log(store, line))
@@ -55,6 +65,18 @@ def start_by_comment(cfg, store, task_id, comment_id):
         paca.add_comment(task_id, REFUSAL_COMMENT.format(comment_id=comment_id, point=work.answer['point']))
     except PacaError as exc:
         write_log(store, f'the comment that names the failed check is missing: {exc}')
+
+
+def why_no_draft(conf, task):
+    """The reason why this task is no draft, or None when it is one. A Story in Refinement that the conductor has is
+    none: a person stopped it, or the conductor gave it up."""
+    if task['type'] != conf['types']['story']:
+        return f"its type is {task['type']!r}"
+    if task['status'] != conf['statuses'][BoardStatus.REFINEMENT]:
+        return f"its status is {task['status']!r}"
+    if conf['members'][TeamRole.CONDUCTOR] in task['assignees']:
+        return 'the conductor is among its assignees'
+    return None
 
 
 def is_person(member_id, members):
