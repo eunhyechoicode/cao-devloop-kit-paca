@@ -214,7 +214,8 @@ class WriteTest(PolicyCase):
                  (key, 'Done')] for key in ('APPAI-457', 'APPAI-458')]
         self.assertEqual(self.all_were_the_conductors(), [
             (S, 'In Progress'), *done[0], (S, 'HUMAN_DECISION: which disk'), (S, 'Dana', 'devloop-conductor'),
-            (S, 'devloop-conductor'), *done[1], (S, 'Review'), (S, 'Done')])
+            (S, 'devloop-conductor'), *done[1], (S, 'Pull request: https://github.com/owner/repo/pull/7'), (S, 'Review'),
+            (S, 'Done')])
 
     def test_a_subtask_that_paca_refuses_goes_on_when_a_person_puts_it_right(self):
         key = 'APPAI-457'

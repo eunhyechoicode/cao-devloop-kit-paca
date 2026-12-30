@@ -89,6 +89,10 @@ recorded, and after the board is put right `resume` goes on. For a subtask that 
 putting it right is also to move it out of Refinement, or to take an account off it that is none of the team's.
 When a person means their change to stay, `resume --keep` takes it over instead.
 
+While the pull request is open, and once more after the merge, the same commands then link it in Paca to the Story
+and to each subtask of the team. Without a linked repository the Story gets one comment with its address. What is
+missing is named with NOT_SHOWN. That stops nothing: a later command tries again, the last one is `close`.
+
 A command that finds the Story without the conductor among its assignees prints TAKEN_OVER, and one that
 finds that Paca no longer has it prints DELETED. Both exit 12 and close the Story for good: nothing more is
 written to it or to its subtasks.

@@ -147,6 +147,7 @@ A Story that you or a script stopped keeps the status it had. Any `devloop story
 |---|---|
 | `BOARD_BEHIND` | Paca was not reached. The command itself is recorded, and the next one writes what is missing |
 | `BOARD_REFUSED`, exit 11 | Paca refused the write, or a person changed the task meanwhile. The Story is stopped: tell the user what the line says has to be put right on the board, and then `resume`. For a subtask that Paca refused, and for a person's change that is to stay: see below |
+| `NOT_SHOWN` | the pull request is not linked in Paca yet, or its address is not on the Story. Nothing waits for it: go on as if the line were not there |
 | `PACA_UNREADABLE` | nothing was recorded: run it again. Several times: stop with `INFRASTRUCTURE` |
 | `BLOCKED ... reason=REFINEMENT`, exit 11 | a person stopped the Story on the board (section 7) |
 | `RECORDED ... hand nothing over now` | the step is recorded, but the Story stands in Refinement: send no message for it. `next` names it when the Story goes on |

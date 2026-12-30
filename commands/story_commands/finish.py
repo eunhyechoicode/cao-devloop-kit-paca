@@ -4,6 +4,7 @@ import sys
 
 from commands.story_commands.board import give_up, reading, write_first
 from commands.story_commands.pull_request import refuse_without_pull_request
+from commands.story_commands.pull_request_on_board import show_pull_request
 from shared.leaks import scan_text
 from shared.paca.api import Paca
 from shared.paca.links import for_github
@@ -107,6 +108,7 @@ def close_merged(cfg, args, data):
         if status != status_name(cfg, BoardStatus.DONE):
             print(f'REPORT_PENDING {args.story} is {status} on the board')
             sys.exit(9)
+    show_pull_request(cfg, data, last_try=True)
     data.update(state=StoryState.MERGED, blocked=None)
     add_to_history(data, 'close', result=StoryState.MERGED)
 

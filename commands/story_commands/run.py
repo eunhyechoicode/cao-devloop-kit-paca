@@ -4,6 +4,7 @@ import sys
 from contextlib import contextmanager
 
 from commands.story_commands.board import give_up
+from commands.story_commands.pull_request_on_board import show_pull_request
 from shared.settings import board_on
 from shared.story.next_step import NextStep, closed_as, next_step
 from shared.story.read_board import StoryLost, StoryStopped
@@ -93,6 +94,8 @@ def run_command(cfg, args, do, leaves_out=()):
             if save not in leaves_out:
                 save(cfg, data)
             trouble = write_what_is_due(cfg, data)
+            if not trouble:
+                show_pull_request(cfg, data)
         except StoryStopped as stopped:
             stop_for_refinement(cfg, data, line, stopped.found)
             code = 11
