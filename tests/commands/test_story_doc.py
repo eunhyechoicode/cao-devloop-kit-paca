@@ -4,8 +4,10 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
-from commands.story_doc import PLACEHOLDER, START, do_check, do_write, findings, sentence  # noqa: E402
+from commands.story_doc import (PLACEHOLDER, START, do_check, do_write, findings, index_page, read_reports,  # noqa: E402
+                                sentence, story_page, task_page)
 from shared.paca.links import for_github
 from tests.helpers.old_kit import with_old_names
 
@@ -119,6 +121,19 @@ class StoryDocTest(unittest.TestCase):
         self.assertIn('#### Findings', task)
         self.assertIn('# not a heading', task)  # code fences are left alone
         index = self.read(self.repo, 'doc-tasks', 'README.md')
+        self.assertIn('| [K-1](K-1-points-summary/README.md) | Points summary | 2 | [#4]', index)
+
+    def test_a_page_is_made_without_reading_or_writing_a_file(self):
+        st = story()
+        reports = read_reports(self.cfg, st)
+        no_file = AssertionError('a page maker reached for a file')
+        with mock.patch('builtins.open', side_effect=no_file), mock.patch('os.open', side_effect=no_file), \
+                mock.patch('os.listdir', side_effect=no_file):
+            task = task_page(self.cfg, st, st['tasks'][0], '', reports)
+            page = story_page(self.cfg, st, 4, reports)
+            index = index_page(self.cfg, [('K-1-points-summary', page)])
+        self.assertIn('Totals can overflow.', task)
+        self.assertIn('Unchecked addition rounds totals.', page)
         self.assertIn('| [K-1](K-1-points-summary/README.md) | Points summary | 2 | [#4]', index)
 
     def test_a_record_of_an_older_kit_names_the_same_models(self):
