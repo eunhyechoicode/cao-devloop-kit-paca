@@ -4,9 +4,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from shared.why_program_ended import FILE_VARIABLE, MAX_LINES
+from shared.why_program_ended import FILE_VARIABLE, MAX_LINES, note_why_program_ended
 
 # A program whose main() ends with the line `end`. The first line decides whether the note is around it.
 WITH_NOTE = 'from shared.why_program_ended import note_why_program_ended as around'
@@ -82,6 +83,15 @@ class WhyProgramEndedTest(unittest.TestCase):
                 ('no END', f'before\n{BEGIN}\n{body}', 'before\n')):
             with self.subTest(name):
                 self.assertEqual(self.note_of(text), note)
+
+    def test_only_the_checked_lines_are_ever_written(self):
+        def main():
+            sys.exit(f"the key ghs_{'A' * 30} is wrong\nafter")
+        with mock.patch.dict(os.environ, {FILE_VARIABLE: str(self.note)}), \
+                mock.patch('shared.why_program_ended.write_in_one_step') as write, self.assertRaises(SystemExit):
+            note_why_program_ended(main)()
+        write.assert_called_once_with(str(self.note), 'after\n', 0o600)
+        self.assertEqual(os.listdir(self.folder), [])       # nor is anything written past write_in_one_step()
 
     def test_a_signal_or_an_end_without_words_leaves_no_note(self):
         for end, code in (('return', 0), ('sys.exit(0)', 0), ('sys.exit(3)', 3), ('raise KeyboardInterrupt', -2),

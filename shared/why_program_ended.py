@@ -4,7 +4,7 @@ import os
 import traceback
 from contextlib import suppress
 
-from shared.leaks import PRIVATE_KEY_BLOCK, SECRET_KINDS, scan_text
+from shared.leaks import PRIVATE_KEY_BLOCK, SecretKind, scan_text
 from shared.write_file import write_in_one_step
 
 FILE_VARIABLE = 'DEVLOOP_WHY_PROGRAM_ENDED_FILE'    # the environment variable that names the file
@@ -39,6 +39,6 @@ def why_program_ended(end):
 def last_lines_without_secrets(text):
     """The secrets go first: in the last lines alone, the rest of a private key would have no BEGIN to know it by."""
     text = PRIVATE_KEY_BLOCK.sub(r'\1', text)       # its BEGIN stays, by which scan_text() finds the line
-    secret = {number for kind, number in scan_text(text) if kind in SECRET_KINDS}
+    secret = {number for kind, number in scan_text(text) if kind in SecretKind}
     lines = [line for number, line in enumerate(text.splitlines(), 1) if number not in secret]
     return ''.join(f'{line}\n' for line in lines[-MAX_LINES:])
