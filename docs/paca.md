@@ -301,6 +301,7 @@ The second kit needs names of its own, in its `workplace.local.toml`, before its
 | `team.<role>.profile`, for all seven roles | `bin/devloop team install` is refused: another kit's profiles have these names |
 | `paca_receiver.name` and `watch.name` | the program's `start.sh` starts nothing and says `OTHER_KIT` |
 
+The session's name is `cao-` plus `cao.session`: with `cao.session = "second"` it is `tmux attach -t cao-second`.
 When both receivers listen on the same address, the second also needs another `paca_receiver.port`.
 
 ### Why service accounts and not agents
