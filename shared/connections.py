@@ -281,7 +281,8 @@ CONNECTIONS = (
         how_often=f'every {LOCK_RETRY_SECONDS} s until it has the lock',
         settings=(),
         time_limit=f'{LOCK_SECONDS} s for each of the two; none for devloop story, which waits for the merge gate. A '
-                   f'gate without the lock on the records ends {TURN_OFF_WITHOUT_RECORDS_SECONDS} s after that wait',
+                   f'gate without the lock on the records has {TURN_OFF_WITHOUT_RECORDS_SECONDS} s for all after that '
+                   'wait',
         on_failure='without the lock on the records --disarm still turns auto-merge off, and so does --guard for a '
                    'Story that is stopped or has ended; the next command that has the lock records it. Otherwise the '
                    'merge gate says HOLD record_in_use and does nothing',
