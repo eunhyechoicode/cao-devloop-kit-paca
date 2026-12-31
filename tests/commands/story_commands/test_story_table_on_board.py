@@ -55,6 +55,7 @@ class StoryTableOnBoardTest(StoryCase):
         [record] = at_the_request
         self.assertEqual((record['state'], record['blocked'], record['history'][-1]['event'], record['table_on_board']),
                          ('merged', None, 'close', {'comment': None}))
+        self.assertTrue(all(session['end'] for session in record['sessions']))
         self.assertEqual(self.record(), record)
         self.assert_nothing_is_sent_again()
 
@@ -115,6 +116,7 @@ class StoryTableOnBoardTest(StoryCase):
         self.assertIn('REPORT_PENDING', self.close(code=9))
         self.assertEqual(self.written(), [(S, 'Done')])
         self.assertNotIn('table_on_board', self.record())
+        self.assertEqual({session['end'] for session in self.record()['sessions']}, {None})
 
 
 if __name__ == '__main__':

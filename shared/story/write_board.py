@@ -180,7 +180,7 @@ def write_task(cfg, data, due):
 
 
 def close_given_up(cfg, data):
-    end_without_merge(data, StoryEnd.GIVEN_UP, open_question(data)['text'])
+    end_without_merge(cfg, data, StoryEnd.GIVEN_UP, open_question(data)['text'])
     write_record(cfg, data)
 
 

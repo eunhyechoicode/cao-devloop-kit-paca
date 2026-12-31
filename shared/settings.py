@@ -156,6 +156,7 @@ SETTINGS = {
         'effort': Text(r'[a-z]*', "a level such as low, medium, high or xhigh, or empty: the model's default"),
         'workdir': ANY_TEXT,
     }),
+    'conversation_folders': dict.fromkeys(Provider, ABSOLUTE_PATH),
     'watch': {
         'name': PROGRAM,
         'interval_seconds': FROM_1,

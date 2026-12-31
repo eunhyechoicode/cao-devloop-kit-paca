@@ -351,7 +351,9 @@ class WorkplaceTest(unittest.TestCase):
 class SettingsTest(unittest.TestCase):
     def cfg(self):
         with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
-            return tomllib.load(fh)
+            cfg = tomllib.load(fh)
+        cfg['conversation_folders'] = {'claude_code': '/a', 'codex': '/b'}      # load() makes such paths of ~/
+        return cfg
 
     def errors(self, cfg):
         return ' '.join(check_settings(cfg)[0])
@@ -373,7 +375,8 @@ class StoryTest(PacaCase):
         self.kit = tempfile.mkdtemp()
         shutil.copy(os.path.join(ROOT, 'workplace.toml'), self.kit)
         with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
-            fh.write(toml_text({'paca': dict(self.board('K', 1), enabled=False)}))
+            fh.write(toml_text({'paca': dict(self.board('K', 1), enabled=False),
+                                'conversation_folders': {'claude_code': self.kit, 'codex': self.kit}}))
         self.env = dict(os.environ, DEVLOOP_KIT=self.kit)
 
     def tearDown(self):

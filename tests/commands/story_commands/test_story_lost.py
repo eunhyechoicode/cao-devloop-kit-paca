@@ -19,6 +19,7 @@ class StoryLostTest(OpenStoryCase):
         self.assertIn(f'{how.upper()} {S} {found}', out)
         self.assertEqual((self.record()['state'], self.record()['blocked']), ('abandoned', None))
         self.assertEqual(self.record()['ended']['how'], how)
+        self.assertTrue(all(session['end'] for session in self.record()['sessions']))
         for args in (('sync',), ('resume', '--note', 'n'), ('verify', '--head', sha(20)), ('close', '--result', 'abandoned')):
             self.assertIn(f'REFUSED {S} is closed (abandoned {how}: {found}', self.st(*args, code=1))
         self.st('ack', '--note', 'n')

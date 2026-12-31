@@ -231,6 +231,12 @@ label = "Claude Opus 5.6"
 effort = "medium"
 workdir = "{clones.devloop-filter-hard}"
 
+# Where the programs of the agents keep their conversations, by provider: an absolute path or ~/. The kit reads there
+# which session worked for a Story, and changes nothing.
+[conversation_folders]
+claude_code = "~/.claude/projects"  # another one when the agents have CLAUDE_CONFIG_DIR
+codex = "~/.codex/sessions"  # another one when they have CODEX_HOME
+
 # devloop-pr-watch, which looks at the pull requests and the agents.
 [watch]
 # Of its tmux session and unit; a second kit on this machine needs another one. Restart devloop-pr-watch: stop it before
