@@ -64,7 +64,7 @@ Each job looks first at one question. It is a focus, not a fence: whoever sees a
 
 | Who | Question | Search tool, when it is switched on |
 |---|---|---|
-| you | Is this the right work, in the right pieces, built the right way, and may it go on? | AgentsView: what did a teammate try? |
+| you | Is this the right work, in the right pieces, built the right way, and may it go on? | semble before an approach: what is there already, and which other places the change has to reach; AgentsView: what did a teammate try? |
 | a developer | Does it work, and what proves it? | semble before writing something new; ChunkHound for a `MAP <question>` |
 | a reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? `devloop-reviewer-hard` also: does the pull request hold together as a whole? | semble: a second copy, a place left out, who else depends on what changed |
 | a filter | Which of the review's blockers hold? | semble: the place a blocker names |
@@ -339,6 +339,9 @@ After `SYNC_PROBLEMS`, exit 10, settle each one and run `sync` again; the loop g
    git -C <clones.devloop-conductor> fetch -q origin
    git -C <clones.devloop-conductor> checkout -q --detach origin/<BRANCH>  # origin/<base_branch> before the first push
    ```
+   With semble switched on, look there for what is there already and for the other places that the change has
+   to reach: `KIT/bin/devloop agent_tools show --role devloop-conductor` says how.
+
    Five to ten lines, and no code:
    - how to build it: the way this repository already does such things, with the file and function
      that show it;

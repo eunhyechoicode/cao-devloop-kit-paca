@@ -476,6 +476,7 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
    이 키트의 예전 프로필이 예전 이름으로 남아 있으면 하나마다 `NOT_USED <name>`을 보여 줍니다. 지우지는 않습니다.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
+   기본 설정에서 semble은 지휘자를 포함한 일곱 에이전트 모두, AgentsView는 지휘자만, 따로 켜야 하는 ChunkHound는 개발자만 씁니다.
    레포의 `AGENTS.md`에 있는 부분은 평소처럼 `bin/devloop agent_tools write --into <clone>`으로 새로 씁니다.
 3. CAO에서 팀의 세션을 닫습니다. 키트는 세션을 끝내지 않고, `bin/devloop team up`은 돌고 있는 에이전트를 그대로 둡니다.
    지휘자의 세션에만 있던 내용은 이때 사라집니다. 그다음 팀을 다시 시작합니다: `bin/devloop team up`.

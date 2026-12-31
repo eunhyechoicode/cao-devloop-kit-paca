@@ -21,6 +21,7 @@ AGENTS.md, the conductor works in the kit folder. Nothing here installs, updates
 import argparse
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -49,6 +50,11 @@ settings. Notes of your own go outside it.
 Each tool has one job. For an exact name, or for every place a string occurs, `rg` or `grep` is still
 the right one. What a tool returns is a hint: read the file before you rely on it. If a command is
 missing or fails, go on without it; do not install or repair it.
+"""
+
+# Once in the conductor's file, under its first heading.
+WRITTEN_BY_SETUP = """Written by cao-devloop-kit (`bin/devloop agent_tools setup`). Do not edit: change the kit's settings.
+
 """
 
 TEXT = {
@@ -86,9 +92,7 @@ nor mentions them: only `chunkhound index . --force-reindex` does.
 """,
     'agentsview': """## Looking up what a teammate did: AgentsView
 
-Written by cao-devloop-kit (`bin/devloop agent_tools setup`). Do not edit: change the kit's settings.
-
-AgentsView keeps every agent session of this machine. Use it when a teammate stops or stalls, and when
+{written_by_setup}AgentsView keeps every agent session of this machine. Use it when a teammate stops or stalls, and when
 a task fails its second review round: see what was tried before you write the next message, or tell
 the user. A session holds many Stories: search for the task's key.
 
@@ -111,7 +115,31 @@ output went through a pipe, and anything in a Codex session, is not marked as fa
 """,
 }
 
-# What the text above relies on. `check` compares it with the installed version's own help.
+# What the conductor is told instead of TEXT: it works in the kit folder and searches in its clone.
+CONDUCTOR_TEXT = {
+    'semble': """## Before you write an approach: semble
+
+{written_by_setup}semble finds code by what it does. It searches your clone as it is checked out, so put the clone on the right
+commit first, with the `fetch` and the `checkout` that your playbook names for the approach: `origin/<BRANCH>`,
+or `origin/{base}` before the first push.
+
+```sh
+semble search "retry a failed job" {clone} --max-snippet-lines 10    # also: --content docs, config or all
+semble find-related FILE LINE {clone}    # code that resembles that line; FILE as the search prints it
+```
+
+- What is there already: once for each thing the task would add. Name it in the approach, to use
+  instead of writing new.
+- What else the change has to reach: other places that do the same or need the same change. Name
+  them in the approach, or make them a task.
+
+For an exact name, or for every place a string occurs, `rg` or `grep` is still the right one. What semble
+returns is a hint: read the file before you name it. If the command is missing or fails, go on without
+it; do not install or repair it.
+""",
+}
+
+# What the texts above rely on. `check` compares it with the installed version's own help.
 USES = {
     'semble': {('search',): ['--max-snippet-lines', '--content'], ('find-related',): ['file_path', 'line']},
     'chunkhound': {('index',): ['path', '--force-reindex'], ('research',): ['query', '--path-filter'], ('search',): ['--commit-range']},
@@ -128,6 +156,8 @@ def tools_for(cfg, roles):
     for tool in TEXT:
         spec = (cfg.get('agent_tools') or {}).get(tool) or {}
         have = [r for r in roles if r in (spec.get('roles') or [])]
+        if tool == 'semble' and not cfg['clones'][TeamRole.CONDUCTOR]:
+            have = [r for r in have if r != TeamRole.CONDUCTOR]     # it has no folder to search in
         if agent_tools_on(cfg) and spec.get('enabled') and have:
             out.append((tool, have))
     return out
@@ -151,14 +181,25 @@ def version(tool):
     return found.group(0) if found else 'unknown'
 
 
+def conductor_parts(cfg, tools):
+    first, *others = [CONDUCTOR_TEXT.get(tool, TEXT[tool]) for tool in tools]
+    parts = [first.replace('{written_by_setup}', WRITTEN_BY_SETUP),
+             *(text.replace('{written_by_setup}', '') for text in others)]
+    clone = shlex.quote(cfg['clones'][TeamRole.CONDUCTOR])
+    return [text.replace('{base}', cfg['base_branch']).replace('{clone}', clone) for text in parts]
+
+
 def section(cfg, roles, versions):
     """The marked section for these roles; '' when they have no tool."""
     tools = tools_for(cfg, roles)
     if not tools:
         return ''
     seen = ''.join(f' {tool}={versions[tool]}' for tool, _ in tools if versions.get(tool))
-    parts = [] if roles == [TeamRole.CONDUCTOR] else [INTRO]
-    parts += [TEXT[tool].replace('{who}', who(have)).replace('{base}', cfg['base_branch']) for tool, have in tools]
+    if roles == [TeamRole.CONDUCTOR]:
+        parts = conductor_parts(cfg, [tool for tool, _ in tools])
+    else:
+        parts = [INTRO] + [TEXT[tool].replace('{who}', who(have)).replace('{base}', cfg['base_branch'])
+                           for tool, have in tools]
     return f'{START}{seen} -->\n' + '\n'.join(parts) + END + '\n'
 
 
@@ -305,7 +346,7 @@ def findings(cfg, repo=None, ref=None):
             lost = [w for w in words if w not in text]
             if lost:
                 out.append(f"CHANGED {tool} {now}: `{tool} {' '.join(command)}` no longer knows "
-                           f"{', '.join(lost)}; correct TEXT and USES in commands/agent_tools.py")
+                           f"{', '.join(lost)}; correct TEXT, CONDUCTOR_TEXT and USES in commands/agent_tools.py")
         for name, text, roles, how in places:
             old = recorded(text).get(tool)
             if old and old != now:

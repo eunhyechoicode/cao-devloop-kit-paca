@@ -8,7 +8,8 @@ tune it. The rules themselves are in [`agents/playbooks/`](../agents/playbooks).
 
 | Job | Looks first at | Search tool | When |
 |---|---|---|---|
-| conductor | Is this the right work, in the right pieces, built the right way, and may it go on? | AgentsView | a teammate stalls, or a task fails its second round |
+| conductor | Is this the right work, in the right pieces, built the right way, and may it go on? | semble | before an approach: what is there already, and which other places the change has to reach |
+| | | AgentsView | a teammate stalls, or a task fails its second round |
 | developer | Does it work, and what proves it? | semble | before writing a new function or check |
 | | | ChunkHound | a `MAP` question, only where the code is too much to read |
 | reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? | semble | for each function or check the change adds; who else depends on what changed |

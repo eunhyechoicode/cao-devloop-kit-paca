@@ -261,7 +261,7 @@ Agents use a tool only when the file they read at the start says that it is ther
 `commands/agent_tools.py` writes a marked section into the repository's `AGENTS.md` (and `@AGENTS.md`
 into `CLAUDE.md`), with the moment to use each one, for [semble](https://github.com/MinishLab/semble) and
 [ChunkHound](https://github.com/chunkhound/chunkhound), and a git-ignored file of the conductor's own for
-[AgentsView](https://github.com/kenn-io/agentsview). Each role is told only about the tools it has.
+semble in its clone and [AgentsView](https://github.com/kenn-io/agentsview). Each role is told only about the tools it has.
 `check` finds what went stale: a new tool version, a dropped option, changed settings. The conductor
 runs it once per Story and makes the repair a Task. Off by default:
 [docs/agent-tools.md](docs/agent-tools.md).

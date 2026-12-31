@@ -164,9 +164,9 @@ enabled = false
 
 [agent_tools.semble]
 enabled = true
-roles = [  # not the conductor
-  "devloop-developer", "devloop-developer-hard", "devloop-reviewer", "devloop-reviewer-hard", "devloop-filter",
-  "devloop-filter-hard",
+roles = [  # every role; the conductor searches in clones.devloop-conductor and has no semble while that is empty
+  "devloop-conductor", "devloop-developer", "devloop-developer-hard", "devloop-reviewer", "devloop-reviewer-hard",
+  "devloop-filter", "devloop-filter-hard",
 ]
 
 [agent_tools.chunkhound]

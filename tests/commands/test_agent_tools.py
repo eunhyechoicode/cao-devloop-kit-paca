@@ -2,6 +2,7 @@ import contextlib
 import copy
 import io
 import os
+import shlex
 import subprocess
 import tempfile
 import tomllib
@@ -9,11 +10,12 @@ import unittest
 from unittest import mock
 
 from shared.kit_folder import KIT_FOLDER as ROOT
-from commands.agent_tools import (END, START, TEXT, USES, do_setup, do_write, findings, needs_import,
+from commands.agent_tools import (CONDUCTOR_TEXT, END, START, TEXT, USES, do_setup, do_write, findings, needs_import,
                                   main, read, section)
 from shared.leaks import scan_text
-from shared.settings import CLONE_ROLES
+from shared.settings import CLONE_ROLES, load
 from shared.settings_check import check_settings, errors_and_empty
+from shared.team.roles import TeamRole
 
 VERSIONS = {'semble': '0.9.1', 'chunkhound': '6.2.0', 'agentsview': '0.51.0'}
 HAND = '# Rules\n\n- Run `npm test`.\n'
@@ -34,6 +36,7 @@ class AgentToolsTest(unittest.TestCase):
         with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
             self.cfg = tomllib.load(fh)
         self.cfg['kit'] = self.kit
+        self.cfg['clones']['devloop-conductor'] = '/clones/conductor'
         self.cfg['agent_tools']['enabled'] = True
         self.cfg['agent_tools']['chunkhound']['enabled'] = True
         self.installed = dict(VERSIONS)
@@ -64,6 +67,7 @@ class AgentToolsTest(unittest.TestCase):
             shipped = tomllib.load(fh)['agent_tools']
         self.assertFalse(shipped['enabled'])
         self.assertFalse(shipped['chunkhound']['enabled'])
+        self.assertEqual(shipped['semble']['roles'], list(TeamRole))
 
     def test_write_keeps_what_people_wrote_and_is_repeatable(self):
         self.put('AGENTS.md', HAND)
@@ -105,12 +109,84 @@ class AgentToolsTest(unittest.TestCase):
         self.assertIn('work together? (the developer)', shared)
         self.assertNotIn('agentsview', shared.lower())
         self.assertIn('agentsview session search', own)
+        self.assertIn('semble search', own)
+        self.assertNotIn('chunkhound', own.lower())
+
+    def conductor_section(self):
+        return section(self.cfg, [TeamRole.CONDUCTOR], {})
+
+    def test_the_conductor_searches_in_its_clone_also_when_the_path_has_a_space(self):
+        for clone in ('/clones/conductor', '/my clones/conductor'):
+            self.cfg['clones']['devloop-conductor'] = clone
+            commands = [shlex.split(line, comments=True) for line in self.conductor_section().splitlines()
+                        if line.startswith('semble ') and '    #' in line]
+            self.assertEqual(commands, [
+                ['semble', 'search', 'retry a failed job', clone, '--max-snippet-lines', '10'],
+                ['semble', 'find-related', 'FILE', 'LINE', clone]])
+
+    def test_the_conductor_is_told_what_a_conductor_does_with_semble(self):
+        self.cfg['base_branch'] = 'trunk'
+        text = self.conductor_section()
+        self.assertIn('put the clone on the right\ncommit first', text)
+        self.assertIn('`origin/trunk` before the first push', text)
+        self.assertIn('- What is there already:', text)
+        self.assertIn('- What else the change has to reach:', text)
+        self.assertNotIn('Writing code:', text)
+        self.assertNotIn('Reviewing:', text)
+        self.assertNotRegex(text, r'\{[a-z_]+\}')
+
+    def test_the_file_of_the_conductor_says_once_who_wrote_it(self):
+        for tools in (['semble', 'agentsview'], ['semble'], ['agentsview']):
+            for tool in ('semble', 'agentsview'):
+                self.cfg['agent_tools'][tool]['enabled'] = tool in tools
+            self.assertEqual(self.conductor_section().count('Written by cao-devloop-kit'), 1, tools)
+
+    def test_show_prints_what_setup_writes_for_the_conductor(self):
+        self.setup_machine()
+        with mock.patch('sys.argv', ['devloop agent_tools', 'show', '--role', 'devloop-conductor']), \
+                mock.patch('commands.agent_tools.load', return_value=self.cfg), \
+                mock.patch('commands.agent_tools.require_valid'), \
+                contextlib.redirect_stdout(io.StringIO()) as shown:
+            main()
+        written = self.get('CLAUDE.local.md', self.kit)
+        self.assertIn('semble search', shown.getvalue())
+        self.assertEqual(shown.getvalue().split('\n', 1)[1], written.split('\n', 1)[1])
+
+    def test_a_list_of_an_installation_without_the_conductor_keeps_semble_out_of_its_file(self):
+        with open(os.path.join(ROOT, 'workplace.toml')) as shipped, \
+                open(os.path.join(self.kit, 'workplace.toml'), 'w') as fh:
+            fh.write(shipped.read())
+        with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
+            fh.write('[agent_tools]\nenabled = true\n[agent_tools.semble]\nroles = ["devloop-developer"]\n'
+                     '[clones]\ndevloop-conductor = "/clones/conductor"\n')
+        self.cfg = load(self.kit)
+        self.setup_machine()
+        own = self.get('CLAUDE.local.md', self.kit)
+        self.assertIn('agentsview', own)
         self.assertNotIn('semble', own)
+
+    def test_a_conductor_without_a_clone_gets_no_semble(self):
+        self.cfg['clones']['devloop-conductor'] = ''
+        self.assertNotIn('semble', self.conductor_section())
+        self.assertIn('semble search', section(self.cfg, list(CLONE_ROLES), {}))
+        self.cfg['agent_tools']['agentsview']['enabled'] = False
+        self.assertEqual(self.conductor_section(), '')
+
+    def test_check_finds_a_changed_semble_text_of_the_conductor(self):
+        self.setup_machine()
+        self.assertEqual(findings(self.cfg), [])
+        path = os.path.join(self.kit, 'CLAUDE.local.md')
+        text = read(path).replace('--max-snippet-lines 10', '--max-snippet-lines 3')
+        with open(path, 'w') as fh:
+            fh.write(text)
+        self.assertEqual([line.split(':')[0] for line in findings(self.cfg)], ['OUTDATED CLAUDE.local.md'])
 
     def test_a_codex_conductor_gets_the_file_codex_reads(self):
         self.cfg['team']['devloop-conductor']['provider'] = 'codex'
         self.setup_machine()
-        self.assertIn('agentsview', self.get('AGENTS.override.md', self.kit))
+        text = self.get('AGENTS.override.md', self.kit)
+        self.assertIn('agentsview', text)
+        self.assertIn('semble search', text)
 
     def test_switching_off_takes_the_section_out_again(self):
         self.put('AGENTS.md', HAND)
@@ -195,6 +271,7 @@ class AgentToolsTest(unittest.TestCase):
             for words in commands.values():
                 for word in (w for w in words if w.startswith('--')):
                     self.assertIn(word, TEXT[tool])
+                    self.assertIn(word, CONDUCTOR_TEXT.get(tool, TEXT[tool]))
 
     def test_the_section_is_short_and_fit_to_publish(self):
         text = section(self.cfg, list(CLONE_ROLES), VERSIONS)
@@ -239,7 +316,7 @@ class AgentToolsTest(unittest.TestCase):
         self.assertEqual(errors_and_empty(self.cfg, 'agent_tools')[0], [])
         bad = copy.deepcopy(self.cfg)
         bad['agent_tools']['agentsview']['roles'] = ['devloop-conductor', 'devloop-filter']
-        bad['agent_tools']['semble']['roles'] = ['devloop-conductor']
+        bad['agent_tools']['chunkhound']['roles'] = ['devloop-conductor']
         bad['agent_tools']['grepper'] = {'enabled': True}
         for on in (True, False):        # also while the tools are off
             bad['agent_tools']['enabled'] = on
