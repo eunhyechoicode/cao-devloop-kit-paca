@@ -51,6 +51,8 @@ def read_codex_file(path, workdir):
             return None
         lines += fh.readlines()
     session = first['payload']
+    if not isinstance(session['id'], str) or not session['id']:
+        raise ValueError('the session id is no text')
     return Conversation(session['id'], datetime.fromisoformat(session['timestamp']), first_time(reversed(lines)))
 
 

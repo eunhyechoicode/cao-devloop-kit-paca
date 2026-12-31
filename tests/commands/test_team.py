@@ -12,6 +12,7 @@ from unittest import mock
 from commands.team import do_up
 from shared.cao.api import CaoError
 from shared.clock import time_text_with_milliseconds, utcnow
+from shared.story.claims import Claims
 from shared.story.records import record_path
 from shared.team.roles import ROLE_ORDER
 from tests.helpers.conversations import write_claude_code_file
@@ -27,7 +28,7 @@ class UpWithOpenStoryTest(StoryCase):
         for role in ROLE_ORDER:
             self.cfg['team'][role]['workdir'] = str(self.folder / role)
             (self.folder / role).mkdir()
-        self.running, self.began, self.writes_at_once = list(ROLE_ORDER), {}, True
+        self.running, self.began, self.writes_at_once, self.while_starting = list(ROLE_ORDER), {}, True, []
         self.cao = mock.Mock(post=lambda path, params, timeout: self.start(params['agent_profile']),
                              session_terminals=lambda name: [
                                  {'id': f'id-{role}', 'agent_profile': self.cfg['team'][role]['profile']}
@@ -48,6 +49,8 @@ class UpWithOpenStoryTest(StoryCase):
         self.began[role] = time_text_with_milliseconds(utcnow())
         if self.writes_at_once:
             write_claude_code_file(self.cfg, f'new-{role}', self.folder / role, self.began[role])
+        while self.while_starting:
+            self.while_starting.pop()()
         time.sleep(0.005)       # CAO answers later than that: a start that is taken then is too late
         return {'id': f'id-{role}'}
 
@@ -73,13 +76,29 @@ class UpWithOpenStoryTest(StoryCase):
         self.assert_new_entry(HARD, {'not_recorded': 'no conversation file fits'})
         self.assertEqual([len(self.entries(role)) for role in (CONDUCTOR, REVIEWER)], [1, 1])
 
-    def test_the_first_agent_of_a_new_session_has_one_too(self):
+    def up_with_no_agent(self):
         def launch(command, **how):
+            if '--agents' not in command:       # git, when the Story is opened meanwhile
+                return mock.Mock(returncode=1)
             self.start(command[command.index('--agents') + 1])
             return mock.Mock(returncode=0)
         with mock.patch('subprocess.run', launch), self.assertRaises(SystemExit):
             self.up(*ROLE_ORDER, add_missing=False)
+
+    def test_the_first_agent_of_a_new_session_has_one_too(self):
+        self.up_with_no_agent()
         self.assert_new_entry(CONDUCTOR, {'not_recorded': 'no conversation file fits'})
+
+    def test_an_agent_that_cao_still_starts_when_the_story_is_opened_has_only_the_entry_of_the_opening(self):
+        for up, role in ((lambda: self.up(DEVELOPER), DEVELOPER), (self.up_with_no_agent, CONDUCTOR)):
+            os.remove(record_path(self.cfg, S))
+            os.remove(Claims(self.cfg).path)
+            self.move(S, 'Todo')
+            self.while_starting.append(self.open)
+            up()
+            [entry] = self.entries(role)
+            self.assertEqual((entry['session_id'], entry['end']), (f'new-{role}', None))
+        self.assertEqual(len(self.entries(DEVELOPER)), 2)       # it was started after the opening
 
     def test_an_agent_that_has_no_file_yet_gets_its_session_at_the_closing_and_not_the_one_before_it(self):
         self.writes_at_once = False

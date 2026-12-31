@@ -9,6 +9,7 @@ from tests.helpers.conversations import write_claude_code_file, write_codex_file
 
 DEVELOPER, HARD, REVIEWER = 'devloop-developer', 'devloop-developer-hard', 'devloop-reviewer'
 NONE_FITS = {'not_recorded': 'no conversation file fits'}
+UNREADABLE = {'not_recorded': 'the conversation files could not be read: ValueError'}
 
 
 def at(second):
@@ -34,16 +35,22 @@ class EndSessionsTest(unittest.TestCase):
         self.assertTrue(all(session['end'] for session in sessions))
         return [session['session_id'] for session in sessions]
 
-    def test_the_entry_of_the_opening_gets_only_what_was_in_use_at_its_start(self):
+    def test_the_entry_of_the_opening_gets_what_was_written_to_from_its_start_on_and_began_before_its_end(self):
         self.write('ended-before', 1, 10.499)
-        self.write('began-after', 10.501, 30)
-        self.assertEqual(self.ids((10.5, None, {})), [NONE_FITS])
-        self.write('in-use', 10.499, 10.501)
-        self.assertEqual(self.ids((10.5, None, {})), ['in-use'])
+        self.write('began-at-the-end', 20.25, 30)
+        self.assertEqual(self.ids((10.5, 20.25, {})), [NONE_FITS])
+        for name, *seconds in (('in-use', 10.499, 10.5), ('began-after', 20.249, 30)):
+            self.write(name, *seconds, role=HARD)
+            self.assertEqual(self.ids((10.5, 20.25, {'role': HARD})), [name])
+            [file] = self.folder.glob(f'claude_code/*/{name}.jsonl')
+            file.unlink()
 
-    def test_a_session_of_codex_is_in_use_before_its_first_message(self):
-        write_codex_file(self.cfg, 's1', self.folder / REVIEWER, at(5), at(20))
-        self.assertEqual(self.ids((10, None, {'role': REVIEWER, 'provider': 'codex'})), ['s1'])
+    def test_a_session_id_of_codex_that_is_no_text_is_a_reason(self):
+        for session_id in ([], None, ''):
+            write_codex_file(self.cfg, session_id, self.folder / REVIEWER, at(5), at(20))
+            self.assertEqual(self.ids((10, None, {'role': REVIEWER, 'provider': 'codex'})), [UNREADABLE])
+            [file] = self.folder.glob('codex/*/*/*/*')
+            file.unlink()
 
     def test_a_later_entry_gets_only_what_began_from_its_start_until_its_end(self):
         self.write('first', 1, 59)
@@ -81,8 +88,7 @@ class EndSessionsTest(unittest.TestCase):
         self.write('s2', 1, 59, role=HARD)
         self.cfg['team'][REVIEWER]['workdir'] = ''
         self.assertEqual(self.ids((10, None, {}), (10, None, {'role': HARD}), (10, None, {'role': REVIEWER})), [
-            {'not_recorded': 'the conversation files could not be read: ValueError'}, 's2',
-            {'not_recorded': 'the settings name no working folder for this role'}])
+            UNREADABLE, 's2', {'not_recorded': 'the settings name no working folder for this role'}])
 
     def test_a_record_without_entries_stays_as_it_is(self):
         data = {'story': 'K-1'}

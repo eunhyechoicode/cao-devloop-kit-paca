@@ -29,13 +29,21 @@ def sessions_at_open(cfg, story):
     return sessions
 
 
-def add_session_to_open_story(cfg, role, start):
-    """The agent of this role was started; `start` was taken just before. A record from before there were entries gets
-    none, nor does one that cannot be read."""
+def keys_of_open_stories(cfg):
+    """To be read before an agent is started. In a Story that is opened later, the entry of the opening is for it."""
+    try:
+        return list(open_stories(cfg))
+    except Exception:  # noqa: BLE001 - whatever it is, the agent has to be started
+        return []
+
+
+def add_session_to_open_story(cfg, role, start, open_before):
+    """The agent of this role was started; `start`, and the keys of the Stories that were open, were taken just before.
+    A record from before there were entries gets none, nor does one that cannot be read."""
     try:
         with records_locked(cfg):
-            for data in open_stories(cfg).values():
-                if sessions := data.get('sessions'):
+            for key, data in open_stories(cfg).items():
+                if key in open_before and (sessions := data.get('sessions')):
                     add_session(cfg, sessions, role, time_text_with_milliseconds(start))
                     write_record(cfg, data)
     except Exception:  # noqa: BLE001 - whatever it is, the other agents have to be started
@@ -109,11 +117,11 @@ def written_to_last(conversations):
 
 
 def fitting_in_time(sessions, session, conversations):
-    """For the entry that its role got at the opening, what was in use at its start; for a later one, whose agent was
-    new, what began between its start and its end."""
+    """What was written to from the start of the entry on, and began before its end. A later entry than the one that its
+    role got at the opening is of a new agent: what began before its start is not for it."""
     start, end = (time and datetime.fromisoformat(time) for time in (session['start'], session['end']))
+    in_time = [conversation for conversation in conversations
+               if start <= conversation.last_written and (not end or conversation.began < end)]
     if session is next(first for first in sessions if first['role'] == session['role']):
-        return [conversation for conversation in conversations
-                if conversation.began <= start <= conversation.last_written]
-    return [conversation for conversation in conversations
-            if start <= conversation.began and (not end or conversation.began < end)]
+        return in_time
+    return [conversation for conversation in in_time if start <= conversation.began]

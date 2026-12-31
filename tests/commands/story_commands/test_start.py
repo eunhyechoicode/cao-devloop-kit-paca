@@ -325,6 +325,16 @@ class RecordAtOpenTest(StoryCase):
             ('codex', 'c3'), ('codex', {'not_recorded': 'no conversation file fits'})])
         self.assertEqual(json.loads(self.st('show'))['sessions'], self.record()['sessions'])
 
+    def test_a_session_id_of_codex_that_is_no_text_is_a_reason(self):
+        self.write_team({role: {'provider': 'codex'} for role in ROLE_ORDER[:3]})
+        for role, session_id in zip(ROLE_ORDER, ([], None, '')):
+            folder = Path(self.tmp.name).resolve() / role
+            self.cfg['team'][role]['workdir'] = str(folder)
+            write_codex_file(self.cfg, session_id, folder, '2026-01-02T03:04:01.000Z', '2026-01-02T03:04:02.000Z')
+        self.open()
+        self.assertEqual([entry['session_id'] for entry in self.record()['sessions'][:3]],
+                         [{'not_recorded': 'the conversation files could not be read: ValueError'}] * 3)
+
     def test_a_skipped_clearing_has_only_its_state(self):
         with change_clearing_file(self.cfg) as clearing_file:
             clearing_file['skip'] = {'by': 'Dana'}
