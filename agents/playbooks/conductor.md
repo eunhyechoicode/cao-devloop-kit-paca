@@ -570,6 +570,7 @@ every line, then do nothing else until the next message. Never answer devloop-pr
 | `GITHUB closed` | Stop with `HUMAN_DECISION`; do not reopen. If the user gives the Story up: section 7. |
 | `GITHUB ready_for_gate` | `devloop story sync`, then `devloop merge_gate --story S --arm`. Nothing when the Story is stopped. |
 | `GITHUB human_approved` | If the Story is stopped for `HUMAN_APPROVAL`: `devloop story resume`. Then `devloop story sync` and `devloop merge_gate --story S --arm`: every condition is checked again. |
+| `GITHUB review_decision_approved` | GitHub reports the pull request as approved, but no person newly approved: a Story that is stopped for `HUMAN_APPROVAL` stays stopped, no `resume`. `devloop story sync`, then `devloop merge_gate --story S --arm`. |
 | `GITHUB human_approval_withdrawn` / `approval_label` | `devloop merge_gate --story S --arm` at once; it turns auto-merge off when the approval is needed again. |
 | `GITHUB human_changes_requested` / `human_feedback` / `conflict` | `devloop merge_gate --story S --arm` first (it turns auto-merge off), then as in the gate table above. |
 | `GITHUB head_moved` | Somebody pushed to the armed pull request: `devloop merge_gate --story S --arm`, which turns auto-merge off, then as the gate table says. Nothing when it is the Bug you are running. |
