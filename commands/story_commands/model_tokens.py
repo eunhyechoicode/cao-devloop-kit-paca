@@ -31,10 +31,10 @@ def count_model_tokens(cfg, session):
     read_usage = read_codex_usage if session['provider'] == Provider.CODEX else read_claude_code_usage
     start, end = (time and datetime.fromisoformat(time) for time in (session['start'], session['end']))
     by_model = {}
-    for time, model, tokens in read_usage(paths):
+    for time, model, usage in read_usage(paths):
         if start <= time and (not end or time < end):
             before = by_model.get(model, ModelTokens(0, 0, 0, 0, 0))
-            by_model[model] = ModelTokens(*map(sum, zip(before, tokens)))
+            by_model[model] = ModelTokens(*map(sum, zip(before, usage)))
     return by_model
 
 

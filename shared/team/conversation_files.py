@@ -33,12 +33,13 @@ def read_conversations(cfg, provider, workdir):
 
 
 def files_of_session(cfg, provider, session_id):
-    """The paths of the files of this session, with those of its subagents. Empty when its own file is not there."""
+    """The paths of the files of this session, with those of its subagents, which come first. Empty when its own file is
+    not there."""
     folder, name = glob.escape(cfg['conversation_folders'][provider]), glob.escape(session_id)
     if provider == Provider.CODEX:
         return glob.glob(f'{folder}/*/*/*/rollout-*-{name}.jsonl')
     own = glob.glob(f'{folder}/*/{name}.jsonl')
-    return own and own + sorted(glob.glob(f'{folder}/*/{name}/**/*.jsonl', recursive=True))
+    return own and sorted(own + glob.glob(f'{folder}/*/{name}/**/*.jsonl', recursive=True), key=Path)
 
 
 def read_claude_code_file(path, workdir):

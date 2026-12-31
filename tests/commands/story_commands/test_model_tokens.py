@@ -1,5 +1,7 @@
 """The model tokens of a session are counted as the reference script counts them. The script is not in this repository:
 the sums here are what it gave for exactly these sample files, whose ids and numbers are made up."""
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,20 +11,22 @@ from shared.story.records import not_recorded
 from tests.helpers.conversations import write_lines
 
 START, END = '2026-01-02T03:10:00.000Z', '2026-01-02T03:20:00.000Z'
+CONTENT = 'made-up content'
 
 
-def claude_code_entry(time, message_id, model, tokens, cache_write_1h=None):
+def claude_code_entry(time, message_id, model, model_tokens, cache_write_1h=None):
     fields = ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')
-    usage = dict(zip(fields, tokens))
+    usage = dict(zip(fields, model_tokens))
     if cache_write_1h is not None:
         usage['cache_creation'] = {'ephemeral_1h_input_tokens': cache_write_1h}
     return {'type': 'assistant', 'timestamp': f'2026-01-02T03:{time}Z',
-            'message': {'id': message_id, 'model': model, 'usage': usage}}
+            'message': {'id': message_id, 'model': model, 'content': CONTENT, 'usage': usage}}
 
 
-def codex_entry(time, tokens=None):
+def codex_entry(time, model_tokens=None):
     fields = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens')
-    info = tokens and {'last_token_usage': dict(zip(fields, tokens)), 'total_token_usage': {'input_tokens': 999999}}
+    info = model_tokens and {'last_token_usage': dict(zip(fields, model_tokens)),
+                             'total_token_usage': {'input_tokens': 999999}}
     return {'type': 'event_msg', 'timestamp': f'2026-01-02T03:{time}Z',
             'payload': {'type': 'token_count', 'info': info}}
 
@@ -39,12 +43,15 @@ def write_sample_files(claude_code_folder, codex_folder):
                 claude_code_entry('10:00.001', 'm1', 'claude-a', (100000, 0, 0, 1)),        # it began before the start
                 claude_code_entry('10:00.000', 'm3', 'claude-b', (7, 50, 60, 8), 50), twice, twice,
                 claude_code_entry('19:59.999', 'm4', 'claude-a', (3, 20, 500, 6), 0),
+                claude_code_entry('19:00.000', 'm8', 'claude-a', (40000, 0, 0, 9)),
                 claude_code_entry('20:00.000', 'm5', 'claude-a', (2000, 0, 0, 2)))
     write_lines(folder / 's1' / 'subagents' / 'agent-1.jsonl',
-                claude_code_entry('13:00.000', 'm6', 'claude-a', (900, 80, 0, 17)))
+                claude_code_entry('13:00.000', 'm6', 'claude-a', (900, 80, 0, 17)),
+                claude_code_entry('20:00.000', 'm8', 'claude-a', (40000, 0, 0, 9)))     # this file counts first
     write_lines(folder / 's2.jsonl', claude_code_entry('13:00.000', 'm7', 'claude-c', (1, 2, 3, 4)))
     day = Path(codex_folder, '2026', '01', '02')
     write_lines(day / 'rollout-x-s3.jsonl', {'type': 'session_meta', 'timestamp': START, 'payload': {'id': 's3'}},
+                {'type': 'response_item', 'timestamp': START, 'payload': {'type': 'message', 'content': CONTENT}},
                 codex_entry('10:00.000', (30, 10, 0, 2)), turn_context('gpt-a'), codex_entry('11:00.000'),
                 codex_entry('09:59.999', (100000, 0, 0, 1)), codex_entry('12:00.000', (5000, 4200, 90, 33)),
                 codex_entry('13:00.000', (6000, 5100, 0, 44)), turn_context('gpt-b'),
@@ -52,7 +59,7 @@ def write_sample_files(claude_code_folder, codex_folder):
     write_lines(day / 'rollout-x-s4.jsonl', turn_context('gpt-c'), codex_entry('12:00.000', (9, 5, 0, 1)))
     for path in (folder / 's1.jsonl', day / 'rollout-x-s3.jsonl'):
         with path.open('a') as fh:
-            fh.write('{"type": "assistant", "timestamp": "2026-01-')        # cut off
+            fh.write(f'{{"type": "assistant", "content": "{CONTENT}')        # cut off
 
 
 class ModelTokensTest(unittest.TestCase):
@@ -79,7 +86,7 @@ class ModelTokensTest(unittest.TestCase):
 
     def test_without_an_end_all_from_the_start_on_counts(self):
         self.assertEqual(self.count('claude_code', 's1', end=None)['claude-a'],
-                         ModelTokens(2913, 600, 200, 3500, 66))
+                         ModelTokens(42913, 600, 200, 3500, 75))
         self.assertEqual(self.count('codex', 's3', end=None)['gpt-b'], ModelTokens(1300, 0, 0, 1500, 8))
 
     def test_a_session_without_its_conversation_file_is_not_measured(self):
@@ -90,6 +97,12 @@ class ModelTokensTest(unittest.TestCase):
     def test_a_session_that_was_not_found_keeps_the_reason(self):
         self.assertEqual(self.count('codex', not_recorded('no conversation file fits')),
                          not_recorded('no conversation file fits'))
+
+    def test_no_content_of_a_session_is_returned_or_printed(self):
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            counted = [self.count('claude_code', 's1'), self.count('codex', 's3')]
+        self.assertNotIn(CONTENT, f'{counted}{printed.getvalue()}')
 
 
 if __name__ == '__main__':
