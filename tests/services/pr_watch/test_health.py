@@ -11,7 +11,8 @@ from unittest import mock
 
 from shared.alerts import notify_user
 from services.pr_watch.health import evaluate as evaluate_health
-from services.pr_watch.watch import armed_stories, look_once, open_story_note, stopped_stories, watched_prs
+from services.pr_watch.watch import (armed_stories, look_once, open_story_note, queue_wake, stopped_stories,
+                                     watched_prs)
 from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubError
 from shared.store import Store
@@ -259,7 +260,8 @@ class ArmedStoryTest(unittest.TestCase):
         self.assertEqual(self.asked, [['K-1']] * 2)
         self.assertIn('HOLD board:NOT_READ:503', out.call_args.args[0])
 
-    def tick(self, github=TimeoutError('timed out'), cao_read=TimeoutError('timed out'), deliver=((True, None),), took=True):
+    def tick(self, github=TimeoutError('timed out'), cao_read=TimeoutError('timed out'), deliver=((True, None),), took=True,
+             dry_run=False):
         """One tick without CAO's status and GitHub: (the wakes given to CAO, the titles of the user's alerts)."""
         team = {'session': 's', 'roles': {'devloop-conductor': {'id': 'c0'}}}
         with mock.patch('services.pr_watch.watch.read_team', return_value=team), \
@@ -267,7 +269,7 @@ class ArmedStoryTest(unittest.TestCase):
                 mock.patch.object(Cao, 'deliver', side_effect=deliver) as given, \
                 mock.patch('services.pr_watch.watch.notify_user', return_value=took) as notify, \
                 mock.patch('services.pr_watch.watch.GitHubApp', side_effect=github):
-            look_once(self.cfg, self.store)
+            look_once(self.cfg, self.store, dry_run)
         self.bodies = [c.args[3] for c in notify.call_args_list]
         return [c.args[2] for c in given.call_args_list], [c.args[2] for c in notify.call_args_list]
 
@@ -293,6 +295,27 @@ class ArmedStoryTest(unittest.TestCase):
         [wake], alerts = self.tick(deliver=TimeoutError('timed out'))
         self.assertEqual(alerts, ['[devloop] K-1: auto-merge is not on any more'])
         self.assertEqual(self.tick()[0], [wake])                  # the conductor gets it when CAO answers again
+
+    def test_a_dry_run_prints_the_waiting_messages_and_leaves_them_for_the_next_look(self):
+        def files():
+            return {path: path.read_bytes() for path in Path(self.cfg['state_dir']).rglob('*') if path.is_file()}
+        self.write('K-1', state='tasks', pr=None)
+        reads = {'github': lambda cfg: GitHub(), 'cao_read': lambda session: []}
+        queue_wake(self.store, 'first')
+        queue_wake(self.store, 'second')
+        self.tick(**reads, deliver=TimeoutError('timed out'))       # both wait, and every file of the state is there
+        before, log = files(), Path(self.store.path('log.md'))
+        with mock.patch('builtins.print') as out:
+            self.assertEqual(self.tick(**reads, dry_run=True)[0], [])
+        self.assertEqual([c.args[0] for c in out.call_args_list],
+                         ['DRY deliver to conductor:\nfirst', 'DRY deliver to conductor:\nsecond'])
+        after = files()
+        old_log, new_log = before.pop(log), after.pop(log)
+        self.assertEqual(after, before)
+        self.assertTrue(new_log.startswith(old_log))
+        self.assertRegex(new_log[len(old_log):].decode(), r'\A- [^\n]* UTC tick: [^\n]* \(dry run\)\n\Z')
+        self.assertEqual(self.tick(**reads, deliver=((True, None),) * 2)[0], ['first', 'second'])
+        self.assertEqual(Path(self.store.path('pending.jsonl')).read_text(), '')
 
     def test_a_refused_token_file_is_a_failed_read_of_cao_and_no_message_is_lost(self):
         path = os.path.join(self.cfg['state_dir'], 'cao.env')

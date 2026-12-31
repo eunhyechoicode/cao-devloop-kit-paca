@@ -187,17 +187,17 @@ def flush_pending(cfg, store, cao, conductor_id, dry_run=False):
         return True
     with open(path) as fh:
         lines = [ln for ln in fh.read().splitlines() if ln.strip()]
+    if dry_run:
+        for line in lines:
+            print(f"DRY deliver to conductor:\n{json.loads(line)['message']}")
+        return True
     while lines:
         msg = json.loads(lines[0])['message']
-        if dry_run:
-            print(f'DRY deliver to conductor:\n{msg}')
-            ok = True
-        else:
-            try:
-                ok, _ = cao.deliver(conductor_id, SENDER, msg)
-            except (CaoError, OSError) as exc:      # OSError: CAO hangs, or hangs up
-                store.log(f'deliver failed: {exc}')
-                ok = False
+        try:
+            ok, _ = cao.deliver(conductor_id, SENDER, msg)
+        except (CaoError, OSError) as exc:      # OSError: CAO hangs, or hangs up
+            store.log(f'deliver failed: {exc}')
+            ok = False
         if not ok:
             break
         lines.pop(0)
