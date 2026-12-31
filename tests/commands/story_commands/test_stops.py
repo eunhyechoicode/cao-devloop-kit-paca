@@ -2,8 +2,10 @@
 import unittest
 from unittest import mock
 
+from shared.paca.api import Paca
 from shared.story.records import write_auto_merge, write_auto_merge_off_by_person
-from tests.helpers.story import S, StoryCase, sha
+from tests.helpers.paca import DANA
+from tests.helpers.story import S, StoryCase, TaskUnderWayCase, sha
 
 
 class StopTest(StoryCase):
@@ -186,6 +188,47 @@ class StopTest(StoryCase):
         self.st('resume', '--note', 'it is back')
         self.st('sync')
         self.assertTrue(self.next().startswith('VERIFY pr=7'))
+
+
+class StopIsSavedFirstTest(TaskUnderWayCase):
+    """The merge gate without the lock on the records reads the saved record. So a stop is in it before the command that
+    began the stop asks Paca for anything."""
+
+    def requests_of(self, command):
+        """[(method, reason of the stop in the saved record at that moment, or None)] for each request to Paca that the
+        command makes."""
+        requests, real = [], Paca._call
+
+        def call(paca, method, *args, **kwargs):
+            requests.append((method, (self.record().get('blocked') or {}).get('reason')))
+            return real(paca, method, *args, **kwargs)
+        with mock.patch.object(Paca, '_call', call):
+            command()
+        return requests
+
+    def test_block_saves_the_stop_before_it_asks_paca(self):
+        for ask in ((), ('--ask', DANA)):       # the first request is for the comment, or for the question
+            with self.subTest(ask=ask):
+                self.setUp()
+                self.started()
+                requests = self.requests_of(lambda: self.st('block', '--reason', 'DEPENDENCY', '--note', 'n', *ask))
+                self.assertEqual({reason for _, reason in requests}, {'DEPENDENCY'})
+
+    def test_a_round_limit_saves_the_stop_before_it_asks_paca(self):
+        self.started()
+        self.cfg['limits']['task_review_rounds'] = 0
+        self.to_review()
+        requests = self.requests_of(
+            lambda: self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=4))
+        self.assertEqual({reason for _, reason in requests}, {'RETRY_LIMIT'})
+
+    def test_a_refused_write_saves_the_stop_before_it_asks_paca_again(self):
+        self.started()
+        self.answer_writes_with(403, b'forbidden')
+        requests = self.requests_of(lambda: self.to_review(code=11))
+        refused = [method for method, _ in requests].index('PATCH')
+        self.assertEqual({reason for _, reason in requests[:refused + 1]}, {None})
+        self.assertEqual({reason for _, reason in requests[refused + 1:]}, {'INFRASTRUCTURE'})
 
 
 if __name__ == '__main__':

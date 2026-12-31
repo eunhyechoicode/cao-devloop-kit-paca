@@ -225,6 +225,15 @@ class ArmedStoryTest(unittest.TestCase):
                    ended={'how': 'taken_over', 'found': 'it is assigned to Dana'})
         self.assertIn('DENY story_closed (abandoned taken_over: it is assigned to Dana)', self.look()[0][0])
 
+    def test_a_turn_off_while_the_record_was_in_use_is_told_once_when_the_record_has_it(self):
+        self.answer = (0, 'DISARMED pr=7 while the record was in use: story_blocked:DEPENDENCY\n', '')
+        self.assertEqual((self.look(), self.look()), ([], []))      # the turn-off is only kept, the record still says armed
+        self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z',
+                                      'why': 'record_in_use story_blocked:DEPENDENCY'})
+        self.assertEqual([line for line, *_ in self.look()],
+                         ['- GATE turned_off: K-1 pr#7 record_in_use story_blocked:DEPENDENCY'])
+        self.assertEqual((self.look(), self.look(60)), ([], []))
+
     def test_a_gate_that_could_not_look_is_told_at_once_and_again_while_it_lasts(self):
         failed = 'FAILED disarm pr=7: gh gave no answer'
         for answer, said in (((1, 'DENY story_closed\n', failed), 'DENY story_closed; ' + failed),
