@@ -21,7 +21,7 @@ def uid(n):
 
 PROJECT = uid(1)
 BASE = f'/api/v1/projects/{PROJECT}'
-TIME_LOGGING = f'/plugins/com.paca.time-logging/projects/{PROJECT}'
+TIME_LOGGING = f'/api/v1/plugins/com.paca.time-logging/projects/{PROJECT}'
 STATUS = {name: uid(11 + i) for i, name in
           enumerate(('Refinement', 'Backlog', 'Todo', 'In Progress', 'Review', 'Done'))}
 TYPE = {name: uid(21 + i) for i, name in enumerate(('Task', 'Bug', 'Story', 'Epic'))}
@@ -86,8 +86,8 @@ class StandIn(BaseHTTPRequestHandler):
     def route(self):
         url = urllib.parse.urlsplit(self.path)
         path = url.path[len(BASE):] if url.path.startswith(BASE) else f'not a route: {url.path}'
-        if url.path.startswith('/api/v1/plugins/'):     # outside the project
-            path = url.path.removeprefix('/api/v1')
+        if url.path.startswith('/api/v1/plugins/'):     # outside the project, so all of it
+            path = url.path
         return path, dict(urllib.parse.parse_qsl(url.query))
 
     def do_PATCH(self):
@@ -109,7 +109,7 @@ class StandIn(BaseHTTPRequestHandler):
     do_POST = do_PATCH
 
     def write(self, path, body):
-        if path.startswith('/plugins/') and not (self.server.time_logging and path.startswith(TIME_LOGGING)):
+        if path.startswith('/api/v1/plugins/') and not (self.server.time_logging and path.startswith(TIME_LOGGING)):
             return 404, 'PLUGIN_NOT_FOUND'
         for t in self.server.tasks:
             here = f"/tasks/{t['id']}"
