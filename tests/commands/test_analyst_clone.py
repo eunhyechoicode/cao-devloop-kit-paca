@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import pwd
+import shlex
 import shutil
 import signal
 import subprocess
@@ -50,13 +51,14 @@ for word; do case $word in {command}) {first} ;; esac; done
 exec '{git}' "$@"
 '''
 # A semble that writes down what it is given, with these variables only, and then does what the test says.
-OTHER_SEMBLE = '''#!{python} -I
-import fcntl, json, os, subprocess, sys, time
+OTHER_SEMBLE = '''import fcntl, json, os, subprocess, sys, time
 with open({given!r}, 'a') as file:
     print(json.dumps([sys.argv[1:], os.getcwd(), os.listdir(), {{name: os.environ.get(name) for name in {names}}}]),
           file=file)
 {then}
 '''
+# All that the tests may start by its name; the last three are for `git submodule`, which is a script.
+PROGRAMS = ('git', 'sh', 'sleep', 'touch', 'basename', 'sed', 'uname')
 LONG = 60       # seconds that a slow git or semble takes: no test may last so long
 
 
@@ -68,10 +70,13 @@ class AnalystCloneCase(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.home)
-        self.bin, self.given = self.home / 'bin_of_semble', self.home / 'given'
+        self.bin, self.given = self.home / 'programs', self.home / 'given'
         self.bin.mkdir()
+        for name in PROGRAMS:
+            (self.bin / name).symlink_to(shutil.which(name))
         self.other_semble(self.prints(('code.py', 1, 1)))
-        self.env = {'HOME': str(self.home), 'PATH': f"{self.bin}:{os.environ['PATH']}", 'GIT_CONFIG_NOSYSTEM': '1',
+        # The PATH has nothing of the login's: a semble of this machine is not found, whatever happens to the stand-in.
+        self.env = {'HOME': str(self.home), 'PATH': str(self.bin), 'GIT_CONFIG_NOSYSTEM': '1',
                     **{f'GIT_{who}_{what}': 'x@example.com' for who in ('AUTHOR', 'COMMITTER')
                        for what in ('NAME', 'EMAIL')}}
         self.origin, self.team = self.home / 'origin.git', self.home / 'team'
@@ -104,8 +109,10 @@ class AnalystCloneCase(unittest.TestCase):
                                 stdin=stdin, stdout=stdout, stderr=subprocess.PIPE)
 
     def other_semble(self, then):
-        (self.bin / 'semble').write_text(OTHER_SEMBLE.format(
-            python=sys.executable, given=str(self.given), names=['HOME', *self.LEADS_ELSEWHERE], then=then))
+        code = self.home / 'semble.py'
+        code.write_text(OTHER_SEMBLE.format(given=str(self.given), names=['HOME', *self.LEADS_ELSEWHERE], then=then))
+        python = shlex.join([sys.executable, '-I', str(code)])      # its path may have a space, which `#!` cannot have
+        (self.bin / 'semble').write_text(f'#!/bin/sh\nexec {python} "$@"\n')
         (self.bin / 'semble').chmod(0o755)
 
     def prints(self, *places):
@@ -367,7 +374,8 @@ class MakeTest(AnalystCloneCase):
         out, err = self.start('make', '--repository', self.origin, '--folder', folder).communicate()
         self.assertEqual((out, err.count('\n'), folder.parent.exists()), ('', 1, False), err)
         self.assertIn(f'REFUSED {folder} ', err)
-        with mock.patch('sys.executable', '/opt/${VERSION}/python3'), \
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch('sys.executable', '/opt/${VERSION}/python3'), \
                 self.assertRaisesRegex(SystemExit, r'REFUSED /opt/\$\{VERSION\}/python3 '):
             make_folder(str(self.origin), self.folder)
         self.assertFalse(self.folder.exists())
@@ -565,7 +573,7 @@ class CheckTest(AnalystCloneCase):
             with self.subTest(python=python, more=more):
                 settings = json.loads(kits)
                 hook, = settings['hooks']['UserPromptSubmit'][0]['hooks']
-                hook['command'] = hook['command'].replace(sys.executable, str(python), 1) + more
+                hook['command'] = hook['command'].replace(shlex.quote(sys.executable), str(python), 1) + more
                 self.write(self.project, settings)
                 self.assertEqual(len(self.check()), found)
 
