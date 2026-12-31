@@ -261,6 +261,25 @@ setting names a field for them. They prove no more there than in the table.
   with the rights of an administrator makes the number fields, and the panels of Paca's Dashboard that show them.
 - **Not tried** on a real Paca: [the table](#what-was-tried-on-a-real-paca-and-what-was-not) says so.
 
+With `paca.time_logging` on, the close of a merged Story also logs on it, with Paca's plugin Time Logging, how long each
+step took and by which role. The steps are writing, review, filter, fixing, and the build and test and the final review of
+the pull request. Each step and role gets one time log, with the note `<role>: <step>` and the date of the close in UTC.
+
+- **Minutes:** the seconds of a step and role are added up over the whole Story and then rounded down to whole minutes.
+- **What is left out:** a step and role under a minute; the stopped time, the wait for the merge, the team preparation and
+  the rest; and time for which an older record names no role.
+- **What it does not prove:** how long an agent worked. It is clock time as in the table, with the waiting in it. All time
+  logs stand under the conductor's account, whose key the kit uses, so Paca's sums by person say nothing about a role.
+- **Once:** no command tries again, and after the first failure nothing more is sent. `close` prints
+  `NOT_SHOWN time logs of <KEY> on the board` and goes on. Without the plugin the line names the time logs that are
+  missing; when Paca refuses or does not confirm one, it names that one and those that were not sent. When the record names
+  no role for some of the time, such a line names the steps, and the other time is still logged.
+- **Setting:** `paca.time_logging` is shipped `false`. The kit does not install the plugin, and it logs under no person's
+  account. Paca's Dashboard reads the custom fields and not the time logs.
+- **Permissions:** the key needs `projects:read`, and `tasks:read` and `tasks:write` on the Story. The role `Devloop
+  Conductor` has them, but time was not logged with that role yet:
+  [the table](#what-was-tried-on-a-real-paca-and-what-was-not) says what was tried.
+
 Compare two teams only on Stories of the same kind. No number is a goal for an
 agent, and none goes into a message to one.
 
@@ -431,6 +450,7 @@ What connects to Paca, how often and with which time limits: [connections.md](co
 | `paca.members` | the seven members' ids |
 | `paca.accounts` | the seven accounts' ids, and the Analyst's |
 | `paca.custom_fields` | the keys of the custom fields for [six numbers of a merged Story](#what-a-story-took). Empty: the number is not written |
+| `paca.time_logging` | `false`. With `true` the close of a merged Story [logs the time of its steps](#what-a-story-took) with Paca's plugin Time Logging, which a person has to install |
 | `paca.mcp` | the MCP server of the supported release: [leave it](#the-supported-version) |
 | `paca_receiver` | where the receiver listens, its files and its limits: [the table](paca-webhook-plugin.md#the-receivers-settings) |
 | `paca_receiver.start_secret_file` | the file with the secret of [the Analyst's tool](paca-analyst.md#let-it-start-a-draft-that-you-approve). Empty: the Analyst can start no draft |
@@ -686,6 +706,7 @@ real CAO.
 | a write refused over the task's version, a list of more than one page | **not tried** |
 | the link `<web address>/<KEY>`, opened by a person | **not tried** |
 | the numbers of a merged Story in custom fields: the read of the fields and the write | **not tried**, read in the source of v0.24.0 |
+| the time logs of a merged Story | the request was tried on a throwaway Paca, with a key that may read projects and read and write tasks. **Not tried**: the role `Devloop Conductor`, and the answers when the plugin is missing or refuses, which were read in the source of Paca and of the plugin's release 0.2.5 |
 | the systemd units; the views and Revert; the set-up steps on Paca's pages (done over the API instead) | **not tried** |
 | new since then: the start of a draft by the Analyst's tool and by a comment, a changed setting while the programs run, the Analyst's clone that updates itself, the links to the pull request | **not tried** on a real Paca |
 
