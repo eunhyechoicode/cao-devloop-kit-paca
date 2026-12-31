@@ -14,11 +14,11 @@ Layout, inside the repository at DIR:
 
   doc-tasks/
     README.md                           the index: one row per Story
-    KAN-35-refund-and-points-summary/   <STORY>-<slug>, the Story branch without `story/`
+    DEV-35-refund-and-points-summary/   <STORY>-<slug>, the Story branch without `story/`
       README.md                         the Story: pull request, why, acceptance criteria,
                                         work items, everything the reviews found
-      KAN-36.md                         one page per Task or Bug: what changed, review history,
-      KAN-37.md                         and every review report in full (a person's task
+      DEV-36.md                         one page per Task or Bug: what changed, review history,
+      DEV-37.md                         and every review report in full (a person's task
                                         gets a short page that points to the board)
 
 Writing again is safe and expected: a Bug found while the pull request is open changes the

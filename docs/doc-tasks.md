@@ -11,10 +11,10 @@ page by page.
 ```
 doc-tasks/
   README.md                              index: one row per Story
-  KAN-35-refund-and-points-summary/      <STORY>-<slug> (the Story branch without "story/")
+  DEV-35-refund-and-points-summary/      <STORY>-<slug> (the Story branch without "story/")
     README.md                            the Story page
-    KAN-36.md                            one page per Task or Bug
-    KAN-37.md
+    DEV-36.md                            one page per Task or Bug
+    DEV-37.md
 ```
 
 | Page | Holds |

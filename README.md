@@ -1,4 +1,4 @@
-# cao-devloop-kit
+# cao-devloop-kit-paca
 
 A Story-to-merged-pull-request loop for [CLI Agent Orchestrator (CAO)](https://github.com/awslabs/cli-agent-orchestrator):
 a person asks for a Story in chat or on a Paca board, seven fixed agents build it, every task is built,
@@ -30,10 +30,10 @@ The same, as text:
           ▼                         │
                  developer          reviewer            filter
                ┌─────────────────┬───────────────────┬───────────────────┐   ┌───────────────────────┐
-  normal lane  │ Opus 5.5        │ GPT-6.3-Astra     │ Sonnet 5.5        │   │ devloop-pr-watch      │
+  normal lane  │ Opus 5.6        │ GPT-6.3-Astra     │ Sonnet 5.6        │   │ devloop-pr-watch      │
                │ (medium)        │ (medium)          │ (low)             │   │ no model tokens,      │
                ├─────────────────┼───────────────────┼───────────────────┤   │ every 5 min: GitHub,  │
-  hard lane    │ Opus 5.5        │ GPT-6.3-Astra     │ Opus 5.5          │   │ each agent's status;  │
+  hard lane    │ Opus 5.6        │ GPT-6.3-Astra     │ Opus 5.6          │   │ each agent's status;  │
                │ (xhigh)         │ (high)            │ (medium)          │   │ a stopped Story or a  │
                └─────────────────┴───────────────────┴───────────────────┘   │ conductor in trouble  │
                 code · fixes       reviews each         keeps the review's    │ → alerts you directly │
@@ -47,12 +47,12 @@ The same, as text:
 | Role | CLI | Model · effort | Does | On GitHub as |
 |---|---|---|---|---|
 | `devloop-conductor` | Claude Code | Claude Fable 5.2 (`claude-fable-5-2`), effort: the model's default | takes the next Story from the board, splits it into subtasks, gives each an **approach** (how to build it in this repository) and a **lane**, routes it, gives the **acceptance review** of the pull request, runs the merge gate, returns the result | the App: review + `fable/final-review` check |
-| `devloop-developer` | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`), effort medium | the code and every fix of the **normal** tasks, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
-| `devloop-developer-hard` | Claude Code | Claude Opus 5.5, effort xhigh | the code and every fix of the **hard** tasks | your account: commits |
+| `devloop-developer` | Claude Code | Claude Opus 5.6 (`claude-opus-5-6`), effort medium | the code and every fix of the **normal** tasks, one Task or Bug at a time; opens the pull request | your account: commits, pull request |
+| `devloop-developer-hard` | Claude Code | Claude Opus 5.6, effort xhigh | the code and every fix of the **hard** tasks | your account: commits |
 | `devloop-reviewer` | Codex CLI | GPT-6.3-Astra (`gpt-6.3-astra`), effort medium | **reviews** each commit of the normal tasks | the App: `devloop/review` status |
 | `devloop-reviewer-hard` | Codex CLI | GPT-6.3-Astra, effort high | reviews the hard tasks; **pulls, builds and tests** every pull request; advice | the App: `devloop/review` status, `codex/build-test` check |
-| `devloop-filter` | Claude Code | Claude Sonnet 5.5 (`claude-sonnet-5-5`), effort low | after each review of a normal task, **keeps the blockers that hold** and drops the rest with a reason | the App: `devloop/review-filter` status |
-| `devloop-filter-hard` | Claude Code | Claude Opus 5.5, effort medium | the same for the hard tasks | the App: `devloop/review-filter` status |
+| `devloop-filter` | Claude Code | Claude Sonnet 5.6 (`claude-sonnet-5-6`), effort low | after each review of a normal task, **keeps the blockers that hold** and drops the rest with a reason | the App: `devloop/review-filter` status |
+| `devloop-filter-hard` | Claude Code | Claude Opus 5.6, effort medium | the same for the hard tasks | the App: `devloop/review-filter` status |
 
 **Two lanes.** The conductor puts each task in one lane, and that lane's developer, reviewer and
 filter do it. A task is hard when it keeps state, depends on time or order, moves money or points,
@@ -77,9 +77,9 @@ flowchart TD
     C1 --> T[next Task or Bug<br/>conductor writes its approach]
     T -->|risky| AD[devloop-reviewer-hard · Astra high<br/>what breaks this design?]
     AD --> D1
-    T --> D1[the lane's developer<br/>Opus 5.5 medium · xhigh<br/>implement + prove the tests<br/>commit · push]
+    T --> D1[the lane's developer<br/>Opus 5.6 medium · xhigh<br/>implement + prove the tests<br/>commit · push]
     D1 --> R1{review<br/>the lane's reviewer<br/>Astra medium · high}
-    R1 -- "PASS or FAIL" --> FI{the filter<br/>Sonnet 5.5 low · Opus 5.5 medium<br/>keeps the blockers that hold}
+    R1 -- "PASS or FAIL" --> FI{the filter<br/>Sonnet 5.6 low · Opus 5.6 medium<br/>keeps the blockers that hold}
     FI -- FAIL --> F1[the task's developer fixes<br/>new commits]
     F1 --> R1
     FI -- PASS --> TD[done<br/>on the board · its statuses on its commit]
@@ -108,9 +108,9 @@ stops and asks you.
 sequenceDiagram
     autonumber
     participant C as conductor<br/>Fable 5.2
-    participant D as the lane's developer<br/>Opus 5.5
+    participant D as the lane's developer<br/>Opus 5.6
     participant X as the lane's reviewer<br/>GPT-6.3-Astra
-    participant R as the lane's filter<br/>Sonnet 5.5 · Opus 5.5
+    participant R as the lane's filter<br/>Sonnet 5.6 · Opus 5.6
     participant G as GitHub
     Note over C: reads the code, writes the approach,<br/>devloop story task … --status implementing → to=<role>
     C->>D: TASK DEV-13 story=DEV-12 branch=story/DEV-12-... + goal, acceptance, APPROACH
@@ -139,7 +139,7 @@ at what, what was measured, and how to tune it: [docs/team-balance.md](docs/team
 sequenceDiagram
     autonumber
     participant C as conductor<br/>Fable 5.2
-    participant D as devloop-developer<br/>Opus 5.5 medium
+    participant D as devloop-developer<br/>Opus 5.6 medium
     participant X as devloop-reviewer-hard<br/>GPT-6.3-Astra high
     participant G as GitHub
     participant W as devloop-pr-watch
@@ -297,7 +297,8 @@ Then the steps 7 and 8 there: the receiver with Paca's plugin, the team, and dev
 `bin/devloop team status` shows the status and the model of each agent.
 
 Start with one small Story: open the conductor's window (`tmux attach -t cao-devloop`, window 0, or the
-CAO web UI) and ask for it, for example:
+CAO web UI) and ask for it. The session is `cao-` plus the setting `cao.session`, which is `devloop` unless you changed
+it; with [two kits on one machine](docs/paca.md#two-kits-on-one-machine) each has its own. For example:
 
 ```
 Write a Story for <what you want> and take it through the whole devloop. Only this one Story.
@@ -315,7 +316,9 @@ paths are gone.
 What was started or installed before its move still uses them: each installed profile for its playbook, the
 conductor's for its board tools too, a running devloop-pr-watch for the merge gate and for `gh_app`, and an installed
 unit for its program. The seven agents have new names too, such as `devloop-developer-hard`, and so have their profiles
-and windows in CAO: an old one in your settings stops every program that reads them until step 2 is done.
+and windows in CAO: with an old one in your settings each command that reads them stops, and neither program starts,
+until step 2 is done. A program that runs goes on with [the last good settings](docs/paca.md#when-a-file-is-wrong) and
+says so once.
 
 So update between two Stories: the last one is closed, no pull request waits for its merge, and no Story is about to
 start. One is, while `state/clearing.json` is there and its `state` is `asked`, `saved` or `clearing`: update after that
@@ -374,8 +377,9 @@ beside `workplace.local.toml`, all is done: the TOML is read, `bin/devloop workp
 over, and you may keep it as the backup.
 
 **If the conversion was needed and forgotten**, each command that reads the settings stops with a `configuration_error`
-that names `bin/devloop workplace convert`. So do the receiver and devloop-pr-watch, and no alert comes. Go on with
-step 2 then.
+that names `bin/devloop workplace convert`. The receiver and devloop-pr-watch do not start either, and no alert comes.
+One that still runs goes on with the last good settings and sends [one alert](docs/paca.md#when-a-file-is-wrong). Go on
+with step 2 then.
 
 **If the installation of the profiles or the new start of the team is forgotten**, the kit notices it when an installed
 profile names a file that is gone, and when the team runs with other profiles than the settings name. Then
@@ -452,13 +456,20 @@ says `FAILED launch devloop-conductor`: do step 2 then, and start the team.
 
 ## Test run
 
-No Story has run on a Paca board yet. The runs in [docs/test-run.md](docs/test-run.md), on a public
+Two Stories ran on a real Paca board, from Todo to the merge, with the kit as it was before its code was put
+in order (up to 274e7ce). The present code was tested with stand-ins only and has not run yet as an installed
+kit with a real Paca and a real CAO
+([what was tried and what was not](docs/paca.md#what-was-tried-on-a-real-paca-and-what-was-not)).
+
+The runs in [docs/test-run.md](docs/test-run.md), on a public
 [test repository](https://github.com/jedikim/cao-devloop-testbed), were made with the original kit and
 its board.
 
 ## Known issues
 
-- **Paca:** [what was never tried on a real server](docs/paca.md#never-tried-on-a-real-paca), and
+- **Paca:** the present code has not run yet with a real Paca and a real CAO, only with stand-ins. The kit
+  before its code was put in order (up to 274e7ce) has, but not every part of it:
+  [what was tried and what was not](docs/paca.md#what-was-tried-on-a-real-paca-and-what-was-not). And
   [what the team's roles cannot limit](setup/paca_policies/README.md#what-the-conductor-may-change).
 - **Replies need the `discovery` grant.** A worker's reply to the conductor is a `send_message`
   to a sibling, which CAO allows only with `discovery` in the sender's `allowedTools` and a shared

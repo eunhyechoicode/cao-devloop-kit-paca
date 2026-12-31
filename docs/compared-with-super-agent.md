@@ -19,7 +19,7 @@ prompt, GitHub's own auto-merge doing the actual merge, a leak check on everythi
 
 | | super-agent | cao-devloop-kit |
 |---|---|---|
-| Fixed agents | `cao_conductor` (Claude Code, opus), `pr_shepherd` (Claude Code, sonnet) | conductor (Claude Fable 5.2), and for each of two lanes a developer (Claude Opus 5.5), a reviewer (GPT-6.3-Astra) and a filter (Claude Sonnet 5.5, Claude Opus 5.5) |
+| Fixed agents | `cao_conductor` (Claude Code, opus), `pr_shepherd` (Claude Code, sonnet) | conductor (Claude Fable 5.2), and for each of two lanes a developer (Claude Opus 5.6), a reviewer (GPT-6.3-Astra) and a filter (Claude Sonnet 5.6, Claude Opus 5.6) |
 | Short-lived workers | created, checked and deleted by the shepherd: fixer (Codex), main-merger (Codex), pre-push reviewer (Claude, large), publisher / armer (Claude, small) | **none**: the seven agents are launched once and only reused; nothing in the kit creates or deletes agents |
 | CAO features needed | ephemeral agents (experimental), assign / handoff | `send_message` and `list_siblings` only |
 | Models | set per profile | set per role in `workplace.toml` (`model`, shown as `label`); CAO passes `--model` and reports `model_honored` |

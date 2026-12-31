@@ -8,10 +8,11 @@
 사람과 팀은 보드 하나를 같이 씁니다. 보드는 [Paca](https://github.com/Paca-AI/paca)의 프로젝트입니다.
 사람은 무엇을 만들지 정하고 팀의 질문에 답합니다. 원하면 언제든 Story를 넘겨받습니다.
 
-**실제 Paca 보드에서 진행해 본 Story는 아직 하나도 없습니다.**
-키트의 각 부분은 실제 Paca를 흉내 낸 대역으로만 테스트했습니다.
+**실제 Paca 보드에서 Story 두 개를 Todo부터 머지까지 진행해 봤습니다.**
+그때 쓴 것은 코드를 정리하기 전의 키트(커밋 274e7ce까지)입니다.
+지금 코드는 대역으로만 테스트했습니다. 설치해서 실제 Paca, 실제 CAO와 함께 돌려 본 적은 아직 없습니다.
 Paca 화면에 대한 설명은 Paca v0.24.0의 소스와 문서를 읽고 쓴 것이고, 직접 눌러 보지는 않았습니다.
-아직 해 보지 못한 것은 [paca.md](paca.md#never-tried-on-a-real-paca)에 모두 적혀 있습니다.
+해 본 것과 아직 해 보지 못한 것은 [paca.md의 표](paca.md#what-was-tried-on-a-real-paca-and-what-was-not)에 적혀 있습니다.
 
 이 레포는 [jedikim/cao-devloop-kit](https://github.com/jedikim/cao-devloop-kit)의 포크이고, Paca 보드에서만 동작합니다.
 원래 키트는 [CAO](https://github.com/awslabs/cli-agent-orchestrator)(CLI Agent Orchestrator)의 예제
@@ -19,35 +20,64 @@ Paca 화면에 대한 설명은 Paca v0.24.0의 소스와 문서를 읽고 쓴 �
 바탕으로 만들었습니다. 무엇이 다른지는 [compared-with-super-agent.md](compared-with-super-agent.md)에 있습니다.
 CAO는 에이전트를 띄우고 서로 메시지를 주고받게 하는 프로그램입니다.
 
+## Epic, Story, Task, Bug
+
+보드의 작업에는 유형이 있습니다. 위아래 순서는 이렇습니다.
+
+- **Epic**: 여러 Story를 묶는 큰 목표. 예: "회원 관리를 새로 만든다"
+  - **Story**: 끝나면 쓸 수 있는 결과 하나. 예: "회원이 비밀번호를 스스로 다시 정할 수 있다"
+    - **Task**: Story를 이루는 일 한 조각. 예: "재설정 링크를 메일로 보낸다"
+    - **Bug**: Story를 진행하는 동안 찾은, 고쳐야 할 잘못. 예: "만료된 링크가 그대로 열린다". Task와 나란히 있습니다.
+
+이 팀은 이렇게 씁니다.
+
+- **Story**는 사람이 팀에 맡기는 단위입니다. Story 하나는 PR(풀 리퀘스트) 하나가 됩니다.
+- **Task와 Bug**는 지휘자가 Story 아래에 만듭니다. [사람이 더할 수도](#story-안에서-내-일-하기) 있습니다. 이 안내서에서 말하는 하위 작업(subtask)이 바로 이 둘입니다.
+- **Epic**은 쓰지 않습니다. 큰 일은 Story 여러 개로 나누고 [**Blocks**로 연결](#차례)합니다.
+- 이미 끝난 일에서 버그를 찾았다면 Bug가 아니라 **Story**로 맡깁니다.
+
+이것은 이 팀의 규칙입니다. Paca 자체는 이렇게 엄격하지 않습니다.
+
 ## 누가 무엇을 하나
 
-| 누구 | 하는 일 |
-|---|---|
-| 사람 | Story를 부탁하고, 초안을 승인하고, 질문에 답합니다. 자기에게 배정된 작업을 합니다 |
-| 지휘자(`devloop-conductor`) | 사람과 이야기합니다. Story를 하위 작업(subtask)으로 나누어 맡기고, 완성된 PR(풀 리퀘스트)이 Story의 기준에 맞는지 확인합니다 |
-| 개발자(`devloop-developer`, `devloop-developer-hard`) | 코드를 쓰고 고칩니다 |
-| 리뷰어(`devloop-reviewer`, `devloop-reviewer-hard`) | 커밋마다 코드를 검토합니다. PR의 빌드와 테스트는 `devloop-reviewer-hard`가 합니다 |
-| 선별자(`devloop-filter`, `devloop-filter-hard`) | 리뷰어의 지적을 하나씩 확인해서 맞는 것만 남깁니다 |
+사람은 Story를 부탁하고, 초안을 승인하고, 질문에 답합니다. 자기에게 배정된 작업도 합니다.
+에이전트는 다음과 같습니다.
 
-이름에 `-hard`가 붙은 에이전트는 어려운 작업을 맡습니다. 어느 쪽에 맡길지는 지휘자가 정합니다.
-지휘자가 아닌 여섯은 보드를 읽지도 바꾸지도 않습니다. 보드에는 담당자(assignee)로만 나타납니다.
+| Paca에 보이는 이름 | 역할 | 하는 일 |
+|---|---|---|
+| `devloop-conductor` | 지휘자 | 사람과 이야기합니다. Story를 하위 작업으로 나누어 맡기고, 완성된 PR이 Story의 기준에 맞는지 확인합니다 |
+| `devloop-developer` | 개발자 | 코드를 쓰고 고칩니다 |
+| `devloop-developer-hard` | 개발자 | 어려운 작업의 코드를 쓰고 고칩니다 |
+| `devloop-reviewer` | 리뷰어 | 커밋마다 코드를 검토합니다 |
+| `devloop-reviewer-hard` | 리뷰어 | 어려운 작업의 커밋을 검토합니다. PR의 빌드와 테스트도 합니다 |
+| `devloop-filter` | 필터 | 리뷰어의 지적을 하나씩 확인해서 맞는 것만 남깁니다 |
+| `devloop-filter-hard` | 필터 | 어려운 작업에서 리뷰어의 지적을 하나씩 확인해서 맞는 것만 남깁니다 |
+| `Analyst` | Analyst | 사람과 생각을 다듬고 초안을 씁니다. 팀의 일곱 명에 들지 않으며, 없을 수도 있습니다 |
 
-팀 옆에서 프로그램 두 개가 돕습니다. 둘 다 보드를 바꾸지 않습니다.
+어떤 작업을 이름에 `-hard`가 붙은 에이전트에게 맡길지는 지휘자가 정합니다.
+팀의 일곱 명 가운데 지휘자가 아닌 여섯은 보드를 읽지도 바꾸지도 않습니다. 보드에는 담당자(assignee)로만 나타납니다.
+
+팀 옆에서 프로그램 두 개가 돕습니다.
 
 - `devloop-paca-receiver`는 다음에 할 Story와 사람의 답을 지휘자에게 알려 줍니다.
   사람이 Story를 넘겨받거나, 멈추거나, 다시 진행시킨 것과 머지한 뒤에 할 일을 마친 것도 알려 줍니다.
+  보드에서는 [승인받은 Analyst의 초안](#초안-승인하기)을 Todo로 옮기고, 지휘자를 담당자로 넣고, 댓글을 남깁니다.
+  댓글로 시작해 달라고 한 초안이 확인을 통과하지 못하면, 누가 쓴 초안이든 통과하지 못한 항목을 댓글로 알려 줍니다.
 - `devloop-pr-watch`는 GitHub와 에이전트를 지켜봅니다. 일이 생기면 지휘자를 깨우거나 사람에게 알림을 보냅니다.
+  보드는 바꾸지 않습니다.
 
-분석가(Analyst)라는 에이전트를 Paca에 따로 둘 수도 있습니다.
+Analyst라는 에이전트를 Paca에 따로 둘 수도 있습니다.
 Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, 코드는 쓰지 않습니다([paca-analyst.md](paca-analyst.md)).
-설치한 사람이 [코드 자동 업데이트](paca-analyst.md#keep-its-code-at-the-newest-commit)를 켜 두었다면, 분석가는 메시지를 받을 때마다 최신 코드를 받아 온 뒤에 답합니다.
+설치한 사람이 [코드 자동 업데이트](paca-analyst.md#keep-its-code-at-the-newest-commit)를 켜 두었다면, Analyst는 메시지를 받을 때마다 최신 코드를 받아 온 뒤에 답합니다.
 업데이트하지 못했을 때는 코드가 오래되었을 수 있다는 것과 어느 커밋의 코드인지를 먼저 알려 줍니다.
-이 키트의 규칙과 Story 형식을 받은 분석가라면, 코드를 읽고 쓴 초안에는 어느 커밋을 읽었는지가 `Code that was read`에 적힙니다. 알 수 없으면 `unknown`이라고 적힙니다.
+이 키트의 규칙과 Story 형식을 받은 Analyst라면, 코드를 읽고 쓴 초안에는 어느 커밋을 읽었는지가 `Code that was read`에 적힙니다. 알 수 없으면 `unknown`이라고 적힙니다.
 
 **알림은 한 사람에게 갑니다.** 설정 `owner_login`에 GitHub 아이디가 적힌 사람입니다. 그 사람이 아니라면 보드를 직접 봐야 합니다.
 
 **지휘자와는 채팅으로 이야기합니다.** 이 안내서에서 채팅은 지휘자의 창에서 나누는 대화를 말합니다.
 팀이 돌아가는 컴퓨터에서 `tmux attach -t cao-devloop`를 실행하면 0번 창이 지휘자의 창입니다. CAO의 웹 화면에서도 열 수 있습니다.
+세션 이름 `cao-devloop`는 `cao-` 뒤에 설정 `cao.session`의 값을 붙인 것입니다. 바꾸지 않았다면 그 값은 `devloop`입니다.
+한 컴퓨터에 키트가 둘이면 [세션 이름이 서로 달라야 합니다](paca.md#two-kits-on-one-machine).
 
 ## Story 부탁하기
 
@@ -60,11 +90,13 @@ Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, �
 
 ### 보드에서
 
-1. 새 작업을 만들고 유형을 **Story**로 고릅니다. Paca의 기본 유형은 Task인데, Task는 시작되지 않습니다.
+1. 새 작업을 만들고 유형을 **Story**로 고릅니다. 고르지 않으면 Paca가 Task로 만듭니다.
+   키트는 Story만 시작합니다. Task와 Bug는 [Story를 이루는 조각](#epic-story-task-bug)이기 때문입니다.
+   Task를 `devloop-conductor`에게 배정하면 아무것도 시작되지 않고 알림도 오지 않습니다. 이때는 유형만 Story로 바꾸면 됩니다.
 2. 제목과 본문을 씁니다. 형식은 아래에 있습니다.
 3. 상태를 **Todo**나 **Backlog**로 둡니다.
 4. 먼저 끝나야 할 다른 Story가 있으면 [둘을 연결](#차례)하는 일부터 합니다.
-   그다음 담당자로 지휘자를 넣습니다. 사람은 넣지 않습니다.
+   그다음 담당자로 `devloop-conductor`(지휘자)를 넣습니다. 사람은 넣지 않습니다.
 
 더 할 일은 없습니다. 차례가 되면 팀이 시작합니다.
 사람도 담당자로 들어 있는 경우처럼 시작할 수 없을 때는, `owner_login`에 적힌 사람이 이유가 담긴 알림을 받습니다.
@@ -122,20 +154,20 @@ Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, �
 
 초안은 **Refinement** 상태이고 담당자가 없는 Story입니다.
 요청이 막연할 때, 또는 진행 중인 Story의 범위를 벗어난 일을 찾았을 때 지휘자가 씁니다.
-분석가가 쓰는 것도 모두 초안입니다.
+Analyst가 쓰는 것도 모두 초안입니다.
 
 초안은 사람이 승인할 때까지 기다립니다. 승인하는 방법은 두 가지입니다.
 
 - **채팅으로:** 지휘자에게 초안의 키를 말하고 시작하라고 합니다. 예: "DEV-12 시작해 주세요."
-- **보드에서:** 초안의 상태를 **Todo**로 바꾸고 담당자로 지휘자를 넣습니다.
+- **보드에서:** 초안의 상태를 **Todo**로 바꾸고 담당자로 `devloop-conductor`(지휘자)를 넣습니다.
 
-분석가가 쓴 초안에는 세 번째 방법이 있습니다. 설치한 사람이 [분석가의 도구](paca-analyst.md#let-it-start-a-draft-that-you-approve)를 연결해 둔 경우입니다.
+Analyst가 쓴 초안에는 세 번째 방법이 있습니다. 설치한 사람이 [Analyst의 도구](paca-analyst.md#let-it-start-a-draft-that-you-approve)를 연결해 둔 경우입니다.
 
-- **분석가와의 채팅으로:** 분석가에게 초안의 키를 말하고 시작하라고 합니다.
-  그러면 `devloop-paca-receiver`가 초안을 확인해 Todo로 옮기고 지휘자를 담당자로 넣습니다. Story에는 분석가가 승인을 전했다는 댓글이 남습니다.
+- **Analyst와의 채팅으로:** Analyst에게 초안의 키를 말하고 시작하라고 합니다.
+  그러면 `devloop-paca-receiver`가 초안을 확인해 Todo로 옮기고 지휘자를 담당자로 넣습니다. Story에는 Analyst가 승인을 전했다는 댓글이 남습니다.
   댓글 쓰기가 실패해도 Story는 시작된 상태입니다.
 
-네 번째 방법도 분석가가 쓴 초안에만 있습니다. 분석가의 도구와 비밀 값은 없어도 됩니다.
+네 번째 방법도 Analyst가 쓴 초안에만 있습니다. Analyst의 도구와 비밀 값은 없어도 됩니다.
 설정 `paca.accounts.analyst`와 [웹훅](paca-webhook-plugin.md)이 필요합니다. `paca.accounts.analyst`가 비어 있으면 이 방법은 없습니다.
 
 - **초안에 댓글로:** 프로젝트에 있는 사람이 초안에 댓글을 답니다. 댓글 전체가 다음 중 하나여야 합니다.
@@ -152,7 +184,7 @@ Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, �
   그 작업이 나중에 초안이 되어도 그 댓글로는 시작되지 않습니다. 그때 댓글을 새로 쓰세요.
 - 초안인지 확인할 때 Paca를 읽지 못해도 답이 없습니다. 이유는 `devloop-paca-receiver`의 로그에만 남습니다.
 - 문구는 맞는데 초안이 확인을 통과하지 못하면, 통과하지 못한 항목의 이름을 적은 댓글이 하나 달립니다.
-  예를 들어 `assignee`는 담당자가 있다는 뜻, `reporter`는 분석가의 초안이 아니라는 뜻, `form`은 본문 형식이 맞지 않는다는 뜻입니다.
+  예를 들어 `assignee`는 담당자가 있다는 뜻, `reporter`는 Analyst의 초안이 아니라는 뜻, `form`은 본문 형식이 맞지 않는다는 뜻입니다.
 - 댓글 하나로는 한 번만 시작할 수 있습니다. 그 뒤로는 그 댓글로 아무 일도 하지 않습니다.
   프로그램이 꺼져 있을 때 쓴 댓글이나 처리하다가 멈춘 댓글도 나중에 다시 처리하지 않습니다.
   이럴 때나 아무 일도 일어나지 않을 때는 초안을 확인하고 댓글을 새로 쓰세요.
@@ -160,15 +192,15 @@ Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, �
 사람이 쓴 초안은 보드에서만 승인할 수 있습니다. 사람이나 지휘자가 쓴 초안에 댓글을 다는 것은 승인이 아닙니다.
 
 **이것은 지휘자가 지키는 규칙이지 잠금장치가 아닙니다.**
-지휘자나 분석가가 쓴 초안이라면, Paca는 지휘자의 계정이 승인 없이 옮기는 것을 막지 않습니다.
+지휘자나 Analyst가 쓴 초안이라면, Paca는 지휘자의 계정이 승인 없이 옮기는 것을 막지 않습니다.
 누가 언제 옮겼는지는 확인할 수 있습니다. 초안의 **Activity**를 Comments에서 **All activity**로 바꾸면 보입니다.
 승인하지 않은 초안이 옮겨졌다면 [paca.md](paca.md#drafts)에 있는 방법으로 되돌립니다.
 
-**분석가와의 채팅으로 승인할 때, 프로그램이 확인하는 것과 믿고 맡기는 것은 다릅니다. 댓글로 승인할 때는 둘 다 프로그램이 확인합니다.**
+**Analyst와의 채팅으로 승인할 때, 프로그램이 확인하는 것과 믿고 맡기는 것은 다릅니다. 댓글로 승인할 때는 둘 다 프로그램이 확인합니다.**
 
-- **프로그램이 확인합니다:** Refinement에 있고, 담당자가 없고, 보고자(reporter)가 분석가이고, 본문 형식이 맞는 Story만 시작됩니다.
+- **프로그램이 확인합니다:** Refinement에 있고, 담당자가 없고, 보고자(reporter)가 Analyst이고, 본문 형식이 맞는 Story만 시작됩니다.
   바뀌는 것은 상태(Todo)와 담당자(지휘자)뿐입니다.
-- **믿고 맡깁니다:** 사람이 정말 승인했는지는 분석가만 압니다. Paca에서 그 채팅은 비공개라 프로그램이 읽을 수 없습니다.
+- **믿고 맡깁니다:** 사람이 정말 승인했는지는 Analyst만 압니다. Paca에서 그 채팅은 비공개라 프로그램이 읽을 수 없습니다.
   도구의 비밀 값을 가진 사람도 이런 초안을 시작할 수 있습니다. 다른 일은 할 수 없습니다.
 - **댓글로 승인하면 사람이 승인했는지도 확인합니다:** 댓글의 작성자는 Paca가 기록하고, 프로그램은 그 댓글을 Paca에서 직접 읽습니다.
   작성자가 프로젝트에 있는 사람이어야 합니다.
@@ -194,7 +226,7 @@ Story가 다시 진행되면 질문을 받은 사람은 담당자에서 빠집�
 
 두 가지 실수를 조심하세요.
 
-- 담당자에서 **지휘자**를 빼지 마세요. 답이 아니라 Story를 넘겨받는 것이 됩니다.
+- 담당자에서 `devloop-conductor`(지휘자)를 빼지 마세요. 답이 아니라 Story를 넘겨받는 것이 됩니다.
 - 자기 작업을 Done으로 바꾸는 것만으로는 답이 되지 않습니다. 질문을 받았다면 댓글도 다세요.
 
 ## Story 넘겨받기
@@ -203,7 +235,7 @@ Story가 다시 진행되면 질문을 받은 사람은 담당자에서 빠집�
 
 1. GitHub에 그 Story의 PR이 열려 있는지 봅니다. PR의 브랜치 이름은 `story/<Story의 키>-`로 시작합니다.
    auto-merge가 켜져 있으면 먼저 **Disable auto-merge**로 끕니다. 키트는 다음에 확인할 때에야 끄기 때문에, 그 전에 머지될 수 있습니다.
-2. 보드에서 그 Story의 담당자 가운데 지휘자를 뺍니다. Story를 지워도 됩니다.
+2. 보드에서 그 Story의 담당자 가운데 `devloop-conductor`(지휘자)를 뺍니다. Story를 지워도 됩니다.
 
 팀은 그 Story에서 완전히 손을 뗍니다. 브랜치와 열려 있는 PR은 그대로 남습니다.
 넘겨받은 Story는 팀이 다시 시작하지 않습니다. 팀에게 더 맡길 일이 있으면 새 Story를 만드세요.
@@ -213,13 +245,13 @@ Story가 다시 진행되면 질문을 받은 사람은 담당자에서 빠집�
 | 상태 | Story | 팀의 하위 작업 |
 |---|---|---|
 | Refinement | 초안이거나, 사람이 멈췄거나, 하다가 그만둔 Story | — |
-| Backlog, Todo | 시작 전. 지휘자에게 배정하면 시작합니다 | 시작 전 |
+| Backlog, Todo | 시작 전. `devloop-conductor`(지휘자)에게 배정하면 시작합니다 | 시작 전 |
 | In Progress | 하위 작업을 구현하고 검토하는 중 | 구현하거나 고치는 중 |
-| Review | PR의 빌드와 테스트, 지휘자의 확인, 머지 | 리뷰어나 선별자가 보는 중 |
+| Review | PR의 빌드와 테스트, 지휘자의 확인, 머지 | 리뷰어나 필터가 보는 중 |
 | Done | 머지와 확인이 끝남. 결과가 댓글로 있습니다 | 검토를 통과함 |
 
 - 하위 작업의 담당자는 지금 그 일을 하고 있는 역할입니다.
-- Story의 담당자로 지휘자 옆에 사람이 있으면, 팀이 그 사람을 기다리는 중입니다.
+- Story의 담당자로 `devloop-conductor`(지휘자) 옆에 사람이 있으면, 팀이 그 사람을 기다리는 중입니다.
 - 팀이 멈춘 Story는 멈추기 전의 상태로 보입니다. 상태만 보고는 멈췄는지 알 수 없습니다.
 
 ## Story 안에서 내 일 하기
@@ -237,7 +269,7 @@ Story가 다시 진행되면 질문을 받은 사람은 담당자에서 빠집�
 
 **일을 뺄 때.** 하위 작업을 Story에서 떼어 내고 지휘자에게 말합니다.
 
-**진행 중인 Story를 멈출 때.** 상태를 **Refinement**로 바꾸고, 담당자인 지휘자는 그대로 둡니다.
+**진행 중인 Story를 멈출 때.** 상태를 **Refinement**로 바꾸고, 담당자인 `devloop-conductor`(지휘자)는 그대로 둡니다.
 일하고 있던 에이전트는 하던 일을 마치고, 팀은 새 일을 시작하지 않습니다.
 다시 진행시키려면 상태를 원래대로 되돌립니다. 어떤 상태였는지는 지휘자의 채팅과 `devloop-pr-watch`의 알림에 적혀 있습니다.
 멈출 때도 다시 진행시킬 때도 채팅으로 따로 말하지 않아도 됩니다. 다만 팀이 질문해 둔 것이 있으면 답은 해야 합니다.
@@ -246,7 +278,7 @@ auto-merge가 켜져 있으면 키트가 끕니다. 다만 다음에 확인할 �
 
 **그 밖에는 상태와 담당자를 그대로 두세요.** 진행 중인 Story와 팀의 하위 작업에서 이 둘을 바꾸면 팀이 멈춥니다.
 팀은 사람이 바꾼 내용을 덮어쓰지 않습니다. 어떻게 할지는 [아래](#내가-바꾼-것-때문에-팀이-멈췄을-때)에서 고릅니다.
-답 대신 자기를 빼는 것과, 넘겨받으려고 지휘자를 빼는 것은 괜찮습니다.
+답 대신 자기를 빼는 것과, 넘겨받으려고 `devloop-conductor`(지휘자)를 빼는 것은 괜찮습니다.
 
 ### 내가 바꾼 것 때문에 팀이 멈췄을 때
 
@@ -344,10 +376,11 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 ## 키트를 업데이트할 때
 
 명령 파일이 `bin/`에서 `commands/`로, `devloop-pr-watch`와 `devloop-paca-receiver`가 `services/`로 옮겨졌습니다.
-프로필의 틀, 에이전트의 지침서(playbook), 분석가는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
+프로필의 틀, 에이전트의 지침서(playbook), Analyst는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
 그런데 옮겨지기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
 설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `devloop-pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
-에이전트 일곱의 이름도 `devloop-developer-hard`처럼 바뀌었고, CAO에 있는 프로필과 창의 이름도 같습니다. 설정에 예전 이름이 있으면 2번을 마칠 때까지 설정을 읽는 프로그램이 모두 멈춥니다.
+에이전트 일곱의 이름도 `devloop-developer-hard`처럼 바뀌었고, CAO에 있는 프로필과 창의 이름도 같습니다. 설정에 예전 이름이 있으면 2번을 마칠 때까지 설정을 읽는 명령은 모두 멈추고, 두 프로그램은 시작되지 않습니다.
+이미 돌고 있는 프로그램은 [마지막으로 올바르게 읽은 설정](paca.md#when-a-file-is-wrong)으로 계속 돌고, 이 사실을 한 번 알립니다.
 
 그래서 Story와 Story 사이에 업데이트합니다. 앞 Story가 완전히 끝났고, 머지를 기다리는 PR이 없고, 곧 시작될 Story도 없을 때입니다.
 `state/clearing.json` 파일이 있고 그 안의 `state`가 `asked`, `saved`, `clearing` 가운데 하나이면 곧 Story가 시작됩니다. 이때는 그 Story가 끝난 뒤에 업데이트합니다.
@@ -399,7 +432,8 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 JSON 파일이 `workplace.local.toml` 옆에 아직 있으면 다 끝난 것입니다. TOML 파일을 읽고, `bin/devloop workplace check`가 남은 JSON 파일을 알려 줍니다. 그 파일은 백업으로 두어도 됩니다.
 
 **바꿔야 할 설정을 2번에서 잊고 바꾸지 않았다면** 설정을 읽는 명령은 모두 `configuration_error`를 내고 멈추면서 `bin/devloop workplace convert`를 알려 줍니다.
-`devloop-paca-receiver`와 `devloop-pr-watch`도 똑같이 멈추므로 알림은 오지 않습니다. 이때는 2번부터 이어서 합니다.
+`devloop-paca-receiver`와 `devloop-pr-watch`도 시작되지 않으며, 알림은 오지 않습니다. 아직 돌고 있던 프로그램만 계속 돌고, [알림을 한 번](paca.md#when-a-file-is-wrong) 보냅니다.
+이때는 2번부터 이어서 합니다.
 
 **프로필을 설치하거나 팀을 다시 시작하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부를 때, 그리고 팀이 설정과 다른 이름의 프로필로 돌고 있을 때 키트가 알아챕니다.
 그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄 가운데 하나를 보여 줍니다. 둘째 줄이면 `bin/devloop team status`도 멈춥니다.
@@ -420,7 +454,7 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 - 클론과 `state/paca-policies/`에 채워 둔 권한 정책: `setup/clones.sh`도 `bin/devloop workplace policies`도 다시 실행하지 않습니다.
 - 이름이 새 이름이고 이미 `bin/devloop`을 부르는 유닛: 4번처럼 확인합니다.
 - `state/watch/`와 `state/paca-receiver/`에 있는 기록: 프로그램은 이제 `state/devloop-pr-watch/`와 `state/devloop-paca-receiver/`에 쓰고, 예전 기록을 이어받지 않습니다. 그래서 아직 해결되지 않은 일의 알림은 한 번 더 옵니다.
-- Paca에 있는 분석가와, CLI가 있는 컴퓨터에 복사해 둔 분석가의 도구: 그 CLI의 설정이 이 키트 폴더 안을 가리킬 때만 새 경로 `agents/analyst/start_tool.py`로 바꿉니다.
+- Paca에 있는 Analyst와, CLI가 있는 컴퓨터에 복사해 둔 Analyst의 도구: 그 CLI의 설정이 이 키트 폴더 안을 가리킬 때만 새 경로 `agents/analyst/start_tool.py`로 바꿉니다.
 
 ## 설정을 바꿀 때
 
@@ -458,7 +492,7 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 | Paca 쪽 [설치](paca.md#set-up), [설정](paca.md#the-settings), [https](paca.md#https-on-a-private-network), [저장해 둘 보기](paca.md#two-views-worth-saving) | [paca.md](paca.md) |
 | Paca의 웹훅 플러그인과 `devloop-paca-receiver` | [paca-webhook-plugin.md](paca-webhook-plugin.md) |
 | 팀의 계정이 Paca에서 할 수 있는 일 | [setup/paca_policies/README.md](../setup/paca_policies/README.md) |
-| 분석가를 두는 방법 | [paca-analyst.md](paca-analyst.md) |
+| Analyst를 두는 방법 | [paca-analyst.md](paca-analyst.md) |
 | GitHub App과 브랜치 보호 | [github-app.md](github-app.md) |
 | 무엇이 무엇과 어떻게 연결되는지, 얼마나 자주, 시간 제한은 얼마인지 | [connections.md](connections.md) |
 | 레포에 남는 작업 기록 | [doc-tasks.md](doc-tasks.md) |

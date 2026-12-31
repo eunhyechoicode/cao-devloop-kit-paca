@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""devloop-pr-watch: the kit's only poll. Zero model tokens. Every watch.interval_seconds it
+"""devloop-pr-watch: the poll of GitHub and of the team's agents. Zero model tokens. The receiver reads the board at an
+interval too: docs/connections.md has every connection of the kit. Every watch.interval_seconds devloop-pr-watch
 
   1. has the merge gate decide again for every Story whose auto-merge is on, also when the Story has ended;
      the gate turns it off when it must not stay on (`devloop merge_gate --guard`),

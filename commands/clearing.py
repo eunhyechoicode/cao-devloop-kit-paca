@@ -29,6 +29,10 @@ went out as a text adds a turn. A session that was `idle` before shows no turn e
 agent; a word to be forgotten would, in the long session before. CAO shows nothing of a program's own state. The role is
 asked, because CAO only knows the profile that a session was started with. The id in the answer shows that it is new.
 
+Seen twice before a Story on a real Paca, through a real CAO: all seven sessions were cleared, 7 of 7, and a person
+looked at each window. That was the kit before its code was put in order (up to 274e7ce); the present code was tested with
+stand-ins only and has not run yet as an installed kit with a real Paca and a real CAO.
+
 Seen in a trial through CAO, once for each program, with one agent that was `completed`: `/clear` through
 `POST /terminals/<id>/input` emptied the session. The terminal kept its id, the agent had forgotten a word and knew its
 role, and its inbox went on, with the old messages still `delivered`. The status was `idle` then, with Claude Code after

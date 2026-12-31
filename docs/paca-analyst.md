@@ -3,9 +3,14 @@
 The Analyst is an agent that people talk to in Paca's chat. It asks what is meant, looks for similar work, reads the
 code and writes drafts in Refinement that the conductor can take unchanged. It runs in Paca and is no role of the kit.
 
-This page is for the person who installs Paca v0.24.0. **All of it is read in Paca's source and not tried**,
-but for [the clone that stays at the newest commit](#keep-its-code-at-the-newest-commit): that section says for itself
-what was tried.
+This page is for the person who installs Paca v0.24.0. **Seen on a real Paca:** an Analyst over ACP that was made by
+hand, its chat, its drafts, and that it refused to start one. That was with the kit as it was before its code was put
+in order (up to 274e7ce); the present code was tested with stand-ins only and has not run yet as an installed kit with a
+real Paca and a real CAO. **Not tried:** the import from the bundle, the ways LLM and Provider CLI, and
+[the start of a draft](#let-it-start-a-draft-that-you-approve) by the tool or by a comment. The rest of this page is read
+in Paca's source and not tried either, but for [the clone that stays at the newest
+commit](#keep-its-code-at-the-newest-commit): that section says for itself what was tried.
+[One table](paca.md#what-was-tried-on-a-real-paca-and-what-was-not) has all parts of the kit.
 
 The set-up is in `agents/analyst/`. The file for the import is `analyst.json`; `bin/devloop analyst` makes it from
 the texts beside it.

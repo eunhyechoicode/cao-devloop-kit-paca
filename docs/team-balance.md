@@ -22,9 +22,9 @@ Each job but the conductor's exists twice, and a task runs in one lane from star
 
 | Job | normal lane | hard lane |
 |---|---|---|
-| developer | `devloop-developer`: Opus 5.5, medium | `devloop-developer-hard`: Opus 5.5, xhigh |
+| developer | `devloop-developer`: Opus 5.6, medium | `devloop-developer-hard`: Opus 5.6, xhigh |
 | reviewer | `devloop-reviewer`: GPT-6.3-Astra, medium | `devloop-reviewer-hard`: GPT-6.3-Astra, high |
-| filter | `devloop-filter`: Sonnet 5.5, low | `devloop-filter-hard`: Opus 5.5, medium |
+| filter | `devloop-filter`: Sonnet 5.6, low | `devloop-filter-hard`: Opus 5.6, medium |
 
 The conductor chooses the lane when it splits the Story. A task is hard when it is risky (state
 between calls, time or order, money or points, code it is given to call), spread out (it joins more

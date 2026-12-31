@@ -1,7 +1,9 @@
 # Test runs
 
-**No Story has run on a Paca board yet.** What no real Paca has seen is in
-[one list](paca.md#never-tried-on-a-real-paca).
+**Two Stories ran on a real Paca board, from Todo to the merge**, with the kit as it was before its code was put in
+order (up to 274e7ce). The present code was tested with stand-ins only and has not run yet as an installed kit
+with a real Paca and a real CAO. What was seen and what was not tried is in
+[one table](paca.md#what-was-tried-on-a-real-paca-and-what-was-not).
 
 The runs behind this page were made with the original kit, before this fork: on another board, with an
 earlier team of four and two reviews of every task. They took four small Stories through the public test
