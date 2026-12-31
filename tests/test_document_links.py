@@ -36,8 +36,10 @@ def leads_somewhere(document, text, target):
     file = document.parent / name if name else document
     if name and not file.exists():
         return False
-    if not anchor or file.suffix != '.md':
+    if not anchor:
         return True
+    if file.suffix != '.md':
+        return False        # only Markdown has headings
     return anchor in anchors_of(file.read_text(encoding='utf-8') if name else text)
 
 
@@ -82,10 +84,11 @@ class DocumentLinksTest(unittest.TestCase):
     def test_what_is_a_broken_link(self):
         text = ('# 차례\n## Steps, `a_b`: 1\n## Steps, `a_b`: 1\n```sh\n# no heading\n[x](in-code.md)\n```\n'
                 '[a](#차례) [b](#steps-a_b-1) [c](#steps-a_b-1-1) [d](paca.md#set-up) [e](../commands/)\n'
-                '[f](../LICENSE#x) [g](https://example.com/none.md) [h](#no-heading) [i](#차) [j](none.md)\n'
-                '[k](paca.md#none) [l](../docs/no/)')
+                '[f](../LICENSE) [g](https://example.com/none.md) [h](#no-heading) [i](#차) [j](none.md)\n'
+                '[k](paca.md#none) [l](../docs/no/) [m](../LICENSE#x) [n](../commands/#x)')
         self.assertEqual(broken_links(ROOT / 'docs' / 'example.md', text),
-                         ['#no-heading', '#차', 'none.md', 'paca.md#none', '../docs/no/'])
+                         ['#no-heading', '#차', 'none.md', 'paca.md#none', '../docs/no/', '../LICENSE#x',
+                          '../commands/#x'])
 
     def test_what_is_a_missing_name(self):
         text = ('`cao.session`, `cao.session = "x"`, `team.devloop-filter.model`, `clones.sh`, `team.<role>.none`, '
