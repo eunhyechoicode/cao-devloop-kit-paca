@@ -46,13 +46,14 @@ def add_up_roles(by_role, name, roles):
     """The sum of the value of this name over these roles. When one of them has none, that is the reason for all."""
     if 'not_measured' in by_role:
         return by_role
-    total = 0
+    values = []
     for role in roles:
         value = by_role[role] if 'not_measured' in by_role[role] else by_role[role][name]
         if isinstance(value, dict):
             return {'not_measured': f"{role}: {value['not_measured']}"}
-        total += value
-    return round(total, 2)      # the decimals of a cost in the table; a count has none
+        values.append(value)
+    # sum() corrects the float errors that `+=` adds up. Two decimals, as a cost has in the table; a count has none.
+    return round(sum(values), 2)
 
 
 def why_not_written(fields, project_fields, numbers):

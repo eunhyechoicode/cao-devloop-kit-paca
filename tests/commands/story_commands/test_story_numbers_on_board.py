@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from commands.story_commands.story_numbers_on_board import numbers_of_story, write_story_numbers
+from commands.story_commands.story_numbers_on_board import add_up_roles, numbers_of_story, write_story_numbers
 from commands.story_commands.story_table import story_values
 from shared.paca.api import Paca
 from shared.paca.story_numbers import StoryNumber
@@ -67,12 +67,11 @@ class StoryNumbersOnBoardTest(StoryCase):
         numbers = {'total_minutes': float(minutes), 'estimated_cost': 7.03, 'fix_rounds': 4, 'failed_final_reviews': 3,
                    'failed_verifies': 2, 'developer_tool_calls': 50}
         written = {FIELD_KEYS[number]: value for number, value in numbers.items()}
-        self.assertEqual([body for _, _, body, _ in self.sent()][1:], [{'custom_fields': written}])
+        write_story_numbers(self.cfg, self.record(), story_values(self.cfg, self.record()))      # a second write
+        self.assertEqual([body for _, _, body, _ in self.sent()][1:], [{'custom_fields': written}] * 2)
         now = self.item(S)
         self.assertEqual(now, {**before, 'version': now['version'],
                                'custom_fields': {'result': 'by a person', **written}})
-        write_story_numbers(self.cfg, self.record(), story_values(self.cfg, self.record()))
-        self.assertEqual(self.in_fields(), now['custom_fields'])        # a second write sets the same
 
     def test_what_cannot_be_written_is_named_once_with_the_reason_and_the_rest_is_written(self):
         self.name_fields(total_minutes='gone', estimated_cost=FIELD_KEYS['estimated_cost'], fix_rounds='cost',
@@ -99,6 +98,11 @@ class StoryNumbersOnBoardTest(StoryCase):
             'devloop-developer': {'calls': 3}, 'devloop-developer-hard': {'calls': 4}, 'devloop-filter': no_file})
         numbers = numbers_of_story(values)
         self.assertEqual((numbers['estimated_cost'], numbers['developer_tool_calls']), (no_file, 7))
+
+    def test_the_cost_is_rounded_once_and_without_the_float_errors_of_its_steps(self):
+        costs = [0.045] * 6 + [0.105]       # 0.375, but 0.37499999999999994 when they are added one after the other
+        by_role = {role: {'estimated_cost': cost} for role, cost in zip(TeamRole, costs, strict=True)}
+        self.assertEqual(add_up_roles(by_role, 'estimated_cost', by_role), 0.38)
 
     def test_when_paca_refuses_or_does_not_answer_the_story_is_closed_all_the_same(self):
         for method in ('fields', 'set_custom_fields'):
