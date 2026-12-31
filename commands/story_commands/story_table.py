@@ -9,7 +9,7 @@ STORY_VALUES_VERSION = 1    # of the form of story_values(): a program that read
 # The words of the table, in its order.
 PART_WORDS = {
     StoryPart.IMPLEMENTING: 'writing', StoryPart.FIXING: 'fixing', StoryPart.REVIEW: 'review',
-    StoryPart.FILTER: 'filter', StoryPart.BUILD_AND_TEST: 'build and test of the pull request',
+    StoryPart.FILTER: StoryPart.FILTER.value, StoryPart.BUILD_AND_TEST: 'build and test of the pull request',
     StoryPart.FINAL_REVIEW: 'final review', StoryPart.WAITING_FOR_MERGE: 'waiting for the merge',
     StoryPart.STOPPED: 'stopped', StoryPart.TEAM_PREPARATION: 'team preparation', StoryPart.REST: 'the rest'}
 COUNT_WORDS = {
