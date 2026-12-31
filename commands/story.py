@@ -71,7 +71,9 @@ Finish
   devloop story reported  --story KEY --step field|comment   (it is saved on the board / on the pull request)
   devloop story close     --story KEY --result merged|abandoned
                         (merged: refused with HUMAN_OPEN, exit 5, while a person's task is open, and with
-                         REPORT_PENDING, exit 9, until the result is saved and the Story is Done in Paca.
+                         REPORT_PENDING, exit 9, until the result is saved and the Story is Done in Paca. The
+                         table of `stats` then becomes a comment on the Story. When Paca does not confirm it,
+                         NOT_SHOWN says so, and no command tries again.
                          abandoned: only a stopped Story. Its note becomes a comment on the Story, which goes to
                          Refinement with the conductor alone. REPORT_PENDING, exit 9, until that is in Paca:
                          until then every command only tries it again)

@@ -1,0 +1,121 @@
+"""What a merged Story took, as one comment on the board when the Story is closed."""
+import itertools
+import unittest
+from unittest import mock
+
+from commands.story_commands.finish import do_close  # noqa: F401 - its show_pull_request is patched here
+from shared.paca.api import Paca
+from tests.helpers.paca import DANA
+from tests.helpers.story import S, StoryCase, sha
+
+
+class StoryTableOnBoardTest(StoryCase):
+    def close(self, code=0):
+        return self.st('close', '--result', 'merged', code=code)
+
+    def assert_nothing_is_sent_again(self):
+        self.written()
+        self.assertIn(f'REFUSED {S} is closed', self.close(code=1))
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.written(), [])
+
+    def test_the_close_posts_the_table_that_stats_prints_after_it_and_nothing_else(self):
+        hours = itertools.count()       # each entry of the history is later, so the `close` entry counts too
+        clock = lambda: '2026-12-{:02d}T{:02d}:00:00Z'.format(*divmod(24 + next(hours), 24))
+        with mock.patch('shared.story.records.now', clock), mock.patch('shared.github.api.GitHubApp') as github:
+            self.to_pull_request()
+            self.st('block', '--reason', 'DEPENDENCY', '--note', 'PRIVATE note')
+            self.st('resume', '--note', 'PRIVATE note')
+            self.st('sync')
+            self.to_done()
+            self.written()
+            self.assertEqual(self.close(), f'CLOSED {S} merged\n')
+        github.assert_not_called()
+        stats = self.st('stats')
+        self.assertIn('summary=Title 457', stats)
+        [(key, text)] = self.written()
+        self.assertEqual((key, text), (S, f'What {S} took:\n' + stats[stats.index('Time in minutes'):].rstrip('\n')))
+        self.assertIn('    DEPENDENCY: ', text)
+        for private in ('PRIVATE', 'Title'):
+            self.assertNotIn(private, text)
+        self.assertEqual(self.record()['table_on_board'], {'comment': self.server.activities[456][0]['id']})
+        self.assert_nothing_is_sent_again()
+
+    def test_the_record_is_closed_before_the_request_so_a_command_that_is_cut_off_posts_no_second_one(self):
+        self.to_pull_request()
+        self.to_done()
+        self.written()
+        at_the_request = []
+
+        def cut_off(*_):
+            at_the_request.append(self.record())
+            raise KeyboardInterrupt
+        with mock.patch.object(Paca, 'add_comment', cut_off), self.assertRaises(KeyboardInterrupt):
+            self.close()
+        [record] = at_the_request
+        self.assertEqual((record['state'], record['blocked'], record['history'][-1]['event'], record['table_on_board']),
+                         ('merged', None, 'close', {'comment': None}))
+        self.assertEqual(self.record(), record)
+        self.assert_nothing_is_sent_again()
+
+    def test_a_failure_is_one_line_and_the_story_is_closed_all_the_same(self):
+        several_lines = b'{\n "error": "no\r\nright"\n}'
+        for name, fail, arrives in (
+                ('refused', lambda: self.answer_writes_with(403, several_lines), False),
+                ('no answer', lambda: self.answer_writes_with(0, b''), False),
+                ('an answer that was lost', lambda: setattr(self.server, 'lose', lambda paca: paca.answer(
+                    502, several_lines)), True),
+                ('a Story that is gone', lambda: setattr(self.server, 'meanwhile', self.server.tasks.clear), False)):
+            with self.subTest(name):
+                self.setUp()
+                self.to_pull_request()
+                self.to_done()
+                self.server.writes.clear()
+                comments = len(self.server.activities[456])
+                fail()
+                missing, closed = self.close().splitlines()
+                self.assertTrue(missing.startswith(f'NOT_SHOWN the table of {S} on the board: its comment is missing '
+                                                   'or not confirmed: paca '), missing)
+                self.assertEqual(closed, f'CLOSED {S} merged')
+                self.assertEqual((len(self.server.writes), len(self.server.activities[456]) - comments), (1, arrives))
+                record = self.record()
+                self.assertEqual((record['state'], record['table_on_board']), ('merged', {'comment': None}))
+                self.server.writes.clear()
+                self.close(code=1)
+                self.st('ack', '--note', 'n')
+                self.assertEqual(self.server.writes, [])
+
+    def test_a_story_that_a_person_takes_or_stops_just_before_the_request_stays_closed_as_merged(self):
+        for change in (lambda: self.give(S, DANA), lambda: self.move(S, 'Refinement')):
+            self.setUp()
+            self.to_pull_request()
+            self.to_done()
+            self.written()
+            with mock.patch('commands.story_commands.finish.show_pull_request', lambda *_, **__: change()):
+                self.assertEqual(self.close(), f'CLOSED {S} merged\n')
+            self.assertEqual((self.record()['state'], self.record()['blocked']), ('merged', None))
+            self.assertEqual([key for key, _ in self.written()], [S])
+
+    def test_a_close_that_is_refused_posts_nothing(self):
+        self.to_pull_request()
+        self.add('APPAI-470', who=[DANA])
+        self.st('add-task', '--task', 'APPAI-470', '--summary', 's', '--owner', 'human', '--after-merge')
+        self.st('sync')
+        self.st('docs', '--head', sha(20))
+        self.to_gate()
+        self.merged = True
+        self.st('merged')
+        self.written()
+        self.assertIn('HUMAN_OPEN', self.close(code=5))
+        self.move('APPAI-470', 'Done')
+        self.st('sync')
+        self.assertIn('REPORT_PENDING field,comment', self.close(code=9))
+        self.report()
+        self.move(S, 'Review')
+        self.assertIn('REPORT_PENDING', self.close(code=9))
+        self.assertEqual(self.written(), [(S, 'Done')])
+        self.assertNotIn('table_on_board', self.record())
+
+
+if __name__ == '__main__':
+    unittest.main()

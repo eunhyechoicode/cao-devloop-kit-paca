@@ -50,16 +50,6 @@ class PullRequestOnBoardTest(StoryCase):
     def link_of(self, key):
         return self.item(key)['id'] + LINK
 
-    def to_done(self):
-        """From the open pull request to the Story that is Done on the board, all but the close."""
-        self.to_gate()
-        self.merged = True
-        self.st('merged')
-        self.st('result', '--tests', 'all pass')
-        for step in ('field', 'comment'):
-            self.st('reported', '--step', step)
-        self.assertEqual(self.status(), 'Done')
-
     # The links ------------------------------------------------------------------------
     def test_each_task_is_linked_once_while_it_is_open_and_once_after_the_merge(self):
         self.to_pull_request()
@@ -223,7 +213,8 @@ class PullRequestOnBoardTest(StoryCase):
         self.assertNotIn('no comment', self.later())
         out = self.st('close', '--result', 'merged')
         self.assertIn(f'no comment with its address on {S}; no link to {S}, APPAI-457: paca 503', out)
-        self.assertEqual((out.count('NOT_SHOWN'), self.server.seen[-1][0]), (1, REPOSITORIES))
+        self.assertEqual(out.count('NOT_SHOWN'), 1)
+        self.assertEqual([path for path, _ in self.server.seen[-2:]], [REPOSITORIES, ''])     # '': for the table
 
     def test_the_close_names_a_comment_that_was_due_also_when_each_link_after_the_merge_is_made(self):
         self.server.lists[REPOSITORIES], self.server.failing = [], {'/comments': 403}
