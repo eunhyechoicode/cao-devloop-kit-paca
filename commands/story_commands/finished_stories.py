@@ -1,0 +1,58 @@
+"""The finished Stories of this machine side by side, for devloop story stats --all: those closed as merged, in the
+order in which they started. Each is made from its story_values(). Library only."""
+from datetime import datetime, timedelta
+from statistics import median
+
+from commands.story_commands.story_table import in_minutes, in_words, story_values
+from shared.clock import time_text
+from shared.story.records import records
+from shared.story.status import StoryState
+from shared.story.timing import StoryPart
+
+
+def finished_stories(cfg):
+    return sorted((data for data in records(cfg).values() if data['state'] == StoryState.MERGED), key=started_at)
+
+
+def started_at(data):
+    """When the total time of its values begins: that ends with the last entry of the history."""
+    return read_time(data['history'][-1]['at']) - timedelta(0, story_values(data)['total_seconds'])     # days, seconds
+
+
+def read_time(text):
+    return datetime.strptime(text, '%Y-%m-%dT%H:%M:%SZ')
+
+
+def compare_finished_stories(cfg):
+    stories = finished_stories(cfg)
+    if not stories:
+        return 'NO_FINISHED_STORIES'
+    values = [story_values(data) for data in stories]
+    totals = [story['total_seconds'] for story in values]
+    start, last_merge = started_at(stories[0]), max(read_time(data['merged']['at']) for data in stories)
+    return '\n'.join([
+        'Time in minutes', *map(story_line, values),
+        f'total time of {len(stories)} finished Stories: median {in_minutes(median(totals))}, '
+        f'from {in_minutes(min(totals))} to {in_minutes(max(totals))}',
+        f'from the first start, {time_text(start)}, to the last merge, {time_text(last_merge)}: '
+        f'{in_minutes((last_merge - start).total_seconds())}'])
+
+
+def story_line(values):
+    recorded = {'team preparation': values['part_seconds'][StoryPart.TEAM_PREPARATION], 'size': values['size'],
+                'settings': values['settings']}
+    lacks = [name for name, value in recorded.items() if lacks_a_value(value)]
+    return (f"{values['story']}: total {in_minutes(values['total_seconds'])}, "
+            f"changed lines {in_words(changed_lines(values['size']))}, fix rounds {values['counts']['fix_rounds']}"
+            + (f"; its record lacks: {', '.join(lacks)}" if lacks else ''))
+
+
+def changed_lines(size):
+    """The lines added and removed together, or the one of the two that is not measured."""
+    lines = size['additions'], size['deletions']
+    return next((number for number in lines if lacks_a_value(number)), None) or sum(lines)
+
+
+def lacks_a_value(value):
+    """Is it, or something in it, not measured?"""
+    return isinstance(value, dict) and ('not_measured' in value or any(map(lacks_a_value, value.values())))

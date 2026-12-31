@@ -1,9 +1,10 @@
 """What devloop story tells about a Story without changing it: the minutes by step that stats counts, and its
-table of the whole Story."""
+table of the whole Story, and the finished Stories side by side."""
 import json
 import unittest
+from pathlib import Path
 
-from shared.story.records import write_record
+from shared.story.records import record_path, write_record
 from tests.helpers.story import S, StoryCase
 
 
@@ -159,6 +160,55 @@ Settings at the start
                 'devloop-conductor': {'model': 'model-1', 'effort': 'high'},
                 'devloop-developer': {'not_measured': 'the role is not there'}}}})
         self.assertNotIn('PRIVATE', printed)
+
+
+class FinishedStoriesTest(StoryCase):
+    """Three finished Stories, of 50, 30 and 39 minutes; the one of 30 is from before the table."""
+
+    def setUp(self):
+        super().setUp()
+        self.first = {**FULL_RECORD, 'merged': {'at': at(50)}}
+        self.older = {'story': 'APPAI-9', 'state': 'merged', 'tasks': [team_task('APPAI-10', None, 2)],
+                      'history': [entry(5, 'open'), entry(35, 'close')], 'merged': {'at': at(34)}}
+        self.last = {**self.first, 'story': 'APPAI-500', 'tasks': [],
+                     'history': [entry(22, 'open'), entry(59, 'close')], 'clearing': {'state': 'cleared', 'asked_at': at(20)},
+                     'merged': {'at': at(57)}, 'settings': {**FULL_RECORD['settings'], 'team': {}}}
+
+    def write_records(self):
+        for record in (self.last, self.older, self.first):
+            write_record(self.cfg, record)
+
+    def write_what_does_not_count(self):
+        for key, state in (('APPAI-1', 'tasks'), ('APPAI-2', 'pr'), ('APPAI-3', 'abandoned')):
+            write_record(self.cfg, {**self.first, 'story': key, 'state': state})
+        Path(record_path(self.cfg, 'APPAI-4')).write_text('{')
+
+    def test_each_finished_story_has_a_line_and_their_times_stand_together(self):
+        self.write_records()
+        self.write_what_does_not_count()
+        self.assertEqual(self.run_cli('stats', '--all').splitlines(), [
+            'Time in minutes',
+            f'{S}: total 50.0, changed lines 165, fix rounds 5; its record lacks: settings',
+            'APPAI-9: total 30.0, changed lines not measured (the record is older than this value), fix rounds 2; '
+            'its record lacks: team preparation, size, settings',
+            'APPAI-500: total 39.0, changed lines 165, fix rounds 0',
+            'total time of 3 finished Stories: median 39.0, from 30.0 to 50.0',
+            f'from the first start, {at(0)}, to the last merge, {at(57)}: 57.0'])
+
+    def test_json_is_a_list_of_what_each_story_gives_alone(self):
+        self.write_records()
+        self.write_what_does_not_count()
+        self.assertEqual(json.loads(self.run_cli('stats', '--all', '--json')), [
+            json.loads(self.run_cli('stats', '--story', key, '--json')) for key in (S, 'APPAI-9', 'APPAI-500')])
+
+    def test_without_a_finished_story_it_says_so(self):
+        self.write_what_does_not_count()
+        self.assertEqual(self.run_cli('stats', '--all'), 'NO_FINISHED_STORIES\n')
+        self.assertEqual(json.loads(self.run_cli('stats', '--all', '--json')), [])
+
+    def test_either_one_story_or_all_of_them(self):
+        self.run_cli('stats', code=2)
+        self.run_cli('stats', '--all', '--story', S, code=2)
 
 
 if __name__ == '__main__':

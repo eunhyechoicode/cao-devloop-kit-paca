@@ -80,10 +80,11 @@ Finish
 
 Look
   devloop story human | show --story KEY,  devloop story list
-  devloop story stats     --story KEY [--json]
+  devloop story stats     --story KEY | --all [--json]
                         (minutes by step, and which review sent a task back; then the table of the whole Story: its
-                         time, how often work came back, its size and its settings. --json: only the values of the
-                         table, for a program)
+                         time, how often work came back, its size and its settings. --all: a line for each Story
+                         that was closed as merged, and their times together. --json: only the values of the table,
+                         for a program; with --all a list of them)
 
 Every command that changes the record then brings Paca up to it: the question to a person, the status of
 the Story and of each subtask that the team has started, and as its assignee the role that has it now (the
@@ -185,7 +186,11 @@ def parser():
     cmd('close').add_argument('--result', required=True, choices=[state.value for state in CLOSED])
     for name in ('show', 'next', 'human'):
         cmd(name)
-    cmd('stats').add_argument('--json', action='store_true')
+    st = sub.add_parser('stats')
+    which = st.add_mutually_exclusive_group(required=True)
+    which.add_argument('--story')
+    which.add_argument('--all', action='store_true')
+    st.add_argument('--json', action='store_true')
     sub.add_parser('list')
     return ap
 
