@@ -58,10 +58,10 @@ What the client assumes, each with a test in tests/shared/paca/:
 20. POST tasks/<id>/git/change-requests takes {"repository_id": ..., "number": "<number>"} and needs tasks:write on the
     task and git:read. Paca asks GitHub for the pull request first. The answer is 204 without a body, also when the
     pull request is linked to the task already. (Read in the source, not tried.)
-21. A PATCH with custom_fields, {field key: value}, is merged key by key: the task's other custom fields stay, and so
-    does all else of the task. A null is stored as null. Paca compares neither the key nor the value with the project's
-    fields. Without If-Match the write is done at whatever version the task has. The type of a field for numbers is
-    "number". (Read in the source, not tried.)
+21. A PATCH with custom_fields, {field key: value}, is merged key by key: the task's other custom fields, its status and
+    its assignees stay; its version and its time of update change. A null is stored as null. Paca compares neither the
+    key nor the value with the project's fields. Without If-Match the write is done at whatever version the task has.
+    The type of a field for numbers is "number". (Read in the source, not tried.)
 """
 import http.client
 import json

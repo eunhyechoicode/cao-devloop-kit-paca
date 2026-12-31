@@ -219,21 +219,49 @@ the size, the settings and the team preparation.
 | size | the merged pull request, with its tests and its task records | how much code the Story needed |
 | model tokens of each role | what the models read and wrote in the role's sessions, for Claude Code with those of its subagents: input without the cache, cache writes for 5 minutes and for 1 hour (all of Codex's stand under 5 minutes), cache reads, and output | how much work was done or how good it was: a long session reads the same text from the cache again at each step |
 | estimated cost | an estimate: the model tokens of the role times your prices in `model_prices` | what you pay: it is no invoice, it is only as right as your prices, and a subscription is not billed by model tokens |
+| tool calls of each role | how many calls of a tool the role made in its sessions, for Claude Code with those of its subagents, for Codex only those that are over | how much work was done: one call can do much or nothing |
+| failed calls | those that Claude Code marks as an error. For Codex they are "not measured", as it does not mark each call that failed | that the agent made a mistake: a test that has to fail at first counts too |
+| executions of semble, chunkhound and agentsview | how often a shell command of the role executed the program, read from the text of the command | that the answer helped, or the exact number: a program that another one starts and each further round of a loop are missed, and one that the line has but never reaches, as after `\|\|`, is counted |
 | settings | the kit's commit, the models, the efforts and the agent tools when the Story was opened | that they stayed so: a change in the middle is not seen |
 
-The model tokens are those of the sessions that the kit cleared or started for the Story, each from its start to its end.
+The model tokens and the tool calls are those of the sessions that the kit cleared or started for the Story, each from
+its start to its end.
 Without a clearing it is the session that the agent wrote to last before the Story was opened. A session that a person
 starts by hand adds no entry to the Story. A role is "not measured", with the reason, when the record is older than these values,
 or when for one of its sessions no conversation file, or more than one, was found, or the file cannot be read. In one case
 a 0 is wrong: the Story had no clearing and the agent had not written anything yet. Then the record can name an older
 session from the agent's folder, which has nothing in the time of the Story.
 
-Two settings belong to this. `conversation_folders` says where Claude Code and Codex keep their conversations: change it
+Two settings belong to the table. `conversation_folders` says where Claude Code and Codex keep their conversations: change it
 only when the agents run with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. `model_prices` is shipped empty: fill in, for each model
 that the team uses, its id and its five prices for a million model tokens, as the comment in `workplace.toml` shows. The
 cost of a role is "not measured" while a price of a model that it used is missing.
 
-The use of tools is not in the table. Compare two teams only on Stories of the same kind. No number is a goal for an
+The close of a merged Story also writes six numbers of the table into custom fields of the Story in Paca, where a
+setting names a field for them. They prove no more there than in the table.
+
+| Setting in `[paca.custom_fields]` | The number of the table |
+|---|---|
+| `total_minutes` | the total time, in minutes |
+| `estimated_cost` | the estimated costs of all roles, added up. The field stays empty until a person has filled in `model_prices` for every model that was used, and also when one role is not measured |
+| `fix_rounds` | the fix rounds |
+| `failed_final_reviews` | the change requests of the final review |
+| `failed_verifies` | the failed verifies: builds and tests of the pull request |
+| `developer_tool_calls` | the tool calls of both developers, added up. Not written when one of the two is not measured |
+
+- **Once:** no command tries again, and prices that you fill in later change `stats` but not the field of a closed Story.
+- **What is left out:** a number that is not measured is not written, and never as 0. A field that two settings name, that
+  the project does not have or that is no number field is skipped. The command names each with the reason in a line
+  `NOT_SHOWN paca.custom_fields`, also when Paca refuses or does not confirm the write, and goes on: it stops nothing.
+- **Settings:** each value is the key of a field, as the project's settings in Paca show it; empty means no field. The kit
+  takes only small letters, digits and `_`, so it cannot name a field that was made over Paca's API with other signs in
+  its key. `bin/devloop check` compares the keys with the project and says `CUSTOM_FIELDS` for one that does not fit.
+- **Permissions:** the kit only writes values, with the conductor's key. Reading the fields needs `tasks:read` and writing
+  needs `tasks:write` on the Story; the role `Devloop Conductor` has both. The kit makes no field and no panel: a person
+  with the rights of an administrator makes the number fields, and the panels of Paca's Dashboard that show them.
+- **Not tried** on a real Paca: [the table](#what-was-tried-on-a-real-paca-and-what-was-not) says so.
+
+Compare two teams only on Stories of the same kind. No number is a goal for an
 agent, and none goes into a message to one.
 
 ### When your change stopped the team
@@ -402,6 +430,7 @@ What connects to Paca, how often and with which time limits: [connections.md](co
 | `paca.statuses`, `paca.types` | the names on your board, when you use others |
 | `paca.members` | the seven members' ids |
 | `paca.accounts` | the seven accounts' ids, and the Analyst's |
+| `paca.custom_fields` | the keys of the custom fields for [six numbers of a merged Story](#what-a-story-took). Empty: the number is not written |
 | `paca.mcp` | the MCP server of the supported release: [leave it](#the-supported-version) |
 | `paca_receiver` | where the receiver listens, its files and its limits: [the table](paca-webhook-plugin.md#the-receivers-settings) |
 | `paca_receiver.start_secret_file` | the file with the secret of [the Analyst's tool](paca-analyst.md#let-it-start-a-draft-that-you-approve). Empty: the Analyst can start no draft |
@@ -656,6 +685,7 @@ real CAO.
 | an answer to a question, a takeover, a stop through Refinement and the way back, a person's change that stays, a subtask put right after Paca refused it | **not tried** |
 | a write refused over the task's version, a list of more than one page | **not tried** |
 | the link `<web address>/<KEY>`, opened by a person | **not tried** |
+| the numbers of a merged Story in custom fields: the read of the fields and the write | **not tried**, read in the source of v0.24.0 |
 | the systemd units; the views and Revert; the set-up steps on Paca's pages (done over the API instead) | **not tried** |
 | new since then: the start of a draft by the Analyst's tool and by a comment, a changed setting while the programs run, the Analyst's clone that updates itself, the links to the pull request | **not tried** on a real Paca |
 
