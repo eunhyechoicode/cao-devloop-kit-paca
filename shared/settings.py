@@ -29,9 +29,10 @@ class GateMode(StrEnum):
 
 # The roles that work in a clone of the repository and read its AGENTS.md.
 CLONE_ROLES = tuple(role for role in TeamRole if role != TeamRole.CONDUCTOR)
-# tool -> the roles that may have it (commands/agent_tools.py). The search tools need a clone to search in; AgentsView
-# shows how a teammate worked, which a reviewer must not know and a repository must not tell.
-TOOL_ROLES = {'semble': CLONE_ROLES, 'chunkhound': CLONE_ROLES, 'agentsview': (TeamRole.CONDUCTOR,)}
+# tool -> the roles that may have it (commands/agent_tools.py). semble is for every role: the
+# conductor searches in the clone that it reads. ChunkHound is for the roles that work in a clone. AgentsView shows
+# how a teammate worked, which a reviewer must not know and a repository must not tell.
+TOOL_ROLES = {'semble': tuple(TeamRole), 'chunkhound': CLONE_ROLES, 'agentsview': (TeamRole.CONDUCTOR,)}
 PACA_VERSION = 'v0.24.0'   # the one release that shared/paca/api.py is written for
 PACA_NAMES = {
     'statuses': tuple(BoardStatus),
