@@ -53,6 +53,9 @@ A reviewer checks new names against these rules.
   tests in it without a word; `tests/test_starts.py` fails then.
 - **A helper that several test files use goes to `tests/helpers/`**, into the file for what it stands in for, such as
   `PacaCase` in `tests/helpers/paca.py`. No test file imports from another test file.
+- **A test that ends a process uses one that it started itself, and a stand-in for a process never reaches a real
+  signal.** In the test run `os.kill` and `os.killpg` refuse 1, less than 1, and what is no real whole number, such as a
+  `MagicMock`, which counts as 1: `tests/helpers/signal_guard.py`.
 - **Imports go in one direction:** `commands/`, `services/` and `setup/` import from `shared/`, and `shared/` from
   none of them. No command or service imports from another command; a command and its own folder, such as
   `commands/story.py` and `story_commands/`, are one. `tests/test_imports.py` checks both.
