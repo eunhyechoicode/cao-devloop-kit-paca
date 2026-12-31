@@ -68,7 +68,8 @@ class StoryCase(PacaCase):
 
     def pull(self, number):
         return {'state': 'closed' if self.merged else 'open', 'merged': self.merged, 'head': {'sha': self.record()['pr_head']},
-                'merge_commit_sha': sha(99), 'merged_at': '2026-12-16T00:00:00Z'}
+                'merge_commit_sha': sha(99), 'merged_at': '2026-12-16T00:00:00Z',
+                'additions': 120, 'deletions': 45, 'changed_files': 6}
 
     def record(self):
         with open(os.path.join(self.cfg['state_dir'], 'stories', S + '.json')) as fh:

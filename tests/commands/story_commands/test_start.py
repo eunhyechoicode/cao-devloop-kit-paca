@@ -1,13 +1,21 @@
 """How a Story starts: the command open of devloop story."""
 import json
 import os
+import subprocess
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
+from commands.story_commands.settings_at_open import read_kit_commit
+from shared.connections import KIT_COMMIT_TIMEOUT_SECONDS
 from shared.paca.api import Paca, PacaError
 from shared.story.claims import Claims
 from shared.story.records import record_path
+from shared.story.timing import NotMeasured, StoryPart, measure_story
+from shared.team.clear_sessions import use_up_skip_mark
+from shared.team.clearing_state import change_clearing_file, read_clearing_file
+from shared.team.roles import ROLE_ORDER
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, task, uid
 from tests.helpers.receiver import settings
 from tests.helpers.story import S, StoryCase, sha
@@ -185,6 +193,99 @@ class AdmissionTest(StoryCase):
     def test_wrong_settings_stop_the_start(self):
         self.cfg['clones']['task_reviewer'] = '/srv/reviewer'
         self.assertIn('clones.task_reviewer is from an older kit', self.open(code=1))
+
+
+
+class RecordAtOpenTest(StoryCase):
+    """What `open` writes into the record because nothing can tell it later."""
+
+    def setUp(self):
+        super().setUp()
+        self.kit = Path(self.tmp.name, 'outer', 'kit')
+        self.kit.mkdir(parents=True)
+        os.makedirs(self.cfg['state_dir'])
+        patch = mock.patch('commands.story_commands.settings_at_open.KIT_FOLDER', self.kit)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def commit_in(self, folder):
+        def git(*args):
+            return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', *args], cwd=folder,
+                                  check=True, capture_output=True, text=True).stdout.strip()
+        git('init', '-q')
+        git('commit', '-q', '--allow-empty', '-m', folder.name)
+        return git('rev-parse', 'HEAD')
+
+    def write_team(self, roles):
+        Path(self.cfg['state_dir'], 'team.json').write_text(json.dumps({'session': 'the-session', 'roles': roles}))
+
+    def settings(self):
+        self.open()
+        return self.record()['settings']
+
+    def test_the_commit_is_that_of_the_kit_whatever_the_variables_of_git_say(self):
+        outer, kit = self.commit_in(self.kit.parent), self.commit_in(self.kit)
+        self.assertNotEqual(outer, kit)
+        with mock.patch.dict(os.environ, {'GIT_DIR': str(self.kit.parent / '.git')}):
+            self.assertEqual(self.settings()['kit_commit'], kit)
+
+    def test_of_each_role_only_the_model_and_the_effort_are_recorded(self):
+        agents = {role: {'id': f'id-{n}', 'profile': 'the-profile', 'provider': 'codex', 'model': f'model-{n}',
+                         'label': 'the-label', 'effort': f'effort-{n}'} for n, role in enumerate(ROLE_ORDER)}
+        agents[ROLE_ORDER[1]]['effort'] = ''
+        del agents[ROLE_ORDER[2]], agents[ROLE_ORDER[3]]['model']
+        self.write_team(agents)
+        expected = {role: {'model': f'model-{n}', 'effort': f'effort-{n}'} for n, role in enumerate(ROLE_ORDER)}
+        expected[ROLE_ORDER[1]]['effort'] = 'model default'
+        expected[ROLE_ORDER[2]] = {'not_recorded': 'the record of the team does not have this role'}
+        expected[ROLE_ORDER[3]] = {'not_recorded': 'the record of the team does not have its model and effort'}
+        self.assertEqual(self.settings()['team'], expected)
+
+    def test_an_agent_tool_counts_only_while_all_of_them_are_enabled_too(self):
+        for all_tools, enabled in ((True, ['semble', 'agentsview']), (False, [])):
+            with self.subTest(all_tools):
+                self.setUp()
+                self.cfg['agent_tools']['enabled'] = all_tools
+                for tool, on in (('semble', True), ('chunkhound', False), ('agentsview', True)):
+                    self.cfg['agent_tools'][tool]['enabled'] = on
+                self.assertEqual(self.settings()['agent_tools'], enabled)
+
+    def test_what_cannot_be_read_is_recorded_with_its_reason_and_without_a_path(self):
+        self.commit_in(self.kit.parent)         # a repository above the kit is not the kit's
+        settings = self.settings()
+        self.assertEqual(settings['kit_commit'],
+                         {'not_recorded': "git found no commit in the kit's folder: exit status 128"})
+        self.assertEqual(settings['team'], {'not_recorded': 'there is no readable record of the team'})
+        self.assertNotIn(self.tmp.name, json.dumps(self.record()))
+
+    def test_a_git_that_does_not_start_or_does_not_end_is_a_reason_too(self):
+        for error, why in ((FileNotFoundError(2, 'x', '/a/path'), 'git could not be started'),
+                           (subprocess.TimeoutExpired('git', KIT_COMMIT_TIMEOUT_SECONDS), 'git took too long')):
+            with mock.patch.object(subprocess, 'run', side_effect=error):
+                self.assertEqual(read_kit_commit(), {'not_recorded': why})
+
+    def test_the_clearing_is_recorded_before_it_is_forgotten(self):
+        asked_at = '2026-01-02T03:04:05Z'
+        with change_clearing_file(self.cfg) as clearing_file:
+            clearing_file['clearing'] = {'id': 'a1', 'story': S, 'state': 'cleared', 'asked_at': asked_at,
+                                         'sessions': {'devloop-conductor': 'x'}, 'cleared': '7/7'}
+        self.open()
+        self.assertEqual(self.record()['clearing'], {'state': 'cleared', 'asked_at': asked_at})
+        self.assertNotIn('clearing', read_clearing_file(self.cfg))
+        self.assertGreater(measure_story(self.record())['part_seconds'][StoryPart.TEAM_PREPARATION], 0)
+
+    def test_a_skipped_clearing_has_only_its_state(self):
+        with change_clearing_file(self.cfg) as clearing_file:
+            clearing_file['skip'] = {'by': 'Dana'}
+        use_up_skip_mark(self.cfg, S)
+        self.open()
+        self.assertEqual(self.record()['clearing'], {'state': 'skipped'})
+
+    def test_without_a_clearing_the_record_says_that_there_was_none(self):
+        self.open()
+        self.assertIsNone(self.record()['clearing'])
+        self.assertEqual(measure_story(self.record())['part_seconds'][StoryPart.TEAM_PREPARATION],
+                         NotMeasured.NO_CLEARING)
 
 
 if __name__ == '__main__':

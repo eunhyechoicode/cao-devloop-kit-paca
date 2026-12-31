@@ -2,6 +2,7 @@
 import sys
 
 from commands.story_commands.board import reading
+from commands.story_commands.settings_at_open import settings_at_open
 from shared.paca.api import Paca, PacaError
 from shared.paca.roles import check_roles
 from shared.paca.statuses import BoardStatus
@@ -13,6 +14,7 @@ from shared.story.compare_subtasks import on_board
 from shared.story.records import add_to_history, now, read_record, write_record
 from shared.story.status import StoryState
 from shared.team.clear_sessions import forget_last_clearing
+from shared.team.clearing_state import read_clearing_file
 
 
 def admitted(cfg, args):
@@ -34,6 +36,12 @@ def admitted(cfg, args):
     return story
 
 
+def last_clearing(cfg):
+    """What measure_story() reads of it: a skipped one has no `asked_at`. None when there was none."""
+    clearing = read_clearing_file(cfg).get('clearing')
+    return {field: clearing[field] for field in ('state', 'asked_at') if field in clearing} if clearing else None
+
+
 def do_open(cfg, args, data):
     """The record is written here, before the claim that names it, so run_command() does not write it again."""
     board = board_on(cfg)
@@ -50,7 +58,8 @@ def do_open(cfg, args, data):
         'base_sha': args.base_sha, 'state': StoryState.TASKS, 'tasks': [], 'pr': None,
         'pr_rounds': 0, 'final_rounds': 0, 'pr_results': [], 'created_at': now(),
         'why': args.why or '', 'criteria': list(args.criterion), 'board_status': BoardStatus.IN_PROGRESS,
-        'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': seen}})
+        'sync_due': True, 'planned': False, 'story_id': story_id, 'board': {'seen': seen},
+        'settings': settings_at_open(cfg)})
     add_to_history(data, 'open')
     claims = Claims(cfg)
     with claims.locked():
@@ -63,6 +72,7 @@ def do_open(cfg, args, data):
                               '`KIT/bin/devloop clearing skip --by WHO` before that: then it comes without a clearing')
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
+        data['clearing'] = last_clearing(cfg)
         forget_last_clearing(cfg)       # one that waits half-way must not go on after this Story
         write_record(cfg, data)
         claims.put(args.story, story_id, ClaimState.ACCEPTED)

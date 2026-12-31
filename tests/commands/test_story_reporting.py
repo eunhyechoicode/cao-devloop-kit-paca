@@ -58,6 +58,24 @@ class ReportingTest(StoryCase):
         self.st('close', '--result', 'merged')
         self.assertEqual(self.next(), 'CLOSED merged')
 
+    def test_the_size_of_the_merged_pull_request_is_recorded_once(self):
+        self.merge()
+        size = {'additions': 120, 'deletions': 45, 'changed_files': 6}
+        self.assertEqual(self.record()['merged_size'], size)
+        with mock.patch.object(self, 'pull', return_value={**self.pull(7), 'additions': 9}):
+            self.st('merged')
+        self.assertEqual(self.record()['merged_size'], size)
+
+    def test_a_size_that_github_left_out_is_recorded_as_missing(self):
+        self.to_pull_request()
+        self.merged = True
+        answer = {**self.pull(7), 'additions': 0}
+        del answer['deletions']
+        with mock.patch.object(self, 'pull', return_value=answer):
+            self.st('merged')
+        self.assertEqual(self.record()['merged_size'],
+                         {'additions': 0, 'deletions': {'not_recorded': 'GitHub left it out'}, 'changed_files': 6})
+
     def test_a_story_that_an_older_kit_closed_reads_as_before(self):
         """Its record has the names that the agents had then."""
         self.merge()
