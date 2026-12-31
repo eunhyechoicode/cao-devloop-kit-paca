@@ -2,10 +2,11 @@
 import json
 import sys
 
+from commands.analyst_folder.project_settings import SEARCH_SERVER, SEARCH_TOOL
 from commands.analyst_folder.search_clone import NoSearch, search_clone
 
 TOOL = {
-    'name': 'search_code',
+    'name': SEARCH_TOOL,
     'description': 'Finds places in the code in clone/ by what the code does, such as "retry a failed job". The answer '
                    'is a short list, each place with its path in clone/, its lines and the first of them. A place is '
                    'a hint: read the file before you rely on it. For an exact name use your own search.',
@@ -26,14 +27,14 @@ def reply(asked, folder):
     method, params = asked['method'], asked.get('params') or {}
     if method == 'initialize':      # what is used here is the same in every version of MCP
         return {'result': {'protocolVersion': params['protocolVersion'], 'capabilities': {'tools': {}},
-                           'serverInfo': {'name': 'devloop-search', 'version': '1'}}}
+                           'serverInfo': {'name': SEARCH_SERVER, 'version': '1'}}}
     if method == 'ping':
         return {'result': {}}
     if method == 'tools/list':
         return {'result': {'tools': [TOOL]}}
     if method == 'tools/call' and params['name'] == TOOL['name']:
         return {'result': call_tool(params.get('arguments'), folder)}
-    return {'error': {'code': -32601, 'message': 'this server has only the tool search_code'}}
+    return {'error': {'code': -32601, 'message': f'this server has only the tool {SEARCH_TOOL}'}}
 
 
 def call_tool(arguments, folder):

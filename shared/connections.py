@@ -212,6 +212,14 @@ CONNECTIONS = (
         files=('commands/analyst_folder/make_folder.py', 'commands/analyst_folder/project_settings.py',
                'commands/analyst_folder/run_git.py', 'commands/analyst_folder/update_clone.py')),
     Connection(
+        opened_by='devloop analyst_clone make, with the program semble', to='Hugging Face', way=ConnectionWay.API_CALL,
+        started_by="a person who makes the Analyst's folder",
+        how_often='once for each folder, to load the model of semble',
+        settings=(),
+        time_limit='none: the person waits for it and can end it',
+        on_failure='the command says so in one line and makes the folder all the same; nothing is tried again',
+        files=('commands/analyst_folder/make_folder.py', 'commands/analyst_folder/run_semble.py')),
+    Connection(
         opened_by='devloop analyst_clone search', to='semble, a program on this machine', way=ConnectionWay.API_CALL,
         started_by='the Analyst, who calls the tool search_code to find code by what it does',
         how_often='once for each search',

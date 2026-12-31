@@ -54,10 +54,17 @@ LONG = 60       # seconds that a slow git or semble takes: no test may last so l
 
 
 class AnalystCloneCase(unittest.TestCase):
+    LEADS_ELSEWHERE = {'HF_HUB_OFFLINE': '0', **dict.fromkeys((
+        'SEMBLE_MODEL_NAME', 'SEMBLE_SPARSE_MODEL_NAME', 'SEMBLE_CACHE_LOCATION', 'XDG_CACHE_HOME', 'HF_HOME',
+        'HF_HUB_CACHE', 'HF_ENDPOINT', 'HTTPS_PROXY', 'PYTHONPATH'), '/elsewhere')}
+
     def setUp(self):
         self.home = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.home)
-        self.env = {'HOME': str(self.home), 'PATH': os.environ['PATH'], 'GIT_CONFIG_NOSYSTEM': '1',
+        self.bin, self.given = self.home / 'bin_of_semble', self.home / 'given'
+        self.bin.mkdir()
+        self.other_semble(self.prints(('code.py', 1, 1)))
+        self.env = {'HOME': str(self.home), 'PATH': f"{self.bin}:{os.environ['PATH']}", 'GIT_CONFIG_NOSYSTEM': '1',
                     **{f'GIT_{who}_{what}': 'x@example.com' for who in ('AUTHOR', 'COMMITTER')
                        for what in ('NAME', 'EMAIL')}}
         self.origin, self.team = self.home / 'origin.git', self.home / 'team'
@@ -85,10 +92,27 @@ class AnalystCloneCase(unittest.TestCase):
         return subprocess.Popen([sys.executable, *program, *map(str, args)], cwd=ROOT, env=self.env | env, text=True,
                                 stdin=stdin, stdout=stdout, stderr=subprocess.PIPE)
 
-    def make(self):
-        done = self.start('make', '--repository', self.origin, '--folder', self.folder)
+    def other_semble(self, then):
+        (self.bin / 'semble').write_text(OTHER_SEMBLE.format(
+            python=sys.executable, given=str(self.given), names=['HOME', *self.LEADS_ELSEWHERE], then=then))
+        (self.bin / 'semble').chmod(0o755)
+
+    def prints(self, *places):
+        """With a content that the answer must not have."""
+        return f"""print({json.dumps({'query': 'x', 'results': [
+            {'file_path': str(path), 'start_line': first, 'end_line': last, 'score': 0.5, 'content': 'of semble'}
+            for path, first, last in places]})!r})"""
+
+    def given_to_semble(self):
+        """For each start: [arguments, working folder, what is in it, variables]."""
+        return [json.loads(line) for line in self.given.read_text().splitlines()] if self.given.exists() else []
+
+    def make(self, **env):
+        """What it says of semble."""
+        done = self.start('make', '--repository', self.origin, '--folder', self.folder, **env)
         out, err = done.communicate()
         self.assertEqual((done.returncode, out), (0, f'MADE {self.folder}\n'), err)
+        return [line for line in err.splitlines() if 'semble' in line]
 
     def line_of(self, update):
         """What the Analyst gets. Each git of the update has its standard error, so this waits for every one of them."""
@@ -305,6 +329,17 @@ class UpdateTest(AnalystCloneCase):
 
 
 class MakeTest(AnalystCloneCase):
+    DENIED = """
+        Bash PowerShell Monitor Edit Write NotebookEdit EnterWorktree WebFetch WebSearch Read(//**/.env)
+        Read(//**/.env.*) Read(//**/*.pem) Read(//**/*.key) Read(//**/*.p12) Read(//**/*.pfx) Read(//**/*.secret)
+        Read(//**/start-secret) Read(//**/id_rsa) Read(//**/id_dsa) Read(//**/id_ecdsa) Read(//**/id_ed25519)
+        Read(//**/.netrc) Read(//**/.git-credentials) Read(//**/.git/config) Read(//**/.npmrc) Read(//**/.pypirc)
+        Read(//**/.mcp.json) Read(//**/gh-app-token.json) Read(~/.ssh/**) Read(~/.gnupg/**) Read(~/.aws/**)
+        Read(~/.azure/**) Read(~/.kube/**) Read(~/.docker/**) Read(~/.config/devloop/**) Read(~/.config/gh/**)
+        Read(~/.config/gcloud/**) Read(~/.config/git/credentials) Read(~/.claude.json)
+        Read(~/.claude/.credentials.json) Read(~/.claude/settings.json) Read(~/.codex/auth.json) Read(//proc/**)
+        """.split()
+
     def settings(self):
         return json.loads((self.folder / '.claude' / 'settings.json').read_text())
 
@@ -321,7 +356,7 @@ class MakeTest(AnalystCloneCase):
         self.assertEqual(done.returncode, 1)
         self.make()
 
-    def test_the_hook_runs_as_it_is_written(self):
+    def test_the_hook_and_the_server_run_as_they_are_written(self):
         """From a kit, for a folder and with a Python whose paths have a space and an apostrophe."""
         kit, python = self.home / "the kit's folder", self.home / "it's python"
         for name in ('bin', 'commands', 'shared'):
@@ -342,15 +377,53 @@ class MakeTest(AnalystCloneCase):
         self.assertIn(f'at commit {second}', done.stdout, done.stderr)
         self.assertGreater(hook['timeout'], ANALYST_UPDATE_TIMEOUT_SECONDS)
         self.assertEqual(hook['timeout'], ANALYST_HOOK_TIMEOUT_SECONDS)
+        (name, server), = json.loads((self.folder / '.mcp.json').read_text())['mcpServers'].items()
+        self.assertEqual((set(server), server['type'], server['command']),
+                         ({'type', 'command', 'args'}, 'stdio', str(python)))
+        done = subprocess.run([server['command'], *server['args']], cwd=self.folder, env=self.env, input='\n'.join(
+            json.dumps({'id': 1, 'method': method, 'params': params}) for method, params in (
+                ('tools/list', {}), ('tools/call', {'name': 'search_code', 'arguments': {'query': 'x'}}))),
+                              capture_output=True, text=True)
+        tools, found = [json.loads(line)['result'] for line in done.stdout.splitlines()]
+        self.assertIn('code.py:1-1\ntwo', found['content'][0]['text'])
+        self.assertEqual(self.settings()['enabledMcpjsonServers'], [name])
+        self.assertEqual(self.settings()['permissions']['allow'], [f"mcp__{name}__{tools['tools'][0]['name']}"])
+
+    def test_semble_loads_its_model_once_and_before_the_mark_is_written(self):
+        self.other_semble(f"""if os.path.exists({str(self.clone / MARK)!r}): sys.exit('too late')
+{self.prints(('code.py', 1, 1))}""")
+        self.assertEqual(self.make(**self.LEADS_ELSEWHERE), [])
+        (arguments, folder, files, variables), = self.given_to_semble()
+        self.assertEqual((arguments[0], arguments[-1], files), ('search', str(self.clone), []))
+        self.assertFalse(Path(folder).is_relative_to(self.folder))
+        self.assertEqual(variables, dict.fromkeys(self.LEADS_ELSEWHERE) | {     # so it is not offline
+            'HOME': pwd.getpwuid(os.getuid()).pw_dir})
+
+    def test_when_the_model_is_not_loaded_one_line_says_so_and_the_folder_is_made(self):
+        only_git = self.home / 'only_git' / 'git'
+        only_git.parent.mkdir()
+        only_git.symlink_to(shutil.which('git'))
+        for then, reason, env in (
+                ('', 'semble could not be started on this machine', {'PATH': str(only_git.parent)}),
+                ('sys.exit("Could not download model")', 'the model of semble is not on this machine', {}),
+                ('sys.exit("There is no code")', 'semble failed', {}),
+                ('print("odd")', 'semble did not print a result', {}),
+                ("""print('{"error": "No results found."}')""", None, {})):       # this is no failure
+            with self.subTest(reason):
+                self.other_semble(then)
+                self.assertEqual(self.make(**env), [
+                    f"NOT LOADED the model of semble, as {reason}: the Analyst's search does not work before semble "
+                    'does'] if reason else [])
+                self.assertIn('at commit', self.update())       # so it has its mark
+                shutil.rmtree(self.folder)
 
     def test_the_settings_deny_the_shell_writing_the_web_and_key_files(self):
         self.make()
         settings = self.settings()
-        self.assertEqual(set(settings), {'hooks', 'permissions'})       # so no disableAllHooks
-        self.assertEqual(set(settings['permissions']), {'deny'})
+        self.assertEqual(set(settings), {'hooks', 'enabledMcpjsonServers', 'permissions'})      # so no disableAllHooks
+        self.assertEqual(set(settings['permissions']), {'allow', 'deny'})
         rules = settings['permissions']['deny']
-        self.assertLessEqual({'Bash', 'PowerShell', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'EnterWorktree',
-                              'WebFetch', 'WebSearch'}, set(rules))
+        self.assertEqual(rules, self.DENIED)
         patterns = [rule[len('Read('):-1].replace('//', '/', 1).replace('~', '/ana', 1) for rule in rules
                     if rule.startswith('Read(')]
 
@@ -370,6 +443,7 @@ class MakeTest(AnalystCloneCase):
 class CheckTest(AnalystCloneCase):
     KEY = 'the-key-in-a-command'
     HOOKS = [{'hooks': [{'type': 'command', 'command': f'send {KEY}'}]}]
+    SERVER = 'devloop-search'
 
     def setUp(self):
         super().setUp()
@@ -473,12 +547,18 @@ class CheckTest(AnalystCloneCase):
 
     def test_project_settings_that_are_no_longer_the_kits_are_found(self):
         kits = json.loads(self.project.read_text())
-        denied, hooks = kits['permissions']['deny'], kits['hooks']
+        permissions, hooks = kits['permissions'], kits['hooks']
         gone = ['Bash', 'Write', 'WebFetch', 'Read(//**/.env)']
         not_the_kits = 'for UserPromptSubmit there is not just the hook that `make` writes'
         for change, finding in (
-                ({'permissions': {'deny': [rule for rule in denied if rule not in gone]}},
+                ({'permissions': permissions | {'deny': [rule for rule in permissions['deny'] if rule not in gone]}},
                  f"does not deny {', '.join(gone)}"),
+                *(({'permissions': permissions | {'allow': allowed}}, 'allow does not have just what `make` writes')
+                  for allowed in (None, [], [*permissions['allow'], self.KEY])),
+                *(({'enabledMcpjsonServers': enabled}, 'enabledMcpjsonServers does not have just what `make` writes')
+                  for enabled in (None, [], [self.SERVER, self.KEY])),
+                ({'permissions': permissions | {'ask': permissions['allow']}},
+                 'ask has a rule for the tool of the search'),
                 ({'hooks': {}}, not_the_kits),
                 ({'hooks': {'UserPromptSubmit': [*hooks['UserPromptSubmit'], *self.HOOKS]}}, not_the_kits),
                 ({'hooks': hooks | {'Stop': self.HOOKS}}, 'a hook for Stop'),
@@ -486,6 +566,50 @@ class CheckTest(AnalystCloneCase):
             with self.subTest(finding=finding):
                 self.write(self.project, kits | change)
                 self.assertEqual(self.check(), [f'PROJECT {self.project}: {finding}'])
+
+    def test_a_server_that_is_not_the_one_of_make_is_found(self):
+        file = self.folder / '.mcp.json'
+        server = json.loads(file.read_text())['mcpServers'][self.SERVER]
+        other_path = self.home / "it's python3"
+        other_path.symlink_to(sys.executable)
+        finding = f'PROJECT {file}: there is not just the server that `make` writes'
+        self.write(file, {'mcpServers': {self.SERVER: server | {'command': str(other_path)}}})
+        self.assertEqual(self.check(), [])
+        for content in ([], {}, {'mcpServers': [self.KEY]}, {'mcpServers': {'other': server}},
+                        {'mcpServers': {self.SERVER: server, 'other': {'command': self.KEY}}},
+                        *({'mcpServers': {self.SERVER: server | changed}} for changed in (
+                            {'command': 7}, {'command': self.KEY}, {'command': str(self.home / 'removed' / 'python3')},
+                            {'command': shutil.which('true')}, {'args': [*server['args'], self.KEY]},
+                            {'env': {'TOKEN': self.KEY}}))):
+            with self.subTest(content):
+                self.write(file, content)
+                self.assertEqual(self.check(), [finding])
+        file.write_text('{')
+        self.assertEqual(self.check(), [finding])
+        file.unlink()
+        self.assertEqual(self.check(), [finding])
+
+    def test_what_turns_the_search_off_is_found_in_the_other_settings_files(self):
+        tool = f'mcp__{self.SERVER}__search_code'
+        files = (('USER', self.users / 'settings.json'), ('LOCAL', self.folder / '.claude' / 'settings.local.json'),
+                 ('MANAGED', self.managed / 'managed-settings.json'))
+        for settings, finding in (
+                *(({name: ['other', entry]}, f'{name} turns the server of the search off') for name, entry in (
+                    ('disabledMcpjsonServers', self.SERVER), ('deniedMcpServers', {'serverName': self.SERVER}),
+                    ('strictPluginOnlyCustomization', 'mcp'))),
+                *(({'permissions': {kind: ['Bash', rule]}}, f'{kind} has a rule for the tool of the search')
+                  for kind in ('deny', 'ask') for rule in (
+                      tool, f'mcp__{self.SERVER}', f'mcp__{self.SERVER}__*', 'mcp__*__search_code', 'mcp__*', '*',
+                      f'{tool}(query:*{self.KEY}*)')),
+                ({'disabledMcpjsonServers': ['other'], 'deniedMcpServers': [{'serverName': 'other'}],
+                  'enabledMcpjsonServers': ['other'], 'permissions': {
+                      'allow': ['mcp__other__x'], 'ask': ['mcp__other__*', 'WebFetch'],
+                      'deny': ['mcp__other', 'mcp__other__search_code', f'mcp__{self.SERVER}__other']}}, None)):
+            for where, file in files:
+                with self.subTest(settings, file=file):
+                    self.write(file, settings)
+                    self.assertEqual(self.check(), [f'{where} {file}: {finding}'] if finding else [])
+                    file.unlink()
 
     def test_a_folder_that_make_did_not_make_is_refused(self):
         copy = shutil.copytree(self.folder, self.home / 'copy')
@@ -496,9 +620,6 @@ class CheckTest(AnalystCloneCase):
 
 
 class SearchTest(AnalystCloneCase):
-    LEADS_ELSEWHERE = {'HF_HUB_OFFLINE': '0', **dict.fromkeys((
-        'SEMBLE_MODEL_NAME', 'SEMBLE_SPARSE_MODEL_NAME', 'SEMBLE_CACHE_LOCATION', 'XDG_CACHE_HOME', 'HF_HOME',
-        'HF_HUB_CACHE', 'HF_ENDPOINT', 'HTTPS_PROXY', 'PYTHONPATH'), '/elsewhere')}
     FOUND = 'Places in clone/, the best one first, each with its path there and its lines:'
     NOTHING_FOUND = 'The search found no place in the code for this text.'
     # It starts a program, and both hold the lock on a file until they end.
@@ -510,25 +631,13 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
     def setUp(self):
         super().setUp()
         self.make()
-        self.given, self.held, self.bin = self.home / 'given', self.home / 'held', self.home / 'bin'
-        self.bin.mkdir()
-        self.other_semble(self.prints(('code.py', 1, 1)))
+        self.given.unlink()         # the load of the model is no search
+        self.held = self.home / 'held'
         self.starts_another = self.STARTS_ANOTHER.format(held=str(self.held), seconds=LONG)
-
-    def other_semble(self, then):
-        (self.bin / 'semble').write_text(OTHER_SEMBLE.format(
-            python=sys.executable, given=str(self.given), names=['HOME', *self.LEADS_ELSEWHERE], then=then))
-        (self.bin / 'semble').chmod(0o755)
-
-    def prints(self, *places):
-        """With a content that the answer must not have."""
-        return f"""print({json.dumps({'query': 'x', 'results': [
-            {'file_path': str(path), 'start_line': first, 'end_line': last, 'score': 0.5, 'content': 'of semble'}
-            for path, first, last in places]})!r})"""
 
     def call(self, arguments, folder=None, limit=ANALYST_SEARCH_TIMEOUT_SECONDS, **env):
         """(what the Analyst gets, whether it is an error)"""
-        with mock.patch.dict(os.environ, self.env | {'PATH': f"{self.bin}:{self.env['PATH']}"} | env, clear=True), \
+        with mock.patch.dict(os.environ, self.env | env, clear=True), \
                 mock.patch('commands.analyst_folder.search_clone.ANALYST_SEARCH_TIMEOUT_SECONDS', limit):
             result = call_tool(arguments, folder or self.folder)
         content, = result['content']
@@ -536,10 +645,6 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
 
     def search(self, query='retry a job', **how):
         return self.call({'query': query}, **how)
-
-    def given_to_semble(self):
-        """For each start: [arguments, working folder, what is in it, variables]."""
-        return [json.loads(line) for line in self.given.read_text().splitlines()] if self.given.exists() else []
 
     def did_not_work(self, reason):
         return f'The search did not work, as {reason}: go on with your own search.', True
@@ -550,8 +655,7 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
 
     def answers_of_a_server(self, *asked, **env):
         """One for each request, (method, params). A notice comes before them."""
-        server = self.start('search', '--folder', self.folder, stdin=subprocess.PIPE,
-                            PATH=f"{self.bin}:{self.env['PATH']}", **env)
+        server = self.start('search', '--folder', self.folder, stdin=subprocess.PIPE, **env)
         lines = [{'jsonrpc': '2.0', 'method': 'notifications/initialized'},
                  *({'jsonrpc': '2.0', 'id': number, 'method': method, 'params': params}
                    for number, (method, params) in enumerate(asked, 7))]
@@ -682,8 +786,7 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
 
     def test_a_server_that_is_ended_leaves_no_semble(self):
         self.other_semble(f'{self.starts_another}time.sleep({LONG})')
-        server = self.start('search', '--folder', self.folder, stdin=subprocess.PIPE,
-                            PATH=f"{self.bin}:{self.env['PATH']}")
+        server = self.start('search', '--folder', self.folder, stdin=subprocess.PIPE)
         server.stdin.write(json.dumps({'id': 1, 'method': 'tools/call', 'params': {
             'name': 'search_code', 'arguments': {'query': 'x'}}}) + '\n')
         server.stdin.flush()

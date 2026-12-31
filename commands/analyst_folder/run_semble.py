@@ -1,6 +1,6 @@
-"""Runs semble on the Analyst's clone, with the models that are on this machine already. Nothing of the caller's
-environment leads it elsewhere, and nothing of it goes on when the call is over. The arguments, the form of the results
-and the words about a missing model are those of semble 0.9.2."""
+"""Runs semble on the Analyst's clone, with the models that are on this machine already, or loads them when it is told
+to. Nothing of the caller's environment leads it elsewhere, and nothing of it goes on when the call is over. The
+arguments, the form of the results and the words about a missing model are those of semble 0.9.2."""
 import json
 import os
 import pwd
@@ -18,17 +18,20 @@ class SembleFailed(Exception):
     """The message is for the Analyst and has nothing that semble printed."""
 
 
-def run_semble(query, clone, most_results, deadline):
+def run_semble(query, clone, most_results, deadline=None, offline=True):
     """The results for this query, each as (path in the clone, first line, last line). At `deadline`, a time of
-    time.monotonic(), semble is stopped, and after it none is started: both are a TimeoutError."""
+    time.monotonic(), semble is stopped, and after it none is started: both are a TimeoutError. Only without `offline`
+    may it load a model that is not on this machine."""
     # After `--` nothing is read as an option.
     command = ['semble', 'search', '--content', 'code', '--top-k', str(most_results), '--max-snippet-lines', '0',
                '--format', 'json', '--', query, str(clone)]
-    environment = {'PATH': os.environ['PATH'], 'HOME': pwd.getpwuid(os.getuid()).pw_dir, 'HF_HUB_OFFLINE': '1'}
+    environment = {'PATH': os.environ['PATH'], 'HOME': pwd.getpwuid(os.getuid()).pw_dir,
+                   **({'HF_HUB_OFFLINE': '1'} if offline else {})}
     # It takes a folder with the name of its model from the working folder, and the ignore files between that and the
     # clone: an empty folder has neither.
     with tempfile.TemporaryDirectory() as empty_folder:
-        if time.monotonic() >= deadline:        # last, as the lookup of the account may have asked the network
+        # Last, as the lookup of the account may have asked the network.
+        if deadline is not None and time.monotonic() >= deadline:
             raise TimeoutError
         try:
             semble = subprocess.Popen(command, cwd=empty_folder, env=environment, stdin=subprocess.DEVNULL,
@@ -37,7 +40,8 @@ def run_semble(query, clone, most_results, deadline):
             raise SembleFailed('semble could not be started on this machine') from None
         with semble:
             try:
-                printed, errors = semble.communicate(timeout=max(0, deadline - time.monotonic()))
+                printed, errors = semble.communicate(
+                    timeout=None if deadline is None else max(0, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
                 raise TimeoutError from None
             finally:

@@ -1,5 +1,6 @@
-"""The project settings of Claude Code for the Analyst's folder: the hook that updates the clone, and what the Analyst
-must not use or read. The names are those of Claude Code's documentation: hooks, permissions and tools reference."""
+"""What Claude Code reads in the Analyst's folder: the project settings, with the hook that updates the clone, what the
+Analyst must not use or read and the one tool that it may, and the MCP server with that tool. The names are those of
+Claude Code's documentation: settings, hooks, permissions, MCP and tools reference."""
 import shlex
 import sys
 
@@ -19,12 +20,25 @@ KEY_FILE_PLACES = ('~/.ssh/**', '~/.gnupg/**', '~/.aws/**', '~/.azure/**', '~/.k
                    '~/.config/devloop/**', '~/.config/gh/**', '~/.config/gcloud/**', '~/.config/git/credentials',
                    '~/.claude.json', '~/.claude/.credentials.json', '~/.claude/settings.json', '~/.codex/auth.json',
                    '//proc/**')
+SEARCH_SERVER, SEARCH_TOOL = 'devloop-search', 'search_code'
+SEARCH_TOOL_RULE = f'mcp__{SEARCH_SERVER}__{SEARCH_TOOL}'       # so the permissions name a tool of an MCP server
 
 
 def project_settings(folder):
-    update = shlex.join([sys.executable, str(KIT_FOLDER / 'bin' / 'devloop'), 'analyst_clone', 'update',
-                         '--folder', str(folder)])
-    hook = {'type': 'command', 'command': update, 'timeout': ANALYST_HOOK_TIMEOUT_SECONDS}
+    hook = {'type': 'command', 'command': shlex.join(analyst_clone_command('update', folder)),
+            'timeout': ANALYST_HOOK_TIMEOUT_SECONDS}
     key_files = [*(f'//**/{name}' for name in KEY_FILE_NAMES), *KEY_FILE_PLACES]
     return {'hooks': {'UserPromptSubmit': [{'hooks': [hook]}]},
-            'permissions': {'deny': [*DENIED_TOOLS, *(f'Read({path})' for path in key_files)]}}
+            'enabledMcpjsonServers': [SEARCH_SERVER],       # without it Claude Code asks before it starts the server
+            'permissions': {'allow': [SEARCH_TOOL_RULE],
+                            'deny': [*DENIED_TOOLS, *(f'Read({path})' for path in key_files)]}}
+
+
+def mcp_servers(folder):
+    """The content of the folder's .mcp.json."""
+    python, *args = analyst_clone_command('search', folder)
+    return {'mcpServers': {SEARCH_SERVER: {'type': 'stdio', 'command': python, 'args': args}}}
+
+
+def analyst_clone_command(form, folder):
+    return [sys.executable, str(KIT_FOLDER / 'bin' / 'devloop'), 'analyst_clone', form, '--folder', str(folder)]
