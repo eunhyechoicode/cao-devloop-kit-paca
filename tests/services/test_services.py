@@ -31,6 +31,13 @@ PROGRAMS = {
                       'DEVLOOP_PACA_RECEIVER_SESSION', 'devloop-paca-receiver'),
     'pr_watch': ('devloop-pr-watch', 'tick: ', 'another devloop-pr-watch is already running', 'DEVLOOP_WATCH_SESSION',
                  'devloop-pr-watch')}
+# Runs its arguments, a tmux that makes a session, and says a second late which one. As tmux itself does, it takes a
+# hang-up also when it was started with that signal ignored; a shell cannot.
+SAY_IT_LATE = '''import signal, subprocess, sys, time
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
+made = subprocess.check_output(sys.argv[1:], text=True)
+time.sleep(1)
+print(made, end="")'''
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
@@ -126,7 +133,7 @@ class ServicesTest(unittest.TestCase):
         tmux.parent.mkdir()
         real = f'{shutil.which("tmux")} -L test -f /dev/null "$@"'
         tmux.write_text('#!/bin/sh\nfor look in $FAILS; do case "$*" in *"$look"*) exit 1; esac; done\n'
-                        f'case "$SAYS_LATE$1" in yesnew-session) made=$({real}); sleep 1; echo "$made"; exit; esac\n'
+                        f'case "$SAYS_LATE$1" in yesnew-session) exec python3 -c \'{SAY_IT_LATE}\' {real}; esac\n'
                         f'exec {real}\n')
         tmux.chmod(0o755)
         temporary = self.kit / "start.sh's own"
