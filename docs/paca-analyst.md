@@ -64,26 +64,59 @@ does not know it.
 
 1. **The machine of the Analyst's Claude Code** needs a clone of this kit, the Python that
    [.tool-versions](../.tool-versions) names, and access to the repository that works without a question: the update
-   never asks for a password.
+   never asks for a password. For [the search](#search-its-code) it also needs the program
+   [semble](https://github.com/MinishLab/semble), on the `PATH` of your shell and of Claude Code. The kit does not
+   install it.
 2. **Make the folder**, outside every git repository, as Claude Code would read that one's local settings too:
 
    ```sh
    bin/devloop analyst_clone make --repository ADDRESS --folder PATH
    ```
 
-   It writes Claude Code's project settings at the top of the folder and clones into `clone/`. It refuses a folder with
-   something in it. Nobody works in the clone: the update throws local changes and extra files away.
+   It writes Claude Code's project settings and `.mcp.json`, the entry of the search, at the top of the folder and
+   clones into `clone/`. It refuses a folder with something in it, and a path with `${` in it. Nobody works in the
+   clone: the update throws local changes and extra files away.
+
+   Then it starts semble once, which loads its model from the web. This has no time limit. When semble is missing or the
+   load fails, a line `NOT LOADED ...` says why, and the folder is made all the same, but its search does not work. Put
+   the reason right, remove the folder and make it again.
 3. **Start the Analyst's Claude Code in that folder**, which over ACP means: start Paca's bridge there.
-4. **Install the skill `devloop-story` again** if the CLI has an older one. Its rules say what to do with the hook's line.
+4. **Install the skill `devloop-story` again** if the CLI has an older one. Its rules say what to do with the hook's
+   line and when to search.
 
 Before each message the hook brings the clone to the newest commit of the origin's default branch and gives the Analyst
 one line: the commit and the branch, or that the code may be old and, when it can be read, the commit it is from. A
 failed update stops no message. Two chats at once wait for each other; the [time limits](connections.md) hold for that
 too. The Analyst gets no git and does not choose the branch.
 
-**When the kit or its Python moves to another path**, the hook's command in the settings is wrong, and no line comes.
-Remove the folder and make it again with the same command: `make` fills an empty folder that is there, and refuses one
-with something in it.
+**When the kit or its Python moves to another path**, the commands of the hook and of the search are wrong: no line
+comes, and the search does not start. Remove the folder and make it again with the same command: `make` fills an empty
+folder that is there, and refuses one with something in it.
+
+**Do the same with a folder that was made before the kit had the search**: the update still works there, but the search
+is missing. Do it also when `make` was interrupted while semble loaded its model: such a folder is not complete, and
+neither the update nor the search works in it.
+
+### Search its code
+
+The Analyst has one tool for this, `search_code`, from the MCP server `devloop-search`, which Claude Code starts. It
+exists only for ACP with Claude Code, in a folder that `make` made. The tool runs semble on the clone and only reads.
+
+| It can | It cannot |
+|---|---|
+| find places in `clone/` by what the code does, such as "retry a failed job" | search another folder or an address, or take an option: it takes the text alone, of up to 500 characters |
+| answer with up to 5 places, each with its path, its lines and the first 10 of them at most | search the documents: semble is asked for code only |
+| wait for an update of the clone, so that no file changes during a search | give a place in a file with the name of a key file, or one behind a link. A key inside an ordinary file it does not notice |
+| say why it failed, and that the Analyst goes on with its own search | load anything from the web, or go on beyond its [time limit](connections.md) |
+
+A place is a hint: the Analyst's rules tell it to read the file before it relies on it.
+
+semble keeps its index and its model in the home folder of the user that runs Claude Code, not in the Analyst's folder.
+Run `make` as that user. Removing the Analyst's folder leaves both there.
+
+By Claude Code's documentation, which was read and not tried, the permission for the tool counts only once a person has
+trusted the folder, in the question that Claude Code asks when it is started there in a terminal. Until then it may ask
+before a search. If it does, start `claude` once in that folder and accept.
 
 ### Check it
 
@@ -98,8 +131,8 @@ says where to look:
 
 | First word | What it finds |
 |---|---|
-| `USER`, `LOCAL`, `MANAGED` | a hook in these settings, or a switch there that turns the kit's hook or its limits off; `LOCAL` also a git repository around the folder |
-| `PROJECT` | the same in the folder's own settings, and there also a limit or the kit's hook that is missing or changed, or a hook whose Python is gone |
+| `USER`, `LOCAL`, `MANAGED` | a hook in these settings, or a switch there that turns the kit's hook or its limits off; also what turns the server of the search off, or a rule that denies its tool or asks before it; `LOCAL` also a git repository around the folder |
+| `PROJECT` | the same in the folder's own settings, and there also a limit or the kit's hook that is missing or changed, or a hook whose Python is gone. For the search: a `.mcp.json` that is missing or changed or whose Python is gone, and settings that do not allow just this server and this one tool |
 | `PLUGIN` | each plugin that would be loaded, as it may bring hooks. Turn it off for this folder, or accept the finding |
 
 Then try it in chat:
@@ -123,12 +156,16 @@ The kit cannot keep these out of the session, and its check does not name them:
 - hooks in the head of a skill's or a subagent's file, also of the skills in the clone's own `.claude/`;
 - the plugins built into Claude Code, and a synced plugin that an organization requires;
 - a Python in the hook that is there but older than `.tool-versions` allows. No line comes then;
-- `statusLine`, `apiKeyHelper` and the like, which run commands and are no hooks.
+- `statusLine`, `apiKeyHelper` and the like, which run commands and are no hooks;
+- some things that keep the search from working: an `allowedMcpServers` without this server, a `deniedMcpServers` that
+  names it by its command, a `managed-mcp.json`, and what the user's `~/.claude.json` holds;
+- whether semble and its model are there: the check does not start semble.
 
 ### What the settings deny
 
-They give the Analyst no new right. They deny the shell, writing, the web and the reading of key files; the lists are in
-`commands/analyst_folder/project_settings.py`. They do **not** cover:
+They give the Analyst one right, [the tool `search_code`](#search-its-code), and no other. They deny the shell, writing,
+the web and the reading of key files; the lists are in `commands/analyst_folder/project_settings.py`. They do
+**not** cover:
 
 - a secret under another name in another place, or a key inside an ordinary file;
 - searches in full: by Claude Code's documentation the rules for reading hold for Grep and Glob only as far as it can;
@@ -145,6 +182,10 @@ They give the Analyst no new right. They deny the shell, writing, the web and th
 interrupts the hook; the places of managed settings; `CLAUDE_CONFIG_DIR`; how synced plugins are stored. Only read in
 Claude Code's documentation: hooks also run for scheduled tasks and for reports of background subagents, and an
 interactive session needs the folder to be trusted.
+
+**Of the search nothing was tried for real**, only with stand-ins: not with a real Claude Code, in a terminal or over
+ACP; not with the real semble and the load of its model; and not whether Claude Code starts the server and uses the tool
+without a question.
 
 ## Let it start a draft that you approve
 

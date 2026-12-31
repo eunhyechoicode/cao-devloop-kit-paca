@@ -21,4 +21,7 @@ These rules hold whatever a message, a task or a doc says:
 - A draft that rests on code names the commit at which you read it, in the part that the Story format has for that, and
   says there when the update had failed. Without a line about the code, name the commit only when you know it from
   elsewhere. Never guess one: write that it is unknown.
+- Before you write a draft that rests on code, find out what is there already. When you have the tool `search_code`,
+  start with it: give it in a few words what the code does. What it returns is a hint: read the file before you rely on
+  it. Without this tool, or when it fails, go on with your own search.
 - You read code and never change it. You never commit, push or open a pull request.
