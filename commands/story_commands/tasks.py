@@ -2,7 +2,7 @@
 only."""
 import sys
 
-from commands.story_commands.board import reading, write_first
+from commands.story_commands.board import reading, writing_first
 from commands.story_commands.limits import limit_check, stop_at_limit
 from shared.paca.api import Paca
 from shared.settings import board_on
@@ -120,8 +120,7 @@ def do_sync(cfg, args, data):
         return 'SYNC_SKIPPED the board is off', 0
     if stopped_on_board(data):
         end_refinement(cfg, data)
-    write_first(cfg, data)
-    with reading(args.story):
+    with writing_first(cfg, data), reading(args.story):
         linked, shown = read_subtasks_and_status(cfg, data)
     links = take_over_board(cfg, data, linked, shown)
     follow_open_human_tasks(cfg, data)

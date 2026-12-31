@@ -1,5 +1,6 @@
 """Writes to the Paca board what is due by the record of a Story: the status and the assignees of the Story and of its
-subtasks, and the question to a person. What is there now is read by shared/story/read_board.py. Library only.
+subtasks, the question to a person, and why the Story is stopped. What is there now is read by
+shared/story/read_board.py. Library only.
 
 The record is written before each write to the board and after it. So a command that is cut off, or that gets no answer,
 leaves in the record what it was doing, and the next one goes on from there.
@@ -9,12 +10,12 @@ from collections import namedtuple
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.paca.statuses import BoardStatus
 from shared.settings import board_on
-from shared.story.read_board import TaskChanged, find_posted_question, read_before_write, read_story
+from shared.story.read_board import TaskChanged, find_posted_comment, read_before_write, read_story
 from shared.story.record_questions import is_human, taken_by_person
 from shared.story.records import now, write_record
 from shared.story.status import CLOSED, StopReason, StoryEnd, TaskStatus
 from shared.story.stops import (begin_stop, end_without_merge, has_unposted_question, is_being_given_up,
-                                open_question)
+                                open_question, stop_besides_refinement, unposted_reason_comment)
 from shared.story.story_on_board import set_board_status, status_name, stopped_on_board
 from shared.story.task_status import STATUS_JOB, TASK_TO_BOARD, acting, status_of
 from shared.team.roles import TeamRole
@@ -86,7 +87,7 @@ def post_question(cfg, data, paca, board, fields):
     if question['person'] and question['person'] not in [m['id'] for m in paca.members() if m['kind'] == 'human']:
         raise PacaError(0, f"{question['person']} is no human member of the project", WriteOutcome.CONFLICT)
     comments = paca.comments(data['story'])
-    question['comment'] = find_posted_question(question, comments)
+    question['comment'] = find_posted_comment(question, comments)
     if not question['comment']:
         read_before_write(cfg, data, paca, data['story'], board, fields, 'question')
         question['before'] = [c['id'] for c in comments]
@@ -201,3 +202,28 @@ def write_what_is_due(cfg, data):
     if is_being_given_up(data):
         close_given_up(cfg, data)
     return None
+
+
+def post_stop_reason(cfg, data):
+    """Post the comment that says why the Story is stopped, if it is due and not there yet. Called after
+    write_what_is_due(), also when that ended at a refused write, and only where the command ends no stop any more.
+    A failure here is no stop and no trouble for the command: the next one looks for the comment and tries again."""
+    reason_comment = unposted_reason_comment(data)
+    if not reason_comment or not board_on(cfg) or stopped_on_board(data):
+        return
+    try:
+        paca = Paca(cfg)
+        read_story(cfg, data, paca)      # before its comments: those of a deleted one cannot be read
+        comments = paca.comments(data['story'])
+        reason_comment['comment'] = find_posted_comment(reason_comment, comments)
+        if not reason_comment['comment']:
+            if 'before' not in reason_comment:
+                reason_comment['before'] = [c['id'] for c in comments]
+                stop_besides_refinement(data).setdefault('reason_comments', []).append(reason_comment)
+            write_record(cfg, data)
+            read_story(cfg, data, paca)  # again: a person may have stopped or taken it while they were read
+            reason_comment['comment'] = paca.add_comment(data['story'], reason_comment['text'])
+        write_record(cfg, data)
+    except PacaError as exc:
+        print(f"BOARD_BEHIND {data['story']} was to have the comment that says why it is stopped: {exc}\n"
+              'hint: the next command tries again')

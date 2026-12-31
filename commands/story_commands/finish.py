@@ -2,7 +2,7 @@
 import os
 import sys
 
-from commands.story_commands.board import give_up, reading, write_first
+from commands.story_commands.board import give_up, reading, writing_first
 from commands.story_commands.pull_request import refuse_without_pull_request
 from commands.story_commands.pull_request_on_board import show_pull_request
 from commands.story_commands.story_numbers_on_board import write_story_numbers
@@ -99,7 +99,6 @@ def do_reported(cfg, args, data):
 
 
 def close_merged(cfg, args, data):
-    write_first(cfg, data)
     waiting_for = [t['key'] for t in open_human(data)]
     if waiting_for:
         print(f"HUMAN_OPEN {','.join(waiting_for)}")
@@ -143,7 +142,8 @@ def close_abandoned(cfg, args, data):
 
 def do_close(cfg, args, data):
     if args.result == StoryState.MERGED:
-        close_merged(cfg, args, data)
+        with writing_first(cfg, data):
+            close_merged(cfg, args, data)
     else:
         close_abandoned(cfg, args, data)
     return f'CLOSED {args.story} {args.result}', 0

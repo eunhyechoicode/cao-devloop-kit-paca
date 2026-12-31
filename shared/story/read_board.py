@@ -144,12 +144,13 @@ def read_before_write(cfg, data, paca, key, board, fields, field):
     return task
 
 
-def find_posted_question(question, comments):
-    """The id of the question's comment, or None when it is not posted. After a lost answer it is the comment
-    with its text that was not there `before` the first try. The rule kept here: a question is not posted twice."""
-    return question['comment'] or next((c['id'] for c in comments if 'before' in question and
-                                     c['id'] not in question['before'] and c['content'] == {'text': question['text']}),
-                                       None)
+def find_posted_comment(wanted, comments):
+    """The id of the `wanted` comment, a question or the reason of a stop, or None when it is not posted. After a lost
+    answer it is the comment with its text that was not there `before` the first try. The rule kept here: neither is
+    posted twice."""
+    return wanted['comment'] or next((c['id'] for c in comments if 'before' in wanted and
+                                      c['id'] not in wanted['before'] and c['content'] == {'text': wanted['text']}),
+                                     None)
 
 
 def find_answer(cfg, data, paca, comment_id=None):
@@ -159,7 +160,7 @@ def find_answer(cfg, data, paca, comment_id=None):
     comment, `comment_id`, only that one is an answer, and it says whose it is."""
     question, people = open_question(data), [m['id'] for m in paca.members() if m['kind'] == 'human']
     on_story, comments = read_story(cfg, data, paca)['assignees'], paca.comments(data['story'])
-    ids, own = [c['id'] for c in comments], find_posted_question(question, comments)
+    ids, own = [c['id'] for c in comments], find_posted_comment(question, comments)
     if own not in ids:
         return own, None
     for comment in comments[:ids.index(own)]:

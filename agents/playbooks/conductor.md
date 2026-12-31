@@ -145,7 +145,7 @@ A Story that you or a script stopped keeps the status it had. Any `devloop story
 
 | It prints | Do |
 |---|---|
-| `BOARD_BEHIND` | Paca was not reached. The command itself is recorded, and the next one writes what is missing |
+| `BOARD_BEHIND` | Paca was not reached, or it refused the comment that says why the Story is stopped, and nothing stops for that. The command itself is recorded, and the next one writes what is missing |
 | `BOARD_REFUSED`, exit 11 | Paca refused the write, or a person changed the task meanwhile. The Story is stopped: tell the user what the line says has to be put right on the board, and then `resume`. For a subtask that Paca refused, and for a person's change that is to stay: see below |
 | `NOT_SHOWN` | the pull request is not linked in Paca yet, or its address is not on the Story; or, from `close`, the table of the Story is not confirmed as a comment, or time logs of the Story are missing or not confirmed, and no command tries that again. Nothing waits for any of these: go on as if the line were not there |
 | `PACA_UNREADABLE` | nothing was recorded: run it again. Several times: stop with `INFRASTRUCTURE` |
@@ -508,7 +508,8 @@ has not followed the Story. `--ask` asks a person (id: `list_project_members`): 
 become a comment on the Story, and the person an assignee beside you. Say in the note that they answer
 with a comment on the Story, also when their task is done. When `BOARD_REFUSED` says that the id is no
 human member, `block --ask` again with the right one; `resume` cannot help. Once posting was tried, a
-second question is refused until `resume`. Without `--ask` comment yourself.
+second question is refused until `resume`. Without `--ask` the command itself posts the reason and the
+note as a comment on the Story: write none by hand.
 
 | Reason | When | Goes on when |
 |---|---|---|
@@ -535,7 +536,7 @@ refuses every fix, so send none. What is left is your judgment for the person wh
    follow-up Story, a changed acceptance point, or giving the task up.
 
 Write that as the note, `devloop story block --story S --reason RETRY_LIMIT --note "<final check>"` (the
-same stop, a better note: the person is alerted once), and as a comment on the Story. You never pass the
+same stop, a better note: the person is alerted once). The command posts this note on the Story too. You never pass the
 task yourself: `done` stays refused without the filter's `PASS`. After `resume --more-rounds N`, run
 the refused `task ... --status fixing` (`implementing` for a task that a person gave back) again: now it
 goes through. For a pull request's result never `pr-result` again, which counts the same failure twice, but `sync` and `next`: it says `FIX_NEEDED`.
