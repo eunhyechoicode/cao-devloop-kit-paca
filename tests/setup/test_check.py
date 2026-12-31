@@ -14,6 +14,7 @@ from setup.check import check
 from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
 from tests.helpers.receiver import SECRET, certificate, settings
 from shared.paca.api import PacaError
+from shared.paca.story_numbers import StoryNumber
 from shared.settings import PACA_NAMES, load
 from shared.settings_check import check_settings, errors_and_empty
 
@@ -154,6 +155,19 @@ class CheckTest(PacaCase):
         self.conf['members']['devloop-filter'] = DANA
         self.found('MEMBERS paca.members.devloop-filter ', 'MEMBERS paca.accounts.analyst ')
 
+    def test_a_custom_field_that_the_project_lacks_or_that_is_no_number_field(self):
+        self.assertEqual(self.conf['custom_fields'], dict.fromkeys(StoryNumber, ''))        # as it is shipped
+        self.found()
+        self.assertEqual(self.asked('/custom-fields'), [])
+        self.conf['custom_fields']['estimated_cost'] = 'cost'
+        self.found()
+        self.conf['custom_fields'].update(total_minutes='minutes', fix_rounds='risk')
+        self.assertEqual(self.check()[0], [
+            'CUSTOM_FIELDS paca.custom_fields.total_minutes: the project has no custom field with this key',
+            'CUSTOM_FIELDS paca.custom_fields.fix_rounds: the custom field with this key is no number field'])
+        del self.server.lists['/custom-fields']
+        self.found('PACA the fields cannot be read: paca 404')
+
     def test_the_analyst_has_its_place_in_the_settings(self):
         for name in ('workplace.toml', 'workplace.local.example.toml'):
             with open(os.path.join(ROOT, name), 'rb') as fh:
@@ -244,6 +258,8 @@ class CheckTest(PacaCase):
                                    ('types', [KEY], ('SETTINGS paca.types',)),
                                    ('accounts', dict(good['accounts'], analyst=KEY),
                                     ('SETTINGS paca.accounts.analyst', 'MEMBERS paca.accounts.analyst ')),
+                                   ('custom_fields', dict(good['custom_fields'], fix_rounds=KEY),
+                                    ('SETTINGS paca.custom_fields.fix_', 'CUSTOM_FIELDS paca.custom_fields.fix_')),
                                    ('members', {**good['members'], 'devloop-filter': [KEY]},
                                     ('SETTINGS paca.members.devloop-filter',))):
             self.conf = dict(good, **{name: value})

@@ -65,6 +65,7 @@ VALUES = (
      ['127.0.0.1:9889', 'http://a:65536', 'http://b@a', 'http://b:c@a/']),
     ('cao.group', [[], ['a', 'b']], ['a', ['']]),
     ('paca.url', ['https://a:65535'], ['https://a:65536', 'HTTPS://a', 'https://a/b@c']),
+    ('paca.custom_fields.estimated_cost', ['', 'story_cost_2'], ['Cost', 'story cost', 'story-cost', 1]),
     ('github_app.app_id', ['', '12', 12], [True, 1.5]),
     ('paca_receiver.port', [1, 65535], [0, 65536, 2 ** 63, 9890.0, True, '9890']),
     ('paca_receiver.address', ['0.0.0.1', '255.249.199.10'], ['256.0.0.1', '1.2.3', '01.2.3.4', '1.2.3.4\n']),

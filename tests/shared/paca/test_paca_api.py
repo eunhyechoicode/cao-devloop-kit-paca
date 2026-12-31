@@ -234,6 +234,19 @@ class PacaTest(PacaCase):
             'status_id': STATUS['In Progress'], 'assignee_ids': [DEVELOPER, HELPER]}, '"208"')])
         self.assertEqual(self.paca.task('DEV-8')['version'], 209)
 
+    def test_numbers_in_custom_fields_change_nothing_else_and_need_no_version(self):
+        before = self.server.tasks[1]
+        before['custom_fields'] = {'risk': 'high', 'cost': 1}
+        changed = dict(before, version=999, assignee_ids=[HELPER],
+                       custom_fields={'risk': 'low', 'cost': 1, 'result': None})
+        self.server.meanwhile = lambda: self.server.tasks.__setitem__(1, dict(changed))      # by a person, just before
+        self.paca.set_custom_fields(uid(108), {'cost': 4.72, 'minutes': 50})
+        self.assertEqual(self.sent(), [
+            ('PATCH', f'/tasks/{uid(108)}', {'custom_fields': {'cost': 4.72, 'minutes': 50}}, None)])
+        self.assertEqual(self.server.seen, [])      # nothing is read
+        self.assertEqual(self.server.tasks[1], {
+            **changed, 'version': 1000, 'custom_fields': {'risk': 'low', 'cost': 4.72, 'result': None, 'minutes': 50}})
+
     def test_a_comment_is_added_whatever_the_task_is_like(self):
         self.server.meanwhile = lambda: self.server.tasks[2].update(version=999, assignee_ids=[])
         ids = [self.paca.add_comment(ref, 'One line,\nand one for @dana') for ref in ('DEV-9', uid(109))]
