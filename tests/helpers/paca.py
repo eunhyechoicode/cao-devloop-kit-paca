@@ -21,6 +21,7 @@ def uid(n):
 
 PROJECT = uid(1)
 BASE = f'/api/v1/projects/{PROJECT}'
+TIME_LOGGING = f'/api/v1/plugins/com.paca.time-logging/projects/{PROJECT}'
 STATUS = {name: uid(11 + i) for i, name in
           enumerate(('Refinement', 'Backlog', 'Todo', 'In Progress', 'Review', 'Done'))}
 TYPE = {name: uid(21 + i) for i, name in enumerate(('Task', 'Bug', 'Story', 'Epic'))}
@@ -85,6 +86,8 @@ class StandIn(BaseHTTPRequestHandler):
     def route(self):
         url = urllib.parse.urlsplit(self.path)
         path = url.path[len(BASE):] if url.path.startswith(BASE) else f'not a route: {url.path}'
+        if url.path.startswith('/api/v1/plugins/'):     # outside the project, so all of it
+            path = url.path
         return path, dict(urllib.parse.parse_qsl(url.query))
 
     def do_PATCH(self):
@@ -106,6 +109,8 @@ class StandIn(BaseHTTPRequestHandler):
     do_POST = do_PATCH
 
     def write(self, path, body):
+        if path.startswith('/api/v1/plugins/') and not (self.server.time_logging and path.startswith(TIME_LOGGING)):
+            return 404, 'PLUGIN_NOT_FOUND'
         for t in self.server.tasks:
             here = f"/tasks/{t['id']}"
             if (self.command, path) == ('PATCH', here):
@@ -125,6 +130,10 @@ class StandIn(BaseHTTPRequestHandler):
             if (self.command, path) == ('POST', here + '/git/change-requests'):
                 self.server.linked_pull_requests.add((t['id'], body['repository_id'], body['number']))
                 return 204, None
+            if (self.command, path) == ('POST', f"{TIME_LOGGING}/tasks/{t['id']}/time-logs"):
+                self.server.activities.setdefault(t['task_number'], []).insert(
+                    0, activity(27, 'task.time_log.created', CONDUCTOR, 'Conductor', body))
+                return 201, {'id': uid(next(self.server.ids)), 'task_id': t['id'], 'member_id': CONDUCTOR, **body}
         return 404, 'TASK_NOT_FOUND'
 
     def do_GET(self):
@@ -212,6 +221,7 @@ class PacaCase(unittest.TestCase):
                          member(HELPER, 'agent', 'helper', '', 'Editor', 'Viewer')],
             '/git/repositories': []}
         self.server.linked_pull_requests = set()    # (task id, repository id, number)
+        self.server.time_logging = True             # the plugin is installed and switched on
         self.server.tasks = [
             task(7, 'Story', 'Backlog', [CONDUCTOR], 5),
             task(8, 'Story', 'Todo', [DANA, CONDUCTOR], 30),
@@ -273,7 +283,8 @@ class PacaCase(unittest.TestCase):
                       lambda: self.paca.set_assignees('DEV-8', [DEVELOPER], *expected),
                       lambda: self.paca.set_status_and_assignees('DEV-8', 'Review', [DEVELOPER], *expected, 208),
                       lambda: self.paca.set_custom_fields(uid(108), {'cost': 4.72}),
-                      lambda: self.paca.add_comment('DEV-8', 'Hello')):
+                      lambda: self.paca.add_comment('DEV-8', 'Hello'),
+                      lambda: self.paca.log_time(uid(108), '2026-12-30', 50, 'Hello')):
             self.server.tasks[1] = task(8, 'Story', 'Todo', [DANA, CONDUCTOR], 30)
             self.server.activities[8] = []
             self.server.instead = None

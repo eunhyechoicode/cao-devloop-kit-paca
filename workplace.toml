@@ -48,6 +48,7 @@ web_url = ""  # Paca's address for people; empty: the same as url
 project_id = ""  # the id in the address of the project's pages; next Story
 key_file = ""  # the file with the API key of the conductor's account, mode 600; an absolute path or ~/
 task_prefix = ""  # the project's task ID prefix: one to ten capital letters and digits; next Story
+time_logging = false  # true: the time of a merged Story is logged on it with Paca's plugin Time Logging
 
 # Paca's MCP server, which gives the conductor its board tools. For each of these restart the agent
 # devloop-conductor, which starts it.

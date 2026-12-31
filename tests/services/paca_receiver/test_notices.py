@@ -275,6 +275,26 @@ class NoticeTest(Passes, StoryCase):
         self.assertEqual((self.sent(), self.handed(), self.alerts), ([], [], []))
         self.assertEqual(Claims(self.cfg).all(), claims)
 
+    def test_the_time_logs_that_the_close_writes_on_the_board_lead_to_nothing(self):
+        self.cfg['paca']['time_logging'] = True
+        self.merge()
+        self.report()
+        record = self.record()
+        record['history'][0]['at'] = '2026-12-01T00:00:00Z'
+        starts = next(e for e in record['history'] if e['event'] == 'task')
+        starts['at'] = '2026-12-01T00:05:00Z'                       # its step lasts long enough for a time log
+        write_record(self.cfg, record)
+        claims, looks = Claims(self.cfg).all(), []
+        self.server.writes.clear()
+        # The board event of each write comes while the command still runs.
+        self.server.meanwhile = lambda: looks.append((self.look(), self.record()['state']))
+        self.st('close', '--result', 'merged')
+        self.assertIn('minutes_spent', self.server.writes[-1][2])
+        self.assertEqual(looks, [(None, 'merged')] * 2)             # the comment with the table and the time log
+        self.assertEqual(self.look(), None)
+        self.assertEqual((self.sent(), self.handed(), self.alerts), ([], [], []))
+        self.assertEqual((Claims(self.cfg).all(), self.record()['blocked']), (claims, None))
+
     def test_a_task_that_is_done_again_and_one_more_before_the_sync(self):
         clock = itertools.count()
         with mock.patch('shared.story.records.time_text',

@@ -215,7 +215,7 @@ class ConvertTest(unittest.TestCase):
         shared = tomllib.loads(with_old_names((ROOT / 'workplace.toml').read_text()))
         del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
         del shared['paca_receiver']['name'], shared['watch']['name'], shared['conversation_folders']
-        del shared['model_prices'], shared['paca']['custom_fields']
+        del shared['model_prices'], shared['paca']['custom_fields'], shared['paca']['time_logging']
         shared['paca']['version'] = 'v0.24.0'
         for job in ('developer', 'reviewer', 'filter'):
             shared['team'][f'{job}_hard']['template'] = f'devloop_{job}'

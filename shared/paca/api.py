@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A client for one Paca project (https://github.com/Paca-AI/paca), with the key of a service
-account (never printed). It reads, and it writes four things only: a task's status, a task's
-assignees (or both in one request), numbers in custom fields of a task, and a comment. The link of
-a pull request to a task is in shared/paca/git_integration.py. Library only.
+account (never printed). It reads, and it writes five things only: a task's status, a task's
+assignees (or both in one request), numbers in custom fields of a task, a comment, and time that was
+spent on a task, with Paca's plugin Time Logging. The link of a pull request to a task is in
+shared/paca/git_integration.py. Library only.
 
 Statuses and types go in and come out by name, members by their member id: Paca gives a service
 account no user name, and two members may have the same display name. Every call that takes a `ref`
@@ -17,7 +18,7 @@ undoes nothing: a caller that needs two writes handles the case that only the fi
 Written from the source of the one supported Paca release (PACA_VERSION in shared/settings.py). A trial
 by hand on a real server of that release did the reads and the writes of a status, of assignees and of a
 comment, and confirmed 5 and the empty status filter of 3. It did not try the version check (11), a list
-of more than one page (2) or the write of custom fields (21).
+of more than one page (2) or the write of custom fields (21). What was tried of the write of time is in 22.
 What the client assumes, each with a test in tests/shared/paca/:
 
  1. An answer is {"success": true, "data": {...}}, but for 19 and 20; an error has an HTTP status of 400 or more.
@@ -62,6 +63,13 @@ What the client assumes, each with a test in tests/shared/paca/:
     its assignees stay; its version and its time of update change. A null is stored as null. Paca compares neither the
     key nor the value with the project's fields. Without If-Match the write is done at whatever version the task has.
     The type of a field for numbers is "number". (Read in the source, not tried.)
+22. POST /api/v1/plugins/com.paca.time-logging/projects/<id>/tasks/<id>/time-logs takes {"spent_date": "YYYY-MM-DD",
+    "minutes_spent": ..., "note": ...}, with whole minutes of at least 1, and logs them for the member whose key it is.
+    (Tried on a throwaway Paca, as the Story DEV-408 says, with a key that may read projects and read and write tasks.)
+    Paca hands the request to the plugin when that is installed and switched on, which holds for all projects. Else the
+    answer is 404 with the error_code PLUGIN_NOT_FOUND. The plugin's own errors have no error_code: 404 for a task that
+    the project does not have, 400 for wrong minutes, but 500 for a date that is none. Its success is 201 with the new
+    entry. (Read in the source, not tried: Paca's, and that of the plugin's release 0.2.5, which is not part of Paca's.)
 """
 import http.client
 import json
@@ -76,11 +84,13 @@ from shared.paca.key import read_key
 from shared.settings import UUID
 
 PAGE_SIZE = 100   # the most that every list accepts
+TIME_LOGGING_PLUGIN = 'com.paca.time-logging'   # Paca's id of its plugin Time Logging
 
 
 class WriteOutcome(StrEnum):
     """What became of a write that failed, when there is more to say than that it was not done."""
     CONFLICT = 'conflict'           # it was not done, because the task is not as the caller expected
+    NO_PLUGIN = 'no_plugin'         # it was not done, because the plugin for it is not installed or is switched off
     UNKNOWN = 'unknown'             # it may have been done
 
 
@@ -93,7 +103,7 @@ class MemberType(StrEnum):
 
 class PacaError(RuntimeError):
     """`outcome` says what became of a write: '' it was not done, else a WriteOutcome."""
-    WORDS = {'': '', WriteOutcome.CONFLICT: 'nothing was changed: ',
+    WORDS = {'': '', WriteOutcome.CONFLICT: 'nothing was changed: ', WriteOutcome.NO_PLUGIN: 'nothing was changed: ',
              WriteOutcome.UNKNOWN: 'the outcome of this write is unknown: '}
 
     def __init__(self, status, detail, outcome=''):
@@ -367,3 +377,15 @@ class Paca:
         stays text: it notifies nobody."""
         task_id = self._task_id(ref, self.task_prefix())
         return self._call('POST', f'/tasks/{task_id}/activities/comments', {'content': {'text': text}})['id']
+
+    def log_time(self, task_id, spent_date, minutes, note):
+        """Logs whole minutes, at least 1, that the account of the key spent on a task on a day, "YYYY-MM-DD". Without
+        the plugin Time Logging the outcome is NO_PLUGIN."""
+        path = f"/plugins/{TIME_LOGGING_PLUGIN}/projects/{self.paca['project_id']}/tasks/{task_id}/time-logs"
+        try:
+            self._call('POST', path, {'spent_date': spent_date, 'minutes_spent': minutes, 'note': note}, base=self.api)
+        except PacaError as exc:
+            if exc.status == 404 and 'PLUGIN_NOT_FOUND' in str(exc):
+                raise PacaError(404, 'the plugin Time Logging is not installed in Paca or is switched off',
+                                WriteOutcome.NO_PLUGIN) from None
+            raise

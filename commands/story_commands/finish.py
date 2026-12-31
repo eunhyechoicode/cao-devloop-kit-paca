@@ -7,6 +7,7 @@ from commands.story_commands.pull_request import refuse_without_pull_request
 from commands.story_commands.pull_request_on_board import show_pull_request
 from commands.story_commands.story_numbers_on_board import write_story_numbers
 from commands.story_commands.story_table_on_board import post_story_table
+from commands.story_commands.time_logs_on_board import write_time_logs
 from shared.leaks import scan_text
 from shared.paca.api import Paca
 from shared.paca.links import for_github
@@ -124,6 +125,7 @@ def close_merged(cfg, args, data):
     end_sessions(cfg, data)
     if board_on(cfg):
         write_story_numbers(cfg, data, post_story_table(cfg, data))
+        write_time_logs(cfg, data)
 
 
 def close_abandoned(cfg, args, data):
