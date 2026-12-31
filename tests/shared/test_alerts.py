@@ -88,14 +88,18 @@ class AlertCommandTest(unittest.TestCase):
         self.assertTrue(select.select([held], [], [], 5)[0], 'it still reads')
         self.assertEqual((self.dir / 'alert').read_text(), f't\n@owner {long}\n')
 
-    def assert_ended_with_its_program(self, ended_by, in_a_thread):
+    def assert_ended_with_its_program(self, ended_by, in_a_thread, ignores_sigterm=False):
         held = self.open_pipe()
-        program = subprocess.Popen([sys.executable, '-c', SENDS_AN_ALERT,
-                                    'exec 3>held; echo runs >&3; sleep 60 & sleep 60', str(in_a_thread)],
+        command = 'exec 3>held; echo $$ >&3; sleep 60 & sleep 60'
+        if ignores_sigterm:
+            command = f"trap '' TERM; {command}"
+        program = subprocess.Popen([sys.executable, '-c', SENDS_AN_ALERT, command, str(in_a_thread)],
                                    cwd=self.dir, env=dict(os.environ, PYTHONPATH=str(ROOT)))
         self.addCleanup(program.kill)
         self.assertTrue(select.select([held], [], [], 10)[0], 'the command did not start')
-        self.assertEqual(os.read(held, 100), b'runs\n')
+        shell = int(os.read(held, 100))
+        if ignores_sigterm:
+            os.killpg(os.getpgid(shell), signal.SIGTERM)    # first: when the program has ended, the group may be gone
         program.send_signal(ended_by)
         self.assertEqual(program.wait(10), -ended_by)
         self.assertTrue(select.select([held], [], [], 5)[0], 'a program of the command still runs')
@@ -105,6 +109,9 @@ class AlertCommandTest(unittest.TestCase):
 
     def test_a_command_ends_with_its_program_also_when_a_thread_sends_the_alert(self):
         self.assert_ended_with_its_program(signal.SIGTERM, in_a_thread=True)
+
+    def test_a_command_that_ignores_sigterm_ends_with_its_program_also_when_the_whole_group_gets_one(self):
+        self.assert_ended_with_its_program(signal.SIGTERM, in_a_thread=False, ignores_sigterm=True)
 
     def test_a_command_that_ends_in_time_gets_the_text_and_counts_by_its_exit_status(self):
         dropped = '[ /dev/stdout -ef /dev/null ] && [ /dev/stderr -ef /dev/null ]'

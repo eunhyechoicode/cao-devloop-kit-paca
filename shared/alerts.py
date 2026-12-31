@@ -17,7 +17,8 @@ from shared.paca.links import board_links, for_github
 FAILURE_MAX_CHARACTERS = 120     # of what GitHub or the leak check said, in the log
 # A watcher in the process group of the command for alerts runs this. Only the program that sends the alert holds the
 # other end of its input, so the input ends with that program, however it ends and whichever thread sends the alert.
-END_GROUP_AFTER_INPUT = 'read input; kill -KILL 0'
+# It ignores SIGTERM, which a stop by systemd sends to the whole group: the command may ignore it too.
+END_GROUP_AFTER_INPUT = "trap '' TERM; read input; kill -KILL 0"
 
 
 def post_alert(gh, title, body, body_file):
