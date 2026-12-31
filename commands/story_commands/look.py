@@ -3,6 +3,7 @@ Library only."""
 import json
 import os
 
+from commands.story_commands.story_table import build_story_table, story_values
 from shared.story.next_step import next_step
 from shared.story.record_questions import is_human
 from shared.story.records import read_record, records_dir
@@ -29,12 +30,16 @@ def do_human(cfg, args):
 
 def do_stats(cfg, args):
     data = read_record(cfg, args.story)
+    if args.json:
+        print(json.dumps(story_values(data), indent=2, ensure_ascii=False))
+        return
     minutes, rows = timing(data)
     steps = lambda row: ' '.join(f'{step}={row[step]:.1f}' for step in STEPS)
     print(f"STATS {data['story']} minutes={minutes:.1f} reviews_failed={sum(len(r['failed']) for r in rows)}")
     for r in rows:
         print(f"{r['key']} {steps(r)} failed={','.join(r['failed']) or '-'} summary={r['summary']}")
     print(f"TOTAL {steps({step: sum(r[step] for r in rows) for step in STEPS})}")
+    print(build_story_table(data))
 
 
 def do_list(cfg, args):
