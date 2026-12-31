@@ -29,13 +29,23 @@ def compare_finished_stories(cfg):
         return 'NO_FINISHED_STORIES'
     values = [story_values(data) for data in stories]
     totals = [story['total_seconds'] for story in values]
-    start, last_merge = started_at(stories[0]), max(read_time(data['merged']['at']) for data in stories)
     return '\n'.join([
         'Time in minutes', *map(story_line, values),
         f'total time of {len(stories)} finished Stories: median {in_minutes(median(totals))}, '
         f'from {in_minutes(min(totals))} to {in_minutes(max(totals))}',
-        f'from the first start, {time_text(start)}, to the last merge, {time_text(last_merge)}: '
-        f'{in_minutes((last_merge - start).total_seconds())}'])
+        span_line(stories)])
+
+
+def span_line(stories):
+    """From the first start to the last merge. A Story that was closed with the board off may name no merge."""
+    merges = [data['merged']['at'] for data in stories if (data.get('merged') or {}).get('at')]
+    if not merges:
+        return 'from the first start to the last merge: not measured (no record names its merge)'
+    start, last_merge = started_at(stories[0]), max(map(read_time, merges))
+    without_merge = len(stories) - len(merges)
+    return (f'from the first start, {time_text(start)}, to the last merge, {time_text(last_merge)}: '
+            f'{in_minutes((last_merge - start).total_seconds())}'
+            + (f' ({without_merge} of the Stories name no merge)' if without_merge else ''))
 
 
 def story_line(values):

@@ -196,6 +196,21 @@ class FinishedStoriesTest(StoryCase):
             'total time of 3 finished Stories: median 39.0, from 30.0 to 50.0',
             f'from the first start, {at(0)}, to the last merge, {at(57)}: 57.0'])
 
+    def test_a_story_whose_record_names_no_merge_counts_and_the_span_says_so(self):
+        self.write_records()
+        for key, minute, merged in (('APPAI-600', 45, {}), ('APPAI-601', 47, {'merged': {'at': None}})):
+            write_record(self.cfg, {'story': key, 'state': 'merged', 'tasks': [], **merged,
+                                    'history': [entry(42, 'open'), entry(minute, 'close')]})
+        lines = self.run_cli('stats', '--all').splitlines()
+        self.assertEqual([line.split(',')[0] for line in lines[4:6]], ['APPAI-600: total 3.0', 'APPAI-601: total 5.0'])
+        self.assertEqual(lines[6:], [
+            'total time of 5 finished Stories: median 30.0, from 3.0 to 50.0',
+            f'from the first start, {at(0)}, to the last merge, {at(57)}: 57.0 (2 of the Stories name no merge)'])
+        for record in (self.first, self.older, self.last):
+            write_record(self.cfg, {**record, 'merged': None})
+        self.assertEqual(self.run_cli('stats', '--all').splitlines()[-1],
+                         'from the first start to the last merge: not measured (no record names its merge)')
+
     def test_json_is_a_list_of_what_each_story_gives_alone(self):
         self.write_records()
         self.write_what_does_not_count()
