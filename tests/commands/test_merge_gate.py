@@ -588,13 +588,18 @@ class BoardHoldTest(StoryCase):
         self.assertEqual((self.record(), read_kept_turn_off(self.cfg, S)), before)
 
     def test_who_changes_auto_merge_keeps_the_gate_from_arming_and_taking_over(self):
+        def after_the_records(*args):
+            with self.assertRaises(RecordInUse), records_locked(self.cfg, 0):
+                pass
+            return auto_merge_locked(*args)
         write_auto_merge(self.cfg, S, sha(20))
         keep_turn_off(self.cfg, S, sha(20), 'HOLD check_failed:test')
         before, answers = (self.record(), read_kept_turn_off(self.cfg, S)), self.every_condition_met()
         held = auto_merge_locked(self.cfg)
         held.__enter__()
         for flag in ('--arm', '--rearm', '--guard', '--disarm'):
-            out, code, calls = self.gate(flag, answers=answers)
+            with mock.patch('commands.merge_gate.auto_merge_locked', side_effect=after_the_records):
+                out, code, calls = self.gate(flag, answers=answers)
             self.assertEqual((out.splitlines()[0], code, calls), ('HOLD record_in_use', 5, []))
             self.assertEqual((self.record(), read_kept_turn_off(self.cfg, S)), before)
         with mock.patch('time.sleep', side_effect=lambda _: held.__exit__(None, None, None)):     # it lets go in time

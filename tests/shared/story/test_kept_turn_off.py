@@ -41,6 +41,11 @@ class KeptTurnOffTest(unittest.TestCase):
         self.assertIsNone(read_kept_turn_off(self.cfg, 'K-2'))
         self.assertEqual(records(self.cfg), {'K-1': before})
 
+    def test_a_write_that_fails_keeps_no_part_of_it(self):
+        with mock.patch('os.replace', side_effect=OSError), self.assertRaises(OSError):
+            self.keep()
+        self.assertIsNone(read_kept_turn_off(self.cfg, 'K-1'))
+
     def test_the_record_then_says_since_when_it_is_off_and_why(self):
         self.write(armed={'head': 'aa'})
         self.keep()

@@ -30,7 +30,8 @@ class KeptTurnOffTest(StoryCase):
     def test_a_command_that_saves_its_record_does_not_lose_it(self):
         def meanwhile():
             self.server.meanwhile = lambda: None
-            self.keep()
+            with auto_merge_locked(self.cfg, 0):                  # the command has it only for the taking over
+                self.keep()
             seen.append(self.record())
         seen, self.server.meanwhile = [], meanwhile
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
