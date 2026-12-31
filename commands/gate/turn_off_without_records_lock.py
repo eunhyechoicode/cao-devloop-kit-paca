@@ -8,6 +8,7 @@ import time
 from commands.gate.auto_merge import gh_pr
 from commands.gate.conditions import story_is_closed, story_is_stopped
 from shared.connections import LOCK_SECONDS, TURN_OFF_SECONDS
+from shared.github.merge_decision import AUTO_MERGE_IS_NOT_ON
 from shared.story.kept_turn_off import keep_turn_off
 from shared.story.records import RecordInUse, auto_merge_locked, read_record
 
@@ -44,7 +45,7 @@ def turn_off_on_github(cfg, story_key, guard, deadline):
                                     'autoMergeRequest,headRefOid,state',
                                     timeout_seconds=deadline - TURN_OFF_SECONDS - time.monotonic()))
     if pull_request['state'] != 'OPEN' or not pull_request['autoMergeRequest']:
-        sys.exit(f"auto-merge is not on: pr={number} state={pull_request['state']}")
+        sys.exit(f"{AUTO_MERGE_IS_NOT_ON}: pr={number} state={pull_request['state']}")
     gh_pr(cfg, f'disarm pr={number}', 'merge', str(number), '--disable-auto',
           timeout_seconds=deadline - time.monotonic())
     # The head that the record has as armed, also after a new commit: by it the turn-off is taken over.

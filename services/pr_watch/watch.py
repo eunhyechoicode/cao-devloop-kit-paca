@@ -49,7 +49,7 @@ from shared.team.roles import TeamRole
 from shared.story.next_step import closed_as
 from shared.story.status import CLOSED, StoryState
 from shared.github.checks import required_contexts
-from shared.github.merge_decision import EXIT_CODES, Decision
+from shared.github.merge_decision import AUTO_MERGE_IS_NOT_ON, EXIT_CODES, Decision
 from shared.story.records import open_stories, records, unreadable_record
 from shared.why_program_ended import note_why_program_ended
 from shared.write_file import write_in_one_step
@@ -89,6 +89,8 @@ def armed_stories(cfg, store, alerts, counters, now, renotify, dry_run=False):
             print(f'DRY gate {story}: {said}')
             continue
         store.log(f'gate {story}: {said}')
+        if code == EXIT_CODES[Decision.HOLD] and AUTO_MERGE_IS_NOT_ON in said:
+            continue        # the gate did look: only the record does not say yet that auto-merge is off
         if code == EXIT_CODES[Decision.HOLD]:        # with --guard only for record_in_use: the next look tries again
             in_use = counters.get('record_in_use', 0) + 1
         if code == 0 or (code == EXIT_CODES[Decision.HOLD] and in_use < 2):

@@ -18,6 +18,7 @@ from commands.gate.facts import board_differences, comparer, unreviewed_ranges
 from commands.gate.turn_off_without_records_lock import turn_off_without_records_lock
 from commands.merge_gate import main
 from shared.connections import LOCK_SECONDS, TURN_OFF_SECONDS, TURN_OFF_WITHOUT_RECORDS_SECONDS
+from shared.github.merge_decision import AUTO_MERGE_IS_NOT_ON
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.story.kept_turn_off import keep_turn_off, read_kept_turn_off
 from shared.story.records import (RecordInUse, auto_merge_locked, record_path, records_locked, write_auto_merge,
@@ -563,7 +564,7 @@ class BoardHoldTest(StoryCase):
     def test_without_the_record_the_gate_says_why_nothing_was_done(self):
         write_auto_merge(self.cfg, S, sha(20))
         record = self.record()
-        self.holds_and_does_nothing('--disarm', 'auto-merge is not on: pr=7 state=CLOSED', [LOOK], state='closed')
+        self.holds_and_does_nothing('--disarm', f'{AUTO_MERGE_IS_NOT_ON}: pr=7 state=CLOSED', [LOOK], state='closed')
         self.holds_and_does_nothing('--disarm', 'FAILED disarm', [LOOK, '--disable-auto'], refused='FAILED disarm')
         self.holds_and_does_nothing('--disarm', "No such file or directory: 'gh'", [LOOK], not_started='view')
         self.holds_and_does_nothing('--disarm', "No such file or directory: 'gh'", [LOOK, '--disable-auto'],
@@ -593,7 +594,7 @@ class BoardHoldTest(StoryCase):
             kept = read_kept_turn_off(self.cfg, S)
             out, code, calls = self.gate('--disarm')
         self.assertEqual((out.splitlines()[:2], code, calls),
-                         (['HOLD record_in_use', 'auto-merge is not on: pr=7 state=OPEN'], 5, [LOOK]))
+                         (['HOLD record_in_use', f'{AUTO_MERGE_IS_NOT_ON}: pr=7 state=OPEN'], 5, [LOOK]))
         self.assertEqual(read_kept_turn_off(self.cfg, S), kept)
 
     def test_a_turn_off_after_a_new_commit_is_taken_over_too(self):
