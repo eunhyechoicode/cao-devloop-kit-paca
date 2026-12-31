@@ -1,10 +1,11 @@
 """Runs git for the Analyst's clone. It asks nobody for a password, works on no other repository, and nothing of it goes
 on when the call is over."""
 import os
-import signal
 import subprocess
 import time
 from contextlib import suppress
+
+from shared.end_process_group import end_process_group
 
 # No question in the terminal, in a window of git or of ssh, or in one of Git Credential Manager.
 NO_QUESTIONS = {'GIT_TERMINAL_PROMPT': '0', 'GIT_ASKPASS': '', 'SSH_ASKPASS_REQUIRE': 'never',
@@ -36,7 +37,7 @@ def run_git(command, *args, clone=None, deadline=None):
             raise GitFailed(f'git {command} took too long') from None
         finally:
             with suppress(ProcessLookupError, PermissionError):     # nothing is left; macOS says it the second way
-                os.killpg(git.pid, signal.SIGKILL)
+                end_process_group(git.pid)
     if git.returncode:
         raise GitFailed(f'git {command} ended with exit status {git.returncode}')
     return os.fsdecode(printed).strip()     # a name may have a carriage return or be no UTF-8: it stays as it is
