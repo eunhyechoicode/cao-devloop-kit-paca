@@ -134,9 +134,10 @@ class ConnectionsTest(unittest.TestCase):
                          {'agents/analyst/start_tool.py': [START_TOOL_ANSWER_TIMEOUT_SECONDS]})
 
     def test_the_merge_gate_ends_before_devloop_pr_watch_cuts_it_off(self):
-        self.assertLess(LOCK_SECONDS + LOCK_SECONDS + GH_TIMEOUT_SECONDS, GATE_SECONDS)    # it waits for two locks
-        self.assertLess(LOCK_SECONDS + TURN_OFF_WITHOUT_RECORDS_SECONDS, GATE_SECONDS)
-        self.assertLess(LOCK_SECONDS + TURN_OFF_SECONDS, TURN_OFF_WITHOUT_RECORDS_SECONDS)     # the look is between
+        both_waits = LOCK_SECONDS + LOCK_SECONDS
+        self.assertLess(both_waits + GH_TIMEOUT_SECONDS, GATE_SECONDS)
+        self.assertLess(TURN_OFF_WITHOUT_RECORDS_SECONDS, GATE_SECONDS)
+        self.assertLess(both_waits + TURN_OFF_SECONDS, TURN_OFF_WITHOUT_RECORDS_SECONDS)      # the look is between
 
     def test_what_connects_or_waits_and_what_does_not(self):
         for source in ('import urllib.request', 'from http.server import HTTPServer', 'from http import client',

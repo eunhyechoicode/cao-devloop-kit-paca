@@ -29,13 +29,13 @@ ANALYST_HOOK_TIMEOUT_SECONDS = 30
 
 LOCK_SECONDS = 10           # the merge gate waits so long for the lock on the records, and again for that on auto-merge
 LOCK_RETRY_SECONDS = 0.1    # between two tries to get one
-# For all that a merge gate does once it did not get the lock on the records: the wait for the one on auto-merge, the
-# look at the pull request and the turn-off.
-TURN_OFF_WITHOUT_RECORDS_SECONDS = 90
+# For a merge gate that does not get the lock on the records, from before its wait for it: that wait, the one for the
+# lock on auto-merge, the look at the pull request and the turn-off.
+TURN_OFF_WITHOUT_RECORDS_SECONDS = 100
 TURN_OFF_SECONDS = 40       # of these, kept for the turn-off: the look before it ends so much earlier
 # Of devloop-pr-watch for the merge gate about one Story: one look must not hang on it, and the next one tries again.
 # Longer than two times LOCK_SECONDS and GH_TIMEOUT_SECONDS together, or it would cut off a gate that only waits, and
-# longer than LOCK_SECONDS and TURN_OFF_WITHOUT_RECORDS_SECONDS together.
+# longer than TURN_OFF_WITHOUT_RECORDS_SECONDS.
 GATE_SECONDS = 120
 
 CAO_REQUEST_TIMEOUT_SECONDS = 20
@@ -172,8 +172,9 @@ CONNECTIONS = (
         started_by='auto-merge that has to be turned on or off',
         how_often='when it is needed',
         settings=(),
-        time_limit=f'{GH_TIMEOUT_SECONDS} s for one command of gh; without the lock on the records what is left of '
-                   f'{TURN_OFF_WITHOUT_RECORDS_SECONDS} s, {TURN_OFF_SECONDS} of them kept for the turn-off',
+        time_limit=f'{GH_TIMEOUT_SECONDS} s for one command of gh; without the lock on the records what the '
+                   f'waits for the locks left of {TURN_OFF_WITHOUT_RECORDS_SECONDS} s, {TURN_OFF_SECONDS} of them kept '
+                   'for the turn-off',
         on_failure='the merge gate ends with FAILED; without the lock on the records it says HOLD record_in_use, and '
                    'why',
         files=('commands/gate/auto_merge.py', 'commands/gate/turn_off_without_records_lock.py')),
@@ -281,11 +282,12 @@ CONNECTIONS = (
         how_often=f'every {LOCK_RETRY_SECONDS} s until it has the lock',
         settings=(),
         time_limit=f'{LOCK_SECONDS} s for each of the two; none for devloop story, which waits for the merge gate. A '
-                   f'gate without the lock on the records has {TURN_OFF_WITHOUT_RECORDS_SECONDS} s for all after that '
-                   'wait',
+                   f'gate that does not get the one on the records has {TURN_OFF_WITHOUT_RECORDS_SECONDS} s for all it '
+                   'does, both waits included',
         on_failure='without the lock on the records --disarm still turns auto-merge off, and so does --guard for a '
-                   'Story that is stopped or has ended; the next command that has the lock records it. Otherwise the '
-                   'merge gate says HOLD record_in_use and does nothing',
+                   'Story that is stopped or has ended; the next merge gate with a flag, or the next devloop story '
+                   'command that changes the record, records it. Otherwise the merge gate says HOLD record_in_use and '
+                   'does nothing',
         files=('commands/merge_gate.py', 'commands/gate/turn_off_without_records_lock.py',
                'shared/story/records.py')),
     Connection(

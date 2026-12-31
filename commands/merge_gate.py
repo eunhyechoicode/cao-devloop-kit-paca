@@ -74,12 +74,13 @@ at that moment, gh merges at once instead of waiting; branch protection decides 
 """
 import argparse
 import sys
+import time
 
 from commands.gate.auto_merge import STOPS, follow_decision, turn_off
 from commands.gate.decision import decide
 from commands.gate.facts import fetch_facts, story_pull
 from commands.gate.turn_off_without_records_lock import turn_off_without_records_lock
-from shared.connections import LOCK_SECONDS
+from shared.connections import LOCK_SECONDS, TURN_OFF_WITHOUT_RECORDS_SECONDS
 from shared.github.merge_decision import EXIT_CODES, Decision
 from shared.settings import board_on, load
 from shared.settings_check import check_settings
@@ -112,6 +113,7 @@ def main():
     how.add_argument('--guard', action='store_true')
     args = ap.parse_args()
     cfg = load()
+    deadline = time.monotonic() + TURN_OFF_WITHOUT_RECORDS_SECONDS     # it counts the wait for the records too
     try:
         with records_locked(cfg, LOCK_SECONDS):
             if args.arm or args.rearm or args.disarm or args.guard:
@@ -121,10 +123,10 @@ def main():
     except RecordInUse:
         if not (args.disarm or args.guard):
             hold_record_in_use()
-        why_not = turn_off_without_records_lock(cfg, args.story, args.guard)
-        if why_not:
-            hold_record_in_use(why_not)
-        sys.exit(0)
+        why_not = turn_off_without_records_lock(cfg, args.story, args.guard, deadline)
+        if why_not is None:
+            sys.exit(0)
+        hold_record_in_use(why_not)
 
 
 def hold_record_in_use(why_not=None):

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -24,8 +25,9 @@ from shared.story.records import (RecordInUse, auto_merge_locked, record_path, r
 from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA
 
-LOOK = 'autoMergeRequest,headRefOid,state'     # the last word of the call of gh that looks at auto-merge
 HEAD = 'a' * 40
+LOOK = 'autoMergeRequest,headRefOid,state'     # the last word of the call of gh that looks at auto-merge
+AUTO_MERGE_ON = json.dumps({'autoMergeRequest': {'mergeMethod': 'SQUASH'}, 'headRefOid': HEAD, 'state': 'OPEN'})
 T1, T2 = 'b' * 40, HEAD   # K-2 was reviewed on T1, K-3 on the head
 BOT = 'devloop-app[bot]'
 CFG = {
@@ -437,13 +439,16 @@ class BoardHoldTest(StoryCase):
                 act()
                 self.assertEqual(self.holds(), [f'board:{what}:{S}'])
 
-    def gate(self, *flags, on=False, down=False, refused=None, answers=None, **pull):
+    def gate(self, *flags, on=False, down=False, refused=None, not_started=None, answers=None, **pull):
         """The whole command, with GitHub's answers left empty but for the pull request and `answers`, {path: answer}.
-        Returns (what it printed, the exit code, the calls of gh)."""
+        For the command `not_started` gh is not there. Returns (what it printed, the exit code, the calls of gh)."""
         def gh_pr(*args, **_):  # no command changes the record between the decision and what is recorded of it
             for locked in (records_locked, auto_merge_locked):
                 with self.assertRaises(RecordInUse), locked(self.cfg, 0):
                     pass
+            self.assertEqual(args[3], '7')                        # the pull request of the record
+            if args[2] == not_started:
+                raise FileNotFoundError(2, 'No such file or directory', 'gh')
             if args[2] == 'view':
                 return json.dumps({'autoMergeRequest': pull['auto_merge'], 'headRefOid': pull['head']['sha'],
                                    'state': pull['state'].upper()})
@@ -560,6 +565,9 @@ class BoardHoldTest(StoryCase):
         record = self.record()
         self.holds_and_does_nothing('--disarm', 'auto-merge is not on: pr=7 state=CLOSED', [LOOK], state='closed')
         self.holds_and_does_nothing('--disarm', 'FAILED disarm', [LOOK, '--disable-auto'], refused='FAILED disarm')
+        self.holds_and_does_nothing('--disarm', "No such file or directory: 'gh'", [LOOK], not_started='view')
+        self.holds_and_does_nothing('--disarm', "No such file or directory: 'gh'", [LOOK, '--disable-auto'],
+                                    not_started='merge')
         with auto_merge_locked(self.cfg):
             self.holds_and_does_nothing('--disarm', 'another merge gate is at work')
         write_record(self.cfg, dict(record, pr=None))
@@ -568,6 +576,15 @@ class BoardHoldTest(StoryCase):
         self.holds_and_does_nothing('--disarm', 'state_corrupt:')
         os.remove(record_path(self.cfg, S))
         self.holds_and_does_nothing('--disarm', f'NO_STORY {S}')
+        os.mkdir(record_path(self.cfg, S))                        # it is there, and to open it is an OSError
+        self.holds_and_does_nothing('--disarm', 'Is a directory')
+
+    def test_a_turn_off_that_cannot_be_kept_does_not_count_as_nothing(self):
+        write_auto_merge(self.cfg, S, sha(20))
+        with mock.patch('commands.gate.turn_off_without_records_lock.gh_pr', return_value=AUTO_MERGE_ON), \
+                mock.patch('commands.gate.turn_off_without_records_lock.keep_turn_off', side_effect=OSError), \
+                self.assertRaises(OSError):
+            turn_off_without_records_lock(self.cfg, S, False, time.monotonic() + TURN_OFF_WITHOUT_RECORDS_SECONDS)
 
     def test_of_two_gates_without_the_record_the_second_does_nothing(self):
         write_auto_merge(self.cfg, S, sha(20))
@@ -586,9 +603,12 @@ class BoardHoldTest(StoryCase):
         self.st('ack', '--note', 'n')
         self.assertEqual((self.record()['turned_off']['head'], 'armed' in self.record()), (sha(19), False))
 
-    def test_each_step_without_the_record_leaves_the_next_one_its_time(self):
-        """Each of them uses all it may."""
-        clock, limits = [1000], []
+    def test_the_whole_run_without_the_record_has_one_deadline(self):
+        """On a loaded machine the wait for the records ends late. After that each step uses all it may."""
+        clock, limits, first_wait = [1000], [], LOCK_SECONDS + 22
+
+        def sleep(_):
+            clock[0] += first_wait
 
         def lock(cfg, wait_seconds):
             clock[0] += wait_seconds
@@ -597,14 +617,17 @@ class BoardHoldTest(StoryCase):
         def gh(command, timeout, **_):
             limits.append(timeout)
             clock[0] += timeout
-            pull_request = {'autoMergeRequest': {'mergeMethod': 'SQUASH'}, 'headRefOid': sha(20), 'state': 'OPEN'}
-            return subprocess.CompletedProcess(command, 0, json.dumps(pull_request), '')
-        with mock.patch('time.monotonic', lambda: clock[0]), mock.patch('subprocess.run', side_effect=gh), \
+            return subprocess.CompletedProcess(command, 0, AUTO_MERGE_ON, '')
+        with records_locked(self.cfg), mock.patch('time.monotonic', lambda: clock[0]), \
+                mock.patch('time.sleep', side_effect=sleep), mock.patch('subprocess.run', side_effect=gh), \
                 mock.patch('commands.gate.turn_off_without_records_lock.auto_merge_locked', side_effect=lock), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertIsNone(turn_off_without_records_lock(self.cfg, S, False))
-        self.assertEqual(limits, [TURN_OFF_WITHOUT_RECORDS_SECONDS - LOCK_SECONDS - TURN_OFF_SECONDS, TURN_OFF_SECONDS])
-        self.assertEqual(clock, [1000 + TURN_OFF_WITHOUT_RECORDS_SECONDS])
+                mock.patch('commands.merge_gate.load', return_value=self.cfg), \
+                mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', S, '--disarm']), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as end:
+            main()
+        self.assertEqual(end.exception.code, 0)
+        look = TURN_OFF_WITHOUT_RECORDS_SECONDS - first_wait - LOCK_SECONDS - TURN_OFF_SECONDS
+        self.assertEqual((limits, clock), ([look, TURN_OFF_SECONDS], [1000 + TURN_OFF_WITHOUT_RECORDS_SECONDS]))
 
     def test_a_command_whose_paca_does_not_answer_keeps_auto_merge_on_no_longer(self):
         write_auto_merge(self.cfg, S, sha(20))
