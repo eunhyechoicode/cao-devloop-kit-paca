@@ -29,11 +29,13 @@ import sys
 import time
 import urllib.parse
 
+from shared.clock import utcnow
 from shared.connections import ADD_TIMEOUT_SECONDS, LAUNCH_CHECK_EVERY_SECONDS, LAUNCH_TIMEOUT_SECONDS
 from shared.old_pr_watch import old_pr_watch
 from shared.team.installed_profiles import file_that_is_gone, installed_profile, is_installed_for
 from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_file
 from shared.team.roles import OLD_PROFILES, ROLE_ORDER
+from shared.team.story_sessions import add_session_to_open_story, keys_of_open_stories
 from shared.fill_templates import render, template_path
 from shared.settings import board_on, dotted, load
 from shared.settings_check import require_valid
@@ -185,22 +187,25 @@ def do_up(cfg, add_missing):
         cmd = [cao_cli(), 'launch', '--agents', spec['profile'], '--headless', '--auto-approve',
                '--session-name', sess[4:] if sess.startswith('cao-') else sess,
                '--working-directory', spec['workdir']]
+        open_before, start = keys_of_open_stories(cfg), utcnow()
         res = subprocess.run(cmd, capture_output=True, text=True, env=cli_env(cfg))
         if res.returncode != 0:
             sys.exit(f"FAILED launch {first}: {(res.stderr or res.stdout).strip()[-400:]}")
+        add_session_to_open_story(cfg, first, start, open_before)
         term = wait_for(cfg, cao, spec['profile'])
         if not term:
             sys.exit(f'FAILED launch {first}: terminal did not appear in {sess}')
         set_group(cfg, cao, term['id'])
         print(f"LAUNCHED {first} {term['id']} ({spec['label']})")
     for role in missing:
-        spec = cfg['team'][role]
+        spec, open_before, start = cfg['team'][role], keys_of_open_stories(cfg), utcnow()
         try:
             term = cao.post(f'/sessions/{sess}/terminals:operator',
                             params={'agent_profile': spec['profile'], 'working_directory': spec['workdir']},
                             timeout=ADD_TIMEOUT_SECONDS)
         except CaoError as exc:
             sys.exit(f'FAILED add {role}: {exc}')
+        add_session_to_open_story(cfg, role, start, open_before)
         set_group(cfg, cao, term['id'])
         print(f"ADDED {role} {term['id']} ({spec['label']})")
     data = save_team(cfg, cao)

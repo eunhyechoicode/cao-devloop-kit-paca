@@ -42,12 +42,16 @@ AGENTS_WITH_ACCOUNT = PACA_NAMES['members'] + ('analyst',)   # in paca.accounts;
 # What a row of SETTINGS, below, can say:
 #   Text(form, words)   a text of this form, a regular expression, which the words describe; with `int` also a number
 #   a range             a whole number in it; one that ends with sys.maxsize has no highest value
+#   Number(lowest)      a number from there on, whole or not
 #   an enum, a tuple    one of its values
 #   [row]               a list, each of it as the row says
 #   {key: row}          a table
 Text = namedtuple('Text', 'form words also', defaults=(str,))
+Number = namedtuple('Number', 'lowest')
 SWITCH = (True, False)
 FROM_0, FROM_1 = range(sys.maxsize), range(1, sys.maxsize)
+# Of a model, each for a million of these model tokens. The table of a Story names one that is missing.
+PRICES = ('input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output')
 ANY_TEXT = Text(r'(?s:.*)', 'a text')
 NAME = Text(r'.*\S.*', 'a text that is not empty')
 # CAO makes a window's name of a profile's, a hyphen and four more characters, 64 in all.
@@ -71,6 +75,7 @@ SETTINGS = {
     'base_branch': NAME,
     'mode': GateMode,
     'paused': SWITCH,
+    'model_prices': [{'model': NAME, **dict.fromkeys(PRICES, Number(0))}],
     'cao': {
         'api': Text(rf'(?i:{ORIGIN}(/[^\s?#]*)?)?', ADDRESS_WORDS),       # also HTTP://, and an @ in the path
         'token_env': ANY_TEXT,
@@ -156,6 +161,7 @@ SETTINGS = {
         'effort': Text(r'[a-z]*', "a level such as low, medium, high or xhigh, or empty: the model's default"),
         'workdir': ANY_TEXT,
     }),
+    'conversation_folders': dict.fromkeys(Provider, ABSOLUTE_PATH),
     'watch': {
         'name': PROGRAM,
         'interval_seconds': FROM_1,

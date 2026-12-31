@@ -100,7 +100,7 @@ def run_command(cfg, args, do, leaves_out=()):
             stop_for_refinement(cfg, data, line, stopped.found)
             code = 11
         except StoryLost as lost:
-            end_without_merge(data, lost.how, lost.found)
+            end_without_merge(cfg, data, lost.how, lost.found)
             write_record(cfg, data)
             line, code = f'{lost.how.upper()} {args.story} {lost.found}', 12
         line = say_what_is_in_the_way(cfg, args, data, line)

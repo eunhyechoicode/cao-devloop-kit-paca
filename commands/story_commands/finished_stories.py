@@ -1,13 +1,13 @@
 """The finished Stories of this machine side by side, for devloop story stats --all: those closed as merged, in the
-order in which they started. Each is made from its story_values(). Library only."""
+order in which they started. Each is made from its values_of_record(). Library only."""
 from datetime import datetime, timedelta
 from statistics import median
 
-from commands.story_commands.story_table import in_minutes, in_words, story_values
+from commands.story_commands.story_table import in_minutes, in_words, values_of_record
 from shared.clock import time_text
 from shared.story.records import records
 from shared.story.status import StoryState
-from shared.story.timing import StoryPart
+from shared.story.timing import StoryPart, measure_story
 
 
 def finished_stories(cfg):
@@ -16,7 +16,7 @@ def finished_stories(cfg):
 
 def started_at(data):
     """When the total time of its values begins: that ends with the last entry of the history."""
-    return read_time(data['history'][-1]['at']) - timedelta(0, story_values(data)['total_seconds'])     # days, seconds
+    return read_time(data['history'][-1]['at']) - timedelta(0, measure_story(data)['total_seconds'])     # days, seconds
 
 
 def read_time(text):
@@ -27,7 +27,7 @@ def compare_finished_stories(cfg):
     stories = finished_stories(cfg)
     if not stories:
         return 'NO_FINISHED_STORIES'
-    values = [story_values(data) for data in stories]
+    values = [values_of_record(data) for data in stories]
     totals = [story['total_seconds'] for story in values]
     return '\n'.join([
         'Time in minutes', *map(story_line, values),

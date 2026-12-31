@@ -1,0 +1,129 @@
+"""commands/team.py: what `up` writes into the record of an open Story about the agents that it starts."""
+import contextlib
+import io
+import json
+import os
+import time
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+from commands.team import do_up
+from shared.cao.api import CaoError
+from shared.clock import time_text_with_milliseconds, utcnow
+from shared.story.claims import Claims
+from shared.story.records import record_path
+from shared.team.roles import ROLE_ORDER
+from tests.helpers.conversations import write_claude_code_file
+from tests.helpers.story import S, StoryCase
+
+CONDUCTOR, DEVELOPER, HARD, REVIEWER = ROLE_ORDER[:4]
+
+
+class UpWithOpenStoryTest(StoryCase):
+    def setUp(self):
+        super().setUp()
+        self.folder = Path(self.tmp.name).resolve()
+        for role in ROLE_ORDER:
+            self.cfg['team'][role]['workdir'] = str(self.folder / role)
+            (self.folder / role).mkdir()
+        self.running, self.began, self.writes_at_once, self.while_starting = list(ROLE_ORDER), {}, True, []
+        self.cao = mock.Mock(post=lambda path, params, timeout: self.start(params['agent_profile']),
+                             session_terminals=lambda name: [
+                                 {'id': f'id-{role}', 'agent_profile': self.cfg['team'][role]['profile']}
+                                 for role in self.running])
+        for patch in (mock.patch.dict(os.environ, HOME=self.tmp.name, CAO_HOME_DIR=self.tmp.name),
+                      mock.patch('commands.team.Cao', lambda cfg: self.cao)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        write_claude_code_file(self.cfg, 'the-first', self.folder / DEVELOPER, '2026-01-02T03:04:05.250Z')
+        self.open()
+
+    def start(self, profile):
+        """CAO starts this agent, whose conversation begins at once. The reviewer's start fails."""
+        role = next(role for role in ROLE_ORDER if self.cfg['team'][role]['profile'] == profile)
+        if role == REVIEWER:
+            raise CaoError(500, 'broken')
+        self.running.append(role)
+        self.began[role] = time_text_with_milliseconds(utcnow())
+        if self.writes_at_once:
+            write_claude_code_file(self.cfg, f'new-{role}', self.folder / role, self.began[role])
+        while self.while_starting:
+            self.while_starting.pop()()
+        time.sleep(0.005)       # CAO answers later than that: a start that is taken then is too late
+        return {'id': f'id-{role}'}
+
+    def up(self, *gone, add_missing=True):
+        self.running = [role for role in self.running if role not in gone]
+        with contextlib.redirect_stdout(io.StringIO()):
+            do_up(self.cfg, add_missing)
+
+    def entries(self, role):
+        return [entry for entry in self.record()['sessions'] if entry['role'] == role]
+
+    def assert_new_entry(self, role, first_session_id):
+        first, second = self.entries(role)
+        self.assertEqual((first['session_id'], first['end']), (first_session_id, second['start']))
+        self.assertEqual((second['session_id'], second['provider'], second['end']),
+                         (f'new-{role}', 'claude_code', None))
+        self.assertLessEqual(*map(datetime.fromisoformat, (second['start'], self.began[role])))
+
+    def test_each_agent_that_was_started_has_a_new_entry_also_when_a_later_start_fails(self):
+        with self.assertRaisesRegex(SystemExit, f'FAILED add {REVIEWER}'):
+            self.up(DEVELOPER, HARD, REVIEWER)
+        self.assert_new_entry(DEVELOPER, 'the-first')
+        self.assert_new_entry(HARD, {'not_recorded': 'no conversation file fits'})
+        self.assertEqual([len(self.entries(role)) for role in (CONDUCTOR, REVIEWER)], [1, 1])
+
+    def up_with_no_agent(self):
+        def launch(command, **how):
+            if '--agents' not in command:       # git, when the Story is opened meanwhile
+                return mock.Mock(returncode=1)
+            self.start(command[command.index('--agents') + 1])
+            return mock.Mock(returncode=0)
+        with mock.patch('subprocess.run', launch), self.assertRaises(SystemExit):
+            self.up(*ROLE_ORDER, add_missing=False)
+
+    def test_the_first_agent_of_a_new_session_has_one_too(self):
+        self.up_with_no_agent()
+        self.assert_new_entry(CONDUCTOR, {'not_recorded': 'no conversation file fits'})
+
+    def test_an_agent_that_cao_still_starts_when_the_story_is_opened_has_only_the_entry_of_the_opening(self):
+        for up, role in ((lambda: self.up(DEVELOPER), DEVELOPER), (self.up_with_no_agent, CONDUCTOR)):
+            os.remove(record_path(self.cfg, S))
+            os.remove(Claims(self.cfg).path)
+            self.move(S, 'Todo')
+            self.while_starting.append(self.open)
+            up()
+            [entry] = self.entries(role)
+            self.assertEqual((entry['session_id'], entry['end']), (f'new-{role}', None))
+        self.assertEqual(len(self.entries(DEVELOPER)), 2)       # it was started after the opening
+
+    def test_an_agent_that_has_no_file_yet_gets_its_session_at_the_closing_and_not_the_one_before_it(self):
+        self.writes_at_once = False
+        self.up(DEVELOPER)
+        self.assertEqual([entry['session_id'] for entry in self.entries(DEVELOPER)],
+                         ['the-first', {'not_recorded': 'no conversation file fits'}])
+        write_claude_code_file(self.cfg, 'later', self.folder / DEVELOPER, self.began[DEVELOPER])
+        self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'n')
+        self.st('close', '--result', 'abandoned')
+        self.assertEqual([entry['session_id'] for entry in self.entries(DEVELOPER)], ['the-first', 'later'])
+
+    def test_a_command_that_starts_nothing_writes_nothing(self):
+        before = self.record()
+        self.up()
+        with self.assertRaisesRegex(SystemExit, 'PARTIAL'):
+            self.up(DEVELOPER, add_missing=False)
+        self.assertEqual(self.record(), before)
+
+    def test_a_record_without_entries_or_that_cannot_be_read_stays_and_the_agent_starts(self):
+        old = {field: value for field, value in self.record().items() if field != 'sessions'}
+        for text in (json.dumps(old), '{', '[]'):
+            Path(record_path(self.cfg, S)).write_text(text)
+            self.up(DEVELOPER)
+            self.assertEqual((Path(record_path(self.cfg, S)).read_text(), self.running[-1]), (text, DEVELOPER))
+
+
+if __name__ == '__main__':
+    unittest.main()

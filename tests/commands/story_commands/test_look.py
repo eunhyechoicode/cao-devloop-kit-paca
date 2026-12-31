@@ -3,8 +3,10 @@ table of the whole Story, and the finished Stories side by side."""
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from shared.story.records import record_path, write_record
+from tests.helpers.conversations import CONTENT, claude_code_entry, write_lines
 from tests.helpers.story import S, StoryCase
 
 
@@ -117,6 +119,8 @@ Size of the pull request
   lines added: 120
   lines removed: 45
   files changed: 0
+Model tokens
+  each role: not measured (the record is older than this value)
 Settings at the start
   commit of the kit: abc123
   model and effort of devloop-conductor: model-1, high
@@ -130,7 +134,8 @@ Settings at the start
         table = self.table(older)
         self.assertEqual([line for line in table if 'not measured' in line], [
             f'  {name}: {why}' for name in ('team preparation', 'lines added', 'lines removed', 'files changed',
-                                            'commit of the kit', 'model and effort of each role', 'agent tools')])
+                                            'each role', 'commit of the kit', 'model and effort of each role',
+                                            'agent tools')])
         self.assertIn('  total: 48.0', table)
 
     def test_what_is_not_there_yet_or_was_left_out_has_its_own_reason(self):
@@ -146,7 +151,7 @@ Settings at the start
     def test_json_is_one_object_with_the_same_values_and_nothing_from_a_session(self):
         printed = self.stats({**FULL_RECORD, 'clearing': None}, '--json')
         self.assertEqual(json.loads(printed), {
-            'version': 1, 'story': S, 'total_seconds': 48 * 60,
+            'version': 2, 'story': S, 'total_seconds': 48 * 60,
             'part_seconds': {
                 'team_preparation': {'not_measured': 'there was no clearing before the Story'}, 'implementing': 240,
                 'fixing': 300, 'review': 180, 'filter': 240, 'build_and_test': 420, 'final_review': 480,
@@ -156,10 +161,49 @@ Settings at the start
                        'failed_filters': 1, 'failed_reviews_passed_by_filter': 1, 'fix_rounds': 5,
                        'failed_verifies': 3, 'failed_final_reviews': 1},
             'size': {'additions': 120, 'deletions': 45, 'changed_files': 0},
+            'model_tokens': {'not_measured': 'the record is older than this value'},
             'settings': {'kit_commit': 'abc123', 'agent_tools': ['semble', 'agentsview'], 'team': {
                 'devloop-conductor': {'model': 'model-1', 'effort': 'high'},
                 'devloop-developer': {'not_measured': 'the role is not there'}}}})
         self.assertNotIn('PRIVATE', printed)
+
+    def record_with_sessions(self):
+        write_lines(Path(self.cfg['conversation_folders']['claude_code'], '-a', 's1.jsonl'),
+                    claude_code_entry('05:00.000', 'm1', 'model-1', (1000, 2500, 40000, 600), 500),
+                    claude_code_entry('06:00.000', 'm2', 'model-1', (7, 7, 7, 7), 7))       # at the end
+        start, end = '2026-01-02T03:00:00.000Z', '2026-01-02T03:06:00.000Z'
+        return {**FULL_RECORD, 'sessions': [
+            {'role': 'devloop-developer', 'provider': 'claude_code', 'session_id': 's1', 'start': start, 'end': end},
+            {'role': 'devloop-filter', 'provider': 'claude_code', 'start': start, 'end': None,
+             'session_id': {'not_recorded': 'no conversation file fits'}}]}
+
+    def test_the_table_and_the_json_have_the_model_tokens_of_each_role_and_an_estimate_of_the_cost(self):
+        record = self.record_with_sessions()
+        no_price = 'no price in the settings for model-1: input, cache_write_5m, cache_write_1h, cache_read, output'
+        prices = {'model': 'model-1', 'input': 1000, 'cache_write_5m': 100, 'cache_write_1h': 200, 'cache_read': 10.5,
+                  'output': 5000}
+        for model_prices, cost, cost_in_words in (([], {'not_measured': no_price}, f'not measured ({no_price})'),
+                                                  ([prices], 4.72, '4.72')):
+            self.cfg['model_prices'] = model_prices
+            table = self.table(record)
+            self.assertEqual(table[table.index('Model tokens') + 1:table.index('Settings at the start')], [
+                '  devloop-developer: input 1000, cache writes for 5 minutes 2000, cache writes for 1 hour 500, '
+                'cache reads 40000, output 600', f'    estimated cost: {cost_in_words}',
+                '  devloop-filter: not measured (no conversation file fits)'])
+            printed = self.stats(record, '--json')
+            self.assertEqual(json.loads(printed)['model_tokens'], {
+                'devloop-developer': {'input': 1000, 'cache_write_5m': 2000, 'cache_write_1h': 500,
+                                      'cache_read': 40000, 'output': 600, 'estimated_cost': cost},
+                'devloop-filter': {'not_measured': 'no conversation file fits'}})
+            self.assertNotIn(CONTENT, printed + '\n'.join(table))
+
+    def test_only_the_json_of_all_stories_has_the_model_tokens(self):
+        write_record(self.cfg, self.record_with_sessions())
+        [values] = json.loads(self.run_cli('stats', '--all', '--json'))
+        self.assertEqual(values['model_tokens']['devloop-developer']['input'], 1000)
+        with mock.patch('commands.story_commands.model_tokens.entries_in_files') as read:
+            self.assertNotIn('odel tokens', self.run_cli('stats', '--all'))
+        read.assert_not_called()
 
 
 class FinishedStoriesTest(StoryCase):

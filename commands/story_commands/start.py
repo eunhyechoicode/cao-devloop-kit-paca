@@ -15,6 +15,7 @@ from shared.story.records import add_to_history, now, read_record, write_record
 from shared.story.status import StoryState
 from shared.team.clear_sessions import forget_last_clearing
 from shared.team.clearing_state import read_clearing_file
+from shared.team.story_sessions import sessions_at_open
 
 
 def admitted(cfg, args):
@@ -72,7 +73,7 @@ def do_open(cfg, args, data):
                               '`KIT/bin/devloop clearing skip --by WHO` before that: then it comes without a clearing')
         except Refused as exc:
             sys.exit(f'REFUSED {exc}')
-        data['clearing'] = last_clearing(cfg)
+        data['clearing'], data['sessions'] = last_clearing(cfg), sessions_at_open(cfg, args.story)
         forget_last_clearing(cfg)       # one that waits half-way must not go on after this Story
         write_record(cfg, data)
         claims.put(args.story, story_id, ClaimState.ACCEPTED)

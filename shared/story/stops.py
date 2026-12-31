@@ -13,6 +13,7 @@ from shared.story.records import add_to_history, now
 from shared.story.status import StopReason, StoryState
 from shared.story.story_on_board import stopped_on_board
 from shared.team.roles import TeamRole
+from shared.team.story_sessions import end_sessions
 
 
 def stop_besides_refinement(data):
@@ -90,9 +91,10 @@ def end_stop(cfg, data):
     set_stop_besides_refinement(data, None)
 
 
-def end_without_merge(data, how, found):
+def end_without_merge(cfg, data, how, found):
     """The Story ends without a merge: the team gave it up, a person took it over, or Paca no longer has it.
     `state` is `abandoned` for all three, the word that the merge gate, devloop-pr-watch and devloop-paca-receiver
     know."""
     data.update(state=StoryState.ABANDONED, blocked=None, ended={'how': how, 'found': found, 'at': now()})
     add_to_history(data, 'close', result=StoryState.ABANDONED, how=how)
+    end_sessions(cfg, data)

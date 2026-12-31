@@ -31,14 +31,14 @@ def do_human(cfg, args):
 
 def do_stats(cfg, args):
     if args.all and args.json:
-        print(json.dumps([story_values(data) for data in finished_stories(cfg)], indent=2, ensure_ascii=False))
+        print(json.dumps([story_values(cfg, data) for data in finished_stories(cfg)], indent=2, ensure_ascii=False))
         return
     if args.all:
         print(compare_finished_stories(cfg))
         return
     data = read_record(cfg, args.story)
     if args.json:
-        print(json.dumps(story_values(data), indent=2, ensure_ascii=False))
+        print(json.dumps(story_values(cfg, data), indent=2, ensure_ascii=False))
         return
     minutes, rows = timing(data)
     steps = lambda row: ' '.join(f'{step}={row[step]:.1f}' for step in STEPS)
@@ -46,7 +46,7 @@ def do_stats(cfg, args):
     for r in rows:
         print(f"{r['key']} {steps(r)} failed={','.join(r['failed']) or '-'} summary={r['summary']}")
     print(f"TOTAL {steps({step: sum(r[step] for r in rows) for step in STEPS})}")
-    print(build_story_table(data))
+    print(build_story_table(cfg, data))
 
 
 def do_list(cfg, args):

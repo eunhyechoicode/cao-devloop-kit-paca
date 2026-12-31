@@ -8,6 +8,7 @@ from commands.gate.facts import board_differences
 from commands.merge_gate import fetch_and_decide
 from shared.paca.api import Paca
 from shared.story.claims import Claims
+from shared.story.records import read_record
 from tests.helpers.paca import uid
 from tests.helpers.story import ROOT, S, StoryCase, sha
 
@@ -60,6 +61,8 @@ class NoBoardTest(StoryCase):
         self.other('block', '--reason', 'HUMAN_DECISION', '--note', 'not wanted any more')
         self.other('close', '--result', 'abandoned')
         self.assertEqual(self.other('next').strip(), 'CLOSED abandoned')
+        for name in (S, 'APPAI-500'):
+            self.assertTrue(all(session['end'] for session in read_record(self.cfg, name)['sessions']))
         self.assertEqual([(claim['story'], claim['story_id'], claim['state']) for claim in Claims(self.cfg).all()],
                          [(S, None, 'accepted'), ('APPAI-500', None, 'accepted')])
 

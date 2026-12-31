@@ -1,10 +1,11 @@
 """What a Story took, from its record: story_values() for a program, and build_story_table() for a person, as plain text
 without Markdown. Library only."""
+from commands.story_commands.model_tokens_by_role import model_tokens_by_role
 from shared.story.records import not_recorded
 from shared.story.timing import NotMeasured, StoryPart, measure_story
 from shared.team.roles import Lane
 
-STORY_VALUES_VERSION = 1    # of the form of story_values(): a program that reads it looks here first
+STORY_VALUES_VERSION = 2    # of the form of story_values(): a program that reads it looks here first
 
 # The words of the table, in its order.
 PART_WORDS = {
@@ -18,14 +19,27 @@ COUNT_WORDS = {
     'failed_final_reviews': 'change requests of the final review',
     'failed_reviews_passed_by_filter': 'failed reviews that the filter turned into a pass'}
 SIZE_WORDS = {'additions': 'lines added', 'deletions': 'lines removed', 'changed_files': 'files changed'}
+MODEL_TOKENS_WORDS = {'input': 'input', 'cache_write_5m': 'cache writes for 5 minutes',
+                      'cache_write_1h': 'cache writes for 1 hour', 'cache_read': 'cache reads', 'output': 'output'}
 REASON_WORDS = {NotMeasured.NOT_RECORDED: 'the record is older than this value',
                 NotMeasured.NO_CLEARING: 'there was no clearing before the Story',
                 NotMeasured.SKIPPED: 'the clearing before the Story was skipped'}
 
 
-def story_values(data):
-    """Each value of the table. One that the record does not have is {'not_measured': the reason}."""
-    older = not_recorded(REASON_WORDS[NotMeasured.NOT_RECORDED])
+def story_values(cfg, data):
+    """Each value of the table. One that is not measured is {'not_measured': the reason}."""
+    sessions = data.get('sessions')
+    return {**values_of_record(data),
+            'model_tokens': with_reasons(model_tokens_by_role(cfg, sessions) if sessions else older_record())}
+
+
+def older_record():
+    return not_recorded(REASON_WORDS[NotMeasured.NOT_RECORDED])
+
+
+def values_of_record(data):
+    """Those that the record has: no conversation file is read for them."""
+    older = older_record()
     no_size = older if data.get('merged') else not_recorded('the Story is not merged')
     return with_reasons({
         'version': STORY_VALUES_VERSION, 'story': data['story'], **measure_story(data),
@@ -44,11 +58,12 @@ def with_reasons(value):
     return {key: with_reasons(inner) for key, inner in value.items()}
 
 
-def build_story_table(data):
-    values = story_values(data)
+def build_story_table(cfg, data):
+    values = story_values(cfg, data)
     return '\n'.join(['Time in minutes', *time_lines(values), 'Counts', *count_lines(values['counts']),
                       'Size of the pull request',
                       *(f'  {word}: {in_words(values["size"][field])}' for field, word in SIZE_WORDS.items()),
+                      'Model tokens', *model_tokens_lines(values['model_tokens']),
                       'Settings at the start', *settings_lines(values['settings'])])
 
 
@@ -64,6 +79,20 @@ def time_lines(values):
 def count_lines(counts):
     return [*(f"  tasks in the {lane} lane: {counts['tasks_by_lane'][lane]}" for lane in Lane),
             *(f'  {word}: {counts[name]}' for name, word in COUNT_WORDS.items())]
+
+
+def model_tokens_lines(by_role):
+    roles = {'each role': by_role} if 'not_measured' in by_role else by_role
+    lines = []
+    for role, values in roles.items():
+        lines.append(f'  {role}: {in_words(values, numbers_of_model_tokens)}')
+        if 'not_measured' not in values:
+            lines.append(f"    estimated cost: {in_words(values['estimated_cost'], '{:.2f}'.format)}")
+    return lines
+
+
+def numbers_of_model_tokens(values):
+    return ', '.join(f'{word} {values[kind]}' for kind, word in MODEL_TOKENS_WORDS.items())
 
 
 def settings_lines(settings):

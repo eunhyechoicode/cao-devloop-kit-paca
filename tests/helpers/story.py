@@ -11,6 +11,7 @@ from shared.kit_folder import KIT_FOLDER
 from commands.story import main
 from shared.paca.api import Paca
 from shared.settings import load
+from shared.team.roles import Provider
 from tests.helpers.paca import DANA, STATUS, PacaCase, activity, member, task, uid
 
 ROOT = str(KIT_FOLDER)
@@ -36,6 +37,7 @@ class StoryCase(PacaCase):
         self.cfg['paca'].update(board)
         self.cfg['repo'], self.cfg['owner_login'] = 'owner/repo', 'owner'
         self.cfg['state_dir'] = os.path.join(self.tmp.name, 'state')
+        self.cfg['conversation_folders'] = {provider: os.path.join(self.tmp.name, provider) for provider in Provider}
         self.merged = False
 
     def run_cli(self, *args, code=0):

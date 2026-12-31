@@ -20,6 +20,7 @@ from shared.story.status import PullRequestStage, StopReason, StoryEnd, StorySta
 from shared.story.stops import begin_stop, end_stop, end_without_merge, stop_besides_refinement
 from shared.story.story_on_board import status_name
 from shared.story.write_board import due_writes
+from shared.team.story_sessions import end_sessions
 
 
 def github_pull(cfg, number):
@@ -119,6 +120,7 @@ def close_merged(cfg, args, data):
     show_pull_request(cfg, data, last_try=True)
     data.update(state=StoryState.MERGED, blocked=None)
     add_to_history(data, 'close', result=StoryState.MERGED)
+    end_sessions(cfg, data)
     post_story_table(cfg, data)
 
 
@@ -128,7 +130,7 @@ def close_abandoned(cfg, args, data):
     if data.get('armed'):
         sys.exit(f'REFUSED auto-merge is on: run KIT/bin/devloop merge_gate --story {args.story} --disarm first')
     if not board_on(cfg):
-        end_without_merge(data, StoryEnd.GIVEN_UP, (data.get('blocked') or {}).get('note'))
+        end_without_merge(cfg, data, StoryEnd.GIVEN_UP, (data.get('blocked') or {}).get('note'))
         return
     if not data.get('blocked'):
         sys.exit(f'REFUSED stop {args.story} first (block --reason HUMAN_DECISION): the note says why')

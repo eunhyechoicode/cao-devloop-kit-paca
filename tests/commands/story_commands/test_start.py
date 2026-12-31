@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from commands.story_commands.settings_at_open import read_kit_commit
+from shared.clock import time_text_with_milliseconds, utcnow
 from shared.connections import KIT_COMMIT_TIMEOUT_SECONDS
 from shared.paca.api import Paca, PacaError
 from shared.story.claims import Claims
@@ -16,6 +17,7 @@ from shared.story.timing import NotMeasured, StoryPart, measure_story
 from shared.team.clear_sessions import use_up_skip_mark
 from shared.team.clearing_state import change_clearing_file, read_clearing_file
 from shared.team.roles import ROLE_ORDER
+from tests.helpers.conversations import write_claude_code_file, write_codex_file
 from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, task, uid
 from tests.helpers.receiver import settings
 from tests.helpers.story import S, StoryCase, sha
@@ -273,6 +275,65 @@ class RecordAtOpenTest(StoryCase):
         self.assertEqual(self.record()['clearing'], {'state': 'cleared', 'asked_at': asked_at})
         self.assertNotIn('clearing', read_clearing_file(self.cfg))
         self.assertGreater(measure_story(self.record())['part_seconds'][StoryPart.TEAM_PREPARATION], 0)
+
+    def write_clearing(self, **changes):
+        """A finished clearing for this Story, with a time of its own for each role."""
+        steps = {role: {'step': 'cleared', 'at': f'2026-01-02T03:04:1{n}Z'} for n, role in enumerate(ROLE_ORDER)}
+        with change_clearing_file(self.cfg) as clearing_file:
+            clearing_file['clearing'] = {'id': 'a1', 'story': S, 'state': 'cleared', 'asked_at': '2026-01-02T03:04:05Z',
+                                         'sessions': steps, 'cleared': '7/7', **changes}
+        return [step['at'] for step in steps.values()]
+
+    def starts(self):
+        """The start of each role's entry, in the order of the roles, with `opening` for the moment of the opening."""
+        before = time_text_with_milliseconds(utcnow())
+        self.open()
+        after, sessions = time_text_with_milliseconds(utcnow()), self.record()['sessions']
+        self.assertEqual([(entry['role'], entry['end']) for entry in sessions], [(role, None) for role in ROLE_ORDER])
+        return ['opening' if before <= entry['start'] <= after else entry['start'] for entry in sessions]
+
+    def test_each_role_has_an_entry_that_starts_when_the_clearing_for_this_story_cleared_its_session(self):
+        cleared_at = self.write_clearing()
+        self.assertEqual(self.starts(), cleared_at)
+
+    def test_without_the_time_of_a_finished_clearing_for_this_story_an_entry_starts_at_the_opening(self):
+        for name, changes in (('none', None), ('of another Story', {'story': 'APPAI-1'}),
+                              ('half-way', {'state': 'clearing'}), ('skipped', {'state': 'skipped'}),
+                              ('no times', {'sessions': {ROLE_ORDER[0]: 'x', ROLE_ORDER[1]: {'step': 'cleared'}}})):
+            with self.subTest(name):
+                self.setUp()
+                if changes:
+                    self.write_clearing(**changes)
+                self.assertEqual(self.starts(), ['opening'] * 7)
+
+    def test_an_entry_has_the_provider_of_the_running_agent_and_the_session_that_was_written_to_last(self):
+        developer, hard, reviewer, reviewer_hard = ROLE_ORDER[1:5]
+        folder = Path(self.tmp.name).resolve()
+        for role in ROLE_ORDER:
+            self.cfg['team'][role]['workdir'] = str(folder / role)
+        self.write_team({developer: {'provider': 'codex'}, hard: {'provider': 'claude_code'}})
+        write_claude_code_file(self.cfg, 'not-its-provider', folder / developer, '2026-01-02T03:04:09.000Z')
+        write_codex_file(self.cfg, 'c1', folder / developer, '2026-01-02T03:04:01.000Z', '2026-01-02T03:04:07.501Z')
+        write_codex_file(self.cfg, 'c2', folder / developer, '2026-01-02T03:04:02.000Z', '2026-01-02T03:04:07.500Z')
+        for name in ('s1', 's2'):
+            write_claude_code_file(self.cfg, name, folder / hard, '2026-01-02T03:04:07.500Z')
+        write_codex_file(self.cfg, 'c3', folder / reviewer, '2026-01-02T03:04:01.000Z', '2026-01-02T03:04:02.000Z')
+        self.open()
+        entries = {entry['role']: (entry['provider'], entry['session_id']) for entry in self.record()['sessions']}
+        self.assertEqual([entries[role] for role in (developer, hard, reviewer, reviewer_hard)], [
+            ('codex', 'c1'), ('claude_code', {'not_recorded': 'more than one conversation file fits'}),
+            ('codex', 'c3'), ('codex', {'not_recorded': 'no conversation file fits'})])
+        self.assertEqual(json.loads(self.st('show'))['sessions'], self.record()['sessions'])
+
+    def test_a_session_id_of_codex_that_is_no_text_is_a_reason(self):
+        self.write_team({role: {'provider': 'codex'} for role in ROLE_ORDER[:3]})
+        for role, session_id in zip(ROLE_ORDER, ([], None, '')):
+            folder = Path(self.tmp.name).resolve() / role
+            self.cfg['team'][role]['workdir'] = str(folder)
+            write_codex_file(self.cfg, session_id, folder, '2026-01-02T03:04:01.000Z', '2026-01-02T03:04:02.000Z')
+        self.open()
+        self.assertEqual([entry['session_id'] for entry in self.record()['sessions'][:3]],
+                         [{'not_recorded': 'the conversation files could not be read: ValueError'}] * 3)
 
     def test_a_skipped_clearing_has_only_its_state(self):
         with change_clearing_file(self.cfg) as clearing_file:

@@ -351,7 +351,9 @@ class WorkplaceTest(unittest.TestCase):
 class SettingsTest(unittest.TestCase):
     def cfg(self):
         with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
-            return tomllib.load(fh)
+            cfg = tomllib.load(fh)
+        cfg['conversation_folders'] = {'claude_code': '/a', 'codex': '/b'}      # load() makes such paths of ~/
+        return cfg
 
     def errors(self, cfg):
         return ' '.join(check_settings(cfg)[0])
@@ -364,6 +366,19 @@ class SettingsTest(unittest.TestCase):
         cfg['merge_policy']['approvers'] = [cfg['owner_login']]
         self.assertIn('does not let an author approve', self.errors(cfg))
 
+    def test_a_price_is_a_number_and_one_may_be_missing(self):
+        cfg = self.cfg()
+        self.assertEqual(cfg['model_prices'], [])
+        cfg['model_prices'] = [{'model': 'a', 'input': 0, 'cache_write_5m': 1.5}]
+        self.assertEqual(self.errors(cfg), '')
+        for price, what in (({'model': 'a', 'input': '3'}, 'input must be a number from 0'),
+                            ({'model': 'a', 'input': -1}, 'input must be a number from 0'),
+                            ({'model': 'a', 'output': float('nan')}, 'output must be a number from 0'),
+                            ({'model': 'a', 'inptu': 3}, 'inptu is no setting of this kit'),
+                            ({'input': 3}, 'model is missing')):
+            cfg['model_prices'] = [{'model': 'b'}, price]
+            self.assertIn(f'model_prices number 2: {what}', self.errors(cfg))
+
 
 class StoryTest(PacaCase):
     """The record itself, with the board off (tests/commands/story_commands/ covers it with the board on)."""
@@ -373,7 +388,8 @@ class StoryTest(PacaCase):
         self.kit = tempfile.mkdtemp()
         shutil.copy(os.path.join(ROOT, 'workplace.toml'), self.kit)
         with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
-            fh.write(toml_text({'paca': dict(self.board('K', 1), enabled=False)}))
+            fh.write(toml_text({'paca': dict(self.board('K', 1), enabled=False),
+                                'conversation_folders': {'claude_code': self.kit, 'codex': self.kit}}))
         self.env = dict(os.environ, DEVLOOP_KIT=self.kit)
 
     def tearDown(self):
