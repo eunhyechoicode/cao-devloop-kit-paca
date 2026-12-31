@@ -44,7 +44,9 @@ class EndProcessGroupTest(unittest.TestCase):
                 self.assert_refused(stand_in, 'is no real whole number')
 
     def test_the_own_process_group_is_refused(self):
-        self.assert_refused(os.getpgrp(), "is the kit's own")
+        own_group = os.getpid() + 1     # not the process id: a program that leads its group has one number for both
+        with mock.patch.object(os, 'getpgrp', return_value=own_group):
+            self.assert_refused(own_group, "is the kit's own")
 
     def test_every_program_of_a_group_is_ended(self):
         with subprocess.Popen('sleep 10 & echo started; wait', shell=True, stdout=subprocess.PIPE,
@@ -55,9 +57,11 @@ class EndProcessGroupTest(unittest.TestCase):
             self.assertEqual((shell.stdout.read(), shell.wait()), (b'', -signal.SIGKILL))
 
     def test_no_other_code_of_the_kit_calls_os_kill_or_os_killpg(self):
-        self.assertEqual([path for path in TREES if path.parts[0] != 'tests'
-                          and any(names_kill_or_killpg(node) for node in ast.walk(TREES[path]))],
-                         [Path('shared/end_process_group.py')])
+        """Each place is the file, the function or class there, and the call."""
+        places = [(path, getattr(statement, 'name', ''), ast.unparse(node)) for path in TREES
+                  if path.parts[0] != 'tests' for statement in TREES[path].body for node in ast.walk(statement)
+                  if names_kill_or_killpg(node)]
+        self.assertEqual(places, [(Path('shared/end_process_group.py'), 'end_process_group', 'os.killpg')])
 
 
 if __name__ == '__main__':
