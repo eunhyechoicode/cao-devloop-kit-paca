@@ -62,10 +62,10 @@ def set_policy_check(cfg, branch, head, decision, detail):
     print(f"POLICY {name}={conclusion or 'in_progress'} sha={head[:12]}")
 
 
-def gh_pr(cfg, what, *args):
+def gh_pr(cfg, what, *args, timeout_seconds=GH_TIMEOUT_SECONDS):
     try:     # `devloop story` waits while the gate runs
         out = subprocess.run(['gh', 'pr', *args, '-R', cfg['repo']], capture_output=True, text=True,
-                             timeout=GH_TIMEOUT_SECONDS)
+                             timeout=timeout_seconds)
     except subprocess.TimeoutExpired:
         sys.exit(f'FAILED {what}: gh gave no answer')
     if out.returncode != 0:

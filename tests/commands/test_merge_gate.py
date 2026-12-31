@@ -14,13 +14,17 @@ from unittest import mock
 from commands.gate.auto_merge import gh_pr
 from commands.gate.decision import decide
 from commands.gate.facts import board_differences, comparer, unreviewed_ranges
+from commands.gate.turn_off_without_records_lock import turn_off_without_records_lock
 from commands.merge_gate import main
+from shared.connections import LOCK_SECONDS, TURN_OFF_SECONDS, TURN_OFF_WITHOUT_RECORDS_SECONDS
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.story.kept_turn_off import keep_turn_off, read_kept_turn_off
-from shared.story.records import RecordInUse, auto_merge_locked, records_locked, write_auto_merge
+from shared.story.records import (RecordInUse, auto_merge_locked, record_path, records_locked, write_auto_merge,
+                                  write_record)
 from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA
 
+LOOK = 'autoMergeRequest,headRefOid,state'     # the last word of the call of gh that looks at auto-merge
 HEAD = 'a' * 40
 T1, T2 = 'b' * 40, HEAD   # K-2 was reviewed on T1, K-3 on the head
 BOT = 'devloop-app[bot]'
@@ -436,22 +440,28 @@ class BoardHoldTest(StoryCase):
     def gate(self, *flags, on=False, down=False, refused=None, answers=None, **pull):
         """The whole command, with GitHub's answers left empty but for the pull request and `answers`, {path: answer}.
         Returns (what it printed, the exit code, the calls of gh)."""
-        def gh_pr(*args):       # no command changes the record between the decision and what is recorded of it
+        def gh_pr(*args, **_):  # no command changes the record between the decision and what is recorded of it
             for locked in (records_locked, auto_merge_locked):
                 with self.assertRaises(RecordInUse), locked(self.cfg, 0):
                     pass
+            if args[2] == 'view':
+                return json.dumps({'autoMergeRequest': pull['auto_merge'], 'headRefOid': pull['head']['sha'],
+                                   'state': pull['state'].upper()})
             return sys.exit(refused) if refused else ''
         pull, app = pr(head={'sha': sha(20)}, auto_merge={'merge_method': 'squash'} if on else None, **pull), \
             mock.Mock(side_effect=ConnectionError if down else None)
         app.return_value.bot_login = BOT
         app.return_value.get.side_effect = lambda path, **_: pull if path == 'pulls/7' else \
             (answers or {}).get(path, {} if path.startswith(('commits/', 'branches/')) else [])
+        gh = mock.Mock(side_effect=gh_pr)
         with mock.patch('commands.merge_gate.load', return_value=self.cfg), \
                 mock.patch('commands.merge_gate.check_settings', return_value=([], [])), \
                 mock.patch('commands.gate.facts.unreviewed_ranges', return_value=[]), \
                 mock.patch('commands.merge_gate.LOCK_SECONDS', 0.2), mock.patch('shared.github.api.GitHubApp', app), \
+                mock.patch('commands.gate.turn_off_without_records_lock.LOCK_SECONDS', 0.2), \
+                mock.patch('commands.gate.turn_off_without_records_lock.gh_pr', gh), \
                 mock.patch('shared.github.approvals.review_facts', return_value=('APPROVED', True)), \
-                mock.patch('commands.gate.auto_merge.gh_pr', side_effect=gh_pr) as gh, \
+                mock.patch('commands.gate.auto_merge.gh_pr', gh), \
                 mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', S, *flags]), \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), \
                 self.assertRaises(SystemExit) as end:
@@ -474,7 +484,7 @@ class BoardHoldTest(StoryCase):
         def sleep(seconds):                                       # a loaded machine
             clock[0] += 3 * seconds
         with records_locked(self.cfg), mock.patch('time.monotonic', lambda: clock[0]):
-            for flags in ((), ('--arm',), ('--rearm',), ('--disarm',), ('--guard',)):
+            for flags in ((), ('--arm',), ('--rearm',)):
                 with self.subTest(flags), mock.patch('time.sleep', side_effect=sleep) as slept:
                     out, code, calls = self.gate(*flags, on=True, down=True)      # GitHub is not even asked
                     self.assertEqual(slept.call_count, 1)         # 0.2 seconds are over after 0.3
@@ -484,6 +494,142 @@ class BoardHoldTest(StoryCase):
         self.assertEqual(self.gate('--disarm', on=True)[1:], (0, ['--disable-auto']))
         self.assertEqual(self.record()['history'][-1]['event'], 'disarmed')       # by the gate, not by a person
         self.assertNotIn('auto_merge_off', self.record())
+
+    def holds_and_does_nothing(self, flag, why, calls=(), **github):
+        """Without the lock on the records. `why` is what the gate says then."""
+        kept = read_kept_turn_off(self.cfg, S)
+        with records_locked(self.cfg):
+            out, code, called = self.gate(flag, on=True, **github)
+        self.assertEqual((out.splitlines()[0], code, called), ('HOLD record_in_use', 5, list(calls)))
+        self.assertIn(why, out.splitlines()[1])
+        self.assertIn('nothing was done, auto-merge is as it was', out)
+        self.assertEqual(read_kept_turn_off(self.cfg, S), kept)
+
+    def test_disarm_does_not_need_the_record(self):
+        def keep(*args):                                          # an arming waits until it is kept
+            with self.assertRaises(RecordInUse), auto_merge_locked(self.cfg, 0):
+                pass
+            keep_turn_off(*args)
+        write_auto_merge(self.cfg, S, sha(20))
+        before = self.record()
+        with records_locked(self.cfg), \
+                mock.patch('commands.gate.turn_off_without_records_lock.keep_turn_off', side_effect=keep), \
+                mock.patch('shared.story.kept_turn_off.now', return_value='2026-12-29T00:00:00Z'):
+            self.assertEqual(self.gate('--disarm', on=True, down=True),        # the GitHub App is not asked
+                             ('DISARMED pr=7 while the record was in use: --disarm\n', 0, [LOOK, '--disable-auto']))
+        self.assertEqual(self.record(), before)
+        self.assertEqual(read_kept_turn_off(self.cfg, S),
+                         {'head': sha(20), 'at': '2026-12-29T00:00:00Z', 'why': 'record_in_use --disarm'})
+
+    def test_the_guard_does_not_need_the_record_of_a_story_that_is_stopped_or_has_ended(self):
+        def end():
+            self.give(S, DANA)
+            self.st('sync', code=12)
+        for why, act in (('story_blocked:DEPENDENCY',
+                          lambda: self.st('block', '--reason', 'DEPENDENCY', '--note', 'n')), ('story_closed', end)):
+            with self.subTest(why):
+                self.setUp()
+                write_auto_merge(self.cfg, S, sha(20))
+                act()
+                before = self.record()
+                with records_locked(self.cfg):
+                    self.assertEqual(self.gate('--guard', on=True, down=True), (
+                        f'DISARMED pr=7 while the record was in use: {why}\n', 0, [LOOK, '--disable-auto']))
+                self.assertEqual((self.record(), read_kept_turn_off(self.cfg, S)['why']),
+                                 (before, f'record_in_use {why}'))
+
+    def test_the_guard_needs_the_record_of_a_story_that_goes_on(self):
+        write_auto_merge(self.cfg, S, sha(20))
+        self.give(S, DANA)                                        # with the record it would turn auto-merge off
+        self.holds_and_does_nothing('--guard', f'{S} is neither stopped nor ended')
+
+    def test_the_guard_reads_the_record_when_no_other_gate_can_arm_any_more(self):
+        write_auto_merge(self.cfg, S, sha(20))
+        goes_on = self.record()
+        self.st('block', '--reason', 'DEPENDENCY', '--note', 'n')
+
+        def meanwhile_it_goes_on(*args):
+            write_record(self.cfg, goes_on)
+            return auto_merge_locked(*args)
+        with mock.patch('commands.gate.turn_off_without_records_lock.auto_merge_locked',
+                        side_effect=meanwhile_it_goes_on):
+            self.holds_and_does_nothing('--guard', 'is neither stopped nor ended')
+
+    def test_without_the_record_the_gate_says_why_nothing_was_done(self):
+        write_auto_merge(self.cfg, S, sha(20))
+        record = self.record()
+        self.holds_and_does_nothing('--disarm', 'auto-merge is not on: pr=7 state=CLOSED', [LOOK], state='closed')
+        self.holds_and_does_nothing('--disarm', 'FAILED disarm', [LOOK, '--disable-auto'], refused='FAILED disarm')
+        with auto_merge_locked(self.cfg):
+            self.holds_and_does_nothing('--disarm', 'another merge gate is at work')
+        write_record(self.cfg, dict(record, pr=None))
+        self.holds_and_does_nothing('--disarm', f'{S} has no pull request')
+        Path(record_path(self.cfg, S)).write_text('{')
+        self.holds_and_does_nothing('--disarm', 'state_corrupt:')
+        os.remove(record_path(self.cfg, S))
+        self.holds_and_does_nothing('--disarm', f'NO_STORY {S}')
+
+    def test_of_two_gates_without_the_record_the_second_does_nothing(self):
+        write_auto_merge(self.cfg, S, sha(20))
+        with records_locked(self.cfg):
+            self.assertEqual(self.gate('--disarm', on=True)[1], 0)
+            kept = read_kept_turn_off(self.cfg, S)
+            out, code, calls = self.gate('--disarm')
+        self.assertEqual((out.splitlines()[:2], code, calls),
+                         (['HOLD record_in_use', 'auto-merge is not on: pr=7 state=OPEN'], 5, [LOOK]))
+        self.assertEqual(read_kept_turn_off(self.cfg, S), kept)
+
+    def test_a_turn_off_after_a_new_commit_is_taken_over_too(self):
+        write_auto_merge(self.cfg, S, sha(19))
+        with records_locked(self.cfg):
+            self.gate('--disarm', on=True)                        # the pull request is on sha(20) by now
+        self.st('ack', '--note', 'n')
+        self.assertEqual((self.record()['turned_off']['head'], 'armed' in self.record()), (sha(19), False))
+
+    def test_each_step_without_the_record_leaves_the_next_one_its_time(self):
+        """Each of them uses all it may."""
+        clock, limits = [1000], []
+
+        def lock(cfg, wait_seconds):
+            clock[0] += wait_seconds
+            return contextlib.nullcontext()
+
+        def gh(command, timeout, **_):
+            limits.append(timeout)
+            clock[0] += timeout
+            pull_request = {'autoMergeRequest': {'mergeMethod': 'SQUASH'}, 'headRefOid': sha(20), 'state': 'OPEN'}
+            return subprocess.CompletedProcess(command, 0, json.dumps(pull_request), '')
+        with mock.patch('time.monotonic', lambda: clock[0]), mock.patch('subprocess.run', side_effect=gh), \
+                mock.patch('commands.gate.turn_off_without_records_lock.auto_merge_locked', side_effect=lock), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(turn_off_without_records_lock(self.cfg, S, False))
+        self.assertEqual(limits, [TURN_OFF_WITHOUT_RECORDS_SECONDS - LOCK_SECONDS - TURN_OFF_SECONDS, TURN_OFF_SECONDS])
+        self.assertEqual(clock, [1000 + TURN_OFF_WITHOUT_RECORDS_SECONDS])
+
+    def test_a_command_whose_paca_does_not_answer_keeps_auto_merge_on_no_longer(self):
+        write_auto_merge(self.cfg, S, sha(20))
+        asked, answers = threading.Event(), threading.Event()
+        self.addCleanup(answers.set)
+
+        def meanwhile():
+            self.server.meanwhile = lambda: None
+            asked.set()
+            answers.wait(10)
+        self.server.meanwhile = meanwhile
+        command = threading.Thread(target=self.st, args=('block', '--reason', 'HUMAN_APPROVAL', '--note', 'n'))
+        command.start()
+        self.assertTrue(asked.wait(10))
+        self.assertEqual(self.gate('--guard', on=True)[1:], (5, []))           # this stop does not hold the gate
+        self.assertEqual(self.gate('--disarm', on=True)[1:], (0, [LOOK, '--disable-auto']))
+        answers.set()
+        command.join()
+        self.assertEqual((self.record()['blocked']['reason'], 'armed' in self.record()), ('HUMAN_APPROVAL', True))
+        out, code, calls = self.gate('--arm', answers=self.every_condition_met())
+        self.assertTrue(out.startswith(f'ARM {sha(20)} '), out)
+        self.assertEqual((code, calls), (0, [sha(20), LOOK]))
+        record = self.record()
+        self.assertEqual([entry['event'] for entry in record['history'][-3:]], ['block', 'disarmed', 'armed'])
+        self.assertEqual((record['armed']['head'], 'auto_merge_off' in record), (sha(20), False))
 
     def test_the_guard_turns_off_and_records_why(self):
         write_auto_merge(self.cfg, S, sha(20))

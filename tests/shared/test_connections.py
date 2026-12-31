@@ -23,7 +23,9 @@ import unittest
 from dataclasses import astuple
 from pathlib import Path
 
-from shared.connections import CONNECTIONS, START_TOOL_ANSWER_TIMEOUT_SECONDS, ConnectionWay
+from shared.connections import (CONNECTIONS, GATE_SECONDS, GH_TIMEOUT_SECONDS, LOCK_SECONDS,
+                                START_TOOL_ANSWER_TIMEOUT_SECONDS, TURN_OFF_SECONDS, TURN_OFF_WITHOUT_RECORDS_SECONDS,
+                                ConnectionWay)
 from shared.kit_folder import KIT_FOLDER as ROOT
 from tests.helpers.python_files import TREES
 
@@ -130,6 +132,11 @@ class ConnectionsTest(unittest.TestCase):
         """But for start_tool.py, which is copied to another machine alone: its number is the one of the list."""
         self.assertEqual({str(path): numbers(tree) for path, tree in CODE.items() if numbers(tree)},
                          {'agents/analyst/start_tool.py': [START_TOOL_ANSWER_TIMEOUT_SECONDS]})
+
+    def test_the_merge_gate_ends_before_devloop_pr_watch_cuts_it_off(self):
+        self.assertLess(LOCK_SECONDS + LOCK_SECONDS + GH_TIMEOUT_SECONDS, GATE_SECONDS)    # it waits for two locks
+        self.assertLess(LOCK_SECONDS + TURN_OFF_WITHOUT_RECORDS_SECONDS, GATE_SECONDS)
+        self.assertLess(LOCK_SECONDS + TURN_OFF_SECONDS, TURN_OFF_WITHOUT_RECORDS_SECONDS)     # the look is between
 
     def test_what_connects_or_waits_and_what_does_not(self):
         for source in ('import urllib.request', 'from http.server import HTTPServer', 'from http import client',
