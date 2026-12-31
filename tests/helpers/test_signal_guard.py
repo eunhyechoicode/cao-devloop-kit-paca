@@ -42,18 +42,20 @@ class SignalGuardTest(unittest.TestCase):
         guard_kill_and_killpg()
 
     def test_a_wrong_number_is_refused_and_reaches_nothing(self):
+        counts_as_2 = mock.MagicMock(**{'__index__.return_value': 2, '__int__.return_value': 2})
         for send_signal in (os.kill, os.killpg):
-            for number in (1, 0, -1, mock.MagicMock(), mock.MagicMock(spec=int)):
+            for number in (1, 0, -1, mock.MagicMock(), mock.MagicMock(spec=int), counts_as_2):
                 with self.subTest(send_signal=send_signal, number=number):
                     with self.assertRaisesRegex(SignalRefused, 'only a real whole number above 1'):
                         send_signal(number, signal.SIGKILL)
         self.assertEqual(self.reached, [])
 
     def test_a_refusal_fails_the_test_also_when_the_code_under_test_catches_exception(self):
+        cannot_be_written_out = mock.MagicMock(__repr__=mock.Mock(side_effect=ValueError))
         for send_signal in (os.kill, os.killpg):
             def code_under_test():
                 with suppress(Exception):
-                    send_signal(mock.MagicMock(), signal.SIGKILL)
+                    send_signal(cannot_be_written_out, signal.SIGKILL)
             with self.subTest(send_signal=send_signal):
                 result = unittest.FunctionTestCase(code_under_test).run()
                 self.assertEqual((len(result.errors), result.wasSuccessful()), (1, False))

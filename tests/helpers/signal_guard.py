@@ -11,8 +11,9 @@ def refuse_wrong_numbers(send_signal):
     def send_to_right_number(number, signal_number):
         # The type comes first: a MagicMock counts as 1 wherever a whole number is asked for.
         if type(number) is not int or number <= 1:
-            raise SignalRefused(f'a signal to {number!r}: only a real whole number above 1 names one process or group '
-                                'that the test can have started')
+            # Without the number: to write it out can fail, with an error that the code under test catches.
+            raise SignalRefused('a signal to a wrong number: only a real whole number above 1 names one process or '
+                                'group that the test can have started')
         return send_signal(number, signal_number)
     return send_to_right_number
 
