@@ -171,7 +171,8 @@ class FinishedStoriesTest(StoryCase):
         self.older = {'story': 'APPAI-9', 'state': 'merged', 'tasks': [team_task('APPAI-10', None, 2)],
                       'history': [entry(5, 'open'), entry(35, 'close')], 'merged': {'at': at(34)}}
         self.last = {**self.first, 'story': 'APPAI-500', 'tasks': [],
-                     'history': [entry(22, 'open'), entry(59, 'close')], 'clearing': {'state': 'cleared', 'asked_at': at(20)},
+                     'history': [entry(22, 'open'), entry(59, 'close')], 'clearing': {'state': 'cleared',
+                     'asked_at': at(20)},
                      'merged': {'at': at(57)}, 'settings': {**FULL_RECORD['settings'], 'team': {}}}
 
     def write_records(self):
