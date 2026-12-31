@@ -32,6 +32,15 @@ def read_conversations(cfg, provider, workdir):
     return [conversation for conversation in found if conversation]
 
 
+def files_of_session(cfg, provider, session_id):
+    """The paths of the files of this session, with those of its subagents. Empty when its own file is not there."""
+    folder, name = glob.escape(cfg['conversation_folders'][provider]), glob.escape(session_id)
+    if provider == Provider.CODEX:
+        return glob.glob(f'{folder}/*/*/*/rollout-*-{name}.jsonl')
+    own = glob.glob(f'{folder}/*/{name}.jsonl')
+    return own and own + sorted(glob.glob(f'{folder}/*/{name}/**/*.jsonl', recursive=True))
+
+
 def read_claude_code_file(path, workdir):
     """Its Conversation, or None when the session began in another folder."""
     with open(path, 'rb') as fh:
