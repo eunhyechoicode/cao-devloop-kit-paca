@@ -21,9 +21,9 @@ class KeptTurnOffTest(StoryCase):
         self.keep()
         self.assertTrue(self.next().startswith('ARMED'))          # it takes no lock and writes nothing
         turn_off = read_kept_turn_off(self.cfg, S)
-        self.st('close', '--result', 'abandoned', code=1)         # refused, but not for auto-merge that is on
+        self.assertIn('REFUSED stop', self.st('close', '--result', 'abandoned', code=1))   # not: auto-merge is on
         record = self.record()
-        self.assertEqual((record['turned_off'], 'armed' in record, 'auto_merge_off' in record), (turn_off, False, False))
+        self.assertEqual((record['turned_off'], 'armed' in record), (turn_off, False))
         self.assertIsNone(read_kept_turn_off(self.cfg, S))
         self.assertEqual(self.next(), f'GATE pr=7 head={sha(20)} turned_off=HOLD conflict')
 
