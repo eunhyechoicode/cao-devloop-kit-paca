@@ -14,6 +14,10 @@ PATTERNS = [
     ('email', re.compile(r'\b[A-Za-z0-9._%+-]+@(?!users\.noreply\.github\.com\b|example\.(?:com|org)\b|anthropic\.com\b)'
                          r'[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')),
 ]
+SECRET_KINDS = {'github_token', 'paca_key', 'private_key', 'jwt'}      # the others only say where or who
+# A whole private key: its BEGIN, and all up to its END, or up to the end of a text that breaks off before that.
+PRIVATE_KEY_BLOCK = re.compile(
+    r'(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)', re.DOTALL)
 
 
 def scan_text(text):

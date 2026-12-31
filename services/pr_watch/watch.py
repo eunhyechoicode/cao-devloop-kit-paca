@@ -51,6 +51,7 @@ from shared.story.status import CLOSED, StoryState
 from shared.github.checks import required_contexts
 from shared.github.merge_decision import EXIT_CODES, Decision
 from shared.story.records import open_stories, records, unreadable_record
+from shared.why_program_ended import note_why_program_ended
 from shared.write_file import write_in_one_step
 from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
@@ -392,6 +393,7 @@ def settings_for_this_look(settings_reader, store):
         return settings_reader.last_good
 
 
+@note_why_program_ended
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('cmd', choices=['run', 'once', 'test-notify'])

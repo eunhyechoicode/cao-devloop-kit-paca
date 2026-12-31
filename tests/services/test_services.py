@@ -19,6 +19,7 @@ from pathlib import Path
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.update.toml_text import toml_text
 from shared.settings import PACA_NAMES
+from shared.why_program_ended import FILE_VARIABLE
 from services.paca_receiver.conductor_messages import SENDER as RECEIVER_SENDER
 from services.pr_watch.watch import SENDER as WATCH_SENDER
 from tests.helpers.receiver import SECRET, certificate, settings
@@ -54,12 +55,12 @@ class ServicesTest(unittest.TestCase):
         before = signal.signal(signal.SIGINT, signal.default_int_handler)   # else a test in the background passes on
         self.addCleanup(signal.signal, signal.SIGINT, before)               # that it is ignored
 
-    def start(self, name):
+    def start(self, name, **env):
         """The program as its unit starts it."""
         [unit] = (self.kit / 'services' / name).glob('*.service')
         text = unit.read_text().replace('@KIT@', str(self.kit))     # as the sed line at its head does
-        program = subprocess.Popen(shlex.split(re.search(r'(?m)^ExecStart=(.*)$', text)[1]), cwd='/', env=self.env,
-                                   text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        program = subprocess.Popen(shlex.split(re.search(r'(?m)^ExecStart=(.*)$', text)[1]), cwd='/',
+                                   env={**self.env, **env}, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(program.communicate)
         self.addCleanup(program.kill)
         return program
@@ -97,10 +98,13 @@ class ServicesTest(unittest.TestCase):
                     json.loads(path.read_text())
             self.start(name)
             self.wait_for_start(name, 4)
-            second = self.start(name)
-            out, err = second.communicate(timeout=20)
-            self.assertEqual((second.returncode, out, err.count('\n')), (1, '', 1))
-            self.assertIn(why, err)
+            note = self.kit / f'why {name} ended'
+            for env in ({}, {FILE_VARIABLE: str(note)}):
+                second = self.start(name, **env)
+                out, err = second.communicate(timeout=20)
+                self.assertEqual((second.returncode, out, err.count('\n')), (1, '', 1))
+                self.assertIn(why, err)
+                self.assertEqual(note.read_text() if note.exists() else None, err if env else None)
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
     def test_start_sh_finds_the_session_of_the_old_place_and_no_other(self):
