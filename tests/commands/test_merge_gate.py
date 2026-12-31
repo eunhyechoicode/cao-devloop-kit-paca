@@ -629,6 +629,24 @@ class BoardHoldTest(StoryCase):
         look = TURN_OFF_WITHOUT_RECORDS_SECONDS - first_wait - LOCK_SECONDS - TURN_OFF_SECONDS
         self.assertEqual((limits, clock), ([look, TURN_OFF_SECONDS], [1000 + TURN_OFF_WITHOUT_RECORDS_SECONDS]))
 
+    def test_the_second_wait_does_not_use_the_time_that_is_kept_for_the_turn_off(self):
+        """The first one ends late, with less than LOCK_SECONDS left before that time."""
+        clock, kept_from = [1000], 1000 + TURN_OFF_WITHOUT_RECORDS_SECONDS - TURN_OFF_SECONDS
+
+        def sleep(_):
+            clock[0] = max(clock[0] + 1, kept_from - LOCK_SECONDS / 2)
+        with records_locked(self.cfg), auto_merge_locked(self.cfg), mock.patch('time.monotonic', lambda: clock[0]), \
+                mock.patch('time.sleep', side_effect=sleep), mock.patch('subprocess.run') as gh, \
+                mock.patch('commands.merge_gate.load', return_value=self.cfg), \
+                mock.patch.object(sys, 'argv', ['devloop merge_gate', '--story', S, '--disarm']), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), \
+                self.assertRaises(SystemExit) as end:
+            main()
+        self.assertEqual((out.getvalue().splitlines()[:2], end.exception.code),
+                         (['HOLD record_in_use', 'another merge gate is at work'], 5))
+        gh.assert_not_called()
+        self.assertEqual(clock[0], kept_from)
+
     def test_a_command_whose_paca_does_not_answer_keeps_auto_merge_on_no_longer(self):
         write_auto_merge(self.cfg, S, sha(20))
         asked, answers = threading.Event(), threading.Event()

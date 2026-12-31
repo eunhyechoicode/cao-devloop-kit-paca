@@ -15,8 +15,10 @@ from shared.story.records import RecordInUse, auto_merge_locked, read_record
 def turn_off_without_records_lock(cfg, story_key, guard, deadline):
     """What --disarm does then, or with `guard` --guard. `deadline` is a time of time.monotonic(). Gives back why
     nothing was done, or None when auto-merge was turned off."""
+    before_turn_off_seconds = deadline - TURN_OFF_SECONDS - time.monotonic()     # little after a wait that ended late
     try:
-        with auto_merge_locked(cfg, LOCK_SECONDS):     # until it lets go no gate arms, and no other one turns off
+        # Until this one lets go no gate arms, and no other one turns off.
+        with auto_merge_locked(cfg, min(LOCK_SECONDS, before_turn_off_seconds)):
             try:
                 number, head, reasons = turn_off_on_github(cfg, story_key, guard, deadline)
             except (SystemExit, OSError) as nothing_done:
