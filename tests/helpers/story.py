@@ -55,13 +55,15 @@ class StoryCase(PacaCase):
         return out.getvalue()
 
     def written(self):
-        """What was written to the board since the last call: (task, its new status, whom it went to or the comment)."""
+        """What was written to the board since the last call: (task, its new status, whom it went to or the comment).
+        Without the comment that says why the Story is stopped, which test_stop_reason_comment.py looks at."""
         words = {i: name for name, i in STATUS.items()}
         words.update({i: role for role, i in self.cfg['paca']['members'].items()}, **{DANA: 'Dana', LEE: 'Lee'})
         keys = {f"/tasks/{t['id']}": f"APPAI-{t['task_number']}" for t in self.server.tasks}
         out = [(keys[path], *(words[i] for value in body.values() for i in (value if isinstance(value, list) else [value])))
                if 'content' not in body else (keys[path.split('/activities')[0]], body['content']['text'])
-               for _, path, body, _ in self.server.writes]
+               for _, path, body, _ in self.server.writes
+               if not body.get('content', {}).get('text', '').startswith('The Story is stopped. ')]
         self.server.writes.clear()
         return out
 

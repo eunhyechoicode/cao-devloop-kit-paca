@@ -1,6 +1,6 @@
-"""The stop of a Story, `blocked` in its record: how it begins and ends, and the question to a person that waits in it.
-Also the end of a Story without a merge. shared/story/status.py has the reasons, StopReason. These functions change the
-record that they are given and write no file. Library only.
+"""The stop of a Story, `blocked` in its record: how it begins and ends, the question to a person that waits in it, and
+the comment that says why the Story is stopped. Also the end of a Story without a merge. shared/story/status.py has the
+reasons, StopReason. These functions change the record that they are given and write no file. Library only.
 
 A Story stops once at a time, with one exception: a person sets it to Refinement on the board while it is stopped
 already. The stop for that lies over the other one, which waits in it as `under`.
@@ -45,6 +45,23 @@ def has_unposted_question(data):
     return bool(question) and not question['comment']
 
 
+def unposted_reason_comment(data):
+    """The comment that says why the Story is stopped, as long as the board is not known to have it, else None: its
+    `text` and, after the first try, the ids of the comments that were there `before` that. Its own id then becomes its
+    `comment`. None is due for what the question says itself, for giving the Story up and for a person's Refinement."""
+    stop, question = stop_besides_refinement(data), open_question(data)
+    if not stop or is_being_given_up(data):
+        return None
+    reason_and_note = f"{stop['reason']}: {stop['note']}"
+    if question and question['text'] == reason_and_note:
+        return None
+    text = (f'The Story is stopped. {reason_and_note}\n\n'
+            'This is no question, so no comment answers it: the Story waits until the reason above is settled and the '
+            'conductor goes on with it.')
+    tried = next((c for c in stop.get('reason_comments', []) if c['text'] == text), {'text': text, 'comment': None})
+    return None if tried['comment'] else tried
+
+
 def begin_stop(data, reason, note, person=None):
     """Stop the Story. `state` stays as it is, so devloop-pr-watch keeps watching an open pull request. With a
     person, the note is a question to them. One that waits stays, and once its posting was tried no other
@@ -74,6 +91,8 @@ def begin_stop(data, reason, note, person=None):
         blocked['question'] = question
     if earlier.get('changed'):
         blocked['changed'] = earlier['changed']
+    if earlier.get('reason') == reason and 'reason_comments' in earlier:
+        blocked['reason_comments'] = earlier['reason_comments']
     if reason == StopReason.REFINEMENT:
         data['blocked'] = dict(blocked, under=data.get('blocked'))
     else:

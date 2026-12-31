@@ -22,7 +22,7 @@ class AskTest(OpenStoryCase):
         self.st('ack', '--note', 'n')
         self.assertEqual(self.written(), [])
 
-    def test_a_stop_that_asks_nobody_writes_nothing(self):
+    def test_a_stop_that_asks_nobody_waits_for_no_answer(self):
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
         self.assertNotIn('question', self.record()['blocked'])
         self.assertNotIn('answer', self.st('resume', '--note', 'n'))

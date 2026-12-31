@@ -13,7 +13,7 @@ from shared.story.status import CLOSED, StopReason
 from shared.story.stops import begin_stop, end_without_merge, is_being_given_up
 from shared.story.story_on_board import set_board_status, stopped_on_board
 from shared.story.task_status import UnknownStatus
-from shared.story.write_board import write_what_is_due
+from shared.story.write_board import post_stop_reason, write_what_is_due
 
 
 @contextmanager
@@ -94,6 +94,7 @@ def run_command(cfg, args, do, leaves_out=()):
             if save not in leaves_out:
                 save(cfg, data)
             trouble = write_what_is_due(cfg, data)
+            post_stop_reason(cfg, data)
             if not trouble:
                 show_pull_request(cfg, data)
         except StoryStopped as stopped:

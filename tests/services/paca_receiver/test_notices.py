@@ -253,7 +253,7 @@ class NoticeTest(Passes, StoryCase):
             self.assertIn(says, self.st('sync'))
             self.assertEqual(self.next(), then)
             self.look()
-            self.assertEqual((self.sent(), self.notices(), self.server.writes), ([], [], []))
+            self.assertEqual((self.sent(), self.notices(), self.written()), ([], [], []))
             if key == 'APPAI-470':
                 self.assertIn('HUMAN_OPEN APPAI-471', self.st('close', '--result', 'merged', code=5))
         self.st('result', '--tests', 'ok')

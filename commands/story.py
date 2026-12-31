@@ -95,6 +95,10 @@ recorded, and after the board is put right `resume` goes on. For a subtask that 
 putting it right is also to move it out of Refinement, or to take an account off it that is none of the team's.
 When a person means their change to stay, `resume --keep` takes it over instead.
 
+A Story that stops, by `block` or by a command itself, gets one comment with the reason and the note, which says that it
+is no question. There is none for what `--ask` asks, for giving the Story up and for a person's Refinement. When the
+comment does not get through, BOARD_BEHIND says so and the next command tries again: nothing else changes by that.
+
 While the pull request is open, and once more after the merge, the same commands then link it in Paca to the Story
 and to each subtask of the team. Without a linked repository the Story gets one comment with its address. What is
 missing is named with NOT_SHOWN. That stops nothing: a later command tries again, the last one is `close`.

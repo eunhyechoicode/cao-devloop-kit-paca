@@ -83,7 +83,9 @@ class StopTest(StoryCase):
         with mock.patch('shared.story.records.time_text', return_value='2030-01-01T00:00:00Z'):
             # The conductor's final check replaces the note of the same stop: one alert, not two.
             self.st('block', '--reason', 'RETRY_LIMIT', '--note', 'the same finding three times: split the task')
-            self.assertEqual(self.record()['blocked'], dict(stop, note='the same finding three times: split the task'))
+            again = self.record()['blocked']
+            self.assertEqual(again, dict(stop, note='the same finding three times: split the task',
+                                         reason_comments=again['reason_comments']))
             self.st('resume', '--note', 'no more rounds')
             self.st('task', '--task', 'APPAI-457', '--status', 'fixing', code=4)      # stopped again at once
         self.assertEqual(self.record()['blocked']['at'], '2030-01-01T00:00:00Z')      # a new stop, a new alert

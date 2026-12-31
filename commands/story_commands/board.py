@@ -7,7 +7,7 @@ from shared.paca.api import PacaError
 from shared.paca.statuses import BoardStatus
 from shared.story.status import StopReason
 from shared.story.stops import end_stop, is_being_given_up, stop_besides_refinement
-from shared.story.write_board import write_what_is_due
+from shared.story.write_board import post_stop_reason, write_what_is_due
 
 
 @contextmanager
@@ -20,8 +20,10 @@ def reading(key):
 
 
 def write_first(cfg, data):
-    """For a command that looks at the board: first what is missing there."""
+    """For a command that looks at the board: first what is missing there. Why the Story is stopped is posted here only
+    when the command ends here: what it finds on the board may end the stop."""
     if write_what_is_due(cfg, data) == 'BOARD_REFUSED':
+        post_stop_reason(cfg, data)
         sys.exit(11)
 
 

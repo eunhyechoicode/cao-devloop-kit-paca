@@ -14,7 +14,7 @@ from shared.story.records import add_to_history, now
 from shared.story.status import StopReason, TaskOwner, TaskStatus
 from shared.story.stops import begin_stop, end_stop, open_question, stop_besides_refinement
 from shared.story.story_on_board import status_name
-from shared.story.write_board import write_what_is_due
+from shared.story.write_board import post_stop_reason, write_what_is_due
 from shared.team.roles import TeamRole
 
 
@@ -169,6 +169,7 @@ def read_answer(cfg, args, data):
         sys.exit(f'REFUSED comment {comment} is none by a human member on {args.story} after the question')
     if not answer:
         trouble = write_what_is_due(cfg, data)       # the question itself may not be there yet
+        post_stop_reason(cfg, data)
         print(f'REFUSED {args.story} waits for an answer: no human member commented on it after the '
               f"question, and {question['person']} did not leave it to the conductor\n"
               'hint: --answered-in-chat when the answer came in chat', file=sys.stderr)
