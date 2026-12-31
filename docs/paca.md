@@ -217,10 +217,24 @@ the size, the settings and the team preparation.
 | the rest | what the conductor does between the steps: the split, the approach, the gate | that this time was lost |
 | counts | how often work came back | that a blocker was right, or that the reviewer was wrong when the filter passed a failed review |
 | size | the merged pull request, with its tests and its task records | how much code the Story needed |
+| model tokens of each role | what the models read and wrote in the role's sessions, with those of its subagents: input without the cache, cache writes for 5 minutes and for 1 hour (all of Codex's stand under 5 minutes), cache reads, and output | how much work was done or how good it was: a long session reads the same text from the cache again at each step |
+| estimated cost | an estimate: the model tokens of the role times your prices in `model_prices` | what you pay: it is no invoice, it is only as right as your prices, and a subscription is not billed by model tokens |
 | settings | the kit's commit, the models, the efforts and the agent tools when the Story was opened | that they stayed so: a change in the middle is not seen |
 
-Model tokens, cost and the use of tools are not in it. Compare two teams only on Stories of the same kind. No number is a
-goal for an agent, and none goes into a message to one.
+The model tokens are those of the sessions that the kit cleared or started for the Story, each from its start to its end.
+Without a clearing it is the session that the agent wrote to last before the Story was opened. A session that a person
+starts in between is not counted. A role is "not measured", with the reason, when the record is older than these values,
+or when for one of its sessions no conversation file, or more than one, was found, or the file cannot be read. In one case
+a 0 is wrong: the Story had no clearing and the agent had not written anything yet. Then the record can name an older
+session from the agent's folder, which has nothing in the time of the Story.
+
+Two settings belong to this. `conversation_folders` says where Claude Code and Codex keep their conversations: change it
+only when the agents run with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. `model_prices` is shipped empty: fill in, for each model
+that the team uses, its id and its five prices for a million model tokens, as the comment in `workplace.toml` shows. The
+cost of a role is "not measured" while a price of a model that it used is missing.
+
+The use of tools is not in the table. Compare two teams only on Stories of the same kind. No number is a goal for an
+agent, and none goes into a message to one.
 
 ### When your change stopped the team
 
