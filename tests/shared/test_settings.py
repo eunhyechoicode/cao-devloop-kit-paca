@@ -65,6 +65,7 @@ VALUES = (
      ['127.0.0.1:9889', 'http://a:65536', 'http://b@a', 'http://b:c@a/']),
     ('cao.group', [[], ['a', 'b']], ['a', ['']]),
     ('paca.url', ['https://a:65535'], ['https://a:65536', 'HTTPS://a', 'https://a/b@c']),
+    ('paca.time_logging', [True, False], ['on', 1]),
     ('paca.custom_fields.estimated_cost', ['', 'story_cost_2'], ['Cost', 'story cost', 'story-cost', 1]),
     ('github_app.app_id', ['', '12', 12], [True, 1.5]),
     ('paca_receiver.port', [1, 65535], [0, 65536, 2 ** 63, 9890.0, True, '9890']),
@@ -116,6 +117,9 @@ class SettingsCheckTest(unittest.TestCase):
         self.assertEqual([path for path in table if path in shipped], shipped)
         self.assertEqual({path[-1] for path in table if path not in shipped}, set(MAY_BE_MISSING))
         self.assertEqual(self.errors({}), [])
+
+    def test_time_logging_is_shipped_off(self):
+        self.assertIs(tomllib.loads(self.shared)['paca']['time_logging'], False)
 
     def test_each_kind_of_value(self):
         for name, right, wrong in VALUES:

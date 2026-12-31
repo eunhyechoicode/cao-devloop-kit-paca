@@ -12,7 +12,8 @@ import unittest.mock
 import warnings
 
 from shared.paca.api import Paca
-from tests.helpers.paca import CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, STATUS, TYPE, PacaCase, task, uid
+from tests.helpers.paca import (CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, STATUS, TIME_LOGGING, TYPE, PacaCase, task,
+                                uid)
 
 
 class PacaTest(PacaCase):
@@ -257,6 +258,26 @@ class PacaTest(PacaCase):
         self.assertEqual([(c['author'], c['content']) for c in self.paca.comments('DEV-9')],
                          [(CONDUCTOR, comment[2]['content'])] * 2)
         self.assertEqual([c['id'] for c in self.paca.comments('DEV-9')], ids[::-1])
+
+    def test_time_is_logged_with_one_request(self):
+        self.paca.log_time(uid(109), '2026-12-30', 50, 'From the start to the merge')
+        self.assertEqual(self.sent(), [
+            ('POST', f'{TIME_LOGGING}/tasks/{uid(109)}/time-logs',
+             {'spent_date': '2026-12-30', 'minutes_spent': 50, 'note': 'From the start to the merge'}, None)])
+        self.assertEqual(self.server.seen, [])      # nothing is read
+
+    def test_a_plugin_that_is_not_there_is_told_from_what_the_plugin_refuses(self):
+        log_time = self.paca.log_time, uid(109), '2026-12-30', 50, ''
+        self.server.time_logging = False
+        error = self.fails(*log_time)
+        self.assertEqual((error.status, error.outcome, len(self.sent())), (404, 'no_plugin', 1))
+        self.assertIn('Time Logging is not installed', str(error))
+        for status, words, outcome in ((404, 'task not found', ''), (400, 'invalid request body', ''),
+                                       (500, 'failed to create time log', 'unknown')):
+            self.server.instead = (status, {'error': words})        # the plugin's own form
+            error = self.fails(*log_time)
+            self.assertEqual((error.status, error.outcome), (status, outcome))
+            self.assertIn(words, str(error))
 
     def test_a_task_that_is_not_as_expected_is_left_alone(self):
         cases = (('DEV-8', 'Backlog', [DANA, CONDUCTOR], "status 'Todo'", "status 'Backlog'"),

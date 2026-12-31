@@ -96,6 +96,7 @@ SETTINGS = {
         'project_id': Text(UUID, "the project's id (a UUID in small letters)"),
         'key_file': ABSOLUTE_PATH,
         'task_prefix': Text(r'[A-Z0-9]{1,10}', 'one to ten capital letters and digits'),
+        'time_logging': SWITCH,
         'mcp': {
             'runner': Text(r'\S.*', 'the program that runs a package, such as npx'),
             'package': Text(r'(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*', "the package's name without a version"),
