@@ -1,5 +1,6 @@
 """Searches the code in the Analyst's clone with semble, and makes the answer for the Analyst: a short list of places.
 The texts in it are read from the clone here. Of semble only the paths and the lines are used, once they are checked."""
+import os
 import re
 import time
 
@@ -24,7 +25,7 @@ def search_clone(folder, query):
     if not query.strip() or len(query) > LONGEST_QUERY:
         raise NoSearch(f'Nothing was searched: the text has to have 1 to {LONGEST_QUERY} characters, and not only '
                        'spaces.')
-    if re.search('[\0\ud800-\udfff]', query):       # half of a pair, which has no UTF-8
+    if not can_be_given_to_a_program(query):
         raise NoSearch('Nothing was searched: the text has a character that cannot be given to a program.')
     clone = clone_in(folder)
     mark = open_mark(clone)
@@ -45,6 +46,16 @@ def search_clone(folder, query):
     return '\n\n'.join(['Places in clone/, the best one first, each with its path there and its lines:', *places])
 
 
+def can_be_given_to_a_program(text):
+    if re.search('[\0\ud800-\udfff]', text):        # half of a pair, which has no UTF-8
+        return False
+    try:
+        os.fsencode(text)
+    except UnicodeEncodeError:      # the encoding of the login has no such character
+        return False
+    return True
+
+
 def failure(reason):
     return f'The search did not work, as {reason}: go on with your own search.'
 
@@ -58,6 +69,8 @@ def place_in(clone, path, first_line, last_line):
     if any(path.match(name) for name in KEY_FILE_NAMES):
         return None
     lines = file.read_text(encoding='utf-8', errors='replace').split('\n')      # as semble reads and counts them
+    if not lines[-1]:       # after the last newline there is no line
+        lines.pop()
     if not 1 <= first_line <= last_line <= len(lines):
         return None
     piece = lines[first_line - 1:last_line][:MOST_LINES]

@@ -22,7 +22,6 @@ from unittest import mock
 
 from commands.analyst_folder.check_folder import check_folder
 from commands.analyst_folder.clone_mark import MARK
-from commands.analyst_folder.run_semble import run_semble
 from commands.analyst_folder.search_clone import LONGEST_QUERY, MOST_LINES, MOST_PLACES
 from commands.analyst_folder.search_server import call_tool
 from commands.analyst_folder.update_clone import HEAD_LOCK, wait_for_lock
@@ -549,19 +548,24 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
         with open(self.held) as file:
             wait_for_lock(file, time.monotonic() + 5)
 
-    def test_the_server_has_one_tool_and_it_only_reads(self):
+    def answers_of_a_server(self, *asked, **env):
+        """One for each request, (method, params). A notice comes before them."""
         server = self.start('search', '--folder', self.folder, stdin=subprocess.PIPE,
-                            PATH=f"{self.bin}:{self.env['PATH']}")
-        asked = [('initialize', {'protocolVersion': '2025-06-18'}), ('ping', None), ('tools/list', None),
-                 *(('tools/call', {'name': name, 'arguments': {'query': query}}) for name, query in (
-                     ('search_code', '\ud800'), ('search_code', 'retry a job'), ('other', 'x')))]
+                            PATH=f"{self.bin}:{self.env['PATH']}", **env)
         lines = [{'jsonrpc': '2.0', 'method': 'notifications/initialized'},
                  *({'jsonrpc': '2.0', 'id': number, 'method': method, 'params': params}
                    for number, (method, params) in enumerate(asked, 7))]
         out, err = server.communicate(''.join(json.dumps(line) + '\n' for line in lines), timeout=LONG / 2)
         answers = [json.loads(line) for line in out.splitlines()]
-        self.assertEqual((server.returncode, err, [answer['id'] for answer in answers]), (0, '', [*range(7, 13)]))
-        start, ping, tools, refused, found, other = answers
+        self.assertEqual((server.returncode, err, [answer['id'] for answer in answers]),
+                         (0, '', [*range(7, 7 + len(asked))]))
+        return answers
+
+    def test_the_server_has_one_tool_and_it_only_reads(self):
+        start, ping, tools, refused, found, other = self.answers_of_a_server(
+            ('initialize', {'protocolVersion': '2025-06-18'}), ('ping', None), ('tools/list', None),
+            *(('tools/call', {'name': name, 'arguments': {'query': query}}) for name, query in (
+                ('search_code', '\ud800'), ('search_code', 'retry a job'), ('other', 'x'))))
         self.assertEqual((start['result']['protocolVersion'], ping['result']), ('2025-06-18', {}))
         tool, = tools['result']['tools']
         self.assertEqual((tool['name'], tool['annotations'], list(tool['inputSchema']['properties'])),
@@ -572,12 +576,20 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
 
     def test_what_is_no_text_to_search_for_starts_no_semble(self):
         for arguments in (None, {}, {'text': 'x'}, {'query': 'x', 'content': 'docs'}, {'query': 7},
-                          *({'query': query} for query in ('', ' ', 'x' * (LONGEST_QUERY + 1), 'a\0b', 'a\ud800'))):
+                          *({'query': query} for query in ('', ' ', 'x' * (LONGEST_QUERY + 1), 'a\0b', 'a\udcff'))):
             with self.subTest(arguments):
                 text, is_error = self.call(arguments)
                 self.assertTrue(is_error and text.startswith('Nothing was searched: '), text)
         self.assertEqual(self.given_to_semble(), [])
         self.assertFalse(self.search('x' * LONGEST_QUERY)[1])
+
+    def test_a_text_that_the_login_cannot_encode_is_refused_and_the_next_one_is_searched(self):
+        refused, found = self.answers_of_a_server(
+            *(('tools/call', {'name': 'search_code', 'arguments': {'query': query}})
+              for query in ('größer', 'larger')), LC_ALL='C', PYTHONUTF8='0')
+        self.assertIn('cannot be given to a program', refused['result']['content'][0]['text'])
+        self.assertEqual((refused['result']['isError'], found['result']['isError']), (True, False))
+        self.assertEqual([arguments[-2] for arguments, *_ in self.given_to_semble()], ['larger'])
 
     def test_a_text_is_never_more_than_the_text(self):
         for query in ('--content all', '--help', '--', '-k', '$(touch made); touch made', 'https://example.com/x.git',
@@ -608,10 +620,12 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
         lines = [f'line {number}' for number in range(1, 41)]
         (self.clone / 'folder' / 'long.py').write_text('\n'.join(lines))
         (self.clone / 'odd.py').write_bytes(b'a\x0cb\xff\r\nsecond\n')     # one line for semble up to \r\n
-        self.other_semble(self.prints(('folder/long.py', 3, 40), ('odd.py', 2, 2), *[('code.py', 1, 1)] * MOST_PLACES))
+        (self.clone / 'blank.py').write_text('one\n\n')
+        self.other_semble(self.prints(('folder/long.py', 3, 40), ('odd.py', 2, 2), ('blank.py', 2, 2),
+                                      *[('code.py', 1, 1)] * MOST_PLACES))
         self.assertEqual(self.search(), ('\n\n'.join([
             self.FOUND, '\n'.join(['folder/long.py:3-40', *lines[2:2 + MOST_LINES]]), 'odd.py:2-2\nsecond',
-            *['code.py:1-1\none'] * (MOST_PLACES - 2)]), False))
+            'blank.py:2-2\n', *['code.py:1-1\none'] * (MOST_PLACES - 3)]), False))
 
     def test_a_place_that_is_not_for_the_analyst_is_left_out(self):
         key_files = '.env', 'folder/.env.py', 'folder/server.pem', 'folder/id_rsa'
@@ -621,10 +635,13 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
         (self.clone / 'link_to_key.py').symlink_to('.env')
         (self.clone / 'link').symlink_to(self.team)
         os.mkfifo(self.clone / 'pipe.py')
+        (self.clone / 'newline.py').write_text('one\n')
+        (self.clone / 'empty.py').touch()
         for place in (*((name, 1, 1) for name in (
                 *key_files, '.git/config', 'link.py', 'link_to_key.py', 'link/code.py', 'pipe.py', 'folder',
                 'missing.py', 'a\0b.py', '../../team/code.py', self.team / 'code.py')),
-                ('code.py', 0, 1), ('code.py', 1, 2), ('code.py', 2, 2), ('folder/more.py', 1, 0)):
+                ('code.py', 0, 1), ('code.py', 1, 2), ('code.py', 2, 2), ('folder/more.py', 1, 0),
+                ('newline.py', 2, 2), ('empty.py', 1, 1)):
             with self.subTest(place):
                 self.other_semble(self.prints(place, ('code.py', 1, 1)))
                 self.assertEqual(self.search(), (f'{self.FOUND}\n\ncode.py:1-1\none', False))
@@ -644,7 +661,8 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
                  'the model of semble is not on this machine'),
                 (f'print("{words}"); sys.exit("{words}")', 'semble failed'),
                 *((f'print({printed!r})', 'semble did not print a result') for printed in (
-                    '', words, '[]', '{"results": 7}', f'{{"error": "{words}"}}', '{"results": [{"file_path": "x"}]}',
+                    '', words, '[]', '{"results": 7}', '{"results": {}}', '{"results": ""}',
+                    f'{{"error": "{words}"}}', '{"results": [{"file_path": "x"}]}',
                     '{"results": [{"file_path": "code.py", "start_line": "1", "end_line": 1}]}'))):
             with self.subTest(then):
                 self.other_semble(then)
@@ -689,17 +707,23 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
             Timer(2, partial(fcntl.flock, update, fcntl.LOCK_UN)).start()
             self.assertEqual(self.search(limit=4), self.did_not_work('it did not end in time'))
         self.assertEqual(len(self.given_to_semble()), 1)
-        with self.assertRaises(TimeoutError):       # the lock came at the last moment
-            run_semble('x', self.clone, 1, time.monotonic())
-        self.assertEqual(len(self.given_to_semble()), 1)
 
-    def test_no_update_works_on_the_clone_until_the_pieces_are_read(self):
+    def test_after_its_time_no_semble_is_started(self):
+        """The time runs out while the account is looked up. There is no semble here, so a try to start one has another
+        answer; the stand-in would be ended before it writes that it was started."""
+        account = pwd.getpwuid(os.getuid())
+        with mock.patch('pwd.getpwuid', side_effect=lambda _: time.sleep(1) or account):
+            self.assertEqual(self.search(limit=0.5, PATH=str(self.home / 'missing')),
+                             self.did_not_work('it did not end in time'))
+
+    def test_no_update_and_no_other_search_works_on_the_clone_until_the_pieces_are_read(self):
+        """A shared lock is refused only while another one has the lock for itself alone."""
         def try_to_lock(*_):
-            with open(self.clone / MARK) as update, self.assertRaises(BlockingIOError):
-                fcntl.flock(update, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with open(self.clone / MARK) as other, self.assertRaises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
             return 'a place'
         self.other_semble(f"""try:
-    fcntl.flock(open({str(self.clone / MARK)!r}), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    fcntl.flock(open({str(self.clone / MARK)!r}), fcntl.LOCK_SH | fcntl.LOCK_NB)
 except BlockingIOError:
     {self.prints(('code.py', 1, 1))}""")
         with mock.patch('commands.analyst_folder.search_clone.place_in', side_effect=try_to_lock) as pieces:

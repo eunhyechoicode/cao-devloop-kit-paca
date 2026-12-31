@@ -21,8 +21,6 @@ class SembleFailed(Exception):
 def run_semble(query, clone, most_results, deadline):
     """The results for this query, each as (path in the clone, first line, last line). At `deadline`, a time of
     time.monotonic(), semble is stopped, and after it none is started: both are a TimeoutError."""
-    if time.monotonic() >= deadline:
-        raise TimeoutError
     # After `--` nothing is read as an option.
     command = ['semble', 'search', '--content', 'code', '--top-k', str(most_results), '--max-snippet-lines', '0',
                '--format', 'json', '--', query, str(clone)]
@@ -30,6 +28,8 @@ def run_semble(query, clone, most_results, deadline):
     # It takes a folder with the name of its model from the working folder, and the ignore files between that and the
     # clone: an empty folder has neither.
     with tempfile.TemporaryDirectory() as empty_folder:
+        if time.monotonic() >= deadline:        # last, as the lookup of the account may have asked the network
+            raise TimeoutError
         try:
             semble = subprocess.Popen(command, cwd=empty_folder, env=environment, stdin=subprocess.DEVNULL,
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
@@ -56,6 +56,7 @@ def results_in(printed):
         if answer == NOTHING_FOUND:
             return []
         results = [(result['file_path'], result['start_line'], result['end_line']) for result in answer['results']]
-        if all([type(value) for value in result] == [str, int, int] for result in results):
+        if isinstance(answer['results'], list) and all(
+                [type(value) for value in result] == [str, int, int] for result in results):
             return results
     raise SembleFailed('semble did not print a result')
