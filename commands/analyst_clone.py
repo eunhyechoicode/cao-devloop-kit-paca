@@ -5,9 +5,10 @@ Analyst reads the code there, and a hook of Claude Code keeps it at the newest c
   devloop analyst_clone make --repository ADDRESS --folder PATH
                           a person, once: makes the folder in which the Analyst's Claude Code is started, with its
                           project settings, the server of the search in .mcp.json and, in clone/, the clone. A folder
-                          with something in it is refused. Then it starts the program semble once, which loads its
-                          model from the web. When that does not work, a line says why, and the folder is made all the
-                          same. It installs nothing
+                          with something in it is refused, and so is a path with `${` in it, where Claude Code would
+                          put a variable. Then it starts the program semble once, which loads its model from the web.
+                          When that does not work, a line says why, and the folder is made all the same. It installs
+                          nothing
   devloop analyst_clone update --folder PATH
                           the hook, before each message of a person: brings the clone to the newest commit of the
                           origin's default branch, and throws everything else in it away. It prints one line for the

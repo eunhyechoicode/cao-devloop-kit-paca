@@ -22,6 +22,7 @@ from unittest import mock
 
 from commands.analyst_folder.check_folder import check_folder
 from commands.analyst_folder.clone_mark import MARK
+from commands.analyst_folder.make_folder import make_folder
 from commands.analyst_folder.search_clone import LONGEST_QUERY, MOST_LINES, MOST_PLACES
 from commands.analyst_folder.search_server import call_tool
 from commands.analyst_folder.update_clone import HEAD_LOCK, wait_for_lock
@@ -36,6 +37,12 @@ from commands.analyst_folder import update_clone
 update_clone.ANALYST_UPDATE_TIMEOUT_SECONDS, update_clone.ANALYST_COMMIT_SECONDS = {}, {}
 from commands.analyst_clone import main
 main()
+'''
+# The same command with one step that fails, with words that must not be shown.
+WITH_A_FAILURE = '''from unittest import mock
+from commands.analyst_clone import main
+with mock.patch({!r}, side_effect={}('words about semble')):
+    main()
 '''
 # A git that first does what the test says, for the one command that it names or for `any`.
 OTHER_GIT = '''#!/bin/sh
@@ -87,8 +94,12 @@ class AnalystCloneCase(unittest.TestCase):
         self.git(self.team, 'push', '--quiet', 'origin', f'HEAD:refs/heads/{branch}')
         return self.git(self.team, 'rev-parse', 'HEAD')
 
-    def start(self, *args, limits=None, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, **env):
-        program = ['-c', WITH_LIMITS.format(*limits)] if limits else [LAUNCHER, 'analyst_clone']
+    def start(self, *args, limits=None, failure=None, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, **env):
+        program = [LAUNCHER, 'analyst_clone']
+        if limits:
+            program = ['-c', WITH_LIMITS.format(*limits)]
+        if failure:
+            program = ['-c', WITH_A_FAILURE.format(*failure)]
         return subprocess.Popen([sys.executable, *program, *map(str, args)], cwd=ROOT, env=self.env | env, text=True,
                                 stdin=stdin, stdout=stdout, stderr=subprocess.PIPE)
 
@@ -107,9 +118,9 @@ class AnalystCloneCase(unittest.TestCase):
         """For each start: [arguments, working folder, what is in it, variables]."""
         return [json.loads(line) for line in self.given.read_text().splitlines()] if self.given.exists() else []
 
-    def make(self, **env):
+    def make(self, **how):
         """What it says of semble."""
-        done = self.start('make', '--repository', self.origin, '--folder', self.folder, **env)
+        done = self.start('make', '--repository', self.origin, '--folder', self.folder, **how)
         out, err = done.communicate()
         self.assertEqual((done.returncode, out), (0, f'MADE {self.folder}\n'), err)
         return [line for line in err.splitlines() if 'semble' in line]
@@ -350,6 +361,17 @@ class MakeTest(AnalystCloneCase):
         self.assertIn('REFUSED', done.communicate()[1])
         self.assertEqual((done.returncode, [path.name for path in self.folder.iterdir()]), (1, ['notes']))
 
+    def test_it_refuses_a_path_in_which_claude_code_would_put_a_variable(self):
+        """In .mcp.json: the path of the folder, or the one of Python. No git is started."""
+        folder = self.home / 'analyst-${USER}' / 'folder'
+        out, err = self.start('make', '--repository', self.origin, '--folder', folder).communicate()
+        self.assertEqual((out, err.count('\n'), folder.parent.exists()), ('', 1, False), err)
+        self.assertIn(f'REFUSED {folder} ', err)
+        with mock.patch('sys.executable', '/opt/${VERSION}/python3'), \
+                self.assertRaisesRegex(SystemExit, r'REFUSED /opt/\$\{VERSION\}/python3 '):
+            make_folder(str(self.origin), self.folder)
+        self.assertFalse(self.folder.exists())
+
     def test_after_a_clone_that_failed_it_can_be_tried_again(self):
         done = self.start('make', '--repository', self.home / 'missing', '--folder', self.folder)
         self.assertIn('FAILED git clone', done.communicate()[1])
@@ -403,15 +425,17 @@ class MakeTest(AnalystCloneCase):
         only_git = self.home / 'only_git' / 'git'
         only_git.parent.mkdir()
         only_git.symlink_to(shutil.which('git'))
-        for then, reason, env in (
+        for then, reason, how in (
+                *(('', 'semble could not be run on this machine', {'failure': failure}) for failure in (
+                    ('pwd.getpwuid', 'KeyError'), ('tempfile.TemporaryDirectory', 'OSError'))),
                 ('', 'semble could not be started on this machine', {'PATH': str(only_git.parent)}),
                 ('sys.exit("Could not download model")', 'the model of semble is not on this machine', {}),
                 ('sys.exit("There is no code")', 'semble failed', {}),
                 ('print("odd")', 'semble did not print a result', {}),
                 ("""print('{"error": "No results found."}')""", None, {})):       # this is no failure
-            with self.subTest(reason):
+            with self.subTest(reason, how=how):
                 self.other_semble(then)
-                self.assertEqual(self.make(**env), [
+                self.assertEqual(self.make(**how), [
                     f"NOT LOADED the model of semble, as {reason}: the Analyst's search does not work before semble "
                     'does'] if reason else [])
                 self.assertIn('at commit', self.update())       # so it has its mark
