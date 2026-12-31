@@ -85,13 +85,14 @@ class StoryNumbersOnBoardTest(StoryCase):
             CLOSED])
         self.assertEqual(self.in_fields(), {'cost': 0})
 
-    def test_one_role_that_is_not_measured_leaves_no_sum(self):
+    def test_minutes_have_one_decimal_and_one_role_that_is_not_measured_leaves_no_sum(self):
         no_price, no_file = {'not_measured': 'no price'}, {'not_measured': 'no file'}
         counts = {'fix_rounds': 0, 'failed_final_reviews': 0, 'failed_verifies': 0}
-        values = {'total_seconds': 90, 'counts': counts,
+        values = {'total_seconds': 100, 'counts': counts,
                   'model_tokens': {'a': {'estimated_cost': 1.5}, 'b': {'estimated_cost': no_price}},
                   'tool_calls': {'devloop-developer': {'calls': 3}, 'devloop-developer-hard': no_file}}
         numbers = numbers_of_story(values)
+        self.assertEqual(numbers['total_minutes'], 1.7)
         self.assertEqual((numbers['estimated_cost'], numbers['developer_tool_calls']), (
             {'not_measured': 'b: no price'}, {'not_measured': 'devloop-developer-hard: no file'}))
         values.update(model_tokens=no_file, tool_calls={
