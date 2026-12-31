@@ -30,6 +30,7 @@ import sys
 from shared.paca.api import Paca, PacaError
 from shared.paca.git_integration import linked_repository_id
 from shared.paca.roles import wrong_roles
+from shared.paca.story_numbers import why_no_number_field
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
 from shared.settings import PACA_NAMES, PACA_VERSION, SETTINGS, board_on, dotted, load
@@ -123,11 +124,8 @@ def wrong_analyst(account, members):
 
 def wrong_custom_fields(wanted, fields):
     """A line for each of `wanted`, {number of a Story: field key}, that is no number field among `fields`."""
-    types = {field['key']: field['type'] for field in fields}
-    return [f'CUSTOM_FIELDS paca.custom_fields.{number}: '
-            + ('the custom field with this key is no number field' if key in types
-               else 'the project has no custom field with this key')
-            for number, key in wanted.items() if types.get(key) != 'number']
+    return [f'CUSTOM_FIELDS paca.custom_fields.{number}: {why}' for number, key in wanted.items()
+            if (why := why_no_number_field(key, fields))]
 
 
 def compare_with_settings(cfg, from_paca):

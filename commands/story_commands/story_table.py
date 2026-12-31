@@ -60,8 +60,8 @@ def with_reasons(value):
     return {key: with_reasons(inner) for key, inner in value.items()}
 
 
-def build_story_table(cfg, data):
-    values = story_values(cfg, data)
+def build_story_table(values):
+    """`values` are those of story_values()."""
     return '\n'.join(['Time in minutes', *time_lines(values), 'Counts', *count_lines(values['counts']),
                       'Size of the pull request',
                       *(f'  {word}: {in_words(values["size"][field])}' for field, word in SIZE_WORDS.items()),

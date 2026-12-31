@@ -262,6 +262,19 @@ class NoticeTest(Passes, StoryCase):
         self.assertIn(f'CLOSED {S} merged', self.st('close', '--result', 'merged'))
         self.assertEqual((self.look(), self.sent()), (None, []))
 
+    def test_the_numbers_that_the_close_writes_on_the_board_lead_to_nothing(self):
+        self.cfg['paca']['custom_fields']['fix_rounds'] = 'cost'
+        self.merge()
+        self.report()
+        claims, states = Claims(self.cfg).all(), []
+        # At each write: the board event of the numbers may come while the command still runs.
+        self.server.meanwhile = lambda: states.append(self.record()['state'])
+        self.st('close', '--result', 'merged')
+        self.assertEqual((self.item(S)['custom_fields'], states), ({'cost': 0}, ['merged', 'merged']))
+        self.assertEqual(self.look(), None)
+        self.assertEqual((self.sent(), self.handed(), self.alerts), ([], [], []))
+        self.assertEqual(Claims(self.cfg).all(), claims)
+
     def test_a_task_that_is_done_again_and_one_more_before_the_sync(self):
         clock = itertools.count()
         with mock.patch('shared.story.records.time_text',

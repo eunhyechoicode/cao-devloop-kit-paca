@@ -6,22 +6,22 @@ nothing. Library only.
 
 `table_on_board` in the record has the id of the `comment` once Paca confirmed it, and None while it is not confirmed.
 """
-from commands.story_commands.story_table import build_story_table
+from commands.story_commands.story_table import build_story_table, story_values
 from shared.paca.api import Paca, PacaError
-from shared.settings import board_on
 from shared.story.records import write_record
 
 
 def post_story_table(cfg, data):
-    """`data` has the Story as closed already, and is written here before the request. The caller writes it after it."""
-    if not board_on(cfg):
-        return
+    """`data` has the Story as closed already, and is written here before the request. The caller writes it after it.
+    Returns the story_values() of which the table is made."""
     data['table_on_board'] = {'comment': None}
     write_record(cfg, data)
-    text = f"What {data['story']} took:\n{build_story_table(cfg, data)}"
+    values = story_values(cfg, data)
+    text = f"What {data['story']} took:\n{build_story_table(values)}"
     try:
         data['table_on_board']['comment'] = Paca(cfg).add_comment(data['story_id'], text)
     except PacaError as exc:
         why = ' '.join(str(exc).split())        # Paca's answer may have several lines
         print(f"NOT_SHOWN the table of {data['story']} on the board: its comment is missing or not confirmed: {why} "
               '(no command tries again)')
+    return values

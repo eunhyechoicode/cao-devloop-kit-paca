@@ -11,3 +11,11 @@ class StoryNumber(StrEnum):
     FAILED_FINAL_REVIEWS = 'failed_final_reviews'       # how often the final review asked for changes
     FAILED_VERIFIES = 'failed_verifies'                 # failed builds and tests of the pull request
     DEVELOPER_TOOL_CALLS = 'developer_tool_calls'       # of both developers
+
+
+def why_no_number_field(key, fields):
+    """Why none of `fields`, as Paca.fields() gives them, is a number field with this key, or ''."""
+    types = {field['key']: field['type'] for field in fields}
+    if key not in types:
+        return 'the project has no custom field with this key'
+    return '' if types[key] == 'number' else 'the custom field with this key is no number field'
