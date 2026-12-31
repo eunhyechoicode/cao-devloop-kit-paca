@@ -19,12 +19,17 @@ def reading(key):
         sys.exit(f'PACA_UNREADABLE {key}: {exc}\nhint: nothing was recorded; try again')
 
 
-def write_first(cfg, data):
-    """For a command that looks at the board: first what is missing there. Why the Story is stopped is posted here only
-    when the command ends here: what it finds on the board may end the stop."""
-    if write_what_is_due(cfg, data) == 'BOARD_REFUSED':
+@contextmanager
+def writing_first(cfg, data):
+    """Around the look of a command at the board: first what is missing there. Why the Story is stopped is posted here
+    only when the command ends in here: what it finds on the board may end the stop."""
+    try:
+        if write_what_is_due(cfg, data) == 'BOARD_REFUSED':
+            sys.exit(11)
+        yield
+    except SystemExit:
         post_stop_reason(cfg, data)
-        sys.exit(11)
+        raise
 
 
 def give_up(cfg, data):

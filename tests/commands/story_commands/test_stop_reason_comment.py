@@ -70,9 +70,12 @@ class StopReasonCommentTest(OpenStoryCase):
         self.ask()
         self.st('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk')
         self.assertEqual(self.posted(), [])
-        self.stop()
-        self.assertEqual(self.posted(), [self.DISK_FULL])
-        self.assertIn('waits for an answer', self.st('resume', '--note', 'n', code=1))
+        which_size = says('HUMAN_DECISION', 'which size')
+        for reason, note, texts in (('HUMAN_DECISION', 'which size', [which_size]),
+                                    ('INFRASTRUCTURE', 'disk full', [which_size, self.DISK_FULL])):
+            self.st('block', '--reason', reason, '--note', note)
+            self.assertEqual(self.posted(), texts)
+            self.assertIn('waits for an answer', self.st('resume', '--note', 'n', code=1))
 
     def test_giving_up_and_a_persons_refinement_get_none(self):
         self.move(S, 'Refinement')
@@ -189,6 +192,29 @@ class StopReasonCommentTest(OpenStoryCase):
         self.assertEqual(self.posted(), [says('HUMAN_DECISION', self.record()['blocked']['note'])])
         self.assertIn('BOARD_REFUSED', self.st('ack', '--note', 'n', code=11))    # the write is still due
         self.assertEqual(len(self.posted()), 1)
+
+    def test_a_sync_that_cannot_read_the_board_says_why_before_it_ends(self):
+        self.failing('comment', (503, b'down'))
+        self.stop()
+        self.works()
+        for _ in range(2):
+            with mock.patch.object(Paca, 'subtasks', side_effect=PacaError(503, 'down')):
+                self.assertTrue(self.st('sync', code=1).startswith(f'PACA_UNREADABLE {S}: paca 503: down\n'))
+            self.assertEqual(self.posted(), [self.DISK_FULL])
+
+    def test_a_close_says_why_only_when_the_story_stays_stopped(self):
+        self.merge()
+        for _ in range(2):
+            self.assertIn('HUMAN_OPEN APPAI-470,APPAI-471\n', self.st('close', '--result', 'merged', code=5))
+            self.assertEqual(self.posted(), [says('AFTER_MERGE', 'after the merge: APPAI-470, APPAI-471')])
+        self.setUp()
+        self.build()
+        self.to_done()
+        self.failing('comment', (503, b'down'))
+        self.stop()
+        self.works()
+        self.assertIn(f'CLOSED {S} merged', self.st('close', '--result', 'merged'))
+        self.assertEqual(self.posted(), [])
 
     def test_with_the_board_off_nothing_is_posted(self):
         self.cfg['paca']['enabled'] = False
