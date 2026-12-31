@@ -377,7 +377,8 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 프로필의 틀, 에이전트의 지침서(playbook), Analyst는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
 그런데 옮겨지기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
 설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `devloop-pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
-에이전트 일곱의 이름도 `devloop-developer-hard`처럼 바뀌었고, CAO에 있는 프로필과 창의 이름도 같습니다. 설정에 예전 이름이 있으면 2번을 마칠 때까지 설정을 읽는 프로그램이 모두 멈춥니다.
+에이전트 일곱의 이름도 `devloop-developer-hard`처럼 바뀌었고, CAO에 있는 프로필과 창의 이름도 같습니다. 설정에 예전 이름이 있으면 2번을 마칠 때까지 설정을 읽는 명령은 모두 멈추고, 두 프로그램은 시작되지 않습니다.
+이미 돌고 있는 프로그램은 [마지막으로 올바르게 읽은 설정](paca.md#when-a-file-is-wrong)으로 계속 돌고, 이 사실을 한 번 알립니다.
 
 그래서 Story와 Story 사이에 업데이트합니다. 앞 Story가 완전히 끝났고, 머지를 기다리는 PR이 없고, 곧 시작될 Story도 없을 때입니다.
 `state/clearing.json` 파일이 있고 그 안의 `state`가 `asked`, `saved`, `clearing` 가운데 하나이면 곧 Story가 시작됩니다. 이때는 그 Story가 끝난 뒤에 업데이트합니다.
@@ -429,7 +430,8 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 JSON 파일이 `workplace.local.toml` 옆에 아직 있으면 다 끝난 것입니다. TOML 파일을 읽고, `bin/devloop workplace check`가 남은 JSON 파일을 알려 줍니다. 그 파일은 백업으로 두어도 됩니다.
 
 **바꿔야 할 설정을 2번에서 잊고 바꾸지 않았다면** 설정을 읽는 명령은 모두 `configuration_error`를 내고 멈추면서 `bin/devloop workplace convert`를 알려 줍니다.
-`devloop-paca-receiver`와 `devloop-pr-watch`도 똑같이 멈추므로 알림은 오지 않습니다. 이때는 2번부터 이어서 합니다.
+`devloop-paca-receiver`와 `devloop-pr-watch`도 시작되지 않으며, 알림은 오지 않습니다. 아직 돌고 있던 프로그램만 계속 돌고, [알림을 한 번](paca.md#when-a-file-is-wrong) 보냅니다.
+이때는 2번부터 이어서 합니다.
 
 **프로필을 설치하거나 팀을 다시 시작하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부를 때, 그리고 팀이 설정과 다른 이름의 프로필로 돌고 있을 때 키트가 알아챕니다.
 그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄 가운데 하나를 보여 줍니다. 둘째 줄이면 `bin/devloop team status`도 멈춥니다.

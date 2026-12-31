@@ -315,7 +315,9 @@ paths are gone.
 What was started or installed before its move still uses them: each installed profile for its playbook, the
 conductor's for its board tools too, a running devloop-pr-watch for the merge gate and for `gh_app`, and an installed
 unit for its program. The seven agents have new names too, such as `devloop-developer-hard`, and so have their profiles
-and windows in CAO: an old one in your settings stops every program that reads them until step 2 is done.
+and windows in CAO: with an old one in your settings each command that reads them stops, and neither program starts,
+until step 2 is done. A program that runs goes on with [the last good settings](docs/paca.md#when-a-file-is-wrong) and
+says so once.
 
 So update between two Stories: the last one is closed, no pull request waits for its merge, and no Story is about to
 start. One is, while `state/clearing.json` is there and its `state` is `asked`, `saved` or `clearing`: update after that
@@ -374,8 +376,9 @@ beside `workplace.local.toml`, all is done: the TOML is read, `bin/devloop workp
 over, and you may keep it as the backup.
 
 **If the conversion was needed and forgotten**, each command that reads the settings stops with a `configuration_error`
-that names `bin/devloop workplace convert`. So do the receiver and devloop-pr-watch, and no alert comes. Go on with
-step 2 then.
+that names `bin/devloop workplace convert`. The receiver and devloop-pr-watch do not start either, and no alert comes.
+One that still runs goes on with the last good settings and sends [one alert](docs/paca.md#when-a-file-is-wrong). Go on
+with step 2 then.
 
 **If the installation of the profiles or the new start of the team is forgotten**, the kit notices it when an installed
 profile names a file that is gone, and when the team runs with other profiles than the settings name. Then
