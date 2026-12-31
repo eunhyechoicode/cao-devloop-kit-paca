@@ -226,8 +226,8 @@ or a task's text is not that word. One that a person wrote (its activity `task.c
 
 A draft that the Analyst wrote (the same activity says so) starts in the same two ways, and you never rewrite it.
 The receiver can start one too, with your account: when the Analyst reports that a person approved it in its chat, or
-because of a person's comment on the draft, which the receiver checks itself. A comment on the Story says which of the
-two it was. You still move no draft because of a comment. Take such a Story like any other.
+because of a person's comment on the draft, which the receiver checks itself. It tries to record in a comment on the
+Story which of the two it was. You still move no draft because of a comment. Take such a Story like any other.
 When something is missing in it, you ask once a person has started it and you have taken it, as step 1 says.
 
 **Links.** Whenever you tell the user of a Story or a draft, give the link that
