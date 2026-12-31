@@ -120,7 +120,7 @@ def part_after(entry, part, task_key):
         return StoryPart(entry['status']), entry['task']
     if task_key:        # an answer about the pull request may still come in: it does not end the work on a task
         return no_step if entry.get('task') == task_key and ends_step_of_task(entry) else (part, task_key)
-    if event == 'pr-result':
+    if event == 'pr-result' and part != StoryPart.WAITING_FOR_MERGE:       # auto-merge stays on until it is turned off
         return part_after_result(entry), None
     if event in ('disarmed', 'switched-off') and part == StoryPart.WAITING_FOR_MERGE:
         return no_step

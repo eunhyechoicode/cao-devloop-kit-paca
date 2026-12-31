@@ -105,6 +105,11 @@ class MeasureStoryTest(unittest.TestCase):
         self.assert_minutes({'waiting_for_merge': 3, 'build_and_test': 16, 'rest': 1}, entry(1, 'armed'),
                             entry(4, 'verify'), entry(9, 'disarmed'), entry(20, 'sync'))
 
+    def test_a_result_that_comes_in_while_auto_merge_is_on_does_not_end_the_wait(self):
+        self.assert_minutes({'build_and_test': 1, 'final_review': 1, 'waiting_for_merge': 2 + 5, 'rest': 1 + 1 + 1},
+                            entry(1, 'verify'), result(2, 'verify', 'PASS'), result(3, 'final', 'PASS'),
+                            entry(4, 'armed'), result(6, 'final', 'FAIL'), entry(11, 'disarmed'), entry(12, 'sync'))
+
     def test_an_answer_about_the_pull_request_does_not_end_the_work_on_a_task(self):
         self.assert_minutes({'build_and_test': 3, 'implementing': 16, 'rest': 1}, entry(1, 'verify'),
                             step(4, 'implementing'), result(9, 'verify', 'PASS'), step(20, 'done'))
@@ -137,13 +142,14 @@ class MeasureStoryTest(unittest.TestCase):
             review('K-4', 'review', 'FAIL', 'b'), review('K-4', 'filter', 'FAIL', 'b'),
             review('K-4', 'filter', 'PASS', 'c'),                                           # another commit
             review('K-9', 'review', 'FAIL', 'a'), review('K-9', 'filter', 'PASS', 'a'),     # a person's task
+            review('K-8', 'review', 'FAIL', 'd'), review('K-5', 'filter', 'PASS', 'd'),     # a dropped, another task
             *[result(0, 'verify', verdict) for verdict in ('FAIL', 'ENV_FAIL', 'FAIL', 'PASS')],
             result(0, 'final', 'FAIL'),
             tasks=[task('K-2', 0, lane='normal'), task('K-3', 1, lane='hard'), task('K-4', 4, lane='hard'),
                    task('K-5', 0, lane='hard'), task('K-6', 0, lane=None), {'key': 'K-7', 'rounds': 2},
                    {**task('K-9', 8, lane='hard'), 'owner': 'human'}])['counts']
         self.assertEqual(counts, {
-            'tasks_by_lane': {'normal': 1, 'hard': 3}, 'tasks_without_lane': 2, 'failed_reviews': 4,
+            'tasks_by_lane': {'normal': 1, 'hard': 3}, 'tasks_without_lane': 2, 'failed_reviews': 5,
             'failed_filters': 3, 'failed_reviews_passed_by_filter': 1, 'fix_rounds': 7, 'failed_verifies': 2,
             'failed_final_reviews': 1})
 
