@@ -186,16 +186,16 @@ workdir = "{kit}"
 [team.devloop-developer]
 profile = "devloop-developer"
 provider = "claude_code"
-model = "claude-opus-5-5"
-label = "Claude Opus 5.5"
+model = "claude-opus-5-6"
+label = "Claude Opus 5.6"
 effort = "medium"
 workdir = "{clones.devloop-developer}"
 
 [team.devloop-developer-hard]
 profile = "devloop-developer-hard"
 provider = "claude_code"
-model = "claude-opus-5-5"
-label = "Claude Opus 5.5"
+model = "claude-opus-5-6"
+label = "Claude Opus 5.6"
 effort = "xhigh"
 workdir = "{clones.devloop-developer-hard}"
 
@@ -218,16 +218,16 @@ workdir = "{clones.devloop-reviewer-hard}"
 [team.devloop-filter]
 profile = "devloop-filter"
 provider = "claude_code"
-model = "claude-sonnet-5-5"
-label = "Claude Sonnet 5.5"
+model = "claude-sonnet-5-6"
+label = "Claude Sonnet 5.6"
 effort = "low"
 workdir = "{clones.devloop-filter}"
 
 [team.devloop-filter-hard]
 profile = "devloop-filter-hard"
 provider = "claude_code"
-model = "claude-opus-5-5"
-label = "Claude Opus 5.5"
+model = "claude-opus-5-6"
+label = "Claude Opus 5.6"
 effort = "medium"
 workdir = "{clones.devloop-filter-hard}"
 

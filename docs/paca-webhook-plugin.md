@@ -14,7 +14,8 @@ In the examples the receiver runs on `receiver.example.com`, port 9890, path `/p
 
 1. **A name for the receiver.** Paca's API container has to find the receiver under this name. For a
    private address it has to be a name: Paca ignores addresses in the list of step 4 (read). An IPv4
-   address does only when it is public.
+   address does only when it is public. When the container runtime runs in a virtual machine, the container
+   may not reach the VPN address of its host (seen on one machine): try it from inside the container first.
 
 2. **The receiver.** Make a certificate for that name (as a `subjectAltName`), signed by an authority of
    your own if you have no public one. Make a secret, for example with `openssl rand -hex 32`, in a
@@ -63,7 +64,9 @@ In the examples the receiver runs on `receiver.example.com`, port 9890, path `/p
    | `SSL_CERT_FILE` | only with an authority of your own: a file that you mount into the API container, with the system's authorities and yours |
 
    With Compose the first two go into `.env`; `SSL_CERT_FILE` and the mount of its file need an override
-   file. Then run `docker compose up -d api`: a `restart` keeps the old values (all read). Loopback and
+   file. Then run `docker compose up -d api`: a `restart` keeps the old values (all read).
+   Start Paca's services from a clean environment: Compose takes variables such as `DATABASE_URL` from the
+   shell that starts it, and they may take the place of those in `.env` (seen on one machine). Loopback and
    link-local addresses stay refused, whatever you set (read).
 
 5. **The webhook.** In the project's settings, tab Webhooks, add one:

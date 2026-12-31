@@ -260,12 +260,14 @@ accounts' ids come in step 2.
 1. **The status Review.** A new project has every status of the kit but this one. In the project's Settings, Task
    Statuses, choose **New status**: the name `Review`, the category **In Progress**. Put it between In Progress and Done
    and do not make it the default. The types Story, Task and Bug are there already.
-2. **Seven service accounts.** Administration, Service Accounts, **New service account**: one for each role. An
-   account's id is in the address of its page and goes into `paca.accounts`.
+2. **Seven service accounts.** Administration, Service Accounts, **New service account**: one for each role. Name
+   it `devloop-<role>` with hyphens, exactly as the agent is called in `workplace.toml`: `devloop-conductor`,
+   `devloop-developer-hard` and so on. An account's id is in the address of its page and goes into `paca.accounts`.
 3. **One key**, for the conductor's account ([below](#the-keys)).
 4. **The two roles.** Do what [the page on the roles](../setup/paca_policies/README.md#put-them-into-paca) says: it fills two
-   policies with your ids, and you paste them into Paca. What they cannot limit is on that page too. The accounts join
-   the project on its Team page, **Service account**, each with its role.
+   policies with your ids, and you paste them into Paca as the roles `Devloop Conductor` and `Devloop Team`. What they
+   cannot limit is on that page too. The accounts join the project on its Team page, **Service account**, each with its
+   role.
 5. **The members' ids.** An account has another id as a member of the project, and that one goes into `paca.members`.
    Paca's pages do not show it. Ask with the conductor's key:
 
@@ -283,9 +285,23 @@ accounts' ids come in step 2.
    either.
 8. **The team and devloop-pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`,
    then `bin/devloop team up`, then `services/pr_watch/start.sh` (or the unit beside it). Without devloop-pr-watch no
-   alert comes when a Story stops.
+   alert comes when a Story stops. Codex asks once for each new clone whether you trust the folder: answer it in the
+   agent's window ([Known issues](../README.md#known-issues)). When another kit runs on this machine, first give this
+   one [names of its own](#two-kits-on-one-machine).
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
 10. If you want the pull requests on the board, **the repository** ([below](#connect-the-repository)).
+
+### Two kits on one machine
+
+The second kit needs names of its own, in its `workplace.local.toml`, before its team and its programs start:
+
+| Setting | Without it |
+|---|---|
+| `cao.session` | both teams have the session `cao-devloop`, and `tmux attach -t cao-devloop` opens the other team |
+| `team.<role>.profile`, for all seven roles | `bin/devloop team install` is refused: another kit's profiles have these names |
+| `paca_receiver.name` and `watch.name` | the program's `start.sh` starts nothing and says `OTHER_KIT` |
+
+When both receivers listen on the same address, the second also needs another `paca_receiver.port`.
 
 ### Why service accounts and not agents
 

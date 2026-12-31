@@ -1,6 +1,6 @@
 ---
 name: devloop-story
-description: The form of a draft for the cao-devloop kit. Load it after paca-analyst, before you write or change a task.
+description: The form of a draft for cao-devloop-kit-paca. Load it after paca-analyst, before you write or change a task.
 ---
 
 {{RULES}}

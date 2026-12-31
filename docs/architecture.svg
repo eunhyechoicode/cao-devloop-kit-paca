@@ -37,7 +37,7 @@
   <!-- workers: one of each job in the normal lane and in the hard lane -->
   <rect x="40" y="270" width="270" height="114" rx="10" fill="#ddf4ff" stroke="#0969da" class="box"/>
   <text x="175" y="294" text-anchor="middle" class="t">developers</text>
-  <text x="175" y="314" text-anchor="middle" class="m" fill="#0969da">Claude Code · Opus 5.5</text>
+  <text x="175" y="314" text-anchor="middle" class="m" fill="#0969da">Claude Code · Opus 5.6</text>
   <text x="175" y="334" text-anchor="middle" class="s">normal lane: medium · hard lane: xhigh</text>
   <text x="175" y="352" text-anchor="middle" class="s">code and every fix of their tasks</text>
   <text x="175" y="370" text-anchor="middle" class="s">the normal one opens the pull request</text>
@@ -51,7 +51,7 @@
 
   <rect x="690" y="270" width="270" height="114" rx="10" fill="#fff8c5" stroke="#9a6700" class="box"/>
   <text x="825" y="294" text-anchor="middle" class="t">filters</text>
-  <text x="825" y="314" text-anchor="middle" class="m" fill="#9a6700">Claude Code · Sonnet 5.5 · Opus 5.5</text>
+  <text x="825" y="314" text-anchor="middle" class="m" fill="#9a6700">Claude Code · Sonnet 5.6 · Opus 5.6</text>
   <text x="825" y="334" text-anchor="middle" class="s">normal: Sonnet low · hard: Opus medium</text>
   <text x="825" y="352" text-anchor="middle" class="s">keep the review's blockers that hold</text>
   <text x="825" y="370" text-anchor="middle" class="s">→ devloop/review-filter</text>
