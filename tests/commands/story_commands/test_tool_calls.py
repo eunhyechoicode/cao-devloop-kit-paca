@@ -5,7 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from commands.story_commands.tool_calls import count_tool_calls, executed_programs
+from commands.story_commands.tool_calls import (count_tool_calls, executed_programs, read_claude_code_calls,
+                                                read_codex_calls)
+from commands.story_commands.tool_calls_by_role import tool_calls_by_role
 from shared.story.records import not_recorded
 from tests.helpers.conversations import (CONTENT, claude_code_block, claude_code_tool_use, codex_command, codex_item,
                                          write_lines)
@@ -92,7 +94,22 @@ class ToolCallsTest(unittest.TestCase):
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             counted = [self.count('claude_code', 's1'), self.count('codex', 's2')]
-        self.assertNotIn(CONTENT, f'{counted}{printed.getvalue()}')
+            read = [*read_claude_code_calls(Path(self.folders['claude_code']).glob('*/s1.jsonl')),
+                    *read_codex_calls(Path(self.folders['codex']).glob('*/*/*/*.jsonl'))]
+        self.assertEqual(len(read), 13)
+        self.assertNotIn(CONTENT, f'{counted}{read}{printed.getvalue()}')
+
+    def test_a_whole_line_that_cannot_be_read_makes_the_role_not_measured_and_a_half_last_one_does_not(self):
+        for provider, session_id in (('claude_code', 's1'), ('codex', 's2')):
+            [path] = Path(self.folders[provider]).glob(f'**/*{session_id}.jsonl')
+            before, lines = self.count(provider, session_id), path.read_bytes()
+            path.write_bytes(lines + b'{"type": "assistant", ')
+            self.assertEqual(self.count(provider, session_id), before)
+            session = {'role': 'x', 'provider': provider, 'session_id': session_id, 'start': START, 'end': END}
+            for broken, error in ((b'\xff\xfe\n', 'UnicodeDecodeError'), (b'{"type": broken}\n', 'JSONDecodeError')):
+                path.write_bytes(broken + lines)
+                self.assertEqual(tool_calls_by_role({'conversation_folders': self.folders}, [session]), {
+                    'x': not_recorded(f'a conversation file could not be read: {error}')})
 
     def test_a_program_is_executed_when_a_command_of_the_line_begins_with_it(self):
         for line, times in (
@@ -104,7 +121,11 @@ class ToolCallsTest(unittest.TestCase):
                 ("grep -E 'a|semble' b; echo \"; semble\"", 0),
                 ('grep a\\|semble b', 0), ('ls  # not; semble x', 0), ('cd semble; cat ./semble/a semble.md', 0),
                 ("python3 - <<'EOF'\nsemble search x .\nEOF", 0), ("# don't\nsemble x; echo 'a'", 1),
-                ('git commit -m "$(cat <<\'EOF\'\nThe "new" way, don\'t:\nsemble search x .\nEOF\n)"', 0)):
+                ('git commit -m "$(cat <<\'EOF\'\nThe "new" way, don\'t:\nsemble search x .\nEOF\n)"', 0),
+                ('echo "$(semble search foo .)"', 1), ('x="$(semble search a .)"', 1), ('"semble" search foo .', 1),
+                ('tools=(semble chunkhound)', 0), ("cat <<'END EXAMPLE'\nsemble x\nEND EXAMPLE\nsemble y", 1),
+                ('A="$(cat k)" semble x', 1), ('echo "$(date)" semble', 0), ('T="/opt/bin/semble"; ls', 0),
+                ('echo "$(grep \'a; semble\' b)" "\\$(semble x)"', 0)):
             with self.subTest(line):
                 self.assertEqual(list(executed_programs(line)).count('semble'), times)
 
