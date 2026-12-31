@@ -226,7 +226,7 @@ class RecordAtOpenTest(StoryCase):
     def test_the_commit_is_that_of_the_kit_whatever_the_variables_of_git_say(self):
         outer, kit = self.commit_in(self.kit.parent), self.commit_in(self.kit)
         self.assertNotEqual(outer, kit)
-        with mock.patch.dict(os.environ, {'GIT_COMMON_DIR': str(self.kit.parent / '.git')}):
+        with mock.patch.dict(os.environ, {'GIT_DIR': str(self.kit.parent / '.git'), 'GIT_CONFIG_COUNT': 'x'}):
             self.assertEqual(self.settings()['kit_commit'], kit)
 
     def test_of_each_role_only_the_model_and_the_effort_are_recorded(self):
