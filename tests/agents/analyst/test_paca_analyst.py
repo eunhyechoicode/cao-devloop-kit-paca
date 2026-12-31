@@ -134,6 +134,10 @@ class Bundle(unittest.TestCase):
                       'it is, or that the commit is not known',
                       'A draft that rests on code names the commit at which you read it',
                       'says there when the update had failed', 'Never guess one: write that it is unknown.',
+                      'Before you write a draft that rests on code, find out what is there already. When you have the '
+                      'tool `search_code`, start with it',
+                      'What it returns is a hint: read the file before you rely on it. Without this tool, or when it '
+                      'fails, go on with your own search.',
                       'never commit, push or open a pull request'):
             self.assertIn(words, rules)
 

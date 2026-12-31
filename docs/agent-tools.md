@@ -17,9 +17,9 @@ Which step asks for which tool, and what that brought: [team-balance.md](team-ba
 `bin/devloop workplace check` refuses other combinations (ChunkHound for the conductor, AgentsView for a
 role that works in a clone).
 
-The Analyst is none of the seven roles and has no semble: the kit's settings for its clone deny it the shell
-([paca-analyst.md](paca-analyst.md#what-the-settings-deny)), and semble is called from the shell. To give it semble
-would need another way in and a decision about its permissions; that is not part of this kit today.
+The Analyst is none of the seven roles, and nothing on this page sets semble up for it. The kit's settings for its
+folder deny it the shell, so it gets semble another way: over ACP with Claude Code it has one tool, `search_code`, which
+runs semble on its clone and only reads ([paca-analyst.md](paca-analyst.md#search-its-code)).
 
 ## Where it is written
 
