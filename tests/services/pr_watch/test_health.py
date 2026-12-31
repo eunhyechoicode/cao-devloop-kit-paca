@@ -1,16 +1,19 @@
 import itertools
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 from shared.alerts import notify_user
 from services.pr_watch.health import evaluate as evaluate_health
-from services.pr_watch.watch import armed_stories, look_once, open_story_note, stopped_stories, watched_prs
-from shared.cao.api import CaoError
+from services.pr_watch.watch import (armed_stories, look_once, open_story_note, queue_wake, stopped_stories,
+                                     watched_prs)
+from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubError
 from shared.store import Store
 from tests.helpers.github import GitHub
@@ -257,18 +260,18 @@ class ArmedStoryTest(unittest.TestCase):
         self.assertEqual(self.asked, [['K-1']] * 2)
         self.assertIn('HOLD board:NOT_READ:503', out.call_args.args[0])
 
-    def tick(self, github=TimeoutError('timed out'), cao_read=TimeoutError('timed out'), deliver=((True, None),), took=True):
+    def tick(self, github=TimeoutError('timed out'), cao_read=TimeoutError('timed out'), deliver=((True, None),), took=True,
+             dry_run=False):
         """One tick without CAO's status and GitHub: (the wakes given to CAO, the titles of the user's alerts)."""
         team = {'session': 's', 'roles': {'devloop-conductor': {'id': 'c0'}}}
         with mock.patch('services.pr_watch.watch.read_team', return_value=team), \
-                mock.patch('services.pr_watch.watch.Cao') as cao, \
+                mock.patch.object(Cao, 'session_terminals', side_effect=cao_read), \
+                mock.patch.object(Cao, 'deliver', side_effect=deliver) as given, \
                 mock.patch('services.pr_watch.watch.notify_user', return_value=took) as notify, \
                 mock.patch('services.pr_watch.watch.GitHubApp', side_effect=github):
-            cao.return_value.session_terminals.side_effect = cao_read
-            cao.return_value.deliver.side_effect = deliver
-            look_once(self.cfg, self.store)
+            look_once(self.cfg, self.store, dry_run)
         self.bodies = [c.args[3] for c in notify.call_args_list]
-        return [c.args[2] for c in cao.return_value.deliver.call_args_list], [c.args[2] for c in notify.call_args_list]
+        return [c.args[2] for c in given.call_args_list], [c.args[2] for c in notify.call_args_list]
 
     def test_the_tick_tells_the_conductor_and_the_user_also_without_github(self):
         self.answer = (1, '', 'TimeoutError: The read operation timed out')
@@ -293,6 +296,67 @@ class ArmedStoryTest(unittest.TestCase):
         self.assertEqual(alerts, ['[devloop] K-1: auto-merge is not on any more'])
         self.assertEqual(self.tick()[0], [wake])                  # the conductor gets it when CAO answers again
 
+    def test_a_dry_run_prints_the_waiting_messages_and_leaves_them_for_the_next_look(self):
+        def files():
+            return {path: path.read_bytes() for path in Path(self.cfg['state_dir']).rglob('*') if path.is_file()}
+        self.write('K-1', state='tasks', pr=None)
+        reads = {'github': lambda cfg: GitHub(), 'cao_read': lambda session: []}
+        queue_wake(self.store, 'first')
+        queue_wake(self.store, 'second')
+        self.tick(**reads, deliver=TimeoutError('timed out'))       # both wait, and every file of the state is there
+        before, log = files(), Path(self.store.path('log.md'))
+        with mock.patch('builtins.print') as out:
+            self.assertEqual(self.tick(**reads, dry_run=True)[0], [])
+        self.assertEqual([c.args[0] for c in out.call_args_list],
+                         ['DRY deliver to conductor:\nfirst', 'DRY deliver to conductor:\nsecond'])
+        after = files()
+        old_log, new_log = before.pop(log), after.pop(log)
+        self.assertEqual(after, before)
+        self.assertTrue(new_log.startswith(old_log))
+        self.assertRegex(new_log[len(old_log):].decode(), r'\A- [^\n]* UTC tick: [^\n]* \(dry run\)\n\Z')
+        self.assertEqual(self.tick(**reads, deliver=((True, None),) * 2)[0], ['first', 'second'])
+        self.assertEqual(Path(self.store.path('pending.jsonl')).read_text(), '')
+
+    def test_a_refused_token_file_is_a_failed_read_of_cao_and_no_message_is_lost(self):
+        path = os.path.join(self.cfg['state_dir'], 'cao.env')
+        with open(path, 'w') as fh:
+            fh.write('CAO_AUTH_LOCAL_TOKEN=zq7\n')
+        os.chmod(path, 0o640)
+        self.cfg['cao'] = {'token_env_file': path}
+        self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z', 'why': 'HOLD x'})
+        self.write('K-2', state='tasks', pr=None, blocked={'reason': 'HUMAN_DECISION', 'at': 'x', 'step': 'tasks'})
+        refused = ('cao.token_env_file cannot be read or is open to group or others; it needs mode 0600 and the user '
+                   'who runs the kit as its owner')
+        with mock.patch.dict('os.environ', CAO_AUTH_LOCAL_TOKEN=''):
+            self.assertEqual(self.tick(), ([], ['[devloop] K-1: auto-merge is not on any more',
+                                                '[devloop] K-2 stopped: HUMAN_DECISION']))
+            self.assertEqual(self.tick(), ([], ['[devloop] devloop-pr-watch cannot reach the CAO server']))
+            self.assertIn(f'2 times in a row ({refused}).', self.bodies[0])
+            with open(self.store.path('log.md')) as fh:
+                self.assertIn(f'CAO read failed (1): {refused}\n', fh.read())
+            os.chmod(path, 0o600)
+            [wake], _ = self.tick()             # what the first look found for the conductor
+        self.assertIn('\n- GATE turned_off: K-1 pr#7 HOLD x\n', wake)
+
+    def test_with_a_refused_token_file_only_a_dry_run_prints_the_waiting_messages(self):
+        path, pending = Path(self.cfg['state_dir'], 'cao.env'), Path(self.store.path('pending.jsonl'))
+        path.write_text('CAO_AUTH_LOCAL_TOKEN=zq7\n')
+        path.chmod(0o640)
+        self.cfg['cao'] = {'token_env_file': str(path)}
+        self.write('K-1', state='tasks', pr=None)
+        queue_wake(self.store, 'first')
+        queue_wake(self.store, 'second')
+        waiting = pending.read_bytes()
+        with mock.patch.dict('os.environ', CAO_AUTH_LOCAL_TOKEN=''):
+            for dry_run, printed in ((True, ['DRY deliver to conductor:\nfirst', 'DRY deliver to conductor:\nsecond']),
+                                     (False, [])):
+                with self.subTest(dry_run=dry_run), mock.patch('builtins.print') as out:
+                    self.assertEqual(self.tick(dry_run=dry_run)[0], [])
+                    self.assertEqual([c.args[0] for c in out.call_args_list], printed)
+                    self.assertEqual(pending.read_bytes(), waiting)
+            path.chmod(0o600)
+            self.assertEqual(self.tick(deliver=((True, None),) * 2)[0], ['first', 'second'])
+
     def test_a_wrong_cao_setting_does_not_keep_the_gate_from_looking(self):
         for name in ('api', 'token_env', 'token_env_file'):
             self.cfg['cao'], self.asked = {name: ['x']}, []
@@ -316,19 +380,19 @@ class ArmedStoryTest(unittest.TestCase):
 
 class NotifyTest(unittest.TestCase):
     def test_it_says_whether_a_channel_took_the_alert(self):
-        cfg = {'kit': 'kit', 'owner_login': 'owner', 'watch': {'notify_webhook_env': 'HOOK', 'notify_command': 'say'}}
+        cfg = {'kit': 'kit', 'owner_login': 'owner', 'watch': {'notify_webhook_env': 'HOOK'}}
         for issue, hook, command in itertools.product((True, False), repeat=3):
             with self.subTest(issue=issue, hook=hook, command=command), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), \
                     mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app, \
-                    mock.patch('urllib.request.urlopen', side_effect=None if hook else OSError('refused')), \
-                    mock.patch('subprocess.run', return_value=mock.Mock(returncode=int(not command))):
+                    mock.patch('urllib.request.urlopen', side_effect=None if hook else OSError('refused')):
                 app.return_value.down = None if issue else GitHubError(500, 'no')
+                cfg['watch']['notify_command'] = 'true' if command else 'false'
                 cfg['state_dir'] = tmp
                 self.assertEqual(notify_user(cfg, Store(cfg, 'watch'), 't', 'b'), issue or hook or command)
 
     def test_the_log_says_why_github_did_not_take_it_and_the_command_is_still_tried(self):
-        cfg = {'owner_login': 'owner', 'watch': {'notify_command': 'say'}}
+        cfg = {'owner_login': 'owner', 'watch': {'notify_command': 'true'}}
         email = 'dana@' + 'board-team.test'
         for title, down, words in (
                 ('t', GitHubError(403, 'no'), 'FAILED issue: github 403: no\nhint: check the App permissions in '),
@@ -336,8 +400,7 @@ class NotifyTest(unittest.TestCase):
                 ('t', TimeoutError('timed out'), 'Traceback (most recent call last):\n  File "'),
                 (f'for {email}', None, 'REFUSED leak_check in --title')):
             with self.subTest(words), tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app, \
-                    mock.patch('subprocess.run', return_value=mock.Mock(returncode=0)):
+                    mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app:
                 app.return_value.down = down
                 store = Store({**cfg, 'state_dir': tmp}, 'watch')
                 self.assertTrue(notify_user(cfg, store, title, 'b'))
@@ -348,34 +411,29 @@ class NotifyTest(unittest.TestCase):
                 self.assertEqual(app.return_value.posted, [])
 
     def test_only_github_gets_the_body_with_lf_line_breaks(self):
-        cfg = {'owner_login': 'owner', 'watch': {'notify_command': 'say'}}
         with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app, \
-                mock.patch('subprocess.run', return_value=mock.Mock(returncode=0)) as run:
-            notify_user(cfg, Store({**cfg, 'state_dir': tmp}, 'watch'), 't', 'one\r\ntwo\rthree')
+                mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app:
+            cfg = {'state_dir': tmp, 'owner_login': 'owner', 'watch': {'notify_command': f'cat >{shlex.quote(tmp)}/alert'}}
+            notify_user(cfg, Store(cfg, 'watch'), 't', 'one\r\ntwo\rthree')
+            alert = Path(tmp, 'alert').read_bytes()
         self.assertEqual(app.return_value.posted, [('/issues', {'title': 't', 'body': '@owner one\ntwo\nthree\n'})])
-        self.assertEqual(run.call_args.kwargs['input'], 't\n@owner one\r\ntwo\rthree\n')
+        self.assertEqual(alert, b't\n@owner one\r\ntwo\rthree\n')
 
     def bodies(self, web, switch, note='Here or new?'):
         """What GitHub, the webhook and the command get of a stopped Story, through a tick of devloop-pr-watch."""
         got, github = [], GitHub()
-
-        def run(cmd, **kwargs):
-            self.assertEqual(cmd, 'say')
-            got.append(kwargs['input'])
-            return mock.Mock(returncode=0)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HOOK='http://127.0.0.1:9/x'), \
                 mock.patch('shared.alerts.GitHubApp', return_value=github), \
-                mock.patch('subprocess.run', side_effect=run), \
                 mock.patch('urllib.request.urlopen', side_effect=lambda req, **_: (
                     got.append(json.loads(req.data)['text']), mock.Mock())[1]), \
                 mock.patch('services.pr_watch.watch.GitHubApp', side_effect=GitHubError(0, 'no route')), \
                 mock.patch('services.pr_watch.watch.open_stories', return_value={'K-1': {'blocked': {
                     'reason': 'HUMAN_DECISION', 'note': note, 'at': 'x', 'step': 'tasks', 'pr': None}}}):
             cfg = {'kit': 'kit', 'state_dir': tmp, 'owner_login': 'owner', 'base_branch': 'main',
-                   'watch': {**LIMITS, 'notify_webhook_env': 'HOOK', 'notify_command': 'say'},
+                   'watch': {**LIMITS, 'notify_webhook_env': 'HOOK', 'notify_command': f'cat >>{shlex.quote(tmp)}/alert'},
                    'paca': {'enabled': True, 'web_url': web}, 'doc_tasks': {'board_links': switch}}
             look_once(cfg, Store(cfg, 'watch'))
+            got.append(Path(tmp, 'alert').read_text())
         [(path, issue)] = github.posted
         self.assertEqual(path, '/issues')
         got.insert(0, issue['body'])

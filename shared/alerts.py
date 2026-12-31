@@ -1,11 +1,13 @@
 """The one way to alert the user directly. Library only."""
 import json
 import os
+import signal
 import subprocess
+import tempfile
 import traceback
 import urllib.request
 
-from shared.connections import ALERT_WEBHOOK_TIMEOUT_SECONDS
+from shared.connections import ALERT_COMMAND_TIMEOUT_SECONDS, ALERT_WEBHOOK_TIMEOUT_SECONDS
 from shared.leaks import scan_text
 from shared.line_breaks import with_lf_line_breaks
 from shared.github.api import GitHubApp, GitHubError
@@ -13,6 +15,10 @@ from shared.github.posts import LeakFound, post_issue_or_comment
 from shared.paca.links import board_links, for_github
 
 FAILURE_MAX_CHARACTERS = 120     # of what GitHub or the leak check said, in the log
+# A watcher in the process group of the command for alerts runs this. Only the program that sends the alert holds the
+# other end of its input, so the input ends with that program, however it ends and whichever thread sends the alert.
+# It ignores SIGTERM, which a stop by systemd sends to the whole group: the command may ignore it too.
+END_GROUP_AFTER_INPUT = "trap '' TERM; read input; kill -KILL 0"
 
 
 def post_alert(gh, title, body, body_file):
@@ -32,6 +38,27 @@ def post_alert(gh, title, body, body_file):
     except Exception:  # noqa: BLE001 - the webhook and the command are still tried
         return traceback.format_exc().strip()
     return ''
+
+
+def run_alert_command(command, text):
+    """Run the command for alerts with this text on its standard input. Returns its word for the log: `command`, or how
+    it failed. One that does not end in time is ended, with its process group, and so is one that still runs when this
+    program ends. What a command leaves behind when it ends in time runs on."""
+    with tempfile.TemporaryFile() as standard_input:    # no pipe: a program that is left behind may read it later
+        standard_input.write(text.encode())
+        standard_input.seek(0)
+        with subprocess.Popen(END_GROUP_AFTER_INPUT, shell=True, stdin=subprocess.PIPE, process_group=0) as watcher, \
+                subprocess.Popen(command, shell=True, stdin=standard_input, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, process_group=watcher.pid) as shell:
+            try:
+                shell.wait(timeout=ALERT_COMMAND_TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired:
+                return 'command_timed_out'
+            finally:
+                if shell.returncode is None:    # it still runs: the time is over, or a person pressed Ctrl-C
+                    os.killpg(watcher.pid, signal.SIGKILL)
+                watcher.kill()                  # before its input ends, or it would end what is left behind
+    return 'command' if shell.returncode == 0 else f'command_failed:{shell.returncode}'
 
 
 def notify_user(cfg, store, title, body, dry_run=False, link=''):
@@ -70,7 +97,6 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
             sent.append(f'webhook_failed:{type(exc).__name__}')
     cmd = cfg.get('watch', {}).get('notify_command')
     if cmd:
-        res = subprocess.run(cmd, shell=True, input=f'{title}\n{direct}\n', text=True, capture_output=True)
-        sent.append('command' if res.returncode == 0 else f'command_failed:{res.returncode}')
+        sent.append(run_alert_command(cmd, f'{title}\n{direct}\n'))
     store.log(f'USER_ALERT {title} -> {", ".join(sent)}')
     return any(channel in sent for channel in ('github', 'webhook', 'command'))

@@ -43,6 +43,7 @@ LAUNCH_CHECK_EVERY_SECONDS = 3      # between two looks whether it does
 ADD_TIMEOUT_SECONDS = 600           # for one agent that is added: CAO answers when it is ready
 
 ALERT_WEBHOOK_TIMEOUT_SECONDS = 15
+ALERT_COMMAND_TIMEOUT_SECONDS = 30  # longer than the webhook's: a command may itself call a service
 LOST_ALERT_RETRY_SECONDS = 300      # between two tries of the alert of wrong settings, while no channel takes it
 TOOL_TIMEOUT_SECONDS = 60           # for a search tool's --version, and for its --help
 KIT_COMMIT_TIMEOUT_SECONDS = 10     # for git, which is asked for the kit's commit
@@ -251,7 +252,9 @@ CONNECTIONS = (
         how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
                   'of auto-merge that was turned off',
         settings=('watch.renotify_seconds',),
-        time_limit='none',
+        time_limit=f'{ALERT_COMMAND_TIMEOUT_SECONDS} s; then it is ended with its process group, and before that when '
+                   "the program that sends the alert ends. The group is one of its own in that program's session. Not "
+                   'ended is a program that starts a session or a process group of its own',
         on_failure='the log names it; an alert that no channel took is sent again, the one of wrong settings not '
                    f'before {LOST_ALERT_RETRY_SECONDS} s are over',
         files=('shared/alerts.py', 'shared/reread_settings.py')),

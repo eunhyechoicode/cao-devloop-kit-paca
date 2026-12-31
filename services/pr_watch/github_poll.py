@@ -11,11 +11,13 @@ Events (each names the PR and head):
   human_feedback    the owner or an approver commented  -> conductor reads it (as data) and decides
   human_changes_requested
                     a person requested changes          -> conductor reads it and makes a Bug
-  human_approved    an approver approved this head, or GitHub asked for a review and now reports the
-                    pull request as approved            -> conductor runs the merge gate again
+  human_approved    an approver approved this head      -> conductor runs the merge gate again
   human_approval_withdrawn
                     that approval was dismissed or replaced -> conductor runs the merge gate, which
                     turns auto-merge off when the approval was needed
+  review_decision_approved
+                    GitHub asked for a review and now reports the pull request as approved, without a
+                    new approver                        -> conductor runs the merge gate again
   approval_label    an approver set or removed the label that asks for a person's approval
                     -> conductor runs the merge gate
   ready_for_gate    approved by the App on this head, every required check green, not armed
@@ -83,16 +85,23 @@ def event_on_head(cur, kind, what):
     return event(cur, kind, f"head={cur['head'][:8]} {what}")
 
 
-def approval_text(prev, cur):
-    """What `human_approved` says when nobody has pushed since the last snapshot; '' without a new approval. GitHub's
-    decision can change without a new approver, and GitHub does not say why."""
-    if set(cur.get('approved_by', [])) - set(prev.get('approved_by', [])):
-        return 'approved by a person'
-    if prev.get('review_decision') != 'REVIEW_REQUIRED' or cur.get('review_decision') != 'APPROVED':
-        return ''
-    if cur.get('app_counts'):
-        return "GitHub reports it as approved, and counts the App's approval"
-    return 'GitHub reports it as approved'
+def has_new_approver(prev, cur):
+    return bool(set(cur.get('approved_by', [])) - set(prev.get('approved_by', [])))
+
+
+def review_decision_became_approved(prev, cur):
+    return prev.get('review_decision') == 'REVIEW_REQUIRED' and cur.get('review_decision') == 'APPROVED'
+
+
+def find_approval(prev, cur):
+    """The new approval of a head that both snapshots have. GitHub's decision can change without a new approver, and
+    GitHub does not say why."""
+    if has_new_approver(prev, cur):
+        return [event_on_head(cur, 'human_approved', 'approved by a person')]
+    if not review_decision_became_approved(prev, cur):
+        return []
+    counts_app = ", and counts the App's approval" if cur.get('app_counts') else ''
+    return [event_on_head(cur, 'review_decision_approved', f'GitHub reports it as approved{counts_app}')]
 
 
 def find_changes(prev, cur):
@@ -112,8 +121,8 @@ def find_changes(prev, cur):
     asked = [x for x in cur.get('changes_requested', []) if x not in prev.get('changes_requested', [])]
     if asked:
         events.append(event_on_head(cur, 'human_changes_requested', f"a person requested changes: {', '.join(asked)}"))
-    if same_head and (text := approval_text(prev, cur)):
-        events.append(event_on_head(cur, 'human_approved', text))
+    if same_head:
+        events.extend(find_approval(prev, cur))
     withdrawn = sorted(set(prev.get('approved_by', [])) - set(cur.get('approved_by', [])))
     if same_head and withdrawn:
         events.append(event_on_head(cur, 'human_approval_withdrawn', f"no longer approved by {', '.join(withdrawn)}"))
@@ -124,7 +133,8 @@ def find_changes(prev, cur):
 
 
 def find_and_remember_uncounted_approval(prev, cur):
-    """Told once for each head: `uncounted_head` remembers it."""
+    """Told once for as long as the approval stays uncounted on a head, and again on the same head when it counted in
+    between: `uncounted_head` remembers it only while it is uncounted."""
     if not uncounted(cur):
         return []
     cur['uncounted_head'] = cur['head']

@@ -337,7 +337,8 @@ only when step 2 says so.
    the new names, brings them into `state/team.json` too, and prints only names. The old file stays as
    `workplace.local.json.old` or `workplace.local.toml.old`. When it says `REFUSED` and names what to change by hand,
    first copy the file that you will change, then change it and run the command again.
-   Right after it run `bin/devloop workplace check`, because a setting that passed before can be refused now.
+   Right after it run `bin/devloop workplace check`, because a setting that passed before can be refused now. A token
+   file, `cao.token_env_file`, that is open to group or others is refused now too: it needs mode 0600.
    Then install the profiles again: `bin/devloop team install`. It prints `NOT_USED <name>` for each old profile of this
    kit that is still there under its old name, and deletes none. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the

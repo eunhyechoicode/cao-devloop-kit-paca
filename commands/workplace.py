@@ -25,6 +25,7 @@ import json
 import os
 import sys
 
+from shared.cao.token import read_token_file
 from shared.fill_templates import render, write_policies
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.links import task_link
@@ -36,8 +37,21 @@ def do_show(cfg):
     print(json.dumps(public_view(cfg), indent=2, ensure_ascii=False))
 
 
+def token_file_errors(cfg):
+    """Why the file with CAO's token would be refused, also when the environment has the token now."""
+    path = dotted(cfg, 'cao.token_env_file')
+    if not path or not isinstance(path, str):
+        return []
+    try:
+        read_token_file(path)
+    except OSError as exc:
+        return [str(exc)]
+    return []
+
+
 def do_check(cfg):
     errors, warnings = check_settings(cfg, board_on(cfg))
+    errors += token_file_errors(cfg)
     warnings += old_file_warnings(cfg)
     for line in errors:
         print(f'ERROR {line}')
