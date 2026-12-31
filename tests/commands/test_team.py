@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -47,6 +48,7 @@ class UpWithOpenStoryTest(StoryCase):
         self.began[role] = time_text_with_milliseconds(utcnow())
         if self.writes_at_once:
             write_claude_code_file(self.cfg, f'new-{role}', self.folder / role, self.began[role])
+        time.sleep(0.005)       # CAO answers later than that: a start that is taken then is too late
         return {'id': f'id-{role}'}
 
     def up(self, *gone, add_missing=True):
