@@ -15,9 +15,14 @@
                                        for devloop-pr-watch: turn auto-merge off as with --arm, record why, and do
                                        nothing else. Exits 0 once it has looked, whatever it decided
 
-No `devloop story` command works on the record while the gate does. When one has it for longer than LOCK_SECONDS, the
-gate says HOLD record_in_use and exits 5: nothing was done, also not by --disarm, and auto-merge is as it was.
-Run the command again.
+No `devloop story` command works on the record while the gate does, and no two gates change auto-merge at once. The gate
+waits for the lock on the records for LOCK_SECONDS at most, and with a flag then as long for the one on auto-merge.
+
+Without the lock on the records --disarm turns auto-merge off all the same, and so does --guard when the record, as it
+is saved then, says that the Story is stopped or has ended. The gate says DISARMED ... while the record was in use, and
+exits 0. It writes no record: what it did is kept, and the next gate with a flag, or the next `devloop story` command
+that changes the record, takes it over. In every other case the gate says HOLD record_in_use and exits 5: nothing was
+done, and auto-merge is as it was. Run the command again.
 
 Decisions (one line, exit code):
   ARM <head> lines=<n>             0   every condition holds
@@ -69,21 +74,25 @@ at that moment, gh merges at once instead of waiting; branch protection decides 
 """
 import argparse
 import sys
+import time
 
 from commands.gate.auto_merge import STOPS, follow_decision, turn_off
 from commands.gate.decision import decide
 from commands.gate.facts import fetch_facts, story_pull
-from shared.connections import LOCK_SECONDS
+from commands.gate.turn_off_without_records_lock import turn_off_without_records_lock
+from shared.connections import LOCK_SECONDS, TURN_OFF_WITHOUT_RECORDS_SECONDS
 from shared.github.merge_decision import EXIT_CODES, Decision
 from shared.settings import board_on, load
 from shared.settings_check import check_settings
-from shared.story.records import RecordInUse, read_record, records_locked
+from shared.story.kept_turn_off import put_turn_off_into, read_kept_turn_off, take_over_kept_turn_off
+from shared.story.records import RecordInUse, auto_merge_locked, read_record, records_locked
 
 
 def fetch_and_decide(cfg, story_key):
     """(decision, detail, pull request, branch)."""
     from shared.github.api import GitHubApp
     story = read_record(cfg, story_key)
+    put_turn_off_into(story, read_kept_turn_off(cfg, story_key))     # there is one only without a flag
     errors, _ = check_settings(cfg, board_on(cfg))
     if errors:
         return Decision.DENY, f'configuration_error: {errors[0]}', story_pull(cfg, story_key), None
@@ -104,17 +113,44 @@ def main():
     how.add_argument('--guard', action='store_true')
     args = ap.parse_args()
     cfg = load()
+    deadline = time.monotonic() + TURN_OFF_WITHOUT_RECORDS_SECONDS     # it counts the wait for the records too
     try:
         with records_locked(cfg, LOCK_SECONDS):
+            if args.arm or args.rearm or args.disarm or args.guard:
+                carry_out_with_auto_merge_locked(cfg, args)
+            else:
+                carry_out(cfg, args)
+    except RecordInUse:
+        if not (args.disarm or args.guard):
+            hold_record_in_use()
+        why_not = turn_off_without_records_lock(cfg, args.story, args.guard, deadline)
+        if why_not is None:
+            sys.exit(0)
+        hold_record_in_use(why_not)
+
+
+def hold_record_in_use(why_not=None):
+    """`why_not` is why auto-merge was not turned off without the lock on the records."""
+    print(f'{Decision.HOLD} record_in_use')
+    if why_not:
+        print(why_not)
+    print('hint: nothing was done, auto-merge is as it was: run this command again', file=sys.stderr)
+    sys.exit(EXIT_CODES[Decision.HOLD])
+
+
+def carry_out_with_auto_merge_locked(cfg, args):
+    """To the end: nobody turns auto-merge off after the decision."""
+    try:
+        with auto_merge_locked(cfg, LOCK_SECONDS):
+            take_over_kept_turn_off(cfg, args.story)
             carry_out(cfg, args)
     except RecordInUse:
-        print(f'{Decision.HOLD} record_in_use')
-        print('hint: nothing was done, auto-merge is as it was: run this command again', file=sys.stderr)
-        sys.exit(EXIT_CODES[Decision.HOLD])
+        hold_record_in_use()     # a gate without the lock on the records turns auto-merge off just now
 
 
 def carry_out(cfg, args):
-    """Decide and do what the decision asks for. The caller has the lock on the record."""
+    """Decide and do what the decision asks for. The caller has the lock on the record, and with a flag also the one on
+    auto-merge."""
     if args.disarm:
         pr = story_pull(cfg, args.story)
         if not turn_off(cfg, args.story, pr):

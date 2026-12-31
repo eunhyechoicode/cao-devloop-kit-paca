@@ -39,10 +39,9 @@ class RecordInUse(Exception):
 
 
 @contextmanager
-def records_locked(cfg, wait_seconds=None):
-    """Only one command at a time works with the records. Waits for the lock; with `wait_seconds`, that long at most."""
+def file_locked(lock_path, wait_seconds):
+    """Waits for the lock on this file; with `wait_seconds`, that long at most."""
     deadline = None if wait_seconds is None else time.monotonic() + wait_seconds
-    lock_path = os.path.join(records_dir(cfg), '.lock')
     with open(lock_path, 'w') as fh:
         while True:
             try:
@@ -56,6 +55,18 @@ def records_locked(cfg, wait_seconds=None):
             yield
         finally:
             fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def records_locked(cfg, wait_seconds=None):
+    """Only one command at a time works with the records. Waits for the lock; with `wait_seconds`, that long at most."""
+    return file_locked(os.path.join(records_dir(cfg), '.lock'), wait_seconds)
+
+
+def auto_merge_locked(cfg, wait_seconds=None):
+    """Only one command at a time changes auto-merge on GitHub, and what is recorded or kept of it. Waits as
+    records_locked() does. Who needs both locks takes this one second. Who has only this one never asks for the other,
+    so that the two cannot wait for each other."""
+    return file_locked(os.path.join(records_dir(cfg), '.auto-merge.lock'), wait_seconds)
 
 
 def read_record(cfg, key, must_exist=True):

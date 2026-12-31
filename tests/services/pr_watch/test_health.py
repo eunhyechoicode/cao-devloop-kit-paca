@@ -15,10 +15,15 @@ from services.pr_watch.watch import (armed_stories, look_once, open_story_note, 
                                      watched_prs)
 from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubError
+from shared.github.merge_decision import AUTO_MERGE_IS_NOT_ON
 from shared.store import Store
 from tests.helpers.github import GitHub
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+# Two answers of the gate while the record is in use: it found auto-merge off on GitHub, and it could not look.
+FOUND_OFF, NO_LOOK = [(5, f'HOLD record_in_use\n{why}\n',
+                       'hint: nothing was done, auto-merge is as it was: run this command again\n')
+                      for why in (f'{AUTO_MERGE_IS_NOT_ON}: pr=7 state=OPEN', 'another merge gate is at work')]
 LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900, 'renotify_seconds': 1800,
           'poll_error_limit': 5}
 ROLES = {'devloop-conductor': 'c0', 'devloop-developer': 'd0', 'devloop-filter': 'r1', 'devloop-reviewer': 'x2'}
@@ -193,9 +198,10 @@ class ArmedStoryTest(unittest.TestCase):
     def gate(self, cmd, timeout, **_):
         self.assertEqual((cmd[1:4], timeout), ([os.path.join('kit', 'bin', 'devloop'), 'merge_gate', '--story'], 120))
         self.asked.append(cmd[4:])
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return subprocess.CompletedProcess(cmd, *self.answer)
+        answer = self.answer[cmd[4]] if isinstance(self.answer, dict) else self.answer      # one for each Story, or all
+        if isinstance(answer, Exception):
+            raise answer
+        return subprocess.CompletedProcess(cmd, *answer)
 
     def look(self, minutes=5, **flags):
         """One look, so many minutes after the last: [(wake line, title, body)] of what is told now."""
@@ -225,6 +231,16 @@ class ArmedStoryTest(unittest.TestCase):
                    ended={'how': 'taken_over', 'found': 'it is assigned to Dana'})
         self.assertIn('DENY story_closed (abandoned taken_over: it is assigned to Dana)', self.look()[0][0])
 
+    def test_a_turn_off_while_the_record_was_in_use_is_told_once_when_the_record_has_it(self):
+        turned_off = (0, 'DISARMED pr=7 while the record was in use: story_blocked:DEPENDENCY\n', '')
+        for self.answer in (turned_off, FOUND_OFF, FOUND_OFF):      # it is only kept, the record still says armed
+            self.assertEqual(self.look(), [])
+        self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z',
+                                      'why': 'record_in_use story_blocked:DEPENDENCY'})
+        self.assertEqual([line for line, *_ in self.look()],
+                         ['- GATE turned_off: K-1 pr#7 record_in_use story_blocked:DEPENDENCY'])
+        self.assertEqual((self.look(), self.look(60)), ([], []))
+
     def test_a_gate_that_could_not_look_is_told_at_once_and_again_while_it_lasts(self):
         failed = 'FAILED disarm pr=7: gh gave no answer'
         for answer, said in (((1, 'DENY story_closed\n', failed), 'DENY story_closed; ' + failed),
@@ -246,6 +262,21 @@ class ArmedStoryTest(unittest.TestCase):
         for self.answer in (busy, fine, busy, busy, busy, fine):
             told.append(len(self.look()))
         self.assertEqual(told, [0, 0, 0, 1, 0, 0])
+
+    def test_a_look_that_found_auto_merge_off_is_none_of_two_in_a_row(self):
+        failed, told = (1, '', 'GitHubError: github 0: no route\n'), []
+        for self.answer in (NO_LOOK, FOUND_OFF, NO_LOOK, NO_LOOK, FOUND_OFF, NO_LOOK, NO_LOOK, FOUND_OFF, failed):
+            told.append(len(self.look()))
+        self.assertEqual(told, [0, 0, 0, 1, 0, 0, 1, 0, 1])
+
+    def test_a_story_with_auto_merge_off_hides_no_other_that_the_gate_could_not_look_at(self):
+        self.write('K-2', armed={'head': 'h'})
+        for off, other in (('K-1', 'K-2'), ('K-2', 'K-1')):
+            with self.subTest(off):
+                self.answer, self.counters = {off: FOUND_OFF, other: NO_LOOK}, {}
+                self.assertEqual(self.look(), [])
+                [(line, *_)] = self.look()
+                self.assertIn(f'GATE not_checked: {other} ', line)
 
     def test_a_failure_after_a_record_in_use_is_told_too(self):
         told = []

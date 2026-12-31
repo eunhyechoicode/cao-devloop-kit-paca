@@ -15,3 +15,6 @@ class Decision(StrEnum):
 
 EXIT_CODES = {Decision.ARM: 0, Decision.DENY: 1, Decision.WAIT: 3, Decision.HOLD: 5, Decision.ESCALATE_SIZE: 6,
               Decision.STALLED: 7, Decision.WAIT_HUMAN_APPROVAL: 8}
+
+# Why the gate did nothing, after HOLD record_in_use: it asked GitHub, and there is nothing to turn off.
+AUTO_MERGE_IS_NOT_ON = 'auto-merge is not on'
