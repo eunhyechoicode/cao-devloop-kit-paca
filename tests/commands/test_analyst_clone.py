@@ -1,9 +1,11 @@
-"""`devloop analyst_clone`: the folder that it makes for the Analyst, and the update of the clone in it. The origin is a
-repository in a temporary folder, and Claude Code is not asked: its hook is run here as the settings have it, and its
-files for the check are written here into a temporary home folder."""
+"""`devloop analyst_clone`: the folder that it makes for the Analyst, the update of the clone in it, and the search.
+The origin is a repository in a temporary folder, and Claude Code is not asked: its hook is run here as the settings
+have it, and its files for the check are written here into a temporary home folder. semble is a stand-in: what the real
+one does with its arguments and its environment is not shown here."""
 import fcntl
 import json
 import os
+import pwd
 import shutil
 import signal
 import subprocess
@@ -12,14 +14,20 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout, suppress
+from functools import partial
 from io import StringIO
 from pathlib import Path, PurePosixPath
+from threading import Timer
 from unittest import mock
 
 from commands.analyst_folder.check_folder import check_folder
 from commands.analyst_folder.clone_mark import MARK
-from commands.analyst_folder.update_clone import HEAD_LOCK
-from shared.connections import ANALYST_HOOK_TIMEOUT_SECONDS, ANALYST_UPDATE_TIMEOUT_SECONDS
+from commands.analyst_folder.run_semble import run_semble
+from commands.analyst_folder.search_clone import LONGEST_QUERY, MOST_LINES, MOST_PLACES
+from commands.analyst_folder.search_server import call_tool
+from commands.analyst_folder.update_clone import HEAD_LOCK, wait_for_lock
+from shared.connections import (ANALYST_COMMIT_SECONDS, ANALYST_HOOK_TIMEOUT_SECONDS, ANALYST_SEARCH_TIMEOUT_SECONDS,
+                                ANALYST_UPDATE_TIMEOUT_SECONDS)
 from shared.kit_folder import KIT_FOLDER as ROOT
 
 LAUNCHER = ROOT / 'bin' / 'devloop'
@@ -35,7 +43,15 @@ OTHER_GIT = '''#!/bin/sh
 for word; do case $word in {command}) {first} ;; esac; done
 exec '{git}' "$@"
 '''
-LONG = 60       # seconds that a slow git takes: no test may last so long
+# A semble that writes down what it is given, with these variables only, and then does what the test says.
+OTHER_SEMBLE = '''#!{python} -I
+import fcntl, json, os, subprocess, sys, time
+with open({given!r}, 'a') as file:
+    print(json.dumps([sys.argv[1:], os.getcwd(), os.listdir(), {{name: os.environ.get(name) for name in {names}}}]),
+          file=file)
+{then}
+'''
+LONG = 60       # seconds that a slow git or semble takes: no test may last so long
 
 
 class AnalystCloneCase(unittest.TestCase):
@@ -65,10 +81,10 @@ class AnalystCloneCase(unittest.TestCase):
         self.git(self.team, 'push', '--quiet', 'origin', f'HEAD:refs/heads/{branch}')
         return self.git(self.team, 'rev-parse', 'HEAD')
 
-    def start(self, *args, limits=None, stdout=subprocess.PIPE, **env):
+    def start(self, *args, limits=None, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, **env):
         program = ['-c', WITH_LIMITS.format(*limits)] if limits else [LAUNCHER, 'analyst_clone']
         return subprocess.Popen([sys.executable, *program, *map(str, args)], cwd=ROOT, env=self.env | env, text=True,
-                                stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.PIPE)
+                                stdin=stdin, stdout=stdout, stderr=subprocess.PIPE)
 
     def make(self):
         done = self.start('make', '--repository', self.origin, '--folder', self.folder)
@@ -478,6 +494,221 @@ class CheckTest(AnalystCloneCase):
         out, err = done.communicate()
         self.assertEqual((done.returncode, out), (1, ''))
         self.assertIn('REFUSED', err)
+
+
+class SearchTest(AnalystCloneCase):
+    LEADS_ELSEWHERE = {'HF_HUB_OFFLINE': '0', **dict.fromkeys((
+        'SEMBLE_MODEL_NAME', 'SEMBLE_SPARSE_MODEL_NAME', 'SEMBLE_CACHE_LOCATION', 'XDG_CACHE_HOME', 'HF_HOME',
+        'HF_HUB_CACHE', 'HF_ENDPOINT', 'HTTPS_PROXY', 'PYTHONPATH'), '/elsewhere')}
+    FOUND = 'Places in clone/, the best one first, each with its path there and its lines:'
+    NOTHING_FOUND = 'The search found no place in the code for this text.'
+    # It starts a program, and both hold the lock on a file until they end.
+    STARTS_ANOTHER = """held = open({held!r}, 'w')
+fcntl.flock(held, fcntl.LOCK_EX)
+subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.make()
+        self.given, self.held, self.bin = self.home / 'given', self.home / 'held', self.home / 'bin'
+        self.bin.mkdir()
+        self.other_semble(self.prints(('code.py', 1, 1)))
+        self.starts_another = self.STARTS_ANOTHER.format(held=str(self.held), seconds=LONG)
+
+    def other_semble(self, then):
+        (self.bin / 'semble').write_text(OTHER_SEMBLE.format(
+            python=sys.executable, given=str(self.given), names=['HOME', *self.LEADS_ELSEWHERE], then=then))
+        (self.bin / 'semble').chmod(0o755)
+
+    def prints(self, *places):
+        """With a content that the answer must not have."""
+        return f"""print({json.dumps({'query': 'x', 'results': [
+            {'file_path': str(path), 'start_line': first, 'end_line': last, 'score': 0.5, 'content': 'of semble'}
+            for path, first, last in places]})!r})"""
+
+    def call(self, arguments, folder=None, limit=ANALYST_SEARCH_TIMEOUT_SECONDS, **env):
+        """(what the Analyst gets, whether it is an error)"""
+        with mock.patch.dict(os.environ, self.env | {'PATH': f"{self.bin}:{self.env['PATH']}"} | env, clear=True), \
+                mock.patch('commands.analyst_folder.search_clone.ANALYST_SEARCH_TIMEOUT_SECONDS', limit):
+            result = call_tool(arguments, folder or self.folder)
+        content, = result['content']
+        return content['text'], result['isError']
+
+    def search(self, query='retry a job', **how):
+        return self.call({'query': query}, **how)
+
+    def given_to_semble(self):
+        """For each start: [arguments, working folder, what is in it, variables]."""
+        return [json.loads(line) for line in self.given.read_text().splitlines()] if self.given.exists() else []
+
+    def did_not_work(self, reason):
+        return f'The search did not work, as {reason}: go on with your own search.', True
+
+    def assert_nothing_is_left(self):
+        with open(self.held) as file:
+            wait_for_lock(file, time.monotonic() + 5)
+
+    def test_the_server_has_one_tool_and_it_only_reads(self):
+        server = self.start('search', '--folder', self.folder, stdin=subprocess.PIPE,
+                            PATH=f"{self.bin}:{self.env['PATH']}")
+        asked = [('initialize', {'protocolVersion': '2025-06-18'}), ('ping', None), ('tools/list', None),
+                 *(('tools/call', {'name': name, 'arguments': {'query': query}}) for name, query in (
+                     ('search_code', '\ud800'), ('search_code', 'retry a job'), ('other', 'x')))]
+        lines = [{'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+                 *({'jsonrpc': '2.0', 'id': number, 'method': method, 'params': params}
+                   for number, (method, params) in enumerate(asked, 7))]
+        out, err = server.communicate(''.join(json.dumps(line) + '\n' for line in lines), timeout=LONG / 2)
+        answers = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual((server.returncode, err, [answer['id'] for answer in answers]), (0, '', [*range(7, 13)]))
+        start, ping, tools, refused, found, other = answers
+        self.assertEqual((start['result']['protocolVersion'], ping['result']), ('2025-06-18', {}))
+        tool, = tools['result']['tools']
+        self.assertEqual((tool['name'], tool['annotations'], list(tool['inputSchema']['properties'])),
+                         ('search_code', {'readOnlyHint': True}, ['query']))
+        self.assertEqual((refused['result']['isError'], found['result']['isError']), (True, False))
+        self.assertIn('code.py:1-1', found['result']['content'][0]['text'])
+        self.assertIn('error', other)
+
+    def test_what_is_no_text_to_search_for_starts_no_semble(self):
+        for arguments in (None, {}, {'text': 'x'}, {'query': 'x', 'content': 'docs'}, {'query': 7},
+                          *({'query': query} for query in ('', ' ', 'x' * (LONGEST_QUERY + 1), 'a\0b', 'a\ud800'))):
+            with self.subTest(arguments):
+                text, is_error = self.call(arguments)
+                self.assertTrue(is_error and text.startswith('Nothing was searched: '), text)
+        self.assertEqual(self.given_to_semble(), [])
+        self.assertFalse(self.search('x' * LONGEST_QUERY)[1])
+
+    def test_a_text_is_never_more_than_the_text(self):
+        for query in ('--content all', '--help', '--', '-k', '$(touch made); touch made', 'https://example.com/x.git',
+                      'git@example.com:x/y.git', '/etc', 'größer "than"\n\'this\''):
+            with self.subTest(query):
+                self.assertFalse(self.search(query)[1])
+                self.assertEqual(self.given_to_semble()[-1][0], [
+                    'search', '--content', 'code', '--top-k', str(MOST_PLACES), '--max-snippet-lines', '0', '--format',
+                    'json', '--', query, str(self.clone)])
+
+    def test_a_folder_that_make_did_not_make_is_not_searched(self):
+        for folder in (self.team, self.clone, shutil.copytree(self.folder, self.home / 'copy'), self.home / 'missing'):
+            with self.subTest(folder.name):
+                text, is_error = self.search(folder=folder)
+                self.assertTrue(is_error and 'the search is not set up' in text, text)
+                self.assertNotIn(str(self.home), text)
+        self.assertEqual(self.given_to_semble(), [])
+
+    def test_the_callers_environment_leads_semble_nowhere(self):
+        self.search(**self.LEADS_ELSEWHERE)
+        (_, folder, files, variables), = self.given_to_semble()
+        self.assertEqual(variables, dict.fromkeys(self.LEADS_ELSEWHERE) | {
+            'HOME': pwd.getpwuid(os.getuid()).pw_dir, 'HF_HUB_OFFLINE': '1'})
+        self.assertEqual(files, [])
+        self.assertFalse(self.clone.is_relative_to(folder) or Path(folder).is_relative_to(self.clone))
+
+    def test_the_answer_has_a_few_places_with_the_lines_of_the_clone(self):
+        lines = [f'line {number}' for number in range(1, 41)]
+        (self.clone / 'folder' / 'long.py').write_text('\n'.join(lines))
+        (self.clone / 'odd.py').write_bytes(b'a\x0cb\xff\r\nsecond\n')     # one line for semble up to \r\n
+        self.other_semble(self.prints(('folder/long.py', 3, 40), ('odd.py', 2, 2), *[('code.py', 1, 1)] * MOST_PLACES))
+        self.assertEqual(self.search(), ('\n\n'.join([
+            self.FOUND, '\n'.join(['folder/long.py:3-40', *lines[2:2 + MOST_LINES]]), 'odd.py:2-2\nsecond',
+            *['code.py:1-1\none'] * (MOST_PLACES - 2)]), False))
+
+    def test_a_place_that_is_not_for_the_analyst_is_left_out(self):
+        key_files = '.env', 'folder/.env.py', 'folder/server.pem', 'folder/id_rsa'
+        for name in key_files:
+            (self.clone / name).write_text('key')
+        (self.clone / 'link.py').symlink_to(self.team / 'code.py')
+        (self.clone / 'link_to_key.py').symlink_to('.env')
+        (self.clone / 'link').symlink_to(self.team)
+        os.mkfifo(self.clone / 'pipe.py')
+        for place in (*((name, 1, 1) for name in (
+                *key_files, '.git/config', 'link.py', 'link_to_key.py', 'link/code.py', 'pipe.py', 'folder',
+                'missing.py', 'a\0b.py', '../../team/code.py', self.team / 'code.py')),
+                ('code.py', 0, 1), ('code.py', 1, 2), ('code.py', 2, 2), ('folder/more.py', 1, 0)):
+            with self.subTest(place):
+                self.other_semble(self.prints(place, ('code.py', 1, 1)))
+                self.assertEqual(self.search(), (f'{self.FOUND}\n\ncode.py:1-1\none', False))
+        self.other_semble(self.prints(('.env', 1, 1)))
+        self.assertEqual(self.search(), (self.NOTHING_FOUND, False))
+
+    def test_a_search_that_finds_nothing_is_no_failure(self):
+        self.other_semble("""print('{"error": "No results found."}')""")
+        self.assertEqual(self.search(), (self.NOTHING_FOUND, False))
+
+    def test_a_semble_that_does_not_work_is_named_in_one_sentence(self):
+        """With no word of what it printed."""
+        words = f'{self.home} https://example.com'
+        for then, reason in (
+                (f'sys.exit("Could not download model at {words}")', 'the model of semble is not on this machine'),
+                (f'sys.exit("Could not download sparse model at {words}")',
+                 'the model of semble is not on this machine'),
+                (f'print("{words}"); sys.exit("{words}")', 'semble failed'),
+                *((f'print({printed!r})', 'semble did not print a result') for printed in (
+                    '', words, '[]', '{"results": 7}', f'{{"error": "{words}"}}', '{"results": [{"file_path": "x"}]}',
+                    '{"results": [{"file_path": "code.py", "start_line": "1", "end_line": 1}]}'))):
+            with self.subTest(then):
+                self.other_semble(then)
+                self.assertEqual(self.search(), self.did_not_work(reason))
+        self.assertEqual(self.search(PATH=str(self.home / 'missing')),
+                         self.did_not_work('semble could not be started on this machine'))
+
+    def test_a_semble_that_never_ends_is_ended_with_all_that_it_started(self):
+        self.other_semble(f'{self.starts_another}time.sleep({LONG})')
+        self.assertEqual(self.search(limit=2), self.did_not_work('it did not end in time'))
+        self.assert_nothing_is_left()
+
+    def test_what_semble_left_running_is_ended_too(self):
+        self.other_semble(self.starts_another + self.prints(('code.py', 1, 1)))
+        self.assertFalse(self.search()[1])
+        self.assert_nothing_is_left()
+
+    def test_a_server_that_is_ended_leaves_no_semble(self):
+        self.other_semble(f'{self.starts_another}time.sleep({LONG})')
+        server = self.start('search', '--folder', self.folder, stdin=subprocess.PIPE,
+                            PATH=f"{self.bin}:{self.env['PATH']}")
+        server.stdin.write(json.dumps({'id': 1, 'method': 'tools/call', 'params': {
+            'name': 'search_code', 'arguments': {'query': 'x'}}}) + '\n')
+        server.stdin.flush()
+        while not self.held.exists() and server.poll() is None:
+            time.sleep(0.05)
+        server.send_signal(signal.SIGTERM)
+        self.assertEqual(server.communicate(timeout=LONG / 2)[0], '')
+        self.assert_nothing_is_left()
+
+    def test_without_the_lock_no_semble_is_started(self):
+        with open(self.clone / MARK) as update:
+            fcntl.flock(update, fcntl.LOCK_EX)
+            self.assertEqual(self.search(limit=1), self.did_not_work('it did not end in time'))
+        self.assertEqual(self.given_to_semble(), [])
+
+    def test_the_wait_and_semble_have_one_time_together(self):
+        """Each has time enough here, and both together have not."""
+        self.other_semble(f"time.sleep(3)\n{self.prints(('code.py', 1, 1))}")
+        with open(self.clone / MARK) as update:
+            fcntl.flock(update, fcntl.LOCK_EX)
+            Timer(2, partial(fcntl.flock, update, fcntl.LOCK_UN)).start()
+            self.assertEqual(self.search(limit=4), self.did_not_work('it did not end in time'))
+        self.assertEqual(len(self.given_to_semble()), 1)
+        with self.assertRaises(TimeoutError):       # the lock came at the last moment
+            run_semble('x', self.clone, 1, time.monotonic())
+        self.assertEqual(len(self.given_to_semble()), 1)
+
+    def test_no_update_works_on_the_clone_until_the_pieces_are_read(self):
+        def try_to_lock(*_):
+            with open(self.clone / MARK) as update, self.assertRaises(BlockingIOError):
+                fcntl.flock(update, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return 'a place'
+        self.other_semble(f"""try:
+    fcntl.flock(open({str(self.clone / MARK)!r}), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    {self.prints(('code.py', 1, 1))}""")
+        with mock.patch('commands.analyst_folder.search_clone.place_in', side_effect=try_to_lock) as pieces:
+            self.assertEqual(self.search(), (f'{self.FOUND}\n\na place', False))
+        pieces.assert_called_once()
+        self.assertIn('at commit', self.update())       # the lock is given back
+
+    def test_an_update_that_waits_for_a_search_has_time_left(self):
+        self.assertLess(ANALYST_SEARCH_TIMEOUT_SECONDS, ANALYST_UPDATE_TIMEOUT_SECONDS - ANALYST_COMMIT_SECONDS)
 
 
 if __name__ == '__main__':

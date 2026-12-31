@@ -26,6 +26,9 @@ ANALYST_UPDATE_TIMEOUT_SECONDS = 20     # for one update of the Analyst's clone,
 ANALYST_COMMIT_SECONDS = 2              # of these, kept to read the clone's commit for the line about a failure
 # Longer than ANALYST_UPDATE_TIMEOUT_SECONDS: of a hook that Claude Code cuts off the Analyst gets no line.
 ANALYST_HOOK_TIMEOUT_SECONDS = 30
+# For one search in the Analyst's clone, with its wait for the lock. Shorter than ANALYST_UPDATE_TIMEOUT_SECONDS without
+# ANALYST_COMMIT_SECONDS: an update that has to wait for one search still has time for its own work.
+ANALYST_SEARCH_TIMEOUT_SECONDS = 10
 
 LOCK_SECONDS = 10           # the merge gate waits so long for the lock on the records, and again for that on auto-merge
 LOCK_RETRY_SECONDS = 0.1    # between two tries to get one
@@ -200,13 +203,24 @@ CONNECTIONS = (
                    "a person who makes the Analyst's folder",
         how_often='once for each message',
         settings=(),
-        time_limit=f'{ANALYST_UPDATE_TIMEOUT_SECONDS} s for one update, with the wait for another one, which is looked '
-                   f'at every {LOCK_RETRY_SECONDS} s; {ANALYST_COMMIT_SECONDS} of them to read the commit after a '
-                   f'failure; {ANALYST_HOOK_TIMEOUT_SECONDS} s for the hook; none for the clone that is made first',
+        time_limit=f'{ANALYST_UPDATE_TIMEOUT_SECONDS} s for one update, with the wait for another one or a search, '
+                   f'which is looked at every {LOCK_RETRY_SECONDS} s; {ANALYST_COMMIT_SECONDS} of them to read the '
+                   f'commit after a failure; {ANALYST_HOOK_TIMEOUT_SECONDS} s for the hook; none for the clone that is '
+                   'made first',
         on_failure='the Analyst is told that its code may be old, and from which commit it is; the next message tries '
                    'again',
         files=('commands/analyst_folder/make_folder.py', 'commands/analyst_folder/project_settings.py',
                'commands/analyst_folder/run_git.py', 'commands/analyst_folder/update_clone.py')),
+    Connection(
+        opened_by='devloop analyst_clone search', to='semble, a program on this machine', way=ConnectionWay.API_CALL,
+        started_by='the Analyst, who calls the tool search_code to find code by what it does',
+        how_often='once for each search',
+        settings=(),
+        time_limit=f'{ANALYST_SEARCH_TIMEOUT_SECONDS} s for one search, with the wait for an update or another search, '
+                   f'which is looked at every {LOCK_RETRY_SECONDS} s; then semble is ended with its process group',
+        on_failure='the Analyst is told why, and to go on with its own search; nothing is tried again',
+        files=('commands/analyst_folder/search_server.py', 'commands/analyst_folder/search_clone.py',
+               'commands/analyst_folder/run_semble.py')),
     Connection(
         opened_by='devloop-pr-watch', to='the CAO server', way=ConnectionWay.POLLING,
         started_by='the interval',
