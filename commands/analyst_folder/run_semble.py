@@ -51,7 +51,7 @@ def run_semble(query, clone, most_results, deadline):
 
 
 def results_in(printed):
-    with suppress(ValueError, LookupError, TypeError):      # so it is no JSON, or has another form
+    with suppress(ValueError, LookupError, TypeError, RecursionError):      # so it is no JSON, or has another form
         answer = json.loads(printed)
         if answer == NOTHING_FOUND:
             return []

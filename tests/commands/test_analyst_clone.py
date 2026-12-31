@@ -661,7 +661,7 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
                  'the model of semble is not on this machine'),
                 (f'print("{words}"); sys.exit("{words}")', 'semble failed'),
                 *((f'print({printed!r})', 'semble did not print a result') for printed in (
-                    '', words, '[]', '{"results": 7}', '{"results": {}}', '{"results": ""}',
+                    '', words, '[]', '[' * 100000, '{"results": 7}', '{"results": {}}', '{"results": ""}',
                     f'{{"error": "{words}"}}', '{"results": [{"file_path": "x"}]}',
                     '{"results": [{"file_path": "code.py", "start_line": "1", "end_line": 1}]}'))):
             with self.subTest(then):
