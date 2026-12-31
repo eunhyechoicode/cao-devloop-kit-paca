@@ -354,7 +354,7 @@ def deliver_and_alert(look):
             print(f'DRY wake:\n{message}')
         else:
             queue_wake(store, message)
-    if look.conductor_id and look.cao:
+    if look.conductor_id and (look.cao or dry_run):     # a dry run only prints what waits, also without cao
         flush_pending(cfg, store, look.cao, look.conductor_id, dry_run)
     for key, title, body, *link in look.user_alerts:
         if notify_user(cfg, store, title, body, dry_run, *link):       # else it is due again at the next look

@@ -338,6 +338,25 @@ class ArmedStoryTest(unittest.TestCase):
             [wake], _ = self.tick()             # what the first look found for the conductor
         self.assertIn('\n- GATE turned_off: K-1 pr#7 HOLD x\n', wake)
 
+    def test_with_a_refused_token_file_only_a_dry_run_prints_the_waiting_messages(self):
+        path, pending = Path(self.cfg['state_dir'], 'cao.env'), Path(self.store.path('pending.jsonl'))
+        path.write_text('CAO_AUTH_LOCAL_TOKEN=zq7\n')
+        path.chmod(0o640)
+        self.cfg['cao'] = {'token_env_file': str(path)}
+        self.write('K-1', state='tasks', pr=None)
+        queue_wake(self.store, 'first')
+        queue_wake(self.store, 'second')
+        waiting = pending.read_bytes()
+        with mock.patch.dict('os.environ', CAO_AUTH_LOCAL_TOKEN=''):
+            for dry_run, printed in ((True, ['DRY deliver to conductor:\nfirst', 'DRY deliver to conductor:\nsecond']),
+                                     (False, [])):
+                with self.subTest(dry_run=dry_run), mock.patch('builtins.print') as out:
+                    self.assertEqual(self.tick(dry_run=dry_run)[0], [])
+                    self.assertEqual([c.args[0] for c in out.call_args_list], printed)
+                    self.assertEqual(pending.read_bytes(), waiting)
+            path.chmod(0o600)
+            self.assertEqual(self.tick(deliver=((True, None),) * 2)[0], ['first', 'second'])
+
     def test_a_wrong_cao_setting_does_not_keep_the_gate_from_looking(self):
         for name in ('api', 'token_env', 'token_env_file'):
             self.cfg['cao'], self.asked = {name: ['x']}, []
