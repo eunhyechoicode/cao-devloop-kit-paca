@@ -1,11 +1,13 @@
 """The one way to alert the user directly. Library only."""
 import json
 import os
+import signal
 import subprocess
 import traceback
 import urllib.request
+from contextlib import suppress
 
-from shared.connections import ALERT_WEBHOOK_TIMEOUT_SECONDS
+from shared.connections import ALERT_COMMAND_TIMEOUT_SECONDS, ALERT_WEBHOOK_TIMEOUT_SECONDS
 from shared.leaks import scan_text
 from shared.line_breaks import with_lf_line_breaks
 from shared.github.api import GitHubApp, GitHubError
@@ -32,6 +34,23 @@ def post_alert(gh, title, body, body_file):
     except Exception:  # noqa: BLE001 - the webhook and the command are still tried
         return traceback.format_exc().strip()
     return ''
+
+
+def run_alert_command(command, text):
+    """Run the command for alerts with this text on its standard input. Returns its word for the log: `command`, or how
+    it failed. One that does not end in time is ended, with its process group. What a command leaves behind when it ends
+    in time runs on."""
+    with subprocess.Popen(command, shell=True, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, text=True, start_new_session=True) as shell:
+        try:
+            shell.communicate(text, timeout=ALERT_COMMAND_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            return 'command_timed_out'
+        finally:
+            if shell.returncode is None:        # it still runs: the time is over, or a person pressed Ctrl-C
+                with suppress(ProcessLookupError, PermissionError):     # nothing is left; macOS says it the second way
+                    os.killpg(shell.pid, signal.SIGKILL)
+    return 'command' if shell.returncode == 0 else f'command_failed:{shell.returncode}'
 
 
 def notify_user(cfg, store, title, body, dry_run=False, link=''):
@@ -70,7 +89,6 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
             sent.append(f'webhook_failed:{type(exc).__name__}')
     cmd = cfg.get('watch', {}).get('notify_command')
     if cmd:
-        res = subprocess.run(cmd, shell=True, input=f'{title}\n{direct}\n', text=True, capture_output=True)
-        sent.append('command' if res.returncode == 0 else f'command_failed:{res.returncode}')
+        sent.append(run_alert_command(cmd, f'{title}\n{direct}\n'))
     store.log(f'USER_ALERT {title} -> {", ".join(sent)}')
     return any(channel in sent for channel in ('github', 'webhook', 'command'))
