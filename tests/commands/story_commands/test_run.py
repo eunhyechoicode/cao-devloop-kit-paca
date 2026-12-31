@@ -3,7 +3,7 @@ import threading
 import unittest
 
 from shared.story.kept_turn_off import keep_turn_off, read_kept_turn_off
-from shared.story.records import auto_merge_locked, write_auto_merge
+from shared.story.records import RecordInUse, auto_merge_locked, records_locked, write_auto_merge
 from tests.helpers.story import S, StoryCase, sha
 
 
@@ -47,6 +47,8 @@ class KeptTurnOffTest(StoryCase):
             command.start()
             command.join(0.5)
             self.assertTrue(command.is_alive())
+            with self.assertRaises(RecordInUse), records_locked(self.cfg, 0):     # it has that lock already
+                pass
             self.keep()
         command.join()
         self.assertEqual([entry['event'] for entry in self.record()['history'][-2:]], ['disarmed', 'ack'])
