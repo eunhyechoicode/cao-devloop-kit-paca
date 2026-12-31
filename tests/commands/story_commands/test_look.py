@@ -6,7 +6,8 @@ from pathlib import Path
 from unittest import mock
 
 from shared.story.records import record_path, write_record
-from tests.helpers.conversations import CONTENT, claude_code_entry, write_lines
+from tests.helpers.conversations import (CONTENT, claude_code_block, claude_code_entry, claude_code_tool_use,
+                                         codex_command, write_lines)
 from tests.helpers.story import S, StoryCase
 
 
@@ -121,6 +122,8 @@ Size of the pull request
   files changed: 0
 Model tokens
   each role: not measured (the record is older than this value)
+Tool calls
+  each role: not measured (the record is older than this value)
 Settings at the start
   commit of the kit: abc123
   model and effort of devloop-conductor: model-1, high
@@ -134,8 +137,8 @@ Settings at the start
         table = self.table(older)
         self.assertEqual([line for line in table if 'not measured' in line], [
             f'  {name}: {why}' for name in ('team preparation', 'lines added', 'lines removed', 'files changed',
-                                            'each role', 'commit of the kit', 'model and effort of each role',
-                                            'agent tools')])
+                                            'each role', 'each role', 'commit of the kit',
+                                            'model and effort of each role', 'agent tools')])
         self.assertIn('  total: 48.0', table)
 
     def test_what_is_not_there_yet_or_was_left_out_has_its_own_reason(self):
@@ -151,7 +154,7 @@ Settings at the start
     def test_json_is_one_object_with_the_same_values_and_nothing_from_a_session(self):
         printed = self.stats({**FULL_RECORD, 'clearing': None}, '--json')
         self.assertEqual(json.loads(printed), {
-            'version': 2, 'story': S, 'total_seconds': 48 * 60,
+            'version': 3, 'story': S, 'total_seconds': 48 * 60,
             'part_seconds': {
                 'team_preparation': {'not_measured': 'there was no clearing before the Story'}, 'implementing': 240,
                 'fixing': 300, 'review': 180, 'filter': 240, 'build_and_test': 420, 'final_review': 480,
@@ -162,6 +165,7 @@ Settings at the start
                        'failed_verifies': 3, 'failed_final_reviews': 1},
             'size': {'additions': 120, 'deletions': 45, 'changed_files': 0},
             'model_tokens': {'not_measured': 'the record is older than this value'},
+            'tool_calls': {'not_measured': 'the record is older than this value'},
             'settings': {'kit_commit': 'abc123', 'agent_tools': ['semble', 'agentsview'], 'team': {
                 'devloop-conductor': {'model': 'model-1', 'effort': 'high'},
                 'devloop-developer': {'not_measured': 'the role is not there'}}}})
@@ -186,7 +190,7 @@ Settings at the start
                                                   ([prices], 4.72, '4.72')):
             self.cfg['model_prices'] = model_prices
             table = self.table(record)
-            self.assertEqual(table[table.index('Model tokens') + 1:table.index('Settings at the start')], [
+            self.assertEqual(table[table.index('Model tokens') + 1:table.index('Tool calls')], [
                 '  devloop-developer: input 1000, cache writes for 5 minutes 2000, cache writes for 1 hour 500, '
                 'cache reads 40000, output 600', f'    estimated cost: {cost_in_words}',
                 '  devloop-filter: not measured (no conversation file fits)'])
@@ -196,6 +200,33 @@ Settings at the start
                                       'cache_read': 40000, 'output': 600, 'estimated_cost': cost},
                 'devloop-filter': {'not_measured': 'no conversation file fits'}})
             self.assertNotIn(CONTENT, printed + '\n'.join(table))
+
+    def test_the_table_and_the_json_have_the_tool_calls_of_each_role(self):
+        record, folders = self.record_with_sessions(), self.cfg['conversation_folders']
+        write_lines(Path(folders['claude_code'], '-a', 's1.jsonl'),
+                    claude_code_tool_use('05:00.000', 'c1', command='semble search x . && semble index .'),
+                    claude_code_tool_use('05:30.000', 'c2', command=f'echo "{CONTENT}"'),
+                    claude_code_tool_use('05:40.000', 'c3', command='chunkhound index .'),
+                    claude_code_block('05:50.000', 'user', type='tool_result', tool_use_id='c2', is_error=True))
+        write_lines(Path(folders['codex'], '2026', '01', '02', 'rollout-x-s2.jsonl'),
+                    codex_command('05:00.000', 'agentsview session list'))
+        record['sessions'].append({**record['sessions'][0], 'role': 'devloop-reviewer', 'provider': 'codex',
+                                   'session_id': 's2'})
+        table, printed = self.table(record), self.stats(record, '--json')
+        self.assertEqual(table[table.index('Tool calls') + 1:table.index('Settings at the start')], [
+            '  devloop-developer: calls 3, failed calls 1, semble executions 2, chunkhound executions 1, '
+            'agentsview executions 0',
+            '  devloop-filter: not measured (no conversation file fits)',
+            '  devloop-reviewer: calls 1, failed calls not measured (Codex does not mark each call that failed), '
+            'semble executions 0, chunkhound executions 0, agentsview executions 1'])
+        self.assertEqual(json.loads(printed)['tool_calls'], {
+            'devloop-developer': {'calls': 3, 'failed_calls': 1, 'semble_executions': 2, 'chunkhound_executions': 1,
+                                  'agentsview_executions': 0},
+            'devloop-filter': {'not_measured': 'no conversation file fits'},
+            'devloop-reviewer': {'calls': 1, 'semble_executions': 0, 'chunkhound_executions': 0,
+                                 'agentsview_executions': 1,
+                                 'failed_calls': {'not_measured': 'Codex does not mark each call that failed'}}})
+        self.assertNotIn(CONTENT, printed + '\n'.join(table))
 
     def test_only_the_json_of_all_stories_has_the_model_tokens(self):
         write_record(self.cfg, self.record_with_sessions())
