@@ -1,13 +1,13 @@
 """The one way to alert the user directly. Library only."""
 import json
 import os
-import signal
 import subprocess
 import tempfile
 import traceback
 import urllib.request
 
 from shared.connections import ALERT_COMMAND_TIMEOUT_SECONDS, ALERT_WEBHOOK_TIMEOUT_SECONDS
+from shared.end_process_group import end_process_group
 from shared.leaks import scan_text
 from shared.line_breaks import with_lf_line_breaks
 from shared.github.api import GitHubApp, GitHubError
@@ -56,7 +56,7 @@ def run_alert_command(command, text):
                 return 'command_timed_out'
             finally:
                 if shell.returncode is None:    # it still runs: the time is over, or a person pressed Ctrl-C
-                    os.killpg(watcher.pid, signal.SIGKILL)
+                    end_process_group(watcher.pid)
                 watcher.kill()                  # before its input ends, or it would end what is left behind
     return 'command' if shell.returncode == 0 else f'command_failed:{shell.returncode}'
 

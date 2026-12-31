@@ -4,11 +4,12 @@ arguments, the form of the results and the words about a missing model are those
 import json
 import os
 import pwd
-import signal
 import subprocess
 import tempfile
 import time
 from contextlib import suppress
+
+from shared.end_process_group import end_process_group
 
 NOTHING_FOUND = {'error': 'No results found.'}      # with exit status 0
 MODEL_IS_MISSING = b'Could not download'            # in its standard error, for each of its two models
@@ -46,7 +47,7 @@ def run_semble(query, clone, most_results, deadline=None, offline=True):
                 raise TimeoutError from None
             finally:
                 with suppress(ProcessLookupError, PermissionError):     # nothing is left; macOS says it the second way
-                    os.killpg(semble.pid, signal.SIGKILL)
+                    end_process_group(semble.pid)
     if semble.returncode and MODEL_IS_MISSING in errors:
         raise SembleFailed('the model of semble is not on this machine')
     if semble.returncode:
