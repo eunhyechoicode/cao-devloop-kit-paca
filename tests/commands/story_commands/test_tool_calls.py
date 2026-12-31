@@ -8,6 +8,7 @@ from pathlib import Path
 from commands.story_commands.tool_calls import (count_tool_calls, executed_programs, read_claude_code_calls,
                                                 read_codex_calls)
 from commands.story_commands.tool_calls_by_role import tool_calls_by_role
+from shared.settings import TOOL_ROLES
 from shared.story.records import not_recorded
 from tests.helpers.conversations import (CONTENT, claude_code_block, claude_code_tool_use, codex_command, codex_item,
                                          write_lines)
@@ -97,6 +98,7 @@ class ToolCallsTest(unittest.TestCase):
             read = [*read_claude_code_calls(Path(self.folders['claude_code']).glob('*/s1.jsonl')),
                     *read_codex_calls(Path(self.folders['codex']).glob('*/*/*/*.jsonl'))]
         self.assertEqual(len(read), 13)
+        self.assertEqual({program for call in read for program in call.executions}, set(TOOL_ROLES))
         self.assertNotIn(CONTENT, f'{counted}{read}{printed.getvalue()}')
 
     def test_a_whole_line_that_cannot_be_read_makes_the_role_not_measured_and_a_half_last_one_does_not(self):
