@@ -252,8 +252,9 @@ CONNECTIONS = (
         how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
                   'of auto-merge that was turned off',
         settings=('watch.renotify_seconds',),
-        time_limit=f'{ALERT_COMMAND_TIMEOUT_SECONDS} s; then it is ended with its process group, but not a program '
-                   'that starts a session of its own',
+        time_limit=f'{ALERT_COMMAND_TIMEOUT_SECONDS} s; then it is ended with its process group, and before that when '
+                   "the program that sends the alert ends. The group is one of its own in that program's session. Not "
+                   'ended is a program that starts a session or a process group of its own',
         on_failure='the log names it; an alert that no channel took is sent again, the one of wrong settings not '
                    f'before {LOST_ALERT_RETRY_SECONDS} s are over',
         files=('shared/alerts.py', 'shared/reread_settings.py')),

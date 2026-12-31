@@ -1,8 +1,11 @@
 """The command for alerts, watch.notify_command: a real shell with a short limit."""
 import os
 import select
+import shlex
 import shutil
 import signal
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,8 +13,21 @@ from unittest import mock
 
 from shared.alerts import notify_user
 from shared.github.api import GitHubError
+from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.store import Store
 from tests.helpers.github import GitHub
+
+# A program of its own that sends an alert, in its main thread or in another one as the board reader does.
+SENDS_AN_ALERT = """
+import sys, threading
+from shared.alerts import notify_user
+from shared.store import Store
+command, in_a_thread = sys.argv[1:]
+cfg = {'state_dir': '.', 'owner_login': 'owner', 'watch': {'notify_command': command}}
+alert = threading.Thread(target=notify_user, args=(cfg, Store(cfg, 'watch'), 't', 'b'), daemon=True)
+alert.start() if in_a_thread == 'True' else alert.run()
+threading.Event().wait()
+"""
 
 
 class AlertCommandTest(unittest.TestCase):
@@ -20,16 +36,17 @@ class AlertCommandTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         self.github = GitHub()
 
-    def notify(self, command, limit, webhook=None):
+    def notify(self, command, limit, webhook=None, body='one\r\ntwo'):
         """(what notify_user() answers, the channels in the log)"""
+        command = f'cd {shlex.quote(str(self.dir))} || exit; {command}'
         cfg = {'state_dir': str(self.dir), 'owner_login': 'owner',
-               'watch': {'notify_webhook_env': 'HOOK', 'notify_command': f'cd {self.dir}; {command}'}}
+               'watch': {'notify_webhook_env': 'HOOK', 'notify_command': command}}
         store = Store(cfg, 'watch')
         with mock.patch('shared.alerts.ALERT_COMMAND_TIMEOUT_SECONDS', limit), \
                 mock.patch('shared.alerts.GitHubApp', return_value=self.github), \
                 mock.patch.dict('os.environ', HOOK='http://127.0.0.1:9/x'), \
                 mock.patch('urllib.request.urlopen', side_effect=webhook):
-            took = notify_user(cfg, store, 't', 'one\r\ntwo')
+            took = notify_user(cfg, store, 't', body)
         return took, Path(store.path('log.md')).read_text().splitlines()[-1].split(' USER_ALERT t -> ')[1]
 
     def open_pipe(self):
@@ -59,6 +76,35 @@ class AlertCommandTest(unittest.TestCase):
                          (True, 'github, webhook, command'))
         self.addCleanup(os.kill, int((self.dir / 'left_behind').read_text()), signal.SIGKILL)
         self.assertFalse(select.select([held], [], [], 0.2)[0], 'it was ended')
+
+    def test_a_program_that_is_left_behind_can_read_a_long_text_later(self):
+        held, long = self.open_pipe(), 'x' * 200_000        # more than a pipe holds
+        os.mkfifo(self.dir / 'go')
+        go = os.open(self.dir / 'go', os.O_RDWR)            # for both, so that no side waits for the other to open it
+        self.addCleanup(os.close, go)
+        self.assertEqual(self.notify('exec 3>held 4<&0; (read go <go; cat >alert) <&4 &', 5, body=long),
+                         (True, 'github, webhook, command'))
+        os.write(go, b'now\n')
+        self.assertTrue(select.select([held], [], [], 5)[0], 'it still reads')
+        self.assertEqual((self.dir / 'alert').read_text(), f't\n@owner {long}\n')
+
+    def assert_ended_with_its_program(self, ended_by, in_a_thread):
+        held = self.open_pipe()
+        program = subprocess.Popen([sys.executable, '-c', SENDS_AN_ALERT,
+                                    'exec 3>held; echo runs >&3; sleep 60 & sleep 60', str(in_a_thread)],
+                                   cwd=self.dir, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+        self.addCleanup(program.kill)
+        self.assertTrue(select.select([held], [], [], 10)[0], 'the command did not start')
+        self.assertEqual(os.read(held, 100), b'runs\n')
+        program.send_signal(ended_by)
+        self.assertEqual(program.wait(10), -ended_by)
+        self.assertTrue(select.select([held], [], [], 5)[0], 'a program of the command still runs')
+
+    def test_a_command_ends_with_the_program_that_sends_the_alert(self):
+        self.assert_ended_with_its_program(signal.SIGHUP, in_a_thread=False)
+
+    def test_a_command_ends_with_its_program_also_when_a_thread_sends_the_alert(self):
+        self.assert_ended_with_its_program(signal.SIGTERM, in_a_thread=True)
 
     def test_a_command_that_ends_in_time_gets_the_text_and_counts_by_its_exit_status(self):
         dropped = '[ /dev/stdout -ef /dev/null ] && [ /dev/stderr -ef /dev/null ]'

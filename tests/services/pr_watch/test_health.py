@@ -1,6 +1,7 @@
 import itertools
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -370,7 +371,7 @@ class NotifyTest(unittest.TestCase):
     def test_only_github_gets_the_body_with_lf_line_breaks(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch('shared.alerts.GitHubApp', return_value=GitHub()) as app:
-            cfg = {'state_dir': tmp, 'owner_login': 'owner', 'watch': {'notify_command': f'cat >{tmp}/alert'}}
+            cfg = {'state_dir': tmp, 'owner_login': 'owner', 'watch': {'notify_command': f'cat >{shlex.quote(tmp)}/alert'}}
             notify_user(cfg, Store(cfg, 'watch'), 't', 'one\r\ntwo\rthree')
             alert = Path(tmp, 'alert').read_bytes()
         self.assertEqual(app.return_value.posted, [('/issues', {'title': 't', 'body': '@owner one\ntwo\nthree\n'})])
@@ -387,7 +388,7 @@ class NotifyTest(unittest.TestCase):
                 mock.patch('services.pr_watch.watch.open_stories', return_value={'K-1': {'blocked': {
                     'reason': 'HUMAN_DECISION', 'note': note, 'at': 'x', 'step': 'tasks', 'pr': None}}}):
             cfg = {'kit': 'kit', 'state_dir': tmp, 'owner_login': 'owner', 'base_branch': 'main',
-                   'watch': {**LIMITS, 'notify_webhook_env': 'HOOK', 'notify_command': f'cat >>{tmp}/alert'},
+                   'watch': {**LIMITS, 'notify_webhook_env': 'HOOK', 'notify_command': f'cat >>{shlex.quote(tmp)}/alert'},
                    'paca': {'enabled': True, 'web_url': web}, 'doc_tasks': {'board_links': switch}}
             look_once(cfg, Store(cfg, 'watch'))
             got.append(Path(tmp, 'alert').read_text())
