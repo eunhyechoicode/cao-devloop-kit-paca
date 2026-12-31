@@ -300,7 +300,8 @@ class ArmedStoryTest(unittest.TestCase):
         self.cfg['cao'] = {'token_env_file': path}
         self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z', 'why': 'HOLD x'})
         self.write('K-2', state='tasks', pr=None, blocked={'reason': 'HUMAN_DECISION', 'at': 'x', 'step': 'tasks'})
-        refused = 'cao.token_env_file is open to group or others; it needs mode 0600'
+        refused = ('cao.token_env_file cannot be read or is open to group or others; it needs mode 0600 and the user '
+                   'who runs the kit as its owner')
         with mock.patch.dict('os.environ', CAO_AUTH_LOCAL_TOKEN=''):
             self.assertEqual(self.tick(), ([], ['[devloop] K-1: auto-merge is not on any more',
                                                 '[devloop] K-2 stopped: HUMAN_DECISION']))

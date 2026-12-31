@@ -275,8 +275,9 @@ class TokenFileCheckTest(unittest.TestCase):
         return done.returncode, [line for line in done.stdout.splitlines() if line.startswith('ERROR ')]
 
     def test_a_file_open_to_group_or_others_is_an_error_and_keeps_its_mode(self):
-        refused = 'ERROR cao.token_env_file is open to group or others; it needs mode 0600'
-        for mode in (0o640, 0o604):
+        refused = ('ERROR cao.token_env_file cannot be read or is open to group or others; it needs mode 0600 and the '
+                   'user who runs the kit as its owner')
+        for mode in (0o640, 0o604, 0o040):      # the last one also its owner cannot read
             self.token_file.chmod(mode)
             for variable in ('', 'from the environment'):
                 with self.subTest(oct(mode), variable=variable):

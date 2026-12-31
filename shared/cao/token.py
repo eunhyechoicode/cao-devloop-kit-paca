@@ -1,19 +1,21 @@
 """Reads the token of the CAO server. Library only."""
 import os
 
+from shared.line_breaks import with_lf_line_breaks
 from shared.private_file import read_private
 from shared.settings import dotted
 
 
 def read_token_file(path):
-    """The bytes of the file that cao.token_env_file names, none when it is not there. The text of an OSError has the
-    setting's name in place of the path, because it can get into an alert on GitHub."""
+    """The bytes of the file that cao.token_env_file names, none when it is not there. The text of an OSError is always
+    the same and has no path, because it can get into an alert on GitHub."""
     if not os.path.exists(path):
         return b''
     try:
         return read_private(path)
-    except OSError as exc:
-        raise OSError(str(exc).replace(path, 'cao.token_env_file')) from None
+    except OSError:
+        raise OSError('cao.token_env_file cannot be read or is open to group or others; it needs mode 0600 and the '
+                      'user who runs the kit as its owner') from None
 
 
 def cao_token(cfg):
@@ -24,7 +26,7 @@ def cao_token(cfg):
     path = dotted(cfg, 'cao.token_env_file')
     if not path:
         return ''
-    for line in read_token_file(path).decode().splitlines():
+    for line in with_lf_line_breaks(read_token_file(path).decode()).split('\n'):
         line = line.strip()
         if line.startswith(name + '='):
             return line.split('=', 1)[1].strip().strip('"').strip("'")
