@@ -607,7 +607,9 @@ person's change, and stops.
 
 It tells you in chat, and devloop-pr-watch sends one alert for each stop, with the reason and what is needed: an issue
 on GitHub that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `watch.notify_command` when
-you set them.
+you set them. The reason and the note also stand in a comment on the Story. It is no question, and no comment answers it.
+There is none when the team asks you a question, as that comment is the question, or when you stopped the Story yourself
+with Refinement.
 
 | Reason | What it waits for |
 |---|---|
