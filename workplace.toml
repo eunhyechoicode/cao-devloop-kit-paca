@@ -14,6 +14,16 @@ mode = "act"  # "act", or "observe": the merge gate only says when it would swit
 # true: no Story is handed over and the merge gate refuses. A hand-over or a clearing of the sessions that is going on
 # ends first.
 paused = false
+# What a million model tokens cost, in whatever money you write, for the estimate in `bin/devloop story stats`. There is
+# none for a role that used a model without all five prices. A model in workplace.local.toml, with made-up numbers:
+#   [[model_prices]]
+#   model = "model-1"  # its id, as `stats` names it when a price is missing
+#   input = 1.5
+#   cache_write_5m = 2  # written to the cache for 5 minutes; for Codex, all that is written to it
+#   cache_write_1h = 3
+#   cache_read = 0.5
+#   output = 4
+model_prices = []
 
 # The CAO server that runs the agents. For session and group restart the team, first `bin/devloop team install`, then
 # devloop-paca-receiver and devloop-pr-watch.

@@ -1,10 +1,12 @@
 """What a merged Story took, as one comment on the board when the Story is closed."""
 import itertools
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from commands.story_commands.finish import do_close  # noqa: F401 - its show_pull_request is patched here
 from shared.paca.api import Paca
+from shared.story.records import write_record
 from tests.helpers.paca import DANA
 from tests.helpers.story import S, StoryCase, sha
 
@@ -85,6 +87,21 @@ class StoryTableOnBoardTest(StoryCase):
                 self.close(code=1)
                 self.st('ack', '--note', 'n')
                 self.assertEqual(self.server.writes, [])
+
+    def test_model_tokens_that_cannot_be_read_do_not_stop_the_close(self):
+        self.to_pull_request()
+        self.to_done()
+        record = self.record()
+        record['sessions'][0]['session_id'] = 's1'
+        write_record(self.cfg, record)
+        folder = self.cfg['conversation_folders'][record['sessions'][0]['provider']]
+        Path(folder, '-a', 's1.jsonl').mkdir(parents=True)      # a folder cannot be read as a file
+        self.cfg['model_prices'] = 'wrong'
+        self.written()
+        self.assertEqual(self.close(), f'CLOSED {S} merged\n')
+        [(_, text)] = self.written()
+        self.assertIn(f"  {record['sessions'][0]['role']}: not measured (a conversation file could not be read: "
+                      'IsADirectoryError)', text)
 
     def test_a_story_that_a_person_takes_or_stops_just_before_the_request_stays_closed_as_merged(self):
         for change in (lambda: self.give(S, DANA), lambda: self.move(S, 'Refinement')):

@@ -1,12 +1,13 @@
 """Checks the settings: each against its row in SETTINGS, then some against each other. check_...() gives (errors,
 warnings), ..._errors() and ..._warnings() give one of the two. Library only."""
 import json
+import math
 import os
 import re
 import sys
 
-from shared.settings import (ADDED, AGENTS_WITH_ACCOUNT, BOARD_TABLES, MAY_BE_MISSING, PACA_NAMES, RENAMED, SETTINGS,
-                             SWITCH, Text, board_on, dotted, toml_name)
+from shared.settings import (ADDED, AGENTS_WITH_ACCOUNT, BOARD_TABLES, MAY_BE_MISSING, PACA_NAMES, PRICES, RENAMED,
+                             SETTINGS, SWITCH, Number, Text, board_on, dotted, toml_name)
 from shared.team.roles import Provider, TeamRole
 
 
@@ -18,6 +19,8 @@ def fits(row, value):
         return isinstance(value, list) and all(fits(row[0], item) for item in value)
     if isinstance(row, range):      # for Python true is a number too
         return type(value) is int and value >= row.start and (value < row.stop or row.stop == sys.maxsize)
+    if isinstance(row, Number):
+        return type(value) in (int, float) and row.lowest <= value < math.inf
     if isinstance(row, Text):
         return type(value) in (str, row.also) and bool(re.fullmatch(row.form, str(value)))
     return type(value) in (str, bool) and value in row
@@ -31,6 +34,8 @@ def in_words(row):
         return f'a list, each of it {in_words(row[0])}'
     if isinstance(row, range):
         return f'a whole number from {row.start}' + (f' to {row[-1]}' if row.stop < sys.maxsize else '')
+    if isinstance(row, Number):
+        return f'a number from {row.lowest}'
     if isinstance(row, Text):
         return row.words
     *most, last = map(json.dumps, row)      # true, false and texts as TOML writes them
@@ -60,12 +65,16 @@ def wrong_settings(cfg, table, rows=SETTINGS, path=()):
     for key, row in rows.items():
         here, value = (*path, key), table.get(key)
         if key not in table:
-            if key not in MAY_BE_MISSING:
+            if key not in (*MAY_BE_MISSING, *PRICES):
                 yield here, f'is missing: it must be {in_words(row)}'
             continue
         if fits(row, value):
             if isinstance(row, dict):
                 yield from wrong_settings(cfg, value, row, here)
+            if isinstance(row, list) and isinstance(row[0], dict):
+                for number, table_in_list in enumerate(value, 1):
+                    for inner, what in wrong_settings(cfg, table_in_list, row[0]):
+                        yield here, f'number {number}: {toml_name(inner)} {what}'
             continue
         if value == '' and isinstance(row, (Text, range)) and here[0] in BOARD_TABLES and here[1] != 'mcp':
             yield here, ''

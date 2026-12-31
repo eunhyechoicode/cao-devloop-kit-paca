@@ -92,7 +92,7 @@ class ReportingTest(StoryCase):
         record, now = path.read_text(), looks()
         path.write_text(with_old_names(record))
         self.assertIn('"by": "reviewer"', path.read_text())
-        self.assertEqual(looks(), (with_old_names(now[0]), *now[1:]))
+        self.assertEqual(looks(), (*map(with_old_names, now[:2]), *now[2:]))
 
     def test_the_result_has_no_address_of_the_board(self):
         self.cfg['paca']['web_url'] = 'https://board.example.org'

@@ -8,19 +8,9 @@ from pathlib import Path
 
 from commands.story_commands.model_tokens import ModelTokens, count_model_tokens
 from shared.story.records import not_recorded
-from tests.helpers.conversations import write_lines
+from tests.helpers.conversations import CONTENT, claude_code_entry, write_lines
 
 START, END = '2026-01-02T03:10:00.000Z', '2026-01-02T03:20:00.000Z'
-CONTENT = 'made-up content'
-
-
-def claude_code_entry(time, message_id, model, model_tokens, cache_write_1h=None):
-    fields = ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')
-    usage = dict(zip(fields, model_tokens))
-    if cache_write_1h is not None:
-        usage['cache_creation'] = {'ephemeral_1h_input_tokens': cache_write_1h}
-    return {'type': 'assistant', 'timestamp': f'2026-01-02T03:{time}Z',
-            'message': {'id': message_id, 'model': model, 'content': CONTENT, 'usage': usage}}
 
 
 def codex_entry(time, model_tokens=None):
