@@ -93,6 +93,16 @@ devloop-filter = ""
 devloop-filter-hard = ""
 analyst = ""  # may stay empty
 
+# The custom fields in Paca for the numbers of a Story, which `bin/devloop story stats` prints: the key of each field,
+# as the project's settings in Paca show it. It has to be a number field. Empty: this number has no field.
+[paca.custom_fields]
+total_minutes = ""
+estimated_cost = ""  # of all roles
+fix_rounds = ""
+failed_final_reviews = ""  # how often the final review asked for changes
+failed_verifies = ""  # failed builds and tests of the pull request
+developer_tool_calls = ""  # of both developers
+
 # Where the kit receives Paca's webhooks: docs/paca-webhook-plugin.md. The files: an absolute path or ~/.
 # "Restart" is one of devloop-paca-receiver, also when only what stands in the file is new.
 [paca_receiver]

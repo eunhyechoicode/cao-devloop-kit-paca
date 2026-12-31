@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 """A client for one Paca project (https://github.com/Paca-AI/paca), with the key of a service
-account (never printed). It reads, and it writes three things only: a task's status, a task's
-assignees (or both in one request) and a comment. The link of a pull request to a task is in
-shared/paca/git_integration.py. Library only.
+account (never printed). It reads, and it writes four things only: a task's status, a task's
+assignees (or both in one request), numbers in custom fields of a task, and a comment. The link of
+a pull request to a task is in shared/paca/git_integration.py. Library only.
 
 Statuses and types go in and come out by name, members by their member id: Paca gives a service
-account no user name, and two members may have the same display name. Every call that takes a task
-takes its key or its id.
+account no user name, and two members may have the same display name. Every call that takes a `ref`
+takes a task's key or its id.
 
-A write to a task names the status and the assignees that the caller expects, and the version if the
-caller has read the task before; it is refused when the task is not like that. For a task that comes
-without a version this holds only for the moment of the read. The client sends no write twice and
+A write of a status or of assignees names the status and the assignees that the caller expects, and the
+version if the caller has read the task before; it is refused when the task is not like that. For a task
+that comes without a version this holds only for the moment of the read. A write of custom fields expects
+nothing, as it changes nothing but these (21). The client sends no write twice and
 undoes nothing: a caller that needs two writes handles the case that only the first one went through.
 
 Written from the source of the one supported Paca release (PACA_VERSION in shared/settings.py). A trial
-by hand on a real server of that release did the reads and the three writes, and confirmed 5 and the
-empty status filter of 3. It did not try the version check (11) or a list of more than one page (2).
+by hand on a real server of that release did the reads and the writes of a status, of assignees and of a
+comment, and confirmed 5 and the empty status filter of 3. It did not try the version check (11), a list
+of more than one page (2) or the write of custom fields (21).
 What the client assumes, each with a test in tests/shared/paca/:
 
  1. An answer is {"success": true, "data": {...}}, but for 19 and 20; an error has an HTTP status of 400 or more.
@@ -56,6 +58,10 @@ What the client assumes, each with a test in tests/shared/paca/:
 20. POST tasks/<id>/git/change-requests takes {"repository_id": ..., "number": "<number>"} and needs tasks:write on the
     task and git:read. Paca asks GitHub for the pull request first. The answer is 204 without a body, also when the
     pull request is linked to the task already. (Read in the source, not tried.)
+21. A PATCH with custom_fields, {field key: value}, is merged key by key: the task's other custom fields, its status and
+    its assignees stay; its version and its time of update change. A null is stored as null. Paca compares neither the
+    key nor the value with the project's fields. Without If-Match the write is done at whatever version the task has.
+    The type of a field for numbers is "number". (Read in the source, not tried.)
 """
 import http.client
 import json
@@ -351,6 +357,10 @@ class Paca:
                 if found[field] != value}
         if body:
             self._call('PATCH', f"/tasks/{raw['id']}", body, raw.get('version'))
+
+    def set_custom_fields(self, task_id, numbers):
+        """Writes these numbers, {field key: number}, into custom fields of a task, whatever the task's state."""
+        self._call('PATCH', f'/tasks/{task_id}', {'custom_fields': numbers})
 
     def add_comment(self, ref, text):
         """Adds a comment of plain text, whatever the task's state, and returns its id. An @name in it

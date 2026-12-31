@@ -10,6 +10,7 @@ The first word of a line says where to look:
   VERSION PREFIX          Paca's release, the project's task prefix
   STATUSES TYPES MEMBERS  a name or a role in the settings that the project does not have; MEMBERS also when the
                           Analyst, paca.accounts.analyst, is no agent of the project or has not just the role Analyst
+  CUSTOM_FIELDS           a custom field in the settings that the project does not have, or that is no number field
   WARN                    an agent whose member has another display name in Paca. The ids in the settings decide who an
                           agent is, so the line is not counted and the exit status stays as it is
   PULL_REQUESTS           whether a Story's pull request is linked on the board, or the Story gets a comment with its
@@ -18,10 +19,10 @@ The first word of a line says where to look:
 While paca.accounts.analyst is empty nothing is said of an Analyst, and never of another agent in the project. A role
 is known by its name only: not what it allows, nor whether the agent has one in the workspace too.
 An empty setting has only its SETTINGS line. No line repeats a setting's value: it could be a key in the wrong
-place. The settings name no custom field of Paca, so none is compared.
+place. The project's custom fields are read only when paca.custom_fields names one.
 
-Assumed, because the trial did not show it: how Paca tells its version, and a member's roles and account (15 and 16 in
-shared/paca/api.py).
+Assumed, because the trial did not show it: how Paca tells its version, a member's roles and account, and that a field
+is for numbers (15, 16 and 21 in shared/paca/api.py).
 """
 import argparse
 import sys
@@ -29,6 +30,7 @@ import sys
 from shared.paca.api import Paca, PacaError
 from shared.paca.git_integration import linked_repository_id
 from shared.paca.roles import wrong_roles
+from shared.paca.story_numbers import why_no_number_field
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
 from shared.settings import PACA_NAMES, PACA_VERSION, SETTINGS, board_on, dotted, load
@@ -92,7 +94,8 @@ def read_from_paca(cfg):
         if not all(value == '' or fits(SETTINGS['paca'][name], value) for name, value in connection.items()):
             raise PacaError(0, 'the settings for its address, project or key file are wrong')
         client = Paca({'paca': dict(connection, task_prefix='not used here')})
-        for part in ('version', 'prefix', *PACA_NAMES):
+        fields = ['fields'] if text_settings(cfg, 'paca.custom_fields') else []
+        for part in ('version', 'prefix', *PACA_NAMES, *fields):
             try:
                 from_paca[part] = getattr(client, part)()
             except PacaError as exc:
@@ -119,6 +122,12 @@ def wrong_analyst(account, members):
     return []
 
 
+def wrong_custom_fields(wanted, fields):
+    """A line for each of `wanted`, {number of a Story: field key}, that is no number field among `fields`."""
+    return [f'CUSTOM_FIELDS paca.custom_fields.{number}: {why}' for number, key in wanted.items()
+            if (why := why_no_number_field(key, fields))]
+
+
 def compare_with_settings(cfg, from_paca):
     """A line for each thing that Paca has otherwise than the settings. `from_paca` is as read_from_paca() gives it."""
     lines, prefix = [], text_settings(cfg, 'paca').get('task_prefix')
@@ -136,6 +145,8 @@ def compare_with_settings(cfg, from_paca):
         names = [x['name'] for x in from_paca[group]]
         lines += [f"{group.upper()} paca.{group}.{key}: the project has {names.count(name) or 'none'} of this name; "
                   f"it has: {', '.join(names)}" for key, name in wanted.items() if names.count(name) != 1]
+    if 'fields' in from_paca:
+        lines += wrong_custom_fields(text_settings(cfg, 'paca.custom_fields'), from_paca['fields'])
     return lines
 
 

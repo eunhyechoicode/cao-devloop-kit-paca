@@ -46,7 +46,7 @@ def do_stats(cfg, args):
     for r in rows:
         print(f"{r['key']} {steps(r)} failed={','.join(r['failed']) or '-'} summary={r['summary']}")
     print(f"TOTAL {steps({step: sum(r[step] for r in rows) for step in STEPS})}")
-    print(build_story_table(cfg, data))
+    print(build_story_table(story_values(cfg, data)))
 
 
 def do_list(cfg, args):

@@ -112,6 +112,8 @@ class StandIn(BaseHTTPRequestHandler):
                 version = (self.headers.get('If-Match') or '').strip('"')
                 if version and int(version) != t['version']:
                     return 412, 'VERSION_CONFLICT'
+                if 'custom_fields' in body:     # these are merged
+                    body = {**body, 'custom_fields': {**t['custom_fields'], **body['custom_fields']}}
                 t.update(body, version=t.get('version', 0) + 1)
                 return 200, t
             if (self.command, path) == ('POST', here + '/activities/comments'):
@@ -270,6 +272,7 @@ class PacaCase(unittest.TestCase):
         for write in (lambda: self.paca.set_status('DEV-8', 'Review', *expected),
                       lambda: self.paca.set_assignees('DEV-8', [DEVELOPER], *expected),
                       lambda: self.paca.set_status_and_assignees('DEV-8', 'Review', [DEVELOPER], *expected, 208),
+                      lambda: self.paca.set_custom_fields(uid(108), {'cost': 4.72}),
                       lambda: self.paca.add_comment('DEV-8', 'Hello')):
             self.server.tasks[1] = task(8, 'Story', 'Todo', [DANA, CONDUCTOR], 30)
             self.server.activities[8] = []

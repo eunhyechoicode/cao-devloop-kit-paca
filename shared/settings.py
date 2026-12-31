@@ -17,6 +17,7 @@ from enum import StrEnum
 
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.statuses import BoardStatus
+from shared.paca.story_numbers import StoryNumber
 from shared.team.roles import OLD_NAMES, OLD_PROFILES, Provider, TeamRole
 
 
@@ -105,6 +106,8 @@ SETTINGS = {
         'types': dict.fromkeys(PACA_NAMES['types'], Text(r'.*\S.*', 'a name')),
         'members': dict.fromkeys(PACA_NAMES['members'], Text(UUID, "a member's id (a UUID in small letters)")),
         'accounts': dict.fromkeys(AGENTS_WITH_ACCOUNT, Text(f'({UUID})?', "an account's id (a UUID in small letters)")),
+        'custom_fields': dict.fromkeys(StoryNumber, Text(r'[a-z0-9_]*', "a custom field's key (small letters, digits "
+                                                                        'and _), or empty')),
     },
     'paca_receiver': {
         'name': PROGRAM,

@@ -1,5 +1,6 @@
 """The model tokens of a session are counted as the reference script counts them. The script is not in this repository:
-the sums here are what it gave for exactly these sample files, whose ids and numbers are made up."""
+the sums here are what it gave for exactly these sample files, whose ids and numbers are made up. Only the input of
+Codex differs from it: the script left in it what was written to the cache."""
 import contextlib
 import io
 import tempfile
@@ -68,9 +69,9 @@ class ModelTokensTest(unittest.TestCase):
                                                            'claude-b': ModelTokens(7, 0, 50, 60, 8)})
         self.assertEqual(self.count('claude_code', 's2'), {'claude-c': ModelTokens(1, 2, 0, 3, 4)})
 
-    def test_codex_counts_the_last_usage_of_each_token_count_without_the_cached_part_in_the_input(self):
+    def test_codex_counts_the_last_usage_of_each_token_count_without_the_cache_in_the_input(self):
         self.assertEqual(self.count('codex', 's3'), {'unknown': ModelTokens(20, 0, 0, 10, 2),
-                                                     'gpt-a': ModelTokens(1700, 90, 0, 9300, 77),
+                                                     'gpt-a': ModelTokens(1610, 90, 0, 9300, 77),
                                                      'gpt-b': ModelTokens(800, 0, 0, 0, 5)})
         self.assertEqual(self.count('codex', 's4'), {'gpt-c': ModelTokens(4, 0, 0, 5, 1)})
 

@@ -1,11 +1,12 @@
 """What a Story took, from its record: story_values() for a program, and build_story_table() for a person, as plain text
 without Markdown. Library only."""
 from commands.story_commands.model_tokens_by_role import model_tokens_by_role
+from commands.story_commands.tool_calls_by_role import tool_calls_by_role
 from shared.story.records import not_recorded
 from shared.story.timing import NotMeasured, StoryPart, measure_story
 from shared.team.roles import Lane
 
-STORY_VALUES_VERSION = 2    # of the form of story_values(): a program that reads it looks here first
+STORY_VALUES_VERSION = 3    # of the form of story_values(): a program that reads it looks here first
 
 # The words of the table, in its order.
 PART_WORDS = {
@@ -30,7 +31,8 @@ def story_values(cfg, data):
     """Each value of the table. One that is not measured is {'not_measured': the reason}."""
     sessions = data.get('sessions')
     return {**values_of_record(data),
-            'model_tokens': with_reasons(model_tokens_by_role(cfg, sessions) if sessions else older_record())}
+            'model_tokens': with_reasons(model_tokens_by_role(cfg, sessions) if sessions else older_record()),
+            'tool_calls': with_reasons(tool_calls_by_role(cfg, sessions) if sessions else older_record())}
 
 
 def older_record():
@@ -58,12 +60,13 @@ def with_reasons(value):
     return {key: with_reasons(inner) for key, inner in value.items()}
 
 
-def build_story_table(cfg, data):
-    values = story_values(cfg, data)
+def build_story_table(values):
+    """`values` are those of story_values()."""
     return '\n'.join(['Time in minutes', *time_lines(values), 'Counts', *count_lines(values['counts']),
                       'Size of the pull request',
                       *(f'  {word}: {in_words(values["size"][field])}' for field, word in SIZE_WORDS.items()),
                       'Model tokens', *model_tokens_lines(values['model_tokens']),
+                      'Tool calls', *tool_calls_lines(values['tool_calls']),
                       'Settings at the start', *settings_lines(values['settings'])])
 
 
@@ -93,6 +96,15 @@ def model_tokens_lines(by_role):
 
 def numbers_of_model_tokens(values):
     return ', '.join(f'{word} {values[kind]}' for kind, word in MODEL_TOKENS_WORDS.items())
+
+
+def tool_calls_lines(by_role):
+    roles = {'each role': by_role} if 'not_measured' in by_role else by_role
+    return [f'  {role}: {in_words(values, numbers_of_tool_calls)}' for role, values in roles.items()]
+
+
+def numbers_of_tool_calls(values):
+    return ', '.join(f"{name.replace('_', ' ')} {in_words(value)}" for name, value in values.items())
 
 
 def settings_lines(settings):

@@ -119,12 +119,13 @@ CONNECTIONS = (
     Connection(
         opened_by='a command of the kit', to='Paca', way=ConnectionWay.API_CALL,
         started_by='an agent, a person or devloop-pr-watch that runs a command which reads or writes tasks, status, '
-                   'assignees or comments',
+                   'assignees, custom fields or comments',
         how_often='when it is needed',
         settings=(),
         time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
         on_failure='the command says so; a refused write stops the Story, and the next devloop story makes up for one '
-                   'that failed otherwise, but not for the comment with the table of a merged Story',
+                   'that failed otherwise, but not for the comment with the table of a merged Story, nor for its '
+                   'numbers in custom fields',
         files=('shared/paca/api.py',)),
     Connection(
         opened_by="devloop story, with Paca's Git integration", to='Paca', way=ConnectionWay.API_CALL,

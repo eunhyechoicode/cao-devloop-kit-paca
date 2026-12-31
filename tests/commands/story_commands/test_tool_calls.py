@@ -1,0 +1,136 @@
+"""The tool calls of a session, and the programs that its shell commands executed. The sample files are made up."""
+import contextlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+
+from commands.story_commands.tool_calls import (count_tool_calls, executed_programs, read_claude_code_calls,
+                                                read_codex_calls)
+from commands.story_commands.tool_calls_by_role import tool_calls_by_role
+from shared.settings import TOOL_ROLES
+from shared.story.records import not_recorded
+from tests.helpers.conversations import (CONTENT, claude_code_block, claude_code_tool_use, codex_command, codex_item,
+                                         write_lines)
+
+START, END = '2026-01-02T03:10:00.000Z', '2026-01-02T03:20:00.000Z'
+
+
+def tool_result(time, call_id, **is_error):
+    return claude_code_block(time, 'user', type='tool_result', tool_use_id=call_id, content=CONTENT, **is_error)
+
+
+def codex_call(payload_type, **fields):
+    """A call as Codex writes it beside the items."""
+    return {'type': 'response_item', 'timestamp': START, 'payload': {'type': payload_type, **fields}}
+
+
+def write_sample_files(claude_code_folder, codex_folder):
+    folder = Path(claude_code_folder, '-work-clone')
+    write_lines(folder / 's1.jsonl', {'type': 'mode'},
+                {'type': 'user', 'timestamp': START, 'message': {'content': f'semble search {CONTENT}'}},
+                claude_code_block('11:00.000', 'assistant', type='text', text='semble search x .'),
+                claude_code_tool_use('09:59.999', 'c1', command='semble search before .'),
+                claude_code_tool_use('10:00.000', 'c2',
+                                     command=f'cd a && semble search "{CONTENT}" . | head; semble index .'),
+                tool_result('10:01.000', 'c2', is_error=False),
+                claude_code_tool_use('12:00.000', 'c3', command='grep -n semble a.md'),
+                tool_result('12:01.000', 'c3', is_error=True),
+                claude_code_tool_use('12:30.000', 'c1', entry_type='api-request-blob',      # repeats an earlier call
+                                     command='semble search before .'),
+                claude_code_tool_use('13:00.000', 'c4', 'Write', file_path='a', content='semble search x .\n'),
+                tool_result('13:01.000', 'c4'),
+                claude_code_tool_use('19:59.999', 'c5', command='chunkhound index .'),
+                tool_result('20:01.000', 'c5', is_error=True),
+                claude_code_tool_use('20:00.000', 'c6', command='agentsview session list'),
+                tool_result('20:02.000', 'c6', is_error=True))
+    write_lines(folder / 's1' / 'subagents' / 'agent-1.jsonl',
+                claude_code_tool_use('14:00.000', 'c7', command='semble search y .'))
+    write_lines(Path(codex_folder, '2026', '01', '02', 'rollout-x-s2.jsonl'),
+                codex_command('09:59.999', 'semble search before .'),
+                codex_call('custom_tool_call', name='exec', input='run(load("semble search"))'),
+                codex_command('10:00.000', f'semble search "{CONTENT}" .'),
+                codex_call('custom_tool_call', name='exec', input='tools.write_stdin({chars:""})'),
+                codex_call('function_call', name='wait', arguments='{"cell_id":"1"}'),
+                codex_command('19:59.999', 'agentsview session list; chunkhound index . && chunkhound search x .'),
+                codex_item('12:00.000', 'McpToolCall', arguments={'message': 'semble search x .'}),
+                codex_item('12:00.000', 'AgentMessage', content=[{'text': 'semble search x .'}]),
+                codex_item('12:00.000', 'Reasoning'), codex_item('13:00.000', 'Extension', query='semble'),
+                codex_item('14:00.000', 'FileChange'), codex_command('20:00.000', 'semble search after .'))
+
+
+class ToolCallsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folders = {name: str(Path(folder.name, name)) for name in ('claude_code', 'codex')}
+        write_sample_files(*self.folders.values())
+
+    def count(self, provider, session_id, end=END):
+        session = {'role': 'developer', 'provider': provider, 'session_id': session_id, 'start': START, 'end': end}
+        return count_tool_calls({'conversation_folders': self.folders}, session)
+
+    def test_claude_code_counts_the_calls_from_the_start_to_before_the_end_and_which_of_them_failed(self):
+        self.assertEqual(self.count('claude_code', 's1'), {
+            'calls': 5, 'failed_calls': 2, 'semble_executions': 3, 'chunkhound_executions': 1,
+            'agentsview_executions': 0})
+        self.assertEqual(self.count('claude_code', 's1', end=None), {
+            'calls': 6, 'failed_calls': 3, 'semble_executions': 3, 'chunkhound_executions': 1,
+            'agentsview_executions': 1})
+
+    def test_codex_counts_a_call_when_it_was_made_and_none_that_only_waits(self):
+        no_mark = not_recorded('Codex does not mark each call that failed')
+        self.assertEqual(self.count('codex', 's2'), {
+            'calls': 5, 'failed_calls': no_mark, 'semble_executions': 1, 'chunkhound_executions': 2,
+            'agentsview_executions': 1})
+        self.assertEqual(self.count('codex', 's2', end=None)['calls'], 6)
+
+    def test_a_session_that_was_not_matched_or_has_no_file_is_not_measured(self):
+        self.assertEqual(self.count('codex', not_recorded('no conversation file fits')),
+                         not_recorded('no conversation file fits'))
+        for provider in self.folders:
+            self.assertEqual(self.count(provider, 's3'), not_recorded('the session has no conversation file'))
+
+    def test_no_text_of_a_session_is_returned_or_printed(self):
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            counted = [self.count('claude_code', 's1'), self.count('codex', 's2')]
+            read = [*read_claude_code_calls(Path(self.folders['claude_code']).glob('*/s1.jsonl')),
+                    *read_codex_calls(Path(self.folders['codex']).glob('*/*/*/*.jsonl'))]
+        self.assertEqual(len(read), 13)
+        self.assertEqual({program for call in read for program in call.executions}, set(TOOL_ROLES))
+        self.assertNotIn(CONTENT, f'{counted}{read}{printed.getvalue()}')
+
+    def test_a_whole_line_that_cannot_be_read_makes_the_role_not_measured_and_a_half_last_one_does_not(self):
+        for provider, session_id in (('claude_code', 's1'), ('codex', 's2')):
+            [path] = Path(self.folders[provider]).glob(f'**/*{session_id}.jsonl')
+            before, lines = self.count(provider, session_id), path.read_bytes()
+            path.write_bytes(lines + b'{"type": "assistant", ')
+            self.assertEqual(self.count(provider, session_id), before)
+            session = {'role': 'x', 'provider': provider, 'session_id': session_id, 'start': START, 'end': END}
+            for broken, error in ((b'\xff\xfe\n', 'UnicodeDecodeError'), (b'{"type": broken}\n', 'JSONDecodeError')):
+                path.write_bytes(broken + lines)
+                self.assertEqual(tool_calls_by_role({'conversation_folders': self.folders}, [session]), {
+                    'x': not_recorded(f'a conversation file could not be read: {error}')})
+
+    def test_a_program_is_executed_when_a_command_of_the_line_begins_with_it(self):
+        for line, times in (
+                ('semble search x .', 1), ('A=1 B="x y" /opt/bin/semble search x .', 1), ('cd a &&semble x|head', 1),
+                ('semble a & semble b; semble c || semble d\nsemble e', 5), ('ls && \\\n  semble search x .', 1),
+                ('for x in a b; do semble search "$x" .; done', 1), ('if ! semble a; then (semble b); fi', 2),
+                ('found=$(semble search x .)', 1), ('cat > a <<EOF && semble search x .\nsemble y\nEOF\nsemble z', 2),
+                ('echo semble; grep -rn semble . | wc -l; which semble', 0),
+                ("grep -E 'a|semble' b; echo \"; semble\"", 0),
+                ('grep a\\|semble b', 0), ('ls  # not; semble x', 0), ('cd semble; cat ./semble/a semble.md', 0),
+                ("python3 - <<'EOF'\nsemble search x .\nEOF", 0), ("# don't\nsemble x; echo 'a'", 1),
+                ('git commit -m "$(cat <<\'EOF\'\nThe "new" way, don\'t:\nsemble search x .\nEOF\n)"', 0),
+                ('echo "$(semble search foo .)"', 1), ('x="$(semble search a .)"', 1), ('"semble" search foo .', 1),
+                ('tools=(semble chunkhound)', 0), ("cat <<'END EXAMPLE'\nsemble x\nEND EXAMPLE\nsemble y", 1),
+                ('A="$(cat k)" semble x', 1), ('echo "$(date)" semble', 0), ('T="/opt/bin/semble"; ls', 0),
+                ('echo "$(grep \'a; semble\' b)" "\\$(semble x)"', 0)):
+            with self.subTest(line):
+                self.assertEqual(list(executed_programs(line)).count('semble'), times)
+
+
+if __name__ == '__main__':
+    unittest.main()

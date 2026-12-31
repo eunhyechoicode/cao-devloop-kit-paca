@@ -6,7 +6,8 @@ Seen in Claude Code 2.1 and Codex 0.180:
   Claude Code   writes a message as several entries, each with the usage of the whole message. Its input is without
                 what was written to the cache or read from it.
   Codex         writes a `token_count` after each call, with the usage of that call in `last_token_usage`. Its input
-                has the cached part in it. The model is in the `turn_context` before it.
+                has both parts in it, what was read from the cache and what was written to it. The model is in the
+                `turn_context` before it.
 """
 from collections import namedtuple
 from datetime import datetime
@@ -65,9 +66,9 @@ def read_codex_usage(paths):
         if not usage:
             continue
         cached = usage.get('cached_input_tokens') or 0
+        cache_write = usage.get('cache_write_input_tokens') or 0
         yield datetime.fromisoformat(entry['timestamp']), model, ModelTokens(
-            usage['input_tokens'] - cached, usage.get('cache_write_input_tokens') or 0, 0, cached,
-            usage['output_tokens'])
+            usage['input_tokens'] - cached - cache_write, cache_write, 0, cached, usage['output_tokens'])
 
 
 def entries_in_files(paths):
