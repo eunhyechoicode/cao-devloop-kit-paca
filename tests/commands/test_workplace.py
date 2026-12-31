@@ -255,5 +255,45 @@ class ConvertTest(unittest.TestCase):
                          f'c = "{"x" * 110}"\nd = true\n\n[new]\ne = []\n')
 
 
+class TokenFileCheckTest(unittest.TestCase):
+    """`devloop workplace check` looks at the mode of the file with CAO's token."""
+
+    def setUp(self):
+        self.kit = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.kit)
+        shutil.copy(ROOT / 'workplace.toml', self.kit)
+        self.token_file = self.kit / 'cao.env'
+        self.token_file.write_text('CAO_AUTH_LOCAL_TOKEN=zq7\n')
+
+    def check(self, variable='', **settings):
+        """(the exit status, the lines with ERROR)"""
+        (self.kit / NEW).write_text(toml_text({'cao': {'token_env_file': str(self.token_file), **settings}}))
+        done = subprocess.run([sys.executable, ROOT / 'bin' / 'devloop', 'workplace', 'check'], text=True,
+                              capture_output=True,
+                              env=dict(os.environ, DEVLOOP_KIT=str(self.kit), CAO_AUTH_LOCAL_TOKEN=variable))
+        self.assertEqual(done.stderr, '')
+        return done.returncode, [line for line in done.stdout.splitlines() if line.startswith('ERROR ')]
+
+    def test_a_file_open_to_group_or_others_is_an_error_and_keeps_its_mode(self):
+        refused = 'ERROR cao.token_env_file is open to group or others; it needs mode 0600'
+        for mode in (0o640, 0o604):
+            self.token_file.chmod(mode)
+            for variable in ('', 'from the environment'):
+                with self.subTest(oct(mode), variable=variable):
+                    self.assertEqual(self.check(variable), (1, [refused]))
+            code, (wrong, last) = self.check(api='no address')
+            self.assertEqual((code, wrong.split(' must ')[0], last), (1, 'ERROR cao.api', refused))
+            self.assertEqual(self.token_file.stat().st_mode & 0o777, mode)
+
+    def test_nothing_is_said_of_a_private_file_or_of_one_that_is_not_there(self):
+        self.token_file.chmod(0o600)
+        self.assertEqual(self.check(), (0, []))
+        self.assertEqual(self.check(token_env_file=str(self.kit / 'gone')), (0, []))
+
+    def test_a_setting_that_is_no_text_has_only_the_error_of_its_own(self):
+        code, errors = self.check(token_env_file=['x'])
+        self.assertEqual((code, [line.split(' must ')[0] for line in errors]), (1, ['ERROR cao.token_env_file']))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -52,7 +52,8 @@ def start(args, env=os.environ):
     try:
         url = urlsplit(env.get('DEVLOOP_START_URL', ''))
         with open(env.get('DEVLOOP_START_SECRET_FILE', ''), 'rb') as fh:
-            secret, others = fh.read().strip(), os.fstat(fh.fileno()).st_mode & 0o077
+            others = os.fstat(fh.fileno()).st_mode & 0o077
+            secret = b'' if others else fh.read().strip()
         if url.scheme != 'https' or not url.hostname or not secret or others:
             raise ValueError
         trust = ssl.create_default_context(cafile=env.get('DEVLOOP_START_CERT_FILE') or None)

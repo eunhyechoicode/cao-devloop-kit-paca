@@ -10,7 +10,7 @@ from unittest import mock
 from shared.alerts import notify_user
 from services.pr_watch.health import evaluate as evaluate_health
 from services.pr_watch.watch import armed_stories, look_once, open_story_note, stopped_stories, watched_prs
-from shared.cao.api import CaoError
+from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubError
 from shared.store import Store
 from tests.helpers.github import GitHub
@@ -261,14 +261,13 @@ class ArmedStoryTest(unittest.TestCase):
         """One tick without CAO's status and GitHub: (the wakes given to CAO, the titles of the user's alerts)."""
         team = {'session': 's', 'roles': {'devloop-conductor': {'id': 'c0'}}}
         with mock.patch('services.pr_watch.watch.read_team', return_value=team), \
-                mock.patch('services.pr_watch.watch.Cao') as cao, \
+                mock.patch.object(Cao, 'session_terminals', side_effect=cao_read), \
+                mock.patch.object(Cao, 'deliver', side_effect=deliver) as given, \
                 mock.patch('services.pr_watch.watch.notify_user', return_value=took) as notify, \
                 mock.patch('services.pr_watch.watch.GitHubApp', side_effect=github):
-            cao.return_value.session_terminals.side_effect = cao_read
-            cao.return_value.deliver.side_effect = deliver
             look_once(self.cfg, self.store)
         self.bodies = [c.args[3] for c in notify.call_args_list]
-        return [c.args[2] for c in cao.return_value.deliver.call_args_list], [c.args[2] for c in notify.call_args_list]
+        return [c.args[2] for c in given.call_args_list], [c.args[2] for c in notify.call_args_list]
 
     def test_the_tick_tells_the_conductor_and_the_user_also_without_github(self):
         self.answer = (1, '', 'TimeoutError: The read operation timed out')
@@ -292,6 +291,26 @@ class ArmedStoryTest(unittest.TestCase):
         [wake], alerts = self.tick(deliver=TimeoutError('timed out'))
         self.assertEqual(alerts, ['[devloop] K-1: auto-merge is not on any more'])
         self.assertEqual(self.tick()[0], [wake])                  # the conductor gets it when CAO answers again
+
+    def test_a_refused_token_file_is_a_failed_read_of_cao_and_no_message_is_lost(self):
+        path = os.path.join(self.cfg['state_dir'], 'cao.env')
+        with open(path, 'w') as fh:
+            fh.write('CAO_AUTH_LOCAL_TOKEN=zq7\n')
+        os.chmod(path, 0o640)
+        self.cfg['cao'] = {'token_env_file': path}
+        self.write('K-1', turned_off={'head': 'h', 'at': '2026-12-24T10:00:00Z', 'why': 'HOLD x'})
+        self.write('K-2', state='tasks', pr=None, blocked={'reason': 'HUMAN_DECISION', 'at': 'x', 'step': 'tasks'})
+        refused = 'cao.token_env_file is open to group or others; it needs mode 0600'
+        with mock.patch.dict('os.environ', CAO_AUTH_LOCAL_TOKEN=''):
+            self.assertEqual(self.tick(), ([], ['[devloop] K-1: auto-merge is not on any more',
+                                                '[devloop] K-2 stopped: HUMAN_DECISION']))
+            self.assertEqual(self.tick(), ([], ['[devloop] devloop-pr-watch cannot reach the CAO server']))
+            self.assertIn(f'2 times in a row ({refused}).', self.bodies[0])
+            with open(self.store.path('log.md')) as fh:
+                self.assertIn(f'CAO read failed (1): {refused}\n', fh.read())
+            os.chmod(path, 0o600)
+            [wake], _ = self.tick()             # what the first look found for the conductor
+        self.assertIn('\n- GATE turned_off: K-1 pr#7 HOLD x\n', wake)
 
     def test_a_wrong_cao_setting_does_not_keep_the_gate_from_looking(self):
         for name in ('api', 'token_env', 'token_env_file'):

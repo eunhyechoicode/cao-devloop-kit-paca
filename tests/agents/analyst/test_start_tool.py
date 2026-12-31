@@ -9,6 +9,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 from agents.analyst.start_tool import POINTS, __file__ as start_tool, start
 from shared.store import Store
@@ -92,6 +93,18 @@ class StartToolTest(unittest.TestCase):
             self.says(words, sent=0, **{f'DEVLOOP_START_{name}': value})
         self.secret.chmod(0o640)
         self.says('not set up', sent=0)
+
+    def test_a_secret_file_open_to_group_or_others_is_not_read(self):
+        with open(self.secret, 'rb') as file, mock.patch('agents.analyst.start_tool.open', mock.mock_open(
+                read_data=START_SECRET.encode()), create=True) as opened:
+            opened.return_value.fileno.return_value = file.fileno()     # the mode is that of a real file
+            for mode in (0o640, 0o604):
+                with self.subTest(oct(mode)):
+                    self.secret.chmod(mode)
+                    self.says('not set up', sent=0)
+                    opened.return_value.read.assert_not_called()
+            self.secret.chmod(0o600)
+            self.says('Started: DEV-8')
 
     def test_a_certificate_that_an_authority_signed_is_enough_alone(self):
         own = os.path.join(self.dir, 'own')

@@ -232,7 +232,7 @@ class Look:
         self.counters = store.read('counters.json', {'github_errors': 0, 'cao_errors': 0})
         self.alerts = store.read('alerts.json', {})     # {key: when it was sent first and last}
         self.team = read_team(cfg)
-        self.cao = self.conductor_id = None             # check_agent_health() sets both
+        self.cao = self.conductor_id = None     # check_agent_health() sets both, cao not when its token is refused
         self.wake_lines, self.user_alerts = [], []      # for the conductor, and for the user
         self.active = set()                             # the key of all that was found, also when it is not sent again
 
@@ -259,14 +259,14 @@ def ask_gate_about_armed_stories(look):
 
 def check_agent_health(look):
     cfg, store, counters, alerts, now = look.cfg, look.store, look.counters, look.alerts, look.now
-    look.cao = cao = Cao(cfg)      # not before the gate was asked: a wrong setting makes it fail
-    team = look.team
-    if not team or not team.get('roles'):
-        store.log('no state/team.json yet: run bin/devloop team up')
-        return
-    roles = {r: v['id'] for r, v in team['roles'].items()}
-    look.conductor_id = conductor_id = roles.get(TeamRole.CONDUCTOR)
+    team = look.team or {}
+    roles = {r: v['id'] for r, v in (team.get('roles') or {}).items()}
+    look.conductor_id = conductor_id = roles.get(TeamRole.CONDUCTOR)    # also without cao: the messages wait then
     try:
+        look.cao = cao = Cao(cfg)      # not before the gate was asked: a wrong setting makes it fail
+        if not roles:
+            store.log('no state/team.json yet: run bin/devloop team up')
+            return
         present = {t['id'] for t in cao.session_terminals(team['session'])}
         terminals, inbox_to, inbox_from = {}, {}, {}
         for role, tid in roles.items():
@@ -354,7 +354,7 @@ def deliver_and_alert(look):
             print(f'DRY wake:\n{message}')
         else:
             queue_wake(store, message)
-    if look.conductor_id:
+    if look.conductor_id and look.cao:
         flush_pending(cfg, store, look.cao, look.conductor_id, dry_run)
     for key, title, body, *link in look.user_alerts:
         if notify_user(cfg, store, title, body, dry_run, *link):       # else it is due again at the next look
