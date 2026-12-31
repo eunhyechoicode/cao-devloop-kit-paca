@@ -38,6 +38,7 @@ from shared.story.claims import ClaimState
 from shared.story.next_step import NextStep
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
                                  TaskStatus, Verdict)
+from shared.story.timing import StoryPart
 from shared.team.clearing_state import ClearingState, SessionStep
 from shared.settings import GateMode
 from shared.team.roles import Job, Lane, Provider, TeamRole
@@ -61,7 +62,7 @@ FIELDS = {
     'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole,
     'mode': GateMode, 'provider': Provider, 'terminal_status': TerminalStatus, 'READY': TerminalStatus,
     'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult,
-    'word': NextStep, 'Connection.way': ConnectionWay}
+    'word': NextStep, 'Connection.way': ConnectionWay, 'part': StoryPart}
 # The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
 TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
           'STORY_MOVES': (BoardStatus, BoardStatus), 'statuses': (BoardStatus, None), 'reviews': (ReviewStage, None),
@@ -70,7 +71,8 @@ TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus,
           'ROLE_NAMES': (TeamRole, None), 'TOOL_ROLES': (None, TeamRole),
           'CONDUCTOR_FILE': (Provider, None), 'CLEAR_COMMANDS': (Provider, None),
           'EXIT_CODES': (Decision, None), 'commit_states': (None, CheckResult), 'checks': (None, CheckResult),
-          'check_results': (None, CheckResult), 'WORDS': (WriteOutcome, None)}
+          'check_results': (None, CheckResult), 'WORDS': (WriteOutcome, None),
+          'PART_FROM_EVENT': (None, StoryPart), 'part_seconds': (StoryPart, None)}
 # A function -> (the position of the argument, its enum), such as begin_stop(data, reason, ...).
 CALLS = {'begin_stop': (1, StopReason), 'end_without_merge': (1, StoryEnd), 'StoryLost': (0, StoryEnd),
          'StoryStopped': (0, BoardStatus),

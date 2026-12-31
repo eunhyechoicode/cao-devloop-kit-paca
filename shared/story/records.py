@@ -14,6 +14,7 @@ from shared.clock import time_text, utcnow
 from shared.connections import LOCK_RETRY_SECONDS
 from shared.story.record_questions import work_snapshot
 from shared.story.status import CLOSED
+from shared.story.timing import NotMeasured
 from shared.write_file import write_in_one_step
 
 
@@ -77,6 +78,11 @@ def write_record(cfg, data):
 def add_to_history(data, event, **fields):
     data.setdefault('history', []).append({'at': now(), 'event': event, **fields})
     data['updated_at'] = now()
+
+
+def not_recorded(why):
+    """What a record has in place of a value that could not be read."""
+    return {NotMeasured.NOT_RECORDED: why}
 
 
 def unreadable_record(key):

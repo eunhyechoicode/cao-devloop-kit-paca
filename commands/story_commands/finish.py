@@ -5,6 +5,7 @@ import sys
 from commands.story_commands.board import give_up, reading, write_first
 from commands.story_commands.pull_request import refuse_without_pull_request
 from commands.story_commands.pull_request_on_board import show_pull_request
+from commands.story_commands.story_table_on_board import post_story_table
 from shared.leaks import scan_text
 from shared.paca.api import Paca
 from shared.paca.links import for_github
@@ -13,7 +14,7 @@ from shared.settings import board_on
 from shared.story.next_step import REPORT_STEPS
 from shared.story.read_board import read_story
 from shared.story.record_questions import open_human
-from shared.story.records import add_to_history, now
+from shared.story.records import add_to_history, not_recorded, now
 from shared.story.result_summary import result_text, verify_rows
 from shared.story.status import PullRequestStage, StopReason, StoryEnd, StoryState, Verdict
 from shared.story.stops import begin_stop, end_stop, end_without_merge, stop_besides_refinement
@@ -26,6 +27,12 @@ def github_pull(cfg, number):
     return GitHubApp(cfg).get(f'pulls/{number}')
 
 
+def size_of(pull_request):
+    """The lines added, the lines removed and the files changed, under GitHub's names."""
+    size = {field: pull_request.get(field) for field in ('additions', 'deletions', 'changed_files')}
+    return {field: not_recorded('GitHub left it out') if number is None else number for field, number in size.items()}
+
+
 def do_merged(cfg, args, data):
     refuse_without_pull_request(args, data)
     pull_request = args.pull(data['pr'])
@@ -34,6 +41,7 @@ def do_merged(cfg, args, data):
     if not data.get('merged'):
         data['merged'] = {'head': pull_request['head']['sha'], 'commit': pull_request.get('merge_commit_sha'),
                           'at': pull_request.get('merged_at')}
+        data['merged_size'] = size_of(pull_request)
         data['pr_head'] = pull_request['head']['sha']
         end_stop(cfg, data)
         add_to_history(data, 'merged', head=data['merged']['head'])
@@ -111,6 +119,7 @@ def close_merged(cfg, args, data):
     show_pull_request(cfg, data, last_try=True)
     data.update(state=StoryState.MERGED, blocked=None)
     add_to_history(data, 'close', result=StoryState.MERGED)
+    post_story_table(cfg, data)
 
 
 def close_abandoned(cfg, args, data):

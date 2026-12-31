@@ -147,7 +147,7 @@ A Story that you or a script stopped keeps the status it had. Any `devloop story
 |---|---|
 | `BOARD_BEHIND` | Paca was not reached. The command itself is recorded, and the next one writes what is missing |
 | `BOARD_REFUSED`, exit 11 | Paca refused the write, or a person changed the task meanwhile. The Story is stopped: tell the user what the line says has to be put right on the board, and then `resume`. For a subtask that Paca refused, and for a person's change that is to stay: see below |
-| `NOT_SHOWN` | the pull request is not linked in Paca yet, or its address is not on the Story. Nothing waits for it: go on as if the line were not there |
+| `NOT_SHOWN` | the pull request is not linked in Paca yet, or its address is not on the Story; or, from `close`, the table of the Story is not confirmed as a comment, and no command tries that again. Nothing waits for either: go on as if the line were not there |
 | `PACA_UNREADABLE` | nothing was recorded: run it again. Several times: stop with `INFRASTRUCTURE` |
 | `BLOCKED ... reason=REFINEMENT`, exit 11 | a person stopped the Story on the board (section 7) |
 | `RECORDED ... hand nothing over now` | the step is recorded, but the Story stands in Refinement: send no message for it. `next` names it when the Story goes on |
@@ -610,7 +610,8 @@ When a line needs no action, record that you saw it: `devloop story ack --story 
    missing, or what is not on the board yet: do that only, then run it again. Nothing is built again.
 7. Tell the user, with the Story's link and two lines from `devloop story stats --story S`: how long it took,
    and what sent tasks back. When the same cause comes up again (a test that proved nothing, a second copy, a Story
-   that was too large), say so: the playbooks and the limits are there to be corrected.
+   that was too large), say so: the playbooks and the limits are there to be corrected. `devloop story stats --all`
+   shows the finished Stories side by side. These numbers are for the user: none goes into a message to an agent.
 
 ## 10. Never
 

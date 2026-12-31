@@ -1,0 +1,89 @@
+"""What a Story took, from its record: story_values() for a program, and build_story_table() for a person, as plain text
+without Markdown. Library only."""
+from shared.story.records import not_recorded
+from shared.story.timing import NotMeasured, StoryPart, measure_story
+from shared.team.roles import Lane
+
+STORY_VALUES_VERSION = 1    # of the form of story_values(): a program that reads it looks here first
+
+# The words of the table, in its order.
+PART_WORDS = {
+    StoryPart.IMPLEMENTING: 'writing', StoryPart.FIXING: 'fixing', StoryPart.REVIEW: 'review',
+    StoryPart.FILTER: StoryPart.FILTER.value, StoryPart.BUILD_AND_TEST: 'build and test of the pull request',
+    StoryPart.FINAL_REVIEW: 'final review', StoryPart.WAITING_FOR_MERGE: 'waiting for the merge',
+    StoryPart.STOPPED: 'stopped', StoryPart.TEAM_PREPARATION: 'team preparation', StoryPart.REST: 'the rest'}
+COUNT_WORDS = {
+    'tasks_without_lane': 'tasks without a lane', 'failed_reviews': 'failed reviews',
+    'failed_filters': 'failed filters', 'fix_rounds': 'fix rounds', 'failed_verifies': 'failed verifies',
+    'failed_final_reviews': 'change requests of the final review',
+    'failed_reviews_passed_by_filter': 'failed reviews that the filter turned into a pass'}
+SIZE_WORDS = {'additions': 'lines added', 'deletions': 'lines removed', 'changed_files': 'files changed'}
+REASON_WORDS = {NotMeasured.NOT_RECORDED: 'the record is older than this value',
+                NotMeasured.NO_CLEARING: 'there was no clearing before the Story',
+                NotMeasured.SKIPPED: 'the clearing before the Story was skipped'}
+
+
+def story_values(data):
+    """Each value of the table. One that the record does not have is {'not_measured': the reason}."""
+    older = not_recorded(REASON_WORDS[NotMeasured.NOT_RECORDED])
+    no_size = older if data.get('merged') else not_recorded('the Story is not merged')
+    return with_reasons({
+        'version': STORY_VALUES_VERSION, 'story': data['story'], **measure_story(data),
+        'size': data.get('merged_size') or dict.fromkeys(SIZE_WORDS, no_size),
+        'settings': data.get('settings') or dict.fromkeys(('kit_commit', 'team', 'agent_tools'), older)})
+
+
+def with_reasons(value):
+    """The same with one form for what is not measured, in place of the two that timing.py and the record have."""
+    if isinstance(value, NotMeasured):
+        return {'not_measured': REASON_WORDS[value]}
+    if not isinstance(value, dict):
+        return value
+    if NotMeasured.NOT_RECORDED in value:
+        return {'not_measured': value[NotMeasured.NOT_RECORDED]}
+    return {key: with_reasons(inner) for key, inner in value.items()}
+
+
+def build_story_table(data):
+    values = story_values(data)
+    return '\n'.join(['Time in minutes', *time_lines(values), 'Counts', *count_lines(values['counts']),
+                      'Size of the pull request',
+                      *(f'  {word}: {in_words(values["size"][field])}' for field, word in SIZE_WORDS.items()),
+                      'Settings at the start', *settings_lines(values['settings'])])
+
+
+def time_lines(values):
+    lines = [f"  total: {in_minutes(values['total_seconds'])}"]
+    for part, word in PART_WORDS.items():
+        lines.append(f"  {word}: {in_words(values['part_seconds'][part], in_minutes)}")
+        if part == StoryPart.STOPPED:
+            lines += [f'    {reason}: {in_minutes(seconds)}' for reason, seconds in values['stopped_seconds'].items()]
+    return lines
+
+
+def count_lines(counts):
+    return [*(f"  tasks in the {lane} lane: {counts['tasks_by_lane'][lane]}" for lane in Lane),
+            *(f'  {word}: {counts[name]}' for name, word in COUNT_WORDS.items())]
+
+
+def settings_lines(settings):
+    team = settings['team']
+    agents = {'each role': team} if 'not_measured' in team else team
+    return [f"  commit of the kit: {in_words(settings['kit_commit'])}",
+            *(f'  model and effort of {role}: {in_words(agent, model_and_effort)}' for role, agent in agents.items()),
+            f"  agent tools: {in_words(settings['agent_tools'], lambda tools: ', '.join(tools) or 'none')}"]
+
+
+def in_words(value, write=str):
+    """The value as `write` writes it, or why it is not measured."""
+    if isinstance(value, dict) and 'not_measured' in value:
+        return f"not measured ({value['not_measured']})"
+    return write(value)
+
+
+def in_minutes(duration):
+    return f'{duration / 60:.1f}'
+
+
+def model_and_effort(agent):
+    return f"{agent['model']}, {agent['effort']}"

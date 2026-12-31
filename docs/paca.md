@@ -201,6 +201,27 @@ that need a person](github-app.md#6-pull-requests-that-need-a-person).
 
 While auto-merge is on nothing is linked, so a link that is still missing then comes after the merge.
 
+### What a Story took
+
+When a merged Story is closed, its table comes once as a comment on the Story, on the board only. When Paca does not
+confirm the comment, the command prints `NOT_SHOWN` and goes on, and no command tries again.
+`bin/devloop story stats --story KEY` prints the table of one Story, and `--all` a line for each Story that was closed
+as merged, with the median and the range of their times. "Not measured" is never 0: records from before the table lack
+the size, the settings and the team preparation.
+
+| Number | What it is | What it does not prove |
+|---|---|---|
+| total and parts | clock time between the entries of the Story's record, from the start of the clearing, or else from `open`; every moment is in one part | how long an agent worked: a part has the waiting in it, also until the conductor records the next step |
+| stopped | the time of every stop, by its reason, whatever step it interrupted | that the step it interrupted was slow |
+| team preparation | from the start of the clearing to `open` | anything when there was no clearing or it was skipped: it is not measured then |
+| the rest | what the conductor does between the steps: the split, the approach, the gate | that this time was lost |
+| counts | how often work came back | that a blocker was right, or that the reviewer was wrong when the filter passed a failed review |
+| size | the merged pull request, with its tests and its task records | how much code the Story needed |
+| settings | the kit's commit, the models, the efforts and the agent tools when the Story was opened | that they stayed so: a change in the middle is not seen |
+
+Model tokens, cost and the use of tools are not in it. Compare two teams only on Stories of the same kind. No number is a
+goal for an agent, and none goes into a message to one.
+
 ### When your change stopped the team
 
 The conductor tells you what is different and how the team left it. You can do one of two things:

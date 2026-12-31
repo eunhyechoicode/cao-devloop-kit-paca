@@ -71,14 +71,20 @@ Finish
   devloop story reported  --story KEY --step field|comment   (it is saved on the board / on the pull request)
   devloop story close     --story KEY --result merged|abandoned
                         (merged: refused with HUMAN_OPEN, exit 5, while a person's task is open, and with
-                         REPORT_PENDING, exit 9, until the result is saved and the Story is Done in Paca.
+                         REPORT_PENDING, exit 9, until the result is saved and the Story is Done in Paca. The
+                         table of `stats` then becomes a comment on the Story. When Paca does not confirm it,
+                         NOT_SHOWN says so, and no command tries again.
                          abandoned: only a stopped Story. Its note becomes a comment on the Story, which goes to
                          Refinement with the conductor alone. REPORT_PENDING, exit 9, until that is in Paca:
                          until then every command only tries it again)
 
 Look
   devloop story human | show --story KEY,  devloop story list
-  devloop story stats     --story KEY     (minutes by step, and which review sent a task back)
+  devloop story stats     --story KEY | --all [--json]
+                        (minutes by step, and which review sent a task back; then the table of the whole Story: its
+                         time, how often work came back, its size and its settings. --all: a line for each Story
+                         that was closed as merged, and their times together. --json: only the values of the table,
+                         for a program; with --all a list of them)
 
 Every command that changes the record then brings Paca up to it: the question to a person, the status of
 the Story and of each subtask that the team has started, and as its assignee the role that has it now (the
@@ -178,8 +184,13 @@ def parser():
     cmd('result').add_argument('--tests')
     cmd('reported').add_argument('--step', required=True, choices=REPORT_STEPS)
     cmd('close').add_argument('--result', required=True, choices=[state.value for state in CLOSED])
-    for name in ('show', 'next', 'human', 'stats'):
+    for name in ('show', 'next', 'human'):
         cmd(name)
+    st = sub.add_parser('stats')
+    which = st.add_mutually_exclusive_group(required=True)
+    which.add_argument('--story')
+    which.add_argument('--all', action='store_true')
+    st.add_argument('--json', action='store_true')
     sub.add_parser('list')
     return ap
 

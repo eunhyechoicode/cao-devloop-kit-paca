@@ -68,7 +68,8 @@ class StoryCase(PacaCase):
 
     def pull(self, number):
         return {'state': 'closed' if self.merged else 'open', 'merged': self.merged, 'head': {'sha': self.record()['pr_head']},
-                'merge_commit_sha': sha(99), 'merged_at': '2026-12-16T00:00:00Z'}
+                'merge_commit_sha': sha(99), 'merged_at': '2026-12-16T00:00:00Z',
+                'additions': 120, 'deletions': 45, 'changed_files': 6}
 
     def record(self):
         with open(os.path.join(self.cfg['state_dir'], 'stories', S + '.json')) as fh:
@@ -133,6 +134,20 @@ class StoryCase(PacaCase):
         self.st('verify', '--head', sha(head))
         self.result('verify', 'PASS', sha(head))
         self.result('final', 'PASS', sha(head))
+
+    def report(self):
+        """The Result Summary of a merged Story, saved in both places: the Story is Done on the board then."""
+        self.st('result', '--tests', 'all pass')
+        for step in ('field', 'comment'):
+            self.st('reported', '--step', step)
+        self.assertEqual(self.status(), 'Done')
+
+    def to_done(self):
+        """From the open pull request to the Story that is Done on the board, all but the close."""
+        self.to_gate()
+        self.merged = True
+        self.st('merged')
+        self.report()
 
 
 class OpenStoryCase(StoryCase):
