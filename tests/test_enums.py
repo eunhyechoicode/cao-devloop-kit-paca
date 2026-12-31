@@ -72,7 +72,8 @@ TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus,
           'CONDUCTOR_FILE': (Provider, None), 'CLEAR_COMMANDS': (Provider, None),
           'EXIT_CODES': (Decision, None), 'commit_states': (None, CheckResult), 'checks': (None, CheckResult),
           'check_results': (None, CheckResult), 'WORDS': (WriteOutcome, None),
-          'PART_FROM_EVENT': (None, StoryPart), 'part_seconds': (StoryPart, None)}
+          'PART_FROM_EVENT': (None, StoryPart), 'ROLE_OF_PART': (StoryPart, TeamRole),
+          'part_seconds': (StoryPart, None)}
 # A function -> (the position of the argument, its enum), such as begin_stop(data, reason, ...).
 CALLS = {'begin_stop': (1, StopReason), 'end_without_merge': (2, StoryEnd), 'StoryLost': (0, StoryEnd),
          'StoryStopped': (0, BoardStatus),

@@ -1,15 +1,15 @@
 """Where the time of a Story went, from the history in the record: timing() gives the minutes of each step of its tasks,
-and measure_story() the seconds of each part of the whole Story and how often work came back. Without any I/O. Library
-only.
+measure_story() the seconds of each part of the whole Story and how often work came back, and seconds_by_step_and_role()
+which role worked in those seconds. Without any I/O. Library only.
 """
-from collections import Counter
+from collections import Counter, namedtuple
 from datetime import datetime
 from enum import StrEnum
 
 from shared.story.record_questions import is_human
 from shared.story.status import PullRequestStage, ReviewStage, StopReason, TaskStatus, Verdict
 from shared.team.clearing_state import ClearingState
-from shared.team.roles import Lane
+from shared.team.roles import Lane, TeamRole
 
 STEPS = (TaskStatus.IMPLEMENTING, TaskStatus.REVIEW, TaskStatus.FILTER, TaskStatus.FIXING)
 
@@ -38,6 +38,12 @@ class NotMeasured(StrEnum):
 # These entries of the history begin a part, whatever the Story did before.
 PART_FROM_EVENT = {'clearing': StoryPart.TEAM_PREPARATION, 'open': StoryPart.REST, 'verify': StoryPart.BUILD_AND_TEST,
                    'armed': StoryPart.WAITING_FOR_MERGE, 'merged': StoryPart.REST, 'close': StoryPart.REST}
+# Who does a part that is no step of a task. For a step the `task` entry names the role.
+ROLE_OF_PART = {StoryPart.BUILD_AND_TEST: TeamRole.REVIEWER_HARD, StoryPart.FINAL_REVIEW: TeamRole.CONDUCTOR}
+
+# The time from an entry of the history to the next one: its StoryPart, the `task` entry that began the step of a task
+# or None, the StopReason when the part is `stopped`, and the seconds.
+Span = namedtuple('Span', 'part step_entry stop_reason seconds')
 
 
 def timing(data):
@@ -95,31 +101,51 @@ def why_preparation_is_not_measured(data):
     return NotMeasured.SKIPPED if clearing['state'] == ClearingState.SKIPPED else None
 
 
-def add_up_seconds(history):
-    """({StoryPart: seconds}, {StopReason: seconds}). The time from an entry to the next one goes to the open stop that
-    began last, and without a stop to the part that the entries so far have led to."""
-    part_seconds, stopped_seconds = dict.fromkeys(StoryPart, 0), Counter()
-    part, task_key, stops = StoryPart.REST, None, []
+def spans_of(history):
+    """Each Span. Its time goes to the open stop that began last, and without a stop to the part that the entries so far
+    have led to."""
+    part, step_entry, stops = StoryPart.REST, None, []
     at = [datetime.strptime(entry['at'], '%Y-%m-%dT%H:%M:%SZ') for entry in history]
     for entry, start, end in zip(history, at, at[1:]):
-        part, task_key = part_after(entry, part, task_key)
+        part, step_entry = part_after(entry, part, step_entry)
         stops = stops_after(entry, stops)
         seconds = int((end - start).total_seconds())
-        part_seconds[StoryPart.STOPPED if stops else part] += seconds
-        if stops:
-            stopped_seconds[stops[-1]] += seconds
+        yield Span(StoryPart.STOPPED if stops else part, step_entry, stops[-1] if stops else None, seconds)
+
+
+def add_up_seconds(history):
+    """({StoryPart: seconds}, {StopReason: seconds})."""
+    part_seconds, stopped_seconds = dict.fromkeys(StoryPart, 0), Counter()
+    for span in spans_of(history):
+        part_seconds[span.part] += span.seconds
+        if span.part == StoryPart.STOPPED:
+            stopped_seconds[span.stop_reason] += span.seconds
     return part_seconds, dict(stopped_seconds)
 
 
-def part_after(entry, part, task_key):
-    """(the part that the Story is in after this entry, the key of the task that is under way or None)."""
+def seconds_by_step_and_role(history):
+    """{(StoryPart, TeamRole): seconds} of the parts in which a role works. Those of one part add up to its seconds in
+    measure_story(). The role is None where the `task` entry is older than its field `role`."""
+    seconds = Counter()
+    for span in spans_of(history):
+        if span.part in STEPS:
+            seconds[span.part, span.step_entry.get('role')] += span.seconds
+        if span.part in ROLE_OF_PART:
+            seconds[span.part, ROLE_OF_PART[span.part]] += span.seconds
+    return seconds
+
+
+def part_after(entry, part, step_entry):
+    """(the part that the Story is in after this entry, the `task` entry that began the step that is under way or
+    None)."""
     event, no_step = entry['event'], (StoryPart.REST, None)
     if event in PART_FROM_EVENT:
         return PART_FROM_EVENT[event], None
     if event == 'task' and entry['status'] in STEPS:
-        return StoryPart(entry['status']), entry['task']
-    if task_key:        # an answer about the pull request may still come in: it does not end the work on a task
-        return no_step if entry.get('task') == task_key and ends_step_of_task(entry) else (part, task_key)
+        return StoryPart(entry['status']), entry
+    if step_entry:      # an answer about the pull request may still come in: it does not end the work on a task
+        ends_step = entry.get('task') == step_entry['task'] and ends_step_of_task(entry)
+        return no_step if ends_step else (part, step_entry)
     if event == 'pr-result' and part != StoryPart.WAITING_FOR_MERGE:       # auto-merge stays on until it is turned off
         return part_after_result(entry), None
     if event in ('disarmed', 'switched-off') and part == StoryPart.WAITING_FOR_MERGE:

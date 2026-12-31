@@ -14,6 +14,7 @@ from shared.story.status import ReviewStage, StopReason, TaskOwner, TaskSource, 
 from shared.story.stops import end_stop, stop_besides_refinement
 from shared.story.story_on_board import compare_story, status_name, stopped_on_board
 from shared.story.task_status import STATUS_JOB, acting
+from shared.story.timing import STEPS
 from shared.team.roles import Job
 
 
@@ -214,10 +215,10 @@ def do_task(cfg, args, data):
         data['sync_due'] = True
         if data.get('pr') and not is_human(task):
             data['pr_head'] = task['head']   # earlier verify and final results no longer count
-    add_to_history(data, 'task', task=args.task, status=args.status, head=args.head, owner=task['owner'])
-    to = '' if is_human(task) or args.status == TaskStatus.DONE else (
-        f" to={acting(cfg, task, STATUS_JOB[args.status])}")
-    line = f"TASK {args.task} status={args.status} rounds={task['rounds']}{to}"
+    role = None if is_human(task) or args.status == TaskStatus.DONE else acting(cfg, task, STATUS_JOB[args.status])
+    add_to_history(data, 'task', task=args.task, status=args.status, head=args.head, owner=task['owner'],
+                   **({'role': role} if args.status in STEPS else {}))
+    line = f"TASK {args.task} status={args.status} rounds={task['rounds']}" + (f' to={role}' if role else '')
     if args.status == TaskStatus.DONE and not is_human(task):
         line += f"\nCOMMIT https://github.com/{cfg['repo']}/commit/{task['head']}"
     return line, 0
