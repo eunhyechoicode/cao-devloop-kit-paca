@@ -77,6 +77,7 @@ class StopReasonCommentTest(OpenStoryCase):
     def test_giving_up_and_a_persons_refinement_get_none(self):
         self.move(S, 'Refinement')
         self.st('sync', code=11)
+        self.st('ack', '--note', 'n')
         self.move(S, 'In Progress')
         self.st('sync')
         self.assertEqual(self.posted(), [])
@@ -85,6 +86,7 @@ class StopReasonCommentTest(OpenStoryCase):
         self.works()
         with mock.patch.object(Paca, 'set_status', side_effect=PacaError(403, 'forbidden')):
             self.assertIn(f'BLOCKED {S} reason=INFRASTRUCTURE', self.give_up(code=11))
+            self.st('close', '--result', 'merged', code=11)               # the wrong word: it gives up all the same
         self.give_up()
         self.assertEqual(self.posted(), [])
 
@@ -96,25 +98,26 @@ class StopReasonCommentTest(OpenStoryCase):
             self.stop(note)
             self.st('ack', '--note', 'n')
             self.assertEqual(self.posted(), texts)
-        self.st('resume', '--note', 'n')
-        self.stop()                                                       # a new stop
-        self.assertEqual(self.posted(), [self.DISK_FULL, final_check, self.DISK_FULL])
+        for end in (('resume',), ('block', '--reason', 'DEPENDENCY')):    # then it is a new stop
+            self.st(*end, '--note', 'n')
+            self.server.activities.clear()
+            self.stop()
+            self.assertEqual(self.posted(), [self.DISK_FULL])
 
     def test_a_comment_whose_answer_was_lost_is_looked_for_first(self):
         for asks, again, code in ((False, ('ack',), 0), (False, ('block', '--reason', 'INFRASTRUCTURE'), 0),
                                   (True, ('resume',), 1)):                # refused, as a question waits
             with self.subTest(again[0]):
                 self.setUp()
-                self.comment(DANA, self.DISK_FULL)                        # there before, so it is another one
                 if asks:
                     self.ask()
                 self.server.lose = lambda paca: None
                 self.assertIn('BOARD_BEHIND', self.stop())
                 self.works()
                 self.st(*again, '--note', 'disk full', code=code)
-                self.assertEqual(self.posted(), [self.DISK_FULL] * 2)
-                [due] = self.record()['blocked']['reason_comments']
-                self.assertEqual(due['comment'], self.server.activities[456][0]['id'])
+                self.assertEqual(self.posted(), [self.DISK_FULL])
+                [reason_comment] = self.record()['blocked']['reason_comments']
+                self.assertEqual(reason_comment['comment'], self.server.activities[456][0]['id'])
 
     def test_a_stop_that_has_ended_is_not_told_any_more(self):
         self.failing('comment', (503, b'down'))
@@ -128,6 +131,7 @@ class StopReasonCommentTest(OpenStoryCase):
         for how in ((403, b'forbidden'), (503, b'down')):
             with self.subTest(how):
                 self.setUp()
+                self.comment(DANA, self.DISK_FULL)                        # there before, so it is not this one
                 self.failing('comment', how)
                 out = self.stop()                                         # exit code 0
                 self.assertIn(f'BOARD_BEHIND {S} was to have the comment that says why it is stopped: paca {how[0]}',
@@ -137,7 +141,7 @@ class StopReasonCommentTest(OpenStoryCase):
                 self.assertEqual(self.record()['blocked']['note'], 'disk full')
                 self.works()
                 self.assertEqual(self.st('ack', '--note', 'n'), 'ACK\n')
-                self.assertEqual(self.posted(), [self.DISK_FULL])
+                self.assertEqual(self.posted(), [self.DISK_FULL] * 2)
 
     def test_a_story_that_a_person_took_deleted_or_stopped_gets_none(self):
         read_comments = Paca.comments
@@ -157,6 +161,8 @@ class StopReasonCommentTest(OpenStoryCase):
                     with mock.patch.object(Paca, 'comments', comments if meanwhile else read_comments):
                         self.assertIn(says_so, self.stop(code=code))
                     self.assertEqual(self.posted(), [])
+        self.st('ack', '--note', 'n')
+        self.assertEqual(self.posted(), [])                               # it stands in Refinement still
         self.move(S, 'In Progress')
         self.st('sync')
         self.assertEqual(self.posted(), [self.DISK_FULL])                 # the stop under the Refinement
