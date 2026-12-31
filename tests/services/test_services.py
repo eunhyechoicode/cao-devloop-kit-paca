@@ -14,6 +14,7 @@ import time
 import tomllib
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 
 from shared.kit_folder import KIT_FOLDER as ROOT
@@ -177,8 +178,9 @@ class ServicesTest(unittest.TestCase):
         self.assertEqual(start_sh('stop'), (0, f'STOPPED {session}\n'))
         self.start(name)                            # the first one is gone, so this one can start
         self.wait_for_start(name, 2)
+        self.split_each_new_session()
         code, out = start_sh('start')
-        self.assertEqual(code, 1)
+        self.assertEqual((code, session in self.sessions()), (1, False))
         self.assertRegex(out, rf'^FAILED to start {session}: run bin/devloop {name}( run)? to see why\n.*{why}.*\n$')
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
@@ -186,10 +188,11 @@ class ServicesTest(unittest.TestCase):
         self.own_tmux()
         tmux = self.kit / 'own' / 'tmux'
         self.run_words(tmux, 'new-session', '-d', '-s', 'before', 'sleep 60')
-        self.run_words(tmux, 'set-option', '-g', 'remain-on-exit', 'on')        # as a person may have it
+        self.run_words(tmux, 'set-option', '-g', 'remain-on-exit', 'on')        # as a person may have it, and so the
+        self.split_each_new_session()                                           # relative TMPDIR, here from /
         self.replace_pr_watch("mode = os.stat(os.path.dirname(os.environ['DEVLOOP_WHY_PROGRAM_ENDED_FILE'])).st_mode",
                               "raise ValueError(f'{mode:o}\\nthe key ghs_{30 * \"A\"} is wrong\\nafter')")
-        code, out = self.run_words(self.kit / 'services' / 'pr_watch' / 'start.sh')
+        code, out = self.run_words(self.kit / 'services' / 'pr_watch' / 'start.sh', TMPDIR=self.env['TMPDIR'][1:])
         lines = out.splitlines()
         self.assertEqual((code, lines[:2]), (1, [
             'FAILED to start devloop-pr-watch: run bin/devloop pr_watch run to see why',
@@ -218,6 +221,7 @@ class ServicesTest(unittest.TestCase):
         tmux, log, crash = self.kit / 'own' / 'tmux', self.kit / 'log', self.kit / 'crash'
         self.replace_pr_watch(f'while not os.path.exists({str(crash)!r}):', "    print('a line', flush=True)",
                               '    time.sleep(0.05)', "raise ValueError('after STARTED')")
+        (self.kit / 'services' / 'paca_receiver' / 'receiver.py').write_text('import no_such_module\n')
         self.run_words(tmux, 'new-session', '-d', '-s', 'before', 'sleep 60')
         stays = self.start_sh('pr_watch', 'stays')
         self.wait_until(lambda: 'stays' in self.sessions(), 'the session of the start that no signal ends')
@@ -227,8 +231,10 @@ class ServicesTest(unittest.TestCase):
         cases = [(signal.SIGHUP, os.killpg, 'yes'), (signal.SIGTERM, os.kill, 'yes'),       # the session is just made
                  (signal.SIGHUP, os.killpg, ''), (signal.SIGTERM, os.kill, ''), (signal.SIGINT, os.killpg, '')]
         with ThreadPoolExecutor() as pool:
+            stuck = pool.map(self.end_a_start_with_a_stuck_answer, PROGRAMS)
             ends = list(pool.map(self.end_a_start, [f'ended-{number}' for number in range(len(cases))], cases))
-        self.assertEqual(ends, [('', -sent) for sent, *_ in cases])
+        self.assertEqual(ends, [(('', ''), -sent) for sent, *_ in cases])
+        self.assertEqual(list(stuck), [-signal.SIGTERM] * 2)
         self.assertEqual(self.sessions(), ['before', 'stays'])
         self.assertEqual((stays.communicate(timeout=20)[0], stays.returncode), ('STARTED stays\n', 0))
         lines = log.stat().st_size
@@ -249,7 +255,26 @@ class ServicesTest(unittest.TestCase):
         if not late:
             time.sleep(0.5)
         send(start.pid, sent)
-        return start.communicate(timeout=20)[0], start.returncode
+        return start.communicate(timeout=20), start.returncode
+
+    def end_a_start_with_a_stuck_answer(self, name):
+        """How start.sh ends when it gets the signal while nobody takes its answer, as on a paused terminal."""
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        self.addCleanup(os.close, write)
+        os.set_blocking(write, False)
+        with suppress(BlockingIOError):
+            while True:
+                os.write(write, b'x' * 4096)
+        os.set_blocking(write, True)
+        start = self.start_sh(name, f'stuck-{name}', stdout=write)
+        time.sleep(3)
+        start.terminate()
+        return start.wait(timeout=20)
+
+    def split_each_new_session(self):
+        """A person's own setting, by which the active pane is not the one of the program."""
+        self.run_words(self.kit / 'own' / 'tmux', 'set-hook', '-g', 'session-created', "split-window 'sleep 60'")
 
     def replace_pr_watch(self, *lines):
         """These lines as the main() of pr_watch in the kit of this test."""
@@ -257,11 +282,11 @@ class ServicesTest(unittest.TestCase):
             'import os\nimport time\nfrom shared.why_program_ended import note_why_program_ended\n'
             '@note_why_program_ended\ndef main():', *lines)) + '\n')
 
-    def start_sh(self, name, session, **env):
+    def start_sh(self, name, session, stdout=subprocess.PIPE, **env):
         """start.sh as it runs, in a process group of its own."""
         start = subprocess.Popen([self.kit / 'services' / name / 'start.sh'], cwd='/', start_new_session=True,
                                  env={**self.env, PROGRAMS[name][3]: session, **env}, text=True,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                 stdout=stdout, stderr=subprocess.PIPE)
         self.addCleanup(start.communicate)
         self.addCleanup(start.kill)
         return start

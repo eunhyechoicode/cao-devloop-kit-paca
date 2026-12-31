@@ -42,21 +42,25 @@ case "${1:-start}" in
     trap remove_what_was_made EXIT
     for SIGNAL in INT TERM HUP; do trap "SIGNAL_SENT=$SIGNAL" "$SIGNAL"; done
     NOTE_FOLDER="$(trap '' INT TERM HUP; mktemp -d 2>/dev/null)" || true    # without one it starts all the same
+    case "$NOTE_FOLDER" in [!/]*) NOTE_FOLDER="$PWD/$NOTE_FOLDER" ;; esac     # the program runs in another folder
     NOTE="${NOTE_FOLDER:+$NOTE_FOLDER/note}"
-    SESSION_MADE="$(trap '' INT TERM HUP; tmux_apart new-session -d -P -F '#{pid} #{session_id}' -s "$NAME" \
-      -c "${KIT//\#/##}" \
+    PROGRAM_PANE="$(trap '' INT TERM HUP; tmux_apart new-session -d -P -F '#{pid} #{session_id} #{pane_id}' \
+      -s "$NAME" -c "${KIT//\#/##}" \
       "env DEVLOOP_WHY_PROGRAM_ENDED_FILE='${NOTE//\'/\'\\\'\'}' python3 '$KIT/bin/devloop' $COMMAND")"
-    sleep 2 || true
-    FOUND="$(tmux display-message -p -t "${SESSION_MADE#* }:" '#{pid} #{session_id} #{pane_dead}' 2>/dev/null)" || true
-    trap '' INT TERM HUP
+    SESSION_MADE="${PROGRAM_PANE% *}"
+    { sleep 2; } 2>/dev/null || true     # bash would say that a signal ended it, which waits on a paused terminal
+    # For a pane that is gone tmux answers with another one of the session, so its id is asked for too.
+    FOUND="$(tmux display-message -p -t "${SESSION_MADE#* }:.${PROGRAM_PANE##* }" \
+      '#{pid} #{session_id} #{pane_id} #{pane_dead}' 2>/dev/null)" || true
+    WHY="$(cat "$NOTE" 2>/dev/null)" || true
     [ -z "$SIGNAL_SENT" ] || exit 1
-    if [ "$FOUND" != "$SESSION_MADE 0" ]; then
-      echo "FAILED to start $NAME: run bin/devloop $COMMAND to see why"
-      cat "$NOTE" 2>/dev/null || true
+    # A signal also ends an answer that nobody takes, as on a paused terminal; words about that would wait there too.
+    if [ "$FOUND" != "$PROGRAM_PANE 0" ]; then
+      printf '%s\n' "FAILED to start $NAME: run bin/devloop $COMMAND to see why" ${WHY:+"$WHY"} 2>/dev/null
       exit 1
     fi
-    SESSION_MADE=''     # it stays
-    echo "STARTED $NAME"
+    echo "STARTED $NAME" 2>/dev/null
+    SESSION_MADE=''     # it is answered, and the session stays
     ;;
   status)
     tmux has-session -t "=$NAME" 2>/dev/null && echo "RUNNING $NAME" || echo "STOPPED $NAME"
