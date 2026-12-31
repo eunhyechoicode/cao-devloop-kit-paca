@@ -6,9 +6,10 @@ from contextlib import contextmanager
 from commands.story_commands.board import give_up
 from commands.story_commands.pull_request_on_board import show_pull_request
 from shared.settings import board_on
+from shared.story.kept_turn_off import take_over_kept_turn_off
 from shared.story.next_step import NextStep, closed_as, next_step
 from shared.story.read_board import StoryLost, StoryStopped
-from shared.story.records import now, read_record, records_locked, write_record
+from shared.story.records import auto_merge_locked, now, read_record, records_locked, write_record
 from shared.story.status import CLOSED, StopReason
 from shared.story.stops import begin_stop, end_without_merge, is_being_given_up
 from shared.story.story_on_board import set_board_status, stopped_on_board
@@ -86,6 +87,8 @@ def run_command(cfg, args, do, leaves_out=()):
     `leaves_out` are the steps before it, and `save`, that are not for this command."""
     data, line, code, trouble = {}, '', 0, None
     with records_locked(cfg), refusing_unknown_status():
+        with auto_merge_locked(cfg):
+            take_over_kept_turn_off(cfg, args.story)
         try:
             for step in STEPS_BEFORE:
                 if step not in leaves_out:

@@ -77,13 +77,15 @@ from shared.connections import LOCK_SECONDS
 from shared.github.merge_decision import EXIT_CODES, Decision
 from shared.settings import board_on, load
 from shared.settings_check import check_settings
-from shared.story.records import RecordInUse, read_record, records_locked
+from shared.story.kept_turn_off import put_turn_off_into, read_kept_turn_off, take_over_kept_turn_off
+from shared.story.records import RecordInUse, auto_merge_locked, read_record, records_locked
 
 
 def fetch_and_decide(cfg, story_key):
     """(decision, detail, pull request, branch)."""
     from shared.github.api import GitHubApp
     story = read_record(cfg, story_key)
+    put_turn_off_into(story, read_kept_turn_off(cfg, story_key))     # there is one only without a flag
     errors, _ = check_settings(cfg, board_on(cfg))
     if errors:
         return Decision.DENY, f'configuration_error: {errors[0]}', story_pull(cfg, story_key), None
@@ -106,7 +108,12 @@ def main():
     cfg = load()
     try:
         with records_locked(cfg, LOCK_SECONDS):
-            carry_out(cfg, args)
+            if args.arm or args.rearm or args.disarm or args.guard:
+                with auto_merge_locked(cfg, LOCK_SECONDS):     # to the end: nobody turns it off after the decision
+                    take_over_kept_turn_off(cfg, args.story)
+                    carry_out(cfg, args)
+            else:
+                carry_out(cfg, args)
     except RecordInUse:
         print(f'{Decision.HOLD} record_in_use')
         print('hint: nothing was done, auto-merge is as it was: run this command again', file=sys.stderr)
@@ -114,7 +121,8 @@ def main():
 
 
 def carry_out(cfg, args):
-    """Decide and do what the decision asks for. The caller has the lock on the record."""
+    """Decide and do what the decision asks for. The caller has the lock on the record, and with a flag also the one on
+    auto-merge."""
     if args.disarm:
         pr = story_pull(cfg, args.story)
         if not turn_off(cfg, args.story, pr):
