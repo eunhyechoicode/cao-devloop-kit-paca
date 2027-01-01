@@ -716,6 +716,7 @@ real CAO.
 | the link `<web address>/<KEY>`, opened by a person | **not tried** |
 | the numbers of a merged Story in custom fields: the read of the fields and the write | **not tried**, read in the source of v0.24.0 |
 | the time logs of a merged Story | the request was tried on a throwaway Paca, with a key that may read projects and read and write tasks. **Not tried**: the role `Devloop Conductor`, and the answers when the plugin is missing or refuses, which were read in the source of Paca and of the plugin's release 0.2.5 |
+| how a comment of several lines is shown | **not tried**, read in the source of v0.24.0 and of BlockNote 0.48.1, which its web app pins: [see below](#how-a-comment-of-several-lines-is-shown) |
 | the systemd units; the views and Revert; the set-up steps on Paca's pages (done over the API instead) | **not tried** |
 | new since then: the start of a draft by the Analyst's tool and by a comment, a changed setting while the programs run, the Analyst's clone that updates itself, the links to the pull request | **not tried** on a real Paca |
 
@@ -734,3 +735,19 @@ The clearing of the sessions depends on CAO and not on Paca. Besides the two cle
 CAO, once for each of the two programs and with one agent, showed: `/clear` emptied a session whose turn had ended, and
 the agent kept its terminal, its role and its inbox. Only read in CAO's source: how to tell that a session is ready, and
 what a person's typing in a window changes. The head of `commands/clearing.py` has the rest.
+
+### How a comment of several lines is shown
+
+This was read in Paca's source at v0.24.0 and not tried. The way to Paca decides it:
+
+- **Through Paca's MCP server**, as the conductor posts the Result Summary: the text is read as Markdown. `addTaskComment()`
+  in `apps/mcp/src/api/task-extended-client.ts` makes blocks of it with `markdownToBlocknote()` in
+  `apps/mcp/src/utils/converters.ts`. Lines that follow each other without an empty line become one paragraph, with a space
+  in place of each line break. Each item of a list becomes a block of its own, so the Result Summary is a list. GitHub
+  shows the same text as a list too.
+- **Over the API**, as the kit posts the table "What ... took" and the reason for a stop: Paca keeps the text as it is.
+  `activity-item.tsx` in `apps/web/src/components/projects/interactions/task-detail/` puts it whole into one paragraph with
+  `textToBlocks()` in `apps/web/src/components/shared/comment-blocknote.tsx`. BlockNote makes a `<br>` of each line break in
+  it (`styledTextToNodes()` in `src/api/nodeConversions/blockToNode.ts` of `@blocknote/core`) and keeps the spaces at the
+  start of a line (`white-space: pre-wrap` in `src/editor/Block.css`). So each line stands on its own line, with its
+  indentation, and an empty line stays. Markdown in such a text is shown as it is written.
