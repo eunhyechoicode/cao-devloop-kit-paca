@@ -20,6 +20,8 @@ It never creates, restarts or deletes an agent, and never writes to GitHub excep
 issue and, through the gate, to turn auto-merge off: it never arms and never merges. GitHub can still
 merge between two looks. Repeated findings are sent once, then again only every renotify_seconds while
 they last; a stopped Story is sent once for each stop, and so is auto-merge that was turned off.
+While no Story goes on, because every open one is stopped or none is open, the conductor gets a HEALTH
+line that stays the same only once, and once more as soon as a Story goes on.
 An alert that no channel took is sent again at the next tick.
 Wakes are written ahead to state/devloop-pr-watch/pending.jsonl and removed only after CAO confirms them,
 so a restart can repeat a wake but never lose one.
@@ -140,9 +142,14 @@ def required_checks(cfg, gh):
     return required_contexts(branch, cfg)
 
 
+def stories_that_go_on(cfg):
+    """The keys of the open Stories that are not stopped. One whose record cannot be read counts."""
+    return [key for key, data in open_stories(cfg).items() if not data.get('blocked')]
+
+
 def open_story_note(cfg):
     """What to do on the board when the conductor cannot: it is the only one that changes it."""
-    keys = [k for k, d in open_stories(cfg).items() if not d.get('blocked')]
+    keys = stories_that_go_on(cfg)
     if not keys:
         return ''
     note = f" {', '.join(keys)} is open."
@@ -233,10 +240,14 @@ class Look:
         self.now = utcnow()
         self.renotify = cfg['watch']['renotify_seconds']
         self.counters = store.read('counters.json', {'github_errors': 0, 'cao_errors': 0})
-        self.alerts = store.read('alerts.json', {})     # {key: when it was sent first and last}
+        # {key: when it was sent first and last}. The one of a HEALTH line for the conductor also has its `terminal`,
+        # and in `story_went_on` whether a Story went on when it was sent last.
+        self.alerts = store.read('alerts.json', {})
         self.team = read_team(cfg)
         self.cao = self.conductor_id = None     # check_agent_health() sets both, cao not when its token is refused
+        self.story_goes_on = self.agents_were_read = False      # check_agent_health() sets both
         self.wake_lines, self.user_alerts = [], []      # for the conductor, and for the user
+        self.health_lines = {}                          # {key: terminal} of the HEALTH lines among the wake_lines
         self.active = set()                             # the key of all that was found, also when it is not sent again
 
 
@@ -265,6 +276,7 @@ def check_agent_health(look):
     team = look.team or {}
     roles = {r: v['id'] for r, v in (team.get('roles') or {}).items()}
     look.conductor_id = conductor_id = roles.get(TeamRole.CONDUCTOR)    # also without cao: the messages wait then
+    look.story_goes_on = bool(stories_that_go_on(cfg))
     try:
         look.cao = cao = Cao(cfg)      # not before the gate was asked: a wrong setting makes it fail
         if not roles:
@@ -284,6 +296,7 @@ def check_agent_health(look):
         if not look.dry_run:
             store.write('agents.json', snaps)
         counters['cao_errors'] = 0
+        look.agents_were_read = True
     except (CaoError, OSError) as exc:
         counters['cao_errors'] += 1
         findings = []
@@ -299,7 +312,7 @@ def check_agent_health(look):
     for f in findings:
         key = f"health:{f['role']}:{f['kind']}"
         look.active.add(key)
-        if not due(alerts, key, now, look.renotify):
+        if not finding_is_due(look, key, f['terminal']):
             continue
         if f['route'] == 'user':
             look.user_alerts.append((key, '[devloop] the conductor needs attention',
@@ -308,7 +321,17 @@ def check_agent_health(look):
                                      f'it. devloop-pr-watch will not restart or replace it.{open_story_note(cfg)}'))
         else:
             look.wake_lines.append(f"- HEALTH {f['role']} {f['terminal']} {f['kind']}: {f['detail']}")
-            alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat()}
+            look.health_lines[key] = f['terminal']
+
+
+def finding_is_due(look, key, terminal):
+    """A finding about an agent. While no Story goes on the conductor cannot do more about it than the first time."""
+    sent = look.alerts.get(key, {})
+    if 'terminal' not in sent:      # it is new, for the user, or was sent by a kit that did not keep the terminal
+        return due(look.alerts, key, look.now, look.renotify)
+    if look.story_goes_on:
+        return not sent['story_went_on'] or due(look.alerts, key, look.now, look.renotify)
+    return sent['terminal'] != terminal
 
 
 def read_pull_requests(look):
@@ -357,6 +380,9 @@ def deliver_and_alert(look):
             print(f'DRY wake:\n{message}')
         else:
             queue_wake(store, message)
+            for key, terminal in look.health_lines.items():
+                alerts[key] = {'first': alerts.get(key, {}).get('first', now.isoformat()), 'last_sent': now.isoformat(),
+                               'terminal': terminal, 'story_went_on': look.story_goes_on}
     if look.conductor_id and (look.cao or dry_run):     # a dry run only prints what waits, also without cao
         flush_pending(cfg, store, look.cao, look.conductor_id, dry_run)
     for key, title, body, *link in look.user_alerts:
@@ -369,7 +395,7 @@ def save_for_next_look(look):
     run only logs."""
     store, alerts = look.store, look.alerts
     for key in list(alerts):
-        if key not in look.active:
+        if key not in look.active and not may_still_last(look, key):
             store.log(f'RESOLVED {key}')
             del alerts[key]
     if not look.dry_run:
@@ -379,6 +405,12 @@ def save_for_next_look(look):
             fh.write(look.now.isoformat() + '\n')
     store.log(f"tick: wake_lines={len(look.wake_lines)} user_alerts={len(look.user_alerts)} active={len(look.active)}"
               f"{' (dry run)' if look.dry_run else ''}")
+
+
+def may_still_last(look, key):
+    """A HEALTH line of which nothing is known, as the agents could not be read. While no Story goes on it is not taken
+    for resolved: the conductor would get it again."""
+    return 'terminal' in look.alerts[key] and not look.agents_were_read and not look.story_goes_on
 
 
 def watch_errors(cfg):

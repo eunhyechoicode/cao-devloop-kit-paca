@@ -110,6 +110,21 @@ class UpWithOpenStoryTest(StoryCase):
         self.st('close', '--result', 'abandoned')
         self.assertEqual([entry['session_id'] for entry in self.entries(DEVELOPER)], ['the-first', 'later'])
 
+    def test_the_table_has_a_line_only_for_an_agent_that_was_started_with_other_settings(self):
+        self.cfg['team'][DEVELOPER]['effort'] = ''
+        self.up()       # writes the record of the team, which the opening reads
+        os.remove(record_path(self.cfg, S))
+        os.remove(Claims(self.cfg).path)
+        self.move(S, 'Todo')
+        self.open()
+        self.up(DEVELOPER, HARD)
+        self.assertNotIn('Settings of', self.st('stats'))
+        self.cfg['team'][DEVELOPER].update(provider='codex', model='model-2')
+        self.up(DEVELOPER)
+        started = self.entries(DEVELOPER)[-1]['start']
+        self.assertEqual(self.st('stats').splitlines()[-1],
+                         f'Settings of {DEVELOPER} from {started} on: codex, model-2, model default')
+
     def test_a_command_that_starts_nothing_writes_nothing(self):
         before = self.record()
         self.up()

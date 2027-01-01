@@ -33,7 +33,7 @@ acceptance points.
    `git log -1 --format=%h -- AGENTS.md` names the commit that last changed the rules. When it is not the
    one you read last, read `AGENTS.md` again: your session goes on for many Stories and loaded the
    file only when it started.
-2. Run the project checks from `AGENTS.md` (here `npm test` and `npm run build`) on that commit.
+2. Run the checks that the repository's `AGENTS.md` names on that commit.
 3. Review against the task's goal, its acceptance points and `AGENTS.md`. You are the only reviewer of
    this commit:
    - **what breaks it**: edge cases, inputs at the limits, the order of calls, state shared between
@@ -52,7 +52,7 @@ acceptance points.
    # Review: <TASK> — PASS|FAIL
    <one-line summary>
 
-   Commits: <BASE short>..<HEAD short>  ·  Checks: npm test <result>, npm run build <result>
+   Commits: <BASE short>..<HEAD short>  ·  Checks: <command> <result>, ...
 
    ## Findings
    - [blocker] src/file.js:42 — what is wrong — the concrete fix
@@ -103,11 +103,11 @@ the whole team a fix, a review and a filter. A blocker you find late still count
    git checkout --detach <HEAD>
    test "$(git rev-parse HEAD)" = "<HEAD>"
    ```
-2. Build and test from a clean tree: `git status --short` is empty; run `npm test` and
-   `npm run build`, and keep the last lines of each output.
+2. Build and test from a clean tree: `git status --short` is empty; run the checks
+   that the repository's `AGENTS.md` names, and keep the last lines of each output.
 3. Read the whole change (`git diff origin/<base_branch>...<HEAD>`) once more as a whole: do the
    tasks fit together, is anything left half-done, does it still build and pass as one piece.
-4. Report (for example `/tmp/verify-pr<N>.md`):
+4. Report, with a row for each check (for example `/tmp/verify-pr<N>.md`):
    ```
    # Verify pr#<N> — PASS|FAIL
    <one-line summary>
@@ -115,8 +115,7 @@ the whole team a fix, a review and a filter. A blocker you find late still count
    Head: <HEAD>
    | Step | Command | Result |
    |---|---|---|
-   | test | npm test | pass 12 / fail 0 |
-   | build | npm run build | ok |
+   | <step> | <command> | <result> |
 
    ## Findings
    - [blocker] ...

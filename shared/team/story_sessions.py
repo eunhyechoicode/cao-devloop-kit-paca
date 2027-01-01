@@ -2,21 +2,27 @@
 
 Each role gets an entry when the Story is opened, and one more each time that `devloop team up` starts its agent while
 the Story is open. An entry has the `role`, the `provider`, the `session_id`, the `start` and the `end`, which is None
-until the next entry of the role begins or the Story is closed. The id is known from the conversation files. While none
-fits, or more than one does, the reason stands in its place, and the closing looks once more.
+until the next entry of the role begins or the Story is closed. One of an agent that was started has its `model` and its
+`effort` too; those of the opening stand in the `settings` of the record. The id is known from the
+conversation files. While none fits, or more than one does, the reason stands in its place, and the closing looks once
+more.
 
 A failure here is never one of the command: a Story is opened and closed, and an agent is started, all the same.
 """
+import os
 from collections import Counter
 from datetime import datetime
 from functools import partial
 
 from shared.clock import time_text_with_milliseconds, utcnow
 from shared.story.records import not_recorded, open_stories, records_locked, write_record
+from shared.story.timing import roles_with_work
 from shared.team.clearing_state import ClearingState, read_clearing_file
-from shared.team.conversation_files import read_conversations
+from shared.team.conversation_files import raise_for_unreadable_line, read_conversations
 from shared.team.record import read_team
 from shared.team.roles import ROLE_ORDER
+
+NO_FILE_FITS = 'no conversation file fits'      # the one reason with which used_nothing() can be true
 
 
 def sessions_at_open(cfg, story):
@@ -53,7 +59,9 @@ def add_session_to_open_story(cfg, role, start, open_before):
 def add_session(cfg, sessions, role, start):
     before = [session for session in sessions if session['role'] == role][-1]
     before['end'] = start
-    session = new_session(role, cfg['team'][role]['provider'], start)
+    spec = cfg['team'][role]
+    session = {**new_session(role, spec['provider'], start),
+               'model': spec['model'], 'effort': spec.get('effort') or 'model default'}    # as in settings_at_open()
     sessions.append(session)
     match_sessions(cfg, sessions, [session], partial(fitting_in_time, sessions))
 
@@ -73,6 +81,27 @@ def new_session(role, provider, start):
 
 def is_matched(session):
     return isinstance(session['session_id'], str)
+
+
+def used_nothing(cfg, data, session):
+    """Is it known that the role did nothing in the time of this entry of the record's `sessions`? Only when its files
+    could be read and none fits, and the record has no work of the role in that time. And only once the Story is closed:
+    each entry has an end then, and its conversation was looked for once more."""
+    if session['session_id'] != not_recorded(NO_FILE_FITS) or not all(entry['end'] for entry in data['sessions']):
+        return False
+    if session['role'] not in cfg['team']:      # the settings name no folder of it: that is not known
+        return False
+    if shares_its_folder(cfg, data['sessions'], session):
+        return False
+    return not {session['role'], None} & roles_with_work(data['history'], session['start'], session['end'])
+
+
+def shares_its_folder(cfg, sessions, session):
+    """Does another role with the same provider work in the folder of this one? Then the other may have got its
+    conversation."""
+    folder_of = lambda entry: os.path.realpath(cfg['team'][entry['role']]['workdir'])
+    return any(other['role'] != session['role'] and other['provider'] == session['provider']
+               and folder_of(other) == folder_of(session) for other in sessions)
 
 
 def read_cleared_times(cfg, story):
@@ -102,11 +131,13 @@ def find_session_id(cfg, session, taken, find_fitting):
         return not_recorded('the settings name no working folder for this role')
     try:
         fitting = find_fitting(session, read_conversations(cfg, session['provider'], workdir))
+        ids = [conversation.session_id for conversation in fitting if conversation.session_id not in taken]
+        if not ids:
+            raise_for_unreadable_line(cfg, session['provider'], workdir)
     except Exception as exc:  # noqa: BLE001 - the files are not the kit's; the text of the error can have a path
         return not_recorded(f'the conversation files could not be read: {type(exc).__name__}')
-    ids = [conversation.session_id for conversation in fitting if conversation.session_id not in taken]
     if not ids:
-        return not_recorded('no conversation file fits')
+        return not_recorded(NO_FILE_FITS)
     return ids[0] if len(ids) == 1 else not_recorded('more than one conversation file fits')
 
 

@@ -15,12 +15,12 @@ def verify_rows(report):
 
 
 def result_text(cfg, data, tests):
-    """Result Summary: what the person who handed over the Story gets back on the board."""
+    """Result Summary: what the person who handed over the Story gets back on the board. A list, as Paca's MCP server and
+    GitHub read it as Markdown, in which lines that follow each other are one paragraph."""
     merged = data['merged']
     verified = next((pr_result['head'] for pr_result in reversed(data.get('pr_results', []))
                      if pr_result['stage'] == PullRequestStage.VERIFY and pr_result['verdict'] == Verdict.PASS), None)
-    lines = [data['summary'], '',
-             f"Pull request: https://github.com/{cfg['repo']}/pull/{data['pr']} (merged)",
+    lines = [f"Pull request: https://github.com/{cfg['repo']}/pull/{data['pr']} (merged)",
              f"Verified commit: {verified or 'none recorded'}"]
     if verified != merged.get('head'):
         lines.append(f"Merged commit: {merged.get('head')} (not the verified one)")
@@ -28,4 +28,4 @@ def result_text(cfg, data, tests):
     lines.append('Work items: ' + ', '.join(
         f"{t['key']} {t['summary']}" + (' (by a person)' if is_human(t) else '') for t in data['tasks']))
     lines.append('Left to check: ' + (', '.join(t['key'] for t in open_human(data)) or 'nothing'))
-    return '\n'.join(lines) + '\n'
+    return '\n'.join([data['summary'], '', *(f'- {line}' for line in lines)]) + '\n'

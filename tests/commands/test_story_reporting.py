@@ -47,8 +47,11 @@ class ReportingTest(StoryCase):
         path = self.st('result').split('RESULT ', 1)[1].split('\n')[0]
         with open(path) as fh:
             text = fh.read()
-        for part in ('https://github.com/owner/repo/pull/7', sha(20), 'test: 42 passed', 'APPAI-457', 'Left to check: nothing'):
-            self.assertIn(part, text)
+        # Each line after the summary is an item of a list: in Markdown no two of them become one paragraph.
+        self.assertEqual(text.splitlines(), [
+            self.record()['summary'], '', '- Pull request: https://github.com/owner/repo/pull/7 (merged)',
+            f'- Verified commit: {sha(20)}', '- Tests: install: ok; test: 42 passed',
+            '- Work items: APPAI-457 Title 457', '- Left to check: nothing'])
         self.assertTrue(self.next().startswith('REPORT field'))
         self.st('reported', '--step', 'field')
         self.assertTrue(self.next().startswith('REPORT comment'))

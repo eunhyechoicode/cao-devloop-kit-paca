@@ -1,12 +1,16 @@
 """What a merged Story took, as one comment on the board when the Story is closed."""
 import itertools
+import json
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from commands.story_commands.finish import do_close  # noqa: F401 - its show_pull_request is patched here
+from commands.story_commands.tool_calls import NO_TOOL_CALLS
 from shared.paca.api import Paca
 from shared.story.records import write_record
+from shared.team.roles import TeamRole
+from tests.helpers.conversations import write_claude_code_file, write_codex_file
 from tests.helpers.paca import DANA
 from tests.helpers.story import S, StoryCase, sha
 
@@ -102,6 +106,47 @@ class StoryTableOnBoardTest(StoryCase):
         [(_, text)] = self.written()
         self.assertIn(f"  {record['sessions'][0]['role']}: not measured (a conversation file could not be read: "
                       'IsADirectoryError)', text)
+
+    def test_a_line_that_cannot_be_read_leaves_a_role_without_work_not_measured(self):
+        """The file of the hard lane's developer has a first line, one from before the Story and one from its time. The
+        reviewer's own conversation is found all the same."""
+        before = '2026-01-01T00:00:00.000Z'
+        damaged = lambda *numbers: lambda lines: [
+            b'\xff' + line if number in numbers else line for number, line in enumerate(lines)]
+        half_written = lambda number: lambda lines: [*lines[:number], lines[number][:-9]]
+        of_another_folder = lambda lines: [lines[0].replace(b'developer-hard', b'filter'), *damaged(0, 1)(lines[1:])]
+        not_measured = {'not_measured': 'the conversation files could not be read: UnicodeDecodeError'}
+        for name, provider, change, tool_calls in (
+                ('every line', 'claude_code', damaged(0, 1, 2), not_measured),
+                ('the only line from the time of the Story', 'claude_code', damaged(2), not_measured),
+                ('the first line of Codex', 'codex', damaged(0), not_measured),
+                ('the lines after the first of Codex', 'codex', damaged(1, 2), not_measured),
+                ('only half written yet', 'claude_code', half_written(2), NO_TOOL_CALLS),
+                ('the first line is only half written yet', 'codex', half_written(0), NO_TOOL_CALLS),
+                ('in a file of another folder', 'codex', of_another_folder, NO_TOOL_CALLS),
+                ('in a file of another form', 'codex', lambda _: [b'{"id": "s2"}\n', b'\xff\n'], NO_TOOL_CALLS)):
+            with self.subTest(name):
+                self.setUp()
+                self.to_pull_request()
+                self.to_done()
+                record, folder = self.record(), Path(self.tmp.name).resolve()
+                for session in record['sessions']:
+                    self.cfg['team'][session['role']]['workdir'] = str(folder / session['role'])
+                    if session['role'] in (TeamRole.DEVELOPER_HARD, TeamRole.REVIEWER):
+                        session['provider'] = provider
+                write_record(self.cfg, record)
+                start = record['sessions'][0]['start']
+                write_file, *times = ((write_codex_file, before, before, start) if provider == 'codex' else
+                                      (write_claude_code_file, before, start))
+                for session_id, role in (('s1', TeamRole.REVIEWER), ('s2', TeamRole.DEVELOPER_HARD)):
+                    write_file(self.cfg, session_id, folder / role, *times)
+                [file] = Path(self.cfg['conversation_folders'][provider]).glob('**/*s2.jsonl')
+                file.write_bytes(b''.join(change(file.read_bytes().splitlines(keepends=True))))
+                self.close()
+                found = {session['role']: session['session_id'] for session in self.record()['sessions']}
+                self.assertEqual(found[TeamRole.REVIEWER], 's1')
+                stats = json.loads(self.st('stats', '--json'))
+                self.assertEqual(stats['tool_calls'][TeamRole.DEVELOPER_HARD], tool_calls)
 
     def test_a_story_that_a_person_takes_or_stops_just_before_the_request_stays_closed_as_merged(self):
         for change in (lambda: self.give(S, DANA), lambda: self.move(S, 'Refinement')):

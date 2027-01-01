@@ -8,6 +8,7 @@ Their form belongs to the two programs. This was seen in Claude Code 2.1 and Cod
   Codex         <year>/<month>/<day>/rollout-<time>-<session id>.jsonl. The first line, `session_meta`, has the `cwd`
                 and when the session began. The file is written with the first message, which can be much later.
 """
+import fnmatch
 import glob
 import json
 import os
@@ -23,13 +24,42 @@ Conversation = namedtuple('Conversation', 'session_id began last_written')
 
 def read_conversations(cfg, provider, workdir):
     """A Conversation for each session of this provider that began in this working folder."""
-    folder, workdir = glob.escape(cfg['conversation_folders'][provider]), os.path.realpath(workdir)
-    if provider == Provider.CODEX:
-        found = [read_codex_file(path, workdir) for path in glob.glob(f'{folder}/*/*/*/rollout-*.jsonl')]
-    else:       # `?` for all that may have become a `-`; the `cwd` in the file decides
-        name = re.sub('[^A-Za-z0-9]', '?', workdir)
-        found = [read_claude_code_file(path, workdir) for path in glob.glob(f'{folder}/{name}/*.jsonl')]
+    read_file = read_codex_file if provider == Provider.CODEX else read_claude_code_file
+    found = [read_file(path, os.path.realpath(workdir)) for path in find_conversation_files(cfg, provider, workdir)]
     return [conversation for conversation in found if conversation]
+
+
+def raise_for_unreadable_line(cfg, provider, workdir):
+    """For when no conversation fits. read_conversations() passes over a line that it cannot read, and that line may be
+    the one that says where a session began or that it was written to. It is an error here, but not when it is only half
+    written yet, or stands in a Codex file whose first line says that the session is not of this folder."""
+    for path in find_conversation_files(cfg, provider, workdir):
+        with open(path, 'rb') as fh:
+            entries = (json.loads(line) for line in fh if line.endswith(b'\n'))
+            if provider == Provider.CODEX and not begins_codex_session(next(entries, {}), os.path.realpath(workdir)):
+                continue
+            for _ in entries:       # each line is read on its way
+                pass
+
+
+def find_conversation_files(cfg, provider, workdir):
+    """Those that may have a session of this working folder. What is in the file decides."""
+    folder = cfg['conversation_folders'][provider]
+    if provider == Provider.CODEX:
+        return find_files(folder, '*', '*', '*', 'rollout-*.jsonl')
+    name = re.sub('[^A-Za-z0-9]', '?', os.path.realpath(workdir))       # `?` for all that may have become a `-`
+    return find_files(folder, name, '*.jsonl')
+
+
+def find_files(folder, pattern, *deeper_patterns):
+    """What glob.glob() finds below this folder with a pattern for each level. But a folder that is there and cannot be
+    listed is an error, where glob goes on as if it were empty."""
+    try:
+        names = os.listdir(folder)
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    paths = [os.path.join(folder, name) for name in fnmatch.filter(names, pattern) if not name.startswith('.')]
+    return [found for path in paths for found in find_files(path, *deeper_patterns)] if deeper_patterns else paths
 
 
 def files_of_session(cfg, provider, session_id):
@@ -57,13 +87,17 @@ def read_codex_file(path, workdir):
     with open(path, 'rb') as fh:
         lines = [fh.readline()]
         first = next(entries_of(lines), {})
-        if first.get('type') != 'session_meta' or first['payload'].get('cwd') != workdir:
+        if not begins_codex_session(first, workdir):
             return None
         lines += fh.readlines()
     session = first['payload']
     if not isinstance(session['id'], str) or not session['id']:
         raise ValueError('the session id is no text')
     return Conversation(session['id'], datetime.fromisoformat(session['timestamp']), first_time(reversed(lines)))
+
+
+def begins_codex_session(first_entry, workdir):
+    return first_entry.get('type') == 'session_meta' and first_entry['payload'].get('cwd') == workdir
 
 
 def entries_of(lines):

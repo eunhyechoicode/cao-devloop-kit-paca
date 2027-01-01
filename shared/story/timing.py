@@ -1,10 +1,12 @@
 """Where the time of a Story went, from the history in the record: timing() gives the minutes of each step of its tasks,
-measure_story() the seconds of each part of the whole Story and how often work came back, and seconds_by_step_and_role()
-which role worked in those seconds. Without any I/O. Library only.
+measure_story() the seconds of each part of the whole Story and how often work came back, seconds_by_step_and_role()
+which role worked in those seconds, and roles_with_work() which roles had work between two times. Without any I/O.
+Library only.
 """
 from collections import Counter, namedtuple
 from datetime import datetime
 from enum import StrEnum
+from itertools import pairwise
 
 from shared.story.record_questions import is_human
 from shared.story.status import PullRequestStage, ReviewStage, StopReason, TaskStatus, Verdict
@@ -133,6 +135,24 @@ def seconds_by_step_and_role(history):
         if span.part in ROLE_OF_PART:
             seconds[span.part, ROLE_OF_PART[span.part]] += span.seconds
     return seconds
+
+
+def roles_with_work(history, start, end):
+    """The roles that had work between these two times of a closed Story. None is among them when a `task` entry names no
+    role for a step in that time: then it is not known who else had work. Each part in which a role works counts from its
+    entry to its end, with a stop inside it, and the conductor always has work. The times are compared as the whole
+    seconds that the history has."""
+    start, end = (datetime.fromisoformat(time).replace(microsecond=0) for time in (start, end))
+    roles, part, step_entry = {TeamRole.CONDUCTOR}, StoryPart.REST, None
+    for entry, next_entry in pairwise(history):
+        part, step_entry = part_after(entry, part, step_entry)
+        if end < datetime.fromisoformat(entry['at']) or datetime.fromisoformat(next_entry['at']) < start:
+            continue
+        if part in STEPS:
+            roles.add(step_entry.get('role'))
+        if part in ROLE_OF_PART:
+            roles.add(ROLE_OF_PART[part])
+    return roles
 
 
 def part_after(entry, part, step_entry):

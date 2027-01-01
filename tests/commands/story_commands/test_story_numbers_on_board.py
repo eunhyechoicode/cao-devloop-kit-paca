@@ -8,7 +8,7 @@ from commands.story_commands.story_numbers_on_board import add_up_roles, numbers
 from commands.story_commands.story_table import story_values
 from shared.paca.api import Paca
 from shared.paca.story_numbers import StoryNumber
-from shared.story.records import write_record
+from shared.story.records import not_recorded, write_record
 from shared.team.roles import TeamRole
 from tests.helpers.conversations import claude_code_entry, claude_code_tool_use, write_lines
 from tests.helpers.story import S, StoryCase
@@ -72,6 +72,29 @@ class StoryNumbersOnBoardTest(StoryCase):
         now = self.item(S)
         self.assertEqual(now, {**before, 'version': now['version'],
                                'custom_fields': {'result': 'by a person', **written}})
+
+    def test_the_first_story_of_the_trial_has_its_cost_and_the_tool_calls_of_its_developers(self):
+        """The hard lane had no work. The developer and the reviewer were started anew before theirs, so that their
+        first entry ended without a conversation."""
+        self.name_fields(estimated_cost=FIELD_KEYS['estimated_cost'],
+                         developer_tool_calls=FIELD_KEYS['developer_tool_calls'])
+        self.measure_everything()
+        record, no_file = self.record(), not_recorded('no conversation file fits')
+        for session in list(record['sessions']):
+            self.cfg['team'][session['role']]['workdir'] = f"{self.tmp.name}/{session['role']}"
+            if session['role'] in (TeamRole.DEVELOPER_HARD, TeamRole.FILTER_HARD):
+                session['session_id'] = no_file
+            if session['role'] in (TeamRole.DEVELOPER, TeamRole.REVIEWER):
+                record['sessions'].insert(0, {**session, 'session_id': no_file, 'start': '2026-01-02T02:00:00.000Z',
+                                              'end': session['start']})
+        write_record(self.cfg, record)
+        self.assertEqual(self.close(), [CLOSED])
+        self.assertEqual(self.in_fields(), {FIELD_KEYS['estimated_cost']: 5.02,         # five roles, 1.004 each
+                                            FIELD_KEYS['developer_tool_calls']: 20})
+        stats = json.loads(self.st('stats', '--json'))
+        self.assertEqual([(stats['tool_calls'][role]['calls'], stats['model_tokens'][role]['input'])
+                          for role in TeamRole],
+                         [(10, 1004), (20, 1004), (0, 0), (40, 1004), (50, 1004), (60, 1004), (0, 0)])
 
     def test_what_cannot_be_written_is_named_once_with_the_reason_and_the_rest_is_written(self):
         self.name_fields(total_minutes='gone', estimated_cost=FIELD_KEYS['estimated_cost'], fix_rounds='cost',

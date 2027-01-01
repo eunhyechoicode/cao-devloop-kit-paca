@@ -222,15 +222,22 @@ the size, the settings and the team preparation.
 | tool calls of each role | how many calls of a tool the role made in its sessions, for Claude Code with those of its subagents, for Codex only those that are over | how much work was done: one call can do much or nothing |
 | failed calls | those that Claude Code marks as an error. For Codex they are "not measured", as it does not mark each call that failed | that the agent made a mistake: a test that has to fail at first counts too |
 | executions of semble, chunkhound and agentsview | how often a shell command of the role executed the program, read from the text of the command | that the answer helped, or the exact number: a program that another one starts and each further round of a loop are missed, and one that the line has but never reaches, as after `\|\|`, is counted |
-| settings | the kit's commit, the models, the efforts and the agent tools when the Story was opened | that they stayed so: a change in the middle is not seen |
+| settings | the kit's commit, the models, the efforts and the agent tools when the Story was opened. When `devloop team up` starts an agent during the Story with another provider, model or effort than its role had before, a line `Settings of <role> from <time> on` after them has the new values | that the kit's commit and the agent tools stayed so, or that an agent ran with what the line names: it has the values of `workplace.toml` at the start, and a profile that was not installed again still has the old ones. A start that an older kit recorded has no line |
 
 The model tokens and the tool calls are those of the sessions that the kit cleared or started for the Story, each from
 its start to its end.
 Without a clearing it is the session that the agent wrote to last before the Story was opened. A session that a person
 starts by hand adds no entry to the Story. A role is "not measured", with the reason, when the record is older than these values,
-or when for one of its sessions no conversation file, or more than one, was found, or the file cannot be read. In one case
-a 0 is wrong: the Story had no clearing and the agent had not written anything yet. Then the record can name an older
-session from the agent's folder, which has nothing in the time of the Story.
+or when for one of its sessions no conversation file, or more than one, was found, or a file or its folder cannot be read.
+
+A session without a conversation file counts as 0 when the kit knows that the role did nothing in it: the Story is closed,
+the files could be read and none fits, no other role with the same provider works in the same folder, and the record has no
+work of the role from the start to the end of the session. Work is a step of a task, for the role that the record names, and
+build and test of the pull request, for `devloop-reviewer-hard`, each with the stops in it. The conductor always has work.
+When the record does not name the role of a step in that time, the session stays "not measured".
+
+In one case a 0 is wrong: the Story had no clearing and the agent had not written anything yet. Then the record can name an
+older session from the agent's folder, which has nothing in the time of the Story.
 
 Two settings belong to the table. `conversation_folders` says where Claude Code and Codex keep their conversations: change it
 only when the agents run with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. `model_prices` is shipped empty: fill in, for each model
@@ -709,6 +716,7 @@ real CAO.
 | the link `<web address>/<KEY>`, opened by a person | **not tried** |
 | the numbers of a merged Story in custom fields: the read of the fields and the write | **not tried**, read in the source of v0.24.0 |
 | the time logs of a merged Story | the request was tried on a throwaway Paca, with a key that may read projects and read and write tasks. **Not tried**: the role `Devloop Conductor`, and the answers when the plugin is missing or refuses, which were read in the source of Paca and of the plugin's release 0.2.5 |
+| how a comment of several lines is shown | **not tried**, read in the source of v0.24.0 and of BlockNote 0.48.1, which its web app pins: [see below](#how-a-comment-of-several-lines-is-shown) |
 | the systemd units; the views and Revert; the set-up steps on Paca's pages (done over the API instead) | **not tried** |
 | new since then: the start of a draft by the Analyst's tool and by a comment, a changed setting while the programs run, the Analyst's clone that updates itself, the links to the pull request | **not tried** on a real Paca |
 
@@ -727,3 +735,19 @@ The clearing of the sessions depends on CAO and not on Paca. Besides the two cle
 CAO, once for each of the two programs and with one agent, showed: `/clear` emptied a session whose turn had ended, and
 the agent kept its terminal, its role and its inbox. Only read in CAO's source: how to tell that a session is ready, and
 what a person's typing in a window changes. The head of `commands/clearing.py` has the rest.
+
+### How a comment of several lines is shown
+
+This was read in Paca's source at v0.24.0 and not tried. The way to Paca decides it:
+
+- **Through Paca's MCP server**, as the conductor posts the Result Summary: the text is read as Markdown. `addTaskComment()`
+  in `apps/mcp/src/api/task-extended-client.ts` makes blocks of it with `markdownToBlocknote()` in
+  `apps/mcp/src/utils/converters.ts`. Lines that follow each other without an empty line become one paragraph, with a space
+  in place of each line break. Each item of a list becomes a block of its own, so the Result Summary is a list. GitHub
+  shows the same text as a list too.
+- **Over the API**, as the kit posts the table "What ... took" and the reason for a stop: Paca keeps the text as it is.
+  `activity-item.tsx` in `apps/web/src/components/projects/interactions/task-detail/` puts it whole into one paragraph with
+  `textToBlocks()` in `apps/web/src/components/shared/comment-blocknote.tsx`. BlockNote makes a `<br>` of each line break in
+  it (`styledTextToNodes()` in `src/api/nodeConversions/blockToNode.ts` of `@blocknote/core`) and keeps the spaces at the
+  start of a line (`white-space: pre-wrap` in `src/editor/Block.css`). So each line stands on its own line, with its
+  indentation, and an empty line stays. Markdown in such a text is shown as it is written.

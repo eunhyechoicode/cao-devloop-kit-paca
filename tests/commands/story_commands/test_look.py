@@ -154,7 +154,7 @@ Settings at the start
     def test_json_is_one_object_with_the_same_values_and_nothing_from_a_session(self):
         printed = self.stats({**FULL_RECORD, 'clearing': None}, '--json')
         self.assertEqual(json.loads(printed), {
-            'version': 3, 'story': S, 'total_seconds': 48 * 60,
+            'version': 4, 'story': S, 'total_seconds': 48 * 60,
             'part_seconds': {
                 'team_preparation': {'not_measured': 'there was no clearing before the Story'}, 'implementing': 240,
                 'fixing': 300, 'review': 180, 'filter': 240, 'build_and_test': 420, 'final_review': 480,
@@ -168,7 +168,8 @@ Settings at the start
             'tool_calls': {'not_measured': 'the record is older than this value'},
             'settings': {'kit_commit': 'abc123', 'agent_tools': ['semble', 'agentsview'], 'team': {
                 'devloop-conductor': {'model': 'model-1', 'effort': 'high'},
-                'devloop-developer': {'not_measured': 'the role is not there'}}}})
+                'devloop-developer': {'not_measured': 'the role is not there'}}},
+            'settings_changes': []})
         self.assertNotIn('PRIVATE', printed)
 
     def record_with_sessions(self):
@@ -227,6 +228,52 @@ Settings at the start
                                  'agentsview_executions': 1,
                                  'failed_calls': {'not_measured': 'Codex does not mark each call that failed'}}})
         self.assertNotIn(CONTENT, printed + '\n'.join(table))
+
+    def test_a_story_that_was_closed_before_has_0_for_a_role_that_had_no_conversation_and_no_work(self):
+        record = self.record_with_sessions()
+        record['sessions'][1]['end'] = record['sessions'][0]['end']
+        for role in ('devloop-developer', 'devloop-filter'):
+            self.cfg['team'][role]['workdir'] = f'/clones/{role}'
+        table = self.table(record)
+        for line in ('  devloop-filter: input 0, cache writes for 5 minutes 0, cache writes for 1 hour 0, '
+                     'cache reads 0, output 0', '    estimated cost: 0.00',
+                     '  devloop-filter: calls 0, failed calls 0, semble executions 0, chunkhound executions 0, '
+                     'agentsview executions 0'):
+            self.assertIn(line, table)
+        record['history'] = [{**step(1, 'filter'), 'at': '2026-01-02T03:05:00Z', 'role': 'devloop-filter'}, *HISTORY]
+        self.assertEqual(self.table(record).count('  devloop-filter: not measured (no conversation file fits)'), 2)
+
+    def test_a_start_with_other_settings_than_the_role_had_before_has_a_line(self):
+        opening = ('claude_code', 'model-1', 'high')
+        last_line = '  agent tools: semble, agentsview'
+        line = 'Settings of devloop-conductor from 2026-01-02T03:0{}:00.000Z on: {}'
+        for name, starts, expected in (
+                ('the same', [opening], []),
+                ('another model', [('claude_code', 'model-2', 'high')], [(1, 'claude_code, model-2, high')]),
+                ('another effort', [('claude_code', 'model-1', 'low')], [(1, 'claude_code, model-1, low')]),
+                ('another provider', [('codex', 'model-1', 'high')], [(1, 'codex, model-1, high')]),
+                ('two changes, the second back to the opening', [('codex', 'model-3', 'low')] * 2 + [opening],
+                 [(1, 'codex, model-3, low'), (3, 'claude_code, model-1, high')]),
+                ('from before the model was recorded', [('codex',)], [])):
+            with self.subTest(name):
+                entries = [dict(zip(('provider', 'model', 'effort'), values)) for values in (opening[:1], *starts)]
+                record = {**FULL_RECORD, 'sessions': [
+                    {'role': 'devloop-conductor', 'session_id': {'not_recorded': 'why'}, 'end': None,
+                     'start': f'2026-01-02T03:0{minute}:00.000Z', **values} for minute, values in enumerate(entries)]}
+                table = self.table(record)
+                self.assertEqual(table[table.index(last_line) + 1:], [line.format(*change) for change in expected])
+                changes = json.loads(self.stats(record, '--json'))['settings_changes']
+                self.assertEqual([f"{change['provider']}, {change['model']}, {change['effort']}" for change in changes],
+                                 [values for _, values in expected])
+
+    def test_what_the_record_lacks_of_the_opening_is_no_change(self):
+        start = {'role': 'devloop-developer', 'provider': 'codex', 'session_id': {'not_recorded': 'why'}, 'end': None,
+                 'start': '2026-01-02T03:01:00.000Z'}
+        for settings in (FULL_RECORD['settings'], None,
+                         {**FULL_RECORD['settings'], 'team': {'not_recorded': 'no record of the team'}}):
+            record = {**FULL_RECORD, 'settings': settings,
+                      'sessions': [start, {**start, 'model': 'model-2', 'effort': 'low'}]}
+            self.assertNotIn('Settings of', '\n'.join(self.table(record)))
 
     def test_only_the_json_of_all_stories_has_the_model_tokens(self):
         write_record(self.cfg, self.record_with_sessions())

@@ -266,7 +266,9 @@ name = "devloop-pr-watch"
 interval_seconds = 300  # from the end of one look to the start of the next
 idle_no_report_seconds = 600  # an agent that is idle this long and did not answer is reported
 processing_stall_seconds = 900  # so is one that works this long without new output
-renotify_seconds = 1800  # what lasts is told again after this time
+# What lasts is told again after this time. But while every open Story is stopped, or none is open, the conductor is
+# told only once of an agent's trouble that stays the same, and once more as soon as a Story goes on.
+renotify_seconds = 1800
 poll_error_limit = 5  # an alert comes after so many failed reads of GitHub in a row
 notify_webhook_env = "DEVLOOP_NOTIFY_WEBHOOK"  # the environment variable with the address of a webhook for alerts
 notify_command = ""  # a shell command for alerts; it reads the text on its standard input

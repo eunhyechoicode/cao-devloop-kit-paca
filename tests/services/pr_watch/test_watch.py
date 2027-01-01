@@ -1,17 +1,27 @@
 """How devloop-pr-watch starts: with the settings of its own table checked, and only these; and not beside an old
-one. And how it goes on: with the settings as they are before each look."""
+one. And how it goes on: with the settings as they are before each look, and how often a look tells the conductor the
+same about an agent."""
 import fcntl
+import json
 import os
 import tempfile
 import tomllib
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from setup.update.toml_text import toml_text
-from services.pr_watch.watch import main
+from services.pr_watch.watch import look_once, main
+from shared.cao.api import CaoError
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.reread_settings import SettingsReader
+from shared.store import Store
+from tests.helpers.cao import Cao
+from tests.helpers.github import GitHub
+
+PROMPT = '- HEALTH devloop-developer d1 waiting_user: it shows a prompt that only a human can answer'
+ERROR = '- HEALTH devloop-developer d1 error: CAO reports status error'
 
 
 class Stop(BaseException):
@@ -92,6 +102,156 @@ class StartTest(unittest.TestCase):
     def test_beside_a_program_with_the_old_name_it_does_not_start(self):
         with self.assertRaisesRegex(SystemExit, '^OLD_PROGRAM devloop-watch, .* Stop it with '):
             self.looks(old=True)
+
+
+class HealthLineTest(unittest.TestCase):
+    """The developer waits for a person. What the looks tell the conductor, with CAO, GitHub, the gate and the alerts as
+    stand-ins. A line is told again after 30 minutes."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.state, self.now = Path(folder.name), datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
+        self.cfg = {'kit': 'kit', 'state_dir': folder.name, 'owner_login': 'owner', 'base_branch': 'main',
+                    'watch': tomllib.loads((ROOT / 'workplace.toml').read_text())['watch']}
+        self.store, self.cao, self.alerts = Store(self.cfg, 'devloop-pr-watch'), Cao(), []
+        self.cao.terminals, self.cao.status_of = ['c1', 'd1', 'd2'], {'d1': 'waiting_user_answer'}
+        self.write_team()
+        (self.state / 'stories').mkdir()
+        for patch in (mock.patch('services.pr_watch.watch.Cao', lambda cfg: self.cao),
+                      mock.patch('services.pr_watch.watch.GitHubApp', lambda cfg: GitHub()),
+                      mock.patch('services.pr_watch.watch.utcnow', lambda: self.now),
+                      mock.patch('services.pr_watch.watch.ask_gate', lambda *_: (1, 'FAILED no answer')),
+                      mock.patch('services.pr_watch.watch.notify_user',
+                                 lambda cfg, store, title, *_: self.alerts.append(title) or True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def write_team(self, **ids):
+        ids = {'devloop-conductor': 'c1', 'devloop-developer': 'd1', **ids}
+        (self.state / 'team.json').write_text(json.dumps(
+            {'session': 's', 'roles': {role: {'id': terminal} for role, terminal in ids.items() if terminal}}))
+
+    def write_story(self, stop=None, **fields):
+        blocked = stop and {'reason': stop, 'at': 'x', 'step': 'tasks', 'note': 'n'}
+        (self.state / 'stories' / 'K-1.json').write_text(json.dumps(
+            {'story': 'K-1', 'state': 'tasks', 'blocked': blocked, **fields}))
+
+    def look(self, minutes=5, dry_run=False):
+        """The lines that the conductor gets from a look, so many minutes after the last one."""
+        self.now += timedelta(minutes=minutes)
+        self.cao.messages.clear()
+        self.alerts.clear()
+        look_once(self.cfg, self.store, dry_run)
+        return [line for sent in self.cao.messages for line in sent['message'].splitlines() if line.startswith('- ')]
+
+    def test_while_no_story_goes_on_a_line_that_stays_the_same_is_sent_once_whatever_its_minutes(self):
+        line = '- HEALTH devloop-developer d1 processing_stall: processing with no output change for {} min'
+        for stop in (None, 'HUMAN_DECISION', 'REFINEMENT', 'AFTER_MERGE'):
+            with self.subTest(stop):
+                self.setUp()
+                self.cao.status_of = {'d1': 'processing'}
+                if stop:
+                    self.write_story(stop)
+                self.assertEqual([self.look(), self.look(20), self.look(31), self.look(31)],
+                                 [[], [line.format(20)], [], []])
+
+    def test_while_a_story_goes_on_a_line_is_sent_again_after_the_time_of_the_setting(self):
+        self.write_story()
+        self.assertEqual([self.look(), self.look(), self.look(24), self.look(1), self.look()],
+                         [[PROMPT], [], [], [PROMPT], []])
+        self.write_story('DEPENDENCY')
+        self.assertEqual(self.look(60), [])     # the conductor has it already
+
+    def test_a_record_that_cannot_be_read_lets_the_line_repeat(self):
+        (self.state / 'stories' / 'K-1.json').write_text('{')
+        self.assertEqual([self.look(), self.look(30)], [[PROMPT], [PROMPT]])
+
+    def test_another_kind_another_terminal_and_a_line_that_was_gone_are_sent_at_once(self):
+        self.write_story('HUMAN_DECISION')
+        self.assertEqual(self.look(), [PROMPT])
+        self.cao.status_of['d1'] = 'error'
+        self.assertEqual([self.look(), self.look(31)], [[ERROR], []])
+        self.cao.status_of['d1'] = 'idle'
+        self.assertEqual(self.look(), [])
+        self.cao.status_of.update(d1='error', d2='error')
+        self.assertEqual([self.look(), self.look()], [[ERROR], []])
+        self.write_team(**{'devloop-developer': 'd2'})
+        self.assertEqual([self.look(), self.look(31)], [[ERROR.replace('d1', 'd2')], []])
+
+    def test_the_first_look_that_sees_a_story_go_on_sends_what_was_sent_while_none_did(self):
+        for before in ('no Story', 'a stopped one'):
+            with self.subTest(before):
+                self.setUp()
+                if before == 'a stopped one':
+                    self.write_story('HUMAN_DECISION')
+                self.assertEqual([self.look(), self.look()], [[PROMPT], []])
+                self.write_story()
+                self.assertEqual([self.look(), self.look()], [[PROMPT], []])
+                self.write_story('HUMAN_DECISION')
+                self.assertEqual(self.look(), [])
+                self.write_story()      # it was sent last while a Story went on, 15 minutes ago
+                self.assertEqual([self.look(), self.look(15)], [[], [PROMPT]])
+
+    def test_a_look_that_could_not_read_the_agents_makes_no_line_gone_while_no_story_goes_on(self):
+        def cao_is_down():
+            self.cao.down = CaoError(500, 'no')
+
+        for cannot_read in (cao_is_down, (self.state / 'team.json').unlink):
+            for stop, after_it in (('HUMAN_DECISION', []), (None, [PROMPT])):       # None: the Story goes on
+                with self.subTest(cannot_read=cannot_read.__name__, stop=stop):
+                    self.cao.down = None
+                    self.write_team()
+                    self.store.write('alerts.json', {})
+                    self.write_story(stop)
+                    self.assertEqual(self.look(), [PROMPT])
+                    cannot_read()
+                    self.assertEqual(self.look(), [])
+                    self.cao.down = None
+                    self.write_team()
+                    self.assertEqual(self.look(), after_it)
+
+    def test_without_the_terminal_of_the_conductor_a_line_is_not_sent_and_goes_out_once_it_is_there(self):
+        for stop in ('HUMAN_DECISION', None):
+            with self.subTest(stop):
+                self.store.write('alerts.json', {})
+                self.write_story(stop)
+                self.write_team(**{'devloop-conductor': None})
+                self.assertEqual(self.look(), [])
+                self.write_team()
+                self.assertEqual([self.look(), self.look()], [[PROMPT], []])
+
+    def test_a_line_that_waits_in_the_queue_counts_as_sent(self):
+        self.cao.before = CaoError(500, 'no')
+        self.assertEqual(self.look(), [])
+        self.cao.before = None
+        self.assertEqual([self.look(), self.look(31)], [[PROMPT], []])
+
+    def test_an_entry_from_before_the_terminal_was_kept_is_due_by_the_time_once_more(self):
+        sent = self.now.isoformat()
+        self.store.write('alerts.json', {'health:devloop-developer:waiting_user': {'first': sent, 'last_sent': sent}})
+        self.assertEqual([self.look(29), self.look(1), self.look(31)], [[], [PROMPT], []])
+
+    def test_while_no_story_goes_on_the_gate_and_the_alerts_to_the_user_repeat_all_the_same(self):
+        self.write_story('HUMAN_DECISION', armed={'head': 'h'}, pr=7)
+        self.cao.status_of['c1'] = 'error'
+        gate = '- GATE not_checked: K-1 pr#7 auto-merge is on: FAILED no answer'
+        conductor = '[devloop] the conductor needs attention'
+        told = ['[devloop] K-1: auto-merge is on and the gate cannot check it', conductor]
+        self.assertEqual((self.look(), self.alerts), ([gate, PROMPT], [*told, '[devloop] K-1 stopped: HUMAN_DECISION']))
+        self.assertEqual((self.look(), self.alerts), ([], []))
+        self.assertEqual((self.look(25), self.alerts), ([gate], told))
+        self.cao.down = CaoError(500, 'no')
+        self.assertEqual((self.look(), self.alerts), ([], []))
+        self.cao.down = None
+        self.assertEqual((self.look(), self.alerts), ([], [conductor]))     # its alert was resolved in between
+
+    def test_a_dry_run_saves_nothing_of_a_line(self):
+        with mock.patch('builtins.print') as out:
+            self.assertEqual(self.look(dry_run=True), [])
+        self.assertIn(PROMPT, out.call_args_list[0].args[0])
+        self.assertFalse(Path(self.store.path('alerts.json')).exists())
+        self.assertEqual(self.look(), [PROMPT])
 
 
 if __name__ == '__main__':

@@ -6,7 +6,7 @@ from shared.story.records import not_recorded
 from shared.story.timing import NotMeasured, StoryPart, measure_story
 from shared.team.roles import Lane
 
-STORY_VALUES_VERSION = 3    # of the form of story_values(): a program that reads it looks here first
+STORY_VALUES_VERSION = 4    # of the form of story_values(): a program that reads it looks here first
 
 # The words of the table, in its order.
 PART_WORDS = {
@@ -31,8 +31,8 @@ def story_values(cfg, data):
     """Each value of the table. One that is not measured is {'not_measured': the reason}."""
     sessions = data.get('sessions')
     return {**values_of_record(data),
-            'model_tokens': with_reasons(model_tokens_by_role(cfg, sessions) if sessions else older_record()),
-            'tool_calls': with_reasons(tool_calls_by_role(cfg, sessions) if sessions else older_record())}
+            'model_tokens': with_reasons(model_tokens_by_role(cfg, data) if sessions else older_record()),
+            'tool_calls': with_reasons(tool_calls_by_role(cfg, data) if sessions else older_record())}
 
 
 def older_record():
@@ -46,7 +46,24 @@ def values_of_record(data):
     return with_reasons({
         'version': STORY_VALUES_VERSION, 'story': data['story'], **measure_story(data),
         'size': data.get('merged_size') or dict.fromkeys(SIZE_WORDS, no_size),
-        'settings': data.get('settings') or dict.fromkeys(('kit_commit', 'team', 'agent_tools'), older)})
+        'settings': data.get('settings') or dict.fromkeys(('kit_commit', 'team', 'agent_tools'), older),
+        'settings_changes': settings_changes(data)})
+
+
+def settings_changes(data):
+    """Each start of an agent during the Story with another provider, model or effort than its role had before, as far
+    as the record has them. An entry of `sessions` without a model is of the opening or of an older kit."""
+    team, before, changes = (data.get('settings') or {}).get('team') or {}, {}, []
+    for session in data.get('sessions') or []:
+        role = session['role']
+        known = before.setdefault(role, {'provider': session['provider'], **team.get(role, {})})
+        if 'model' not in session:
+            continue
+        started_with = {name: session[name] for name in ('provider', 'model', 'effort')}
+        if any(known.get(name, value) != value for name, value in started_with.items()):
+            changes.append({'role': role, 'at': session['start'], **started_with})
+        before[role] = started_with
+    return changes
 
 
 def with_reasons(value):
@@ -67,7 +84,8 @@ def build_story_table(values):
                       *(f'  {word}: {in_words(values["size"][field])}' for field, word in SIZE_WORDS.items()),
                       'Model tokens', *model_tokens_lines(values['model_tokens']),
                       'Tool calls', *tool_calls_lines(values['tool_calls']),
-                      'Settings at the start', *settings_lines(values['settings'])])
+                      'Settings at the start', *settings_lines(values['settings']),
+                      *map(settings_change_line, values['settings_changes'])])
 
 
 def time_lines(values):
@@ -113,6 +131,10 @@ def settings_lines(settings):
     return [f"  commit of the kit: {in_words(settings['kit_commit'])}",
             *(f'  model and effort of {role}: {in_words(agent, model_and_effort)}' for role, agent in agents.items()),
             f"  agent tools: {in_words(settings['agent_tools'], lambda tools: ', '.join(tools) or 'none')}"]
+
+
+def settings_change_line(change):
+    return f"Settings of {change['role']} from {change['at']} on: {change['provider']}, {model_and_effort(change)}"
 
 
 def in_words(value, write=str):
