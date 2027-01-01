@@ -21,17 +21,24 @@ def roles_with_chunkhound(cfg):
     return dict(tools_for(cfg, TeamRole)).get('chunkhound', [])
 
 
-def index_clones(cfg, force_reindex=False):
-    """Prints one line for each clone. Roles that share one share its index, also when they name it in two ways."""
-    done = set()
+def clones_with_chunkhound(cfg):
+    """(role, the real folder of its clone), with '' where the path of a role is empty. Roles that share a clone give it
+    once, also when they name it in two ways."""
+    found = set()
     for role in roles_with_chunkhound(cfg):
-        if not cfg['clones'][role]:
+        clone = cfg['clones'][role] and os.path.realpath(cfg['clones'][role])
+        if not clone or clone not in found:
+            found.add(clone)
+            yield role, clone
+
+
+def index_clones(cfg, force_reindex=False):
+    """Prints one line for each clone."""
+    for role, clone in clones_with_chunkhound(cfg):
+        if not clone:
             print(f'NOT_INDEXED {role}: clones.{role} is empty', flush=True)
             continue
-        clone = os.path.realpath(cfg['clones'][role])
-        if clone not in done:
-            done.add(clone)
-            print(printable(index_clone(cfg, clone, force_reindex)), flush=True)
+        print(printable(index_clone(cfg, clone, force_reindex)), flush=True)
 
 
 def index_clone(cfg, clone, force_reindex):

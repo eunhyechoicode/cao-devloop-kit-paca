@@ -1,0 +1,88 @@
+"""Whether ChunkHound has an embedding provider, by the places where ChunkHound 7.0.0 takes one from. Asks nothing of
+the web. Of a key, and of an address, which can have one in it, only whether it is there is kept. No text is made of
+either, nor of the error of a file that cannot be read, which can quote it. Library only."""
+import json
+import os
+from pathlib import Path
+
+from shared.chunkhound.index_clones import clones_with_chunkhound
+from shared.chunkhound.index_state import printable
+
+# In the home folder. Only the first that exists counts.
+GLOBAL_SETTINGS_FILES = ('.config/chunkhound/chunkhound.json', '.config/chunkhound/.chunkhound.json',
+                         '.chunkhound/chunkhound.json', '.chunkhound/.chunkhound.json', 'chunkhound.json',
+                         '.chunkhound.json')
+NO_PROVIDER = ('ChunkHound has no embedding provider: neither CHUNKHOUND_EMBEDDING__PROVIDER nor a settings file of '
+               'ChunkHound names one')
+NO_KEY = ("ChunkHound's embedding provider has neither a key nor a base_url: a key belongs in "
+          'CHUNKHOUND_EMBEDDING__API_KEY or, for voyageai, in VOYAGE_API_KEY')
+NO_VOYAGE_FORMAT = ("ChunkHound's embedding provider is voyageai, but its format for reranking is not voyage: that "
+                    'belongs in CHUNKHOUND_EMBEDDING__RERANK_FORMAT, or in rerank_format of a settings file of '
+                    'ChunkHound')
+OTHER_ENVIRONMENT = '; the agents may have another environment than the shell of this check'
+
+
+def embedding_provider_warnings(cfg):
+    """Each once. It names the clones only when it does not hold for all of them. None while ChunkHound is off."""
+    found = [clone for _, clone in clones_with_chunkhound(cfg)]
+    clones = [clone for clone in found if clone] or found[:1]       # no role has a path: the other places still count
+    clones_of = {}
+    for clone in clones:
+        for warning in missing_for(clone):
+            clones_of.setdefault(warning, []).append(clone)
+    return [printable(warning + ('' if named == clones else f" (in {', '.join(named)})") + OTHER_ENVIRONMENT)
+            for warning, named in clones_of.items()]
+
+
+def missing_for(clone):
+    embedding = embedding_in_environment()
+    for file in settings_files(clone):
+        in_file = embedding_in_file(file)
+        if in_file is None:
+            return [f'{file} cannot be read as a settings file of ChunkHound']
+        embedding |= in_file
+    if not embedding['provider']:
+        return [NO_PROVIDER]
+    is_voyage = embedding['provider'] == 'voyageai'
+    has_key = embedding['api_key'] or (is_voyage and bool(os.environ.get('VOYAGE_API_KEY')))
+    missing = []
+    if not has_key and not embedding['base_url']:
+        missing.append(NO_KEY)
+    if is_voyage and embedding['rerank_format'] != 'voyage':
+        missing.append(NO_VOYAGE_FORMAT)
+    return missing
+
+
+def embedding_in_environment():
+    def variable(name):     # the second is its older form, which counts only while the first is not there at all
+        return os.environ.get(f'CHUNKHOUND_EMBEDDING__{name}', os.environ.get(f'CHUNKHOUND_EMBEDDING_{name}'))
+    return {'provider': variable('PROVIDER'), 'api_key': bool(variable('API_KEY')),
+            'base_url': bool(variable('BASE_URL')),
+            'rerank_format': os.environ.get('CHUNKHOUND_EMBEDDING__RERANK_FORMAT')}
+
+
+def settings_files(clone):
+    """Those that count for this clone, in ChunkHound's order: a later one wins. A relative path counts from the clone,
+    where ChunkHound is started."""
+    files = [file for name in GLOBAL_SETTINGS_FILES if (file := Path.home() / name).is_file()][:1]
+    if named := os.environ.get('CHUNKHOUND_GLOBAL_CONFIG_FILE'):
+        files = [file for file in [Path(clone, named)] if file.exists()]
+    if clone and Path(clone, '.chunkhound.json').exists():
+        files.append(Path(clone, '.chunkhound.json'))
+    if named := os.environ.get('CHUNKHOUND_CONFIG_FILE'):
+        files.append(Path(clone, named))        # also when it is not there: ChunkHound refuses to start then
+    return files
+
+
+def embedding_in_file(file):
+    """Its object `embedding`, or None when the file cannot be read as such settings."""
+    try:
+        embedding = json.loads(file.read_text(encoding='utf-8-sig'), object_hook=without_values).get('embedding', {})
+    except (OSError, ValueError, RecursionError, AttributeError):       # the last one: it is a list, for one
+        return None
+    return embedding if isinstance(embedding, dict) else None
+
+
+def without_values(table):
+    """Called for each object as soon as it is read: of a key and an address only whether it is there."""
+    return table | {name: bool(table[name]) for name in ('api_key', 'base_url') if name in table}

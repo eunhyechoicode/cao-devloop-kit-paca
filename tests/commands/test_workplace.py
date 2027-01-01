@@ -17,6 +17,7 @@ from setup.update.toml_text import by_path, toml_text
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.settings import toml_name
 from shared.team.roles import TeamRole
+from tests.helpers.chunkhound import KEY
 from tests.helpers.old_kit import with_old_names
 
 OLD, NEW, BACKUP = 'workplace.local.json', 'workplace.local.toml', 'workplace.local.json.old'
@@ -294,6 +295,41 @@ class TokenFileCheckTest(unittest.TestCase):
     def test_a_setting_that_is_no_text_has_only_the_error_of_its_own(self):
         code, errors = self.check(token_env_file=['x'])
         self.assertEqual((code, [line.split(' must ')[0] for line in errors]), (1, ['ERROR cao.token_env_file']))
+
+
+class EmbeddingProviderCheckTest(unittest.TestCase):
+    """`devloop workplace check` warns when ChunkHound is switched on without an embedding provider."""
+
+    def check(self, settings='', enabled=True, **environment):
+        """(the exit status, its last line, the lines about ChunkHound), with only this environment."""
+        kit = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        shutil.copy(ROOT / 'workplace.toml', kit)
+        (kit / NEW).write_text(f'{settings}\n[agent_tools]\nenabled = true\n'
+                               f'[agent_tools.chunkhound]\nenabled = {str(enabled).lower()}\n')
+        (kit / '.chunkhound.json').write_text(json.dumps({'embedding': {'api_key': KEY}}))      # its home is there too
+        done = subprocess.run([sys.executable, ROOT / 'bin' / 'devloop', 'workplace', 'check'], text=True,
+                              capture_output=True, env={'DEVLOOP_KIT': str(kit), 'HOME': str(kit), **environment})
+        self.assertEqual(done.stderr, '')
+        self.assertNotIn(KEY, done.stdout)
+        *lines, last = done.stdout.splitlines()
+        return done.returncode, last, [line for line in lines if 'ChunkHound' in line]
+
+    def test_a_provider_that_is_missing_is_a_warning_and_no_error(self):
+        for settings, code, word in (('', 0, 'OK errors=0'), ('owner_login = ""', 1, 'INVALID errors=1')):
+            with self.subTest(settings):
+                _, off, said = self.check(settings, enabled=False)
+                self.assertEqual((off.split(' warnings=')[0], said), (word, []))
+                count = int(off.split('=')[-1])
+                code_with_it, last, (warning,) = self.check(settings)
+                self.assertEqual((code_with_it, last), (code, f'{word} warnings={count + 1}'))
+                self.assertRegex(warning, '^WARN ChunkHound has no embedding provider: .*; the agents may have another '
+                                 'environment than the shell of this check$')
+                self.assertEqual(self.check(settings, CHUNKHOUND_EMBEDDING__PROVIDER='openai',
+                                            CHUNKHOUND_EMBEDDING__API_KEY=KEY), (code, off, []))
+
+    def test_settings_that_do_not_say_who_has_chunkhound_have_only_their_own_error(self):
+        code, last, said = self.check('clones = 5')
+        self.assertEqual((code, last.split(' warnings=')[0], said), (1, 'INVALID errors=1', []))
 
 
 if __name__ == '__main__':
