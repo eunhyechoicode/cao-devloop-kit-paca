@@ -24,6 +24,7 @@ from commands.team import do_status, do_up
 from shared.fill_templates import render, template_path
 from services.paca_receiver.clearing_before_story import clearing_can_go_on, take_next_clearing_step
 from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
+from services.paca_receiver.handover import hand_over_next_story  # noqa: F401 - a name in it is patched here
 from shared.cao.api import Cao as RealCao, CaoError
 from shared.clock import utcnow
 from shared.settings import Settings, load
