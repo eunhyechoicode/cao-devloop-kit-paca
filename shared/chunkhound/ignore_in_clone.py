@@ -13,8 +13,12 @@ def why_git_does_not_ignore(clone):
     if exclude_file is None:
         return 'git finds no clone there'
     add_missing_lines(Path(clone, os.fsdecode(exclude_file.removesuffix(b'\n'))))
-    ignored = output_of_git(clone, 'check-ignore', *LEFT_BY_CHUNKHOUND) or b''
-    if ignored.decode().splitlines() != LEFT_BY_CHUNKHOUND:
+    # Once git ignores the folder itself, no line can take in what is inside. Git is asked about that, so it has to be
+    # there; while it is empty git does not show it.
+    Path(clone, '.chunkhound').mkdir(exist_ok=True)
+    names = [line.removesuffix('/') for line in LEFT_BY_CHUNKHOUND]
+    ignored = output_of_git(clone, 'check-ignore', *names) or b''
+    if ignored.decode().splitlines() != names:
         return 'git would not ignore what ChunkHound leaves there'
     return None
 

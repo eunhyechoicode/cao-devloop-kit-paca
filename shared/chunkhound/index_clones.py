@@ -8,7 +8,8 @@ import os
 import shutil
 
 from shared.chunkhound.ignore_in_clone import why_git_does_not_ignore
-from shared.chunkhound.index_state import IndexInUse, index_locked, is_marked_with_gaps, mark_with_gaps, remove_mark
+from shared.chunkhound.index_state import (IndexInUse, index_locked, is_marked_with_gaps, mark_with_gaps, printable,
+                                           remove_mark)
 from shared.chunkhound.run_chunkhound import why_index_is_not_complete
 from shared.team.roles import TeamRole
 from shared.team.tools_of_roles import tools_for
@@ -30,7 +31,7 @@ def index_clones(cfg, force_reindex=False):
         clone = os.path.realpath(cfg['clones'][role])
         if clone not in done:
             done.add(clone)
-            print(index_clone(cfg, clone, force_reindex), flush=True)
+            print(printable(index_clone(cfg, clone, force_reindex)), flush=True)
 
 
 def index_clone(cfg, clone, force_reindex):

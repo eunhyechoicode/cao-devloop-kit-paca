@@ -3,6 +3,7 @@ import contextlib
 import fcntl
 import io
 import json
+import os
 import subprocess
 import sys
 import time
@@ -28,12 +29,15 @@ index_clones(json.loads(sys.argv[1]))'''
 class IndexClonesTest(ChunkHoundCase):
     def index(self, **how):
         """The lines that are printed. None has the key, and neither has a file that the kit keeps."""
-        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+        out = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')      # it refuses what is no UTF-8, as the real one
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             index_clones(self.cfg, **how)
-        self.assertNotIn(KEY, out.getvalue())
+        out.seek(0)
+        printed = out.read()
+        self.assertNotIn(KEY, printed)
         for file in Path(self.cfg['state_dir']).rglob('*.*'):
             self.assertNotIn(KEY, file.read_text() if file.is_file() else '')
-        return out.getvalue().splitlines()
+        return printed.splitlines()
 
     def one_clone(self):
         clone = self.make_clone('one')
@@ -94,7 +98,9 @@ class IndexClonesTest(ChunkHoundCase):
 
     def test_where_git_would_not_ignore_it_no_index_is_made_and_the_next_clone_gets_its_own(self):
         next_clone = self.make_clone('next')
-        for taken_in in ('!.chunkhound/\n', '!.chunkhound.json\n', '!.chunkhound*\n'):
+        database = '!.chunkhound/\n.chunkhound/*\n!.chunkhound/db/\n'
+        for taken_in in ('!.chunkhound/\n', '!.chunkhound.json\n', '!.chunkhound*\n', database,
+                         f'{database}.chunkhound/db/*\n!.chunkhound/db/chunks.db\n'):
             with self.subTest(taken_in):
                 clone = self.make_clone(f'back{len(taken_in)}', gitignore=taken_in)
                 self.has_chunkhound(DEVELOPER=clone, REVIEWER=next_clone)
@@ -124,6 +130,19 @@ class IndexClonesTest(ChunkHoundCase):
         self.other_chunkhound()
         self.has_chunkhound(REVIEWER=link)
         self.assertEqual(self.index(), [f'INDEX_HAS_GAPS {clone}: an earlier run did not end well; {HAS_GAPS}'])
+
+    def test_a_clone_whose_real_name_is_no_utf_8_stops_nothing(self):
+        clone, link, next_clone = self.folder / os.fsdecode(b'one\xff'), self.folder / 'link', self.make_clone('next')
+        try:
+            clone.mkdir()
+        except OSError:
+            self.skipTest('this machine makes no such folder')
+        self.make_clone(clone.name)
+        link.symlink_to(clone)
+        self.has_chunkhound(DEVELOPER=link, REVIEWER=next_clone)
+        self.assertEqual(self.index(), [f'INDEXED {self.folder}/one\\xff', f'INDEXED {next_clone}'])
+        self.assertEqual([folder for folder, *_ in self.given_to_chunkhound()], [str(clone), str(next_clone)])
+        self.assert_clean(clone)
 
     def test_an_index_with_gaps_stays_one_until_a_forced_run_ends_without_a_fault(self):
         clone, next_clone = self.one_clone(), self.make_clone('next')

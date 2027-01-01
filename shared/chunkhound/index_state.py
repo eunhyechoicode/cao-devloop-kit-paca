@@ -12,6 +12,11 @@ class IndexInUse(Exception):
     """Another command of the kit makes this index now."""
 
 
+def printable(text):
+    """`text` with each byte of a folder's name that is no UTF-8 written out, such as \\xff: print() refuses it."""
+    return os.fsencode(text).decode(errors='backslashreplace')
+
+
 def state_path(cfg, clone, ending):
     return os.path.join(cfg['state_dir'], 'chunkhound', hashlib.sha256(os.fsencode(clone)).hexdigest() + ending)
 
@@ -39,7 +44,8 @@ def is_marked_with_gaps(cfg, clone):
 
 
 def mark_with_gaps(cfg, clone):
-    write_in_one_step(state_path(cfg, clone, '.gaps'), f'{clone}\n')    # the name of the file does not say which clone
+    # Its text says which clone it is, as the name of the file does not.
+    write_in_one_step(state_path(cfg, clone, '.gaps'), printable(f'{clone}\n'))
 
 
 def remove_mark(cfg, clone):
