@@ -2,8 +2,10 @@
 
 Each role gets an entry when the Story is opened, and one more each time that `devloop team up` starts its agent while
 the Story is open. An entry has the `role`, the `provider`, the `session_id`, the `start` and the `end`, which is None
-until the next entry of the role begins or the Story is closed. The id is known from the conversation files. While none
-fits, or more than one does, the reason stands in its place, and the closing looks once more.
+until the next entry of the role begins or the Story is closed. One of an agent that was started has its `model` and its
+`effort` too; those of the opening stand in the `settings` of the record. The id is known from the
+conversation files. While none fits, or more than one does, the reason stands in its place, and the closing looks once
+more.
 
 A failure here is never one of the command: a Story is opened and closed, and an agent is started, all the same.
 """
@@ -57,7 +59,9 @@ def add_session_to_open_story(cfg, role, start, open_before):
 def add_session(cfg, sessions, role, start):
     before = [session for session in sessions if session['role'] == role][-1]
     before['end'] = start
-    session = new_session(role, cfg['team'][role]['provider'], start)
+    spec = cfg['team'][role]
+    session = {**new_session(role, spec['provider'], start),
+               'model': spec['model'], 'effort': spec.get('effort') or 'model default'}    # as in settings_at_open()
     sessions.append(session)
     match_sessions(cfg, sessions, [session], partial(fitting_in_time, sessions))
 
