@@ -47,7 +47,7 @@ request was open: the same steps, on the same branch; its message names the repo
    Add or change tests so each acceptance point is covered. When the change makes a line of
    `AGENTS.md` untrue (a command, a rule, where something is), correct that line in the same task.
    The part between the `devloop-tools` markers is written by a script: see "The tool section" below.
-3. Run the project checks from `AGENTS.md` (here: `npm test` and `npm run build`). Both must pass.
+3. Run the checks that the repository's `AGENTS.md` names. Each of them must pass.
 4. Commit. The message starts with the task key: `<TASK>: <what changed>`, and ends with the
    co-author line from your profile. Several commits are fine. Never amend or rebase pushed work.
 5. Prove the tests, on the committed code. For each acceptance point, break the code behind it for a

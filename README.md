@@ -149,7 +149,7 @@ sequenceDiagram
     D->>C: PR_OPENED pr=N head=…
     C->>G: review record comment (App)
     C->>X: VERIFY pr=N … head=… (board: Review)
-    X->>G: fetch pull/N/head · npm test · npm run build
+    X->>G: fetch pull/N/head · the checks that AGENTS.md names
     X->>G: check run codex/build-test (App)
     X->>C: VERIFY pr=N PASS head=…
     C->>G: acceptance review: APPROVE + check run fable/final-review (App)

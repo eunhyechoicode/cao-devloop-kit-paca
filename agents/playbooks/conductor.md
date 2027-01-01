@@ -582,7 +582,7 @@ every line, then do nothing else until the next message. Never answer devloop-pr
 | `GITHUB approval_not_counted` | As `HOLD approval_not_counted`. |
 | `GITHUB check_failed` | Ignore `codex/build-test` / `fable/final-review` failures you already handle. A failed `test` (CI): read it (`gh run view --log-failed`); a defect → Bug (section 5). |
 | `HEALTH <role> ... gone` | The teammate's terminal is gone. Do not try to replace it. Stop with `AGENT_FAILURE`. |
-| `HEALTH <role> ... waiting_user` | It shows a prompt only a human can answer. Tell the user which window (`tmux` session and role). |
+| `HEALTH <role> ... waiting_user` | It shows a prompt only a human can answer. Tell the user which window (`tmux` session and role), and that it may be a sign-in. Only a person signs in or answers the prompt: neither you nor a teammate does, and you send no keys to the window. When the Story waits for that role or needs it next, stop with `AGENT_FAILURE`, so that the reason stands on the board. After that stop, when the person says that it is done: `resume` (section 7), then send the same request once more, with the line `RESEND` above it. |
 | `HEALTH <role> ... idle_no_report` | It went idle without answering your last request. Send the same request once more, with the line `RESEND` above it. If it happens again for the same request, stop with `AGENT_FAILURE`. |
 | `HEALTH <role> ... processing_stall` / `status_unknown` / `delivery_stuck` / `error` | Tell the user; do not interrupt the agent. |
 
