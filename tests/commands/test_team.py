@@ -7,15 +7,17 @@ import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from threading import Thread
 from unittest import mock
 
 from commands.team import do_install, do_status, do_up
 from shared.cao.api import CaoError
 from shared.clock import time_text_with_milliseconds, utcnow
 from shared.story.claims import Claims
-from shared.story.records import record_path
+from shared.story.records import file_locked, record_path
 from shared.team.record import read_team, team_file
 from shared.team.roles import ROLE_ORDER
+from shared.write_file import write_in_one_step
 from tests.helpers.conversations import write_claude_code_file
 from tests.helpers.story import S, StoryCase
 
@@ -155,6 +157,25 @@ class UpWithOpenStoryTest(StoryCase):
         self.up_with_no_agent()             # a new session
         self.assertEqual(with_new_roles(), [f'id-{role}' for role in (CONDUCTOR, DEVELOPER, HARD)])
         self.assertEqual(os.stat(team_file(self.cfg)).st_mode & 0o777, 0o600)
+
+    def test_a_status_beside_up_takes_away_no_agent_that_up_has_just_kept(self):
+        """`up` comes just before `status` has the lock on the record, and while it writes: then `up` has to wait."""
+        self.cao.terminal.return_value = {'status': 'idle'}
+        for role, real, patch in ((DEVELOPER, file_locked, mock.patch('commands.team.file_locked')),
+                                  (HARD, write_in_one_step, mock.patch('commands.team.write_in_one_step'))):
+            self.running.remove(role)
+            up = Thread(target=do_up, args=(self.cfg, True))
+
+            def up_first(*args):
+                if not up.ident:            # only `status`, and not `up` itself
+                    up.start()
+                    up.join(0.5)
+                return real(*args)
+            with contextlib.redirect_stdout(io.StringIO()), patch as stand_in:
+                stand_in.side_effect = up_first
+                do_status(self.cfg)
+                up.join()
+            self.assertIn(f'id-{role}', read_team(self.cfg)['terminals_with_new_roles'])
 
     def test_when_all_are_gone_the_same_team_name_starts_the_team_and_a_changed_one_is_refused(self):
         self.running = []

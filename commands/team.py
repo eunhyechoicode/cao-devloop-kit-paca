@@ -45,7 +45,7 @@ from shared.team.story_sessions import add_session_to_open_story, keys_of_open_s
 from shared.fill_templates import render, template_path
 from shared.settings import board_on, dotted, load
 from shared.settings_check import require_valid
-from shared.story.records import now, open_stories, refuse_with_open_story
+from shared.story.records import file_locked, now, open_stories, refuse_with_open_story
 from shared.cao.api import Cao, CaoError
 from shared.cao.token import cao_token
 from shared.write_file import write_in_one_step
@@ -175,30 +175,33 @@ def save_team(cfg, cao):
         if found:
             roles[role] = {'id': found[0]['id'], 'profile': name, 'provider': spec['provider'],
                            'model': spec['model'], 'label': spec['label'], 'effort': spec.get('effort') or ''}
-    return write_team(cfg, roles, terminals_with_new_roles(cfg))
+    return write_team(cfg, roles)
 
 
 def save_team_name_before_start(cfg):
     """However the start ends, the record says whose agents can run in the session, also when CAO shows one only later.
     The agents of the record stay in it, unless they are of an earlier `team.name`."""
-    write_team(cfg, {} if agent_names_before_change(cfg) else (read_team(cfg) or {}).get('roles') or {},
-               terminals_with_new_roles(cfg))
+    write_team(cfg, {} if agent_names_before_change(cfg) else (read_team(cfg) or {}).get('roles') or {})
 
 
-def save_terminals_with_new_roles(cfg, terminals):
+def save_started_agent(cfg, terminal_id, new_session=False):
     """As soon as an agent runs, also when the next start fails. `roles` stays as it is until all seven run: with the
     new conductor in it the receiver could hand a Story over before the others are there."""
-    write_team(cfg, read_team(cfg)['roles'], terminals)
+    write_team(cfg, read_team(cfg)['roles'], [terminal_id], new_session)
 
 
-def write_team(cfg, roles, with_new_roles):
+def write_team(cfg, roles, started=(), new_session=False):
+    """`started`: the terminals to add to those with new roles; in a new session no other agent is one of them."""
     os.makedirs(cfg['state_dir'], exist_ok=True)
-    data = {'session': session_name(cfg), 'team': {'name': dotted(cfg, 'team.name')}, 'roles': roles,
-            'terminals_with_new_roles': with_new_roles, 'saved_at': now()}
     file = team_file(cfg)
-    # In one step: the receiver looks for old roles in it at any moment. A file that is there keeps its mode.
-    write_in_one_step(file, json.dumps(data, indent=2),
-                      os.stat(file).st_mode & 0o777 if os.path.exists(file) else 0o666)
+    with file_locked(os.path.join(cfg['state_dir'], '.team.lock'), None):   # `status` can run beside `up`
+        with_new_roles = [] if new_session else terminals_with_new_roles(cfg)
+        data = {'session': session_name(cfg), 'team': {'name': dotted(cfg, 'team.name')}, 'roles': roles,
+                'terminals_with_new_roles': [*with_new_roles, *started], 'saved_at': now()}
+        # In one step: the receiver looks for old roles in it at any moment. The mode of a file that is there is kept,
+        # but for the bits of the umask.
+        write_in_one_step(file, json.dumps(data, indent=2),
+                          os.stat(file).st_mode & 0o777 if os.path.exists(file) else 0o666)
     return data
 
 
@@ -270,7 +273,7 @@ def do_up(cfg, add_missing):
         term = wait_for(cfg, cao, name)
         if not term:
             sys.exit(f'FAILED launch {first}: terminal did not appear in {sess}')
-        save_terminals_with_new_roles(cfg, [term['id']])        # the session is new: no other agent is in it
+        save_started_agent(cfg, term['id'], new_session=True)
         set_group(cfg, cao, term['id'])
         print(f"LAUNCHED {first} {term['id']} ({spec['label']})")
     for role in missing:
@@ -282,7 +285,7 @@ def do_up(cfg, add_missing):
                             timeout=ADD_TIMEOUT_SECONDS)
         except CaoError as exc:
             sys.exit(f'FAILED add {role}: {exc}')
-        save_terminals_with_new_roles(cfg, [*terminals_with_new_roles(cfg), term['id']])
+        save_started_agent(cfg, term['id'])
         add_session_to_open_story(cfg, role, start, open_before)
         set_group(cfg, cao, term['id'])
         print(f"ADDED {role} {term['id']} ({spec['label']})")
