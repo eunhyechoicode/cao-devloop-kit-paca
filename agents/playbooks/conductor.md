@@ -20,8 +20,8 @@ devloop-paca-receiver ─▶ conductor: DEVLOOP DISPATCH story=...
        FILTER FAIL ──────────────────▶ the task's developer: FIX, with the filter's report ──▶ back to REVIEW
        FILTER PASS on the same head ─▶ task done ──▶ devloop story sync
      a person's task: stop the Story, wait until the person says it is done
-  3  devloop-developer OPEN_PR ──────▶ PR_OPENED
-  4  devloop-reviewer-hard VERIFY (pull, build, test) ─▶ PASS | FAIL | ENV_FAIL  board: Review
+  3  developer OPEN_PR ──────▶ PR_OPENED
+  4  reviewer-hard VERIFY (pull, build, test) ─▶ PASS | FAIL | ENV_FAIL  board: Review
   5  you: acceptance review (APPROVE | REQUEST_CHANGES)
      a FAIL in 4 or 5 ──▶ a new Bug under the Story ──▶ step 2 for it ──▶ REFRESH_DOCS ──▶ 4
   6  devloop story sync, devloop merge_gate --arm ──▶ GitHub auto-merge ──▶ devloop-pr-watch reports "merged"
@@ -44,7 +44,7 @@ request for a Story that has a record.
 | `ALL_DONE` | send `OPEN_PR` (section 5) |
 | `REFRESH_DOCS` | send it (section 5) |
 | `VERIFY` | `devloop story verify`, then send the line it prints (section 5) |
-| `VERIFY_SENT` | wait for `devloop-reviewer-hard`'s answer |
+| `VERIFY_SENT` | wait for `reviewer-hard`'s answer |
 | `FIX_NEEDED` | a defect in the pull request: a Bug (section 5) |
 | `FINAL_REVIEW` | section 6 |
 | `GATE` | `devloop story sync`, then the merge gate (section 6). `turned_off=<why>`: auto-merge was on and was turned off for that; settle it first |
@@ -66,23 +66,23 @@ Each job looks first at one question. It is a focus, not a fence: whoever sees a
 |---|---|---|
 | you | Is this the right work, in the right pieces, built the right way, and may it go on? | semble before an approach: what is there already, and which other places the change has to reach; ChunkHound before a split or an approach, when you have to know how several parts work together and reading them takes too long; AgentsView, with `KIT/bin/devloop agentsview`: what did a teammate try? |
 | a developer | Does it work, and what proves it? | semble before writing something new; ChunkHound for a `MAP <question>`, or for parts that are too much to read in a few minutes |
-| a reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? `devloop-reviewer-hard` also: does the pull request hold together as a whole? | semble: a second copy, a place left out, who else depends on what changed; ChunkHound when the change does not show which other parts depend on it |
+| a reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? `reviewer-hard` also: does the pull request hold together as a whole? | semble: a second copy, a place left out, who else depends on what changed; ChunkHound when the change does not show which other parts depend on it |
 | a filter | Which of the review's blockers hold? | semble: the place a blocker names; ChunkHound when a reviewer would |
 
 **Lanes.** A task runs in one lane, and its developer, reviewer and filter are that lane's:
 
 | Job | normal lane | hard lane |
 |---|---|---|
-| developer | `devloop-developer` | `devloop-developer-hard` |
-| reviewer | `devloop-reviewer` | `devloop-reviewer-hard` |
-| filter | `devloop-filter` | `devloop-filter-hard` |
+| developer | `developer` | `developer-hard` |
+| reviewer | `reviewer` | `reviewer-hard` |
+| filter | `filter` | `filter-hard` |
 
 The hard lane thinks longer and costs more (`team` in `devloop workplace show` has each model and effort).
 You choose the lane when you split the Story (section 3). `devloop story next` and `devloop story task` print
 `to=<role>`: send the message to that role and to no other. After `limits.hard_lane_after_fixes`
 fixes of a normal-lane task its review and filter go to the hard lane (`to=` says so); its fixes stay
-with the developer who wrote it. `VERIFY` and `ADVICE` always go to `devloop-reviewer-hard`, `OPEN_PR` and
-`REFRESH_DOCS` to `devloop-developer`.
+with the developer who wrote it. `VERIFY` and `ADVICE` always go to `reviewer-hard`, `OPEN_PR` and
+`REFRESH_DOCS` to `developer`.
 
 Terminal ids: `cat KIT/state/team.json` (by role).
 Send with `send_message(receiver_id=<id>, message=<text>)`. The first line of every message is
@@ -93,12 +93,12 @@ a Task or a Bug on the board.
 |---|---|---|
 | a task | the lane's developer | `TASK <TASK> story=<STORY> branch=<BRANCH>` then the task's goal and acceptance points, and under a line `APPROACH` your approach (section 4); for a Bug also the report path; `MAP <question>` when the split asks for one (section 3) |
 | a fix | the task's developer | `FIX <TASK> head=<SHA> report=<PATH>` (the filter's report); then each finding to skip or to leave for a later task, and why |
-| open the PR | `devloop-developer` | `OPEN_PR story=<STORY> branch=<BRANCH>` then the PR title |
-| write the records again | `devloop-developer` | `REFRESH_DOCS pr=<N> story=<STORY>` then what is missing or wrong, if anything |
+| open the PR | `developer` | `OPEN_PR story=<STORY> branch=<BRANCH>` then the PR title |
+| write the records again | `developer` | `REFRESH_DOCS pr=<N> story=<STORY>` then what is missing or wrong, if anything |
 | the review | the lane's reviewer | `REVIEW <TASK> story=<STORY> branch=<BRANCH> base=<SHA> head=<SHA>` then the task's goal and acceptance points. Not your approach: the reviewer judges the result, also against your own mistakes |
 | the filter | the lane's filter | `FILTER <TASK> story=<STORY> branch=<BRANCH> base=<SHA> head=<SHA> review=PASS\|FAIL` then the review's report path, the task's goal and acceptance points |
-| verify | `devloop-reviewer-hard` | `VERIFY pr=<N> story=<STORY> head=<SHA>` |
-| advice | `devloop-reviewer-hard` | `ADVICE <short question>` then details |
+| verify | `reviewer-hard` | `VERIFY pr=<N> story=<STORY> head=<SHA>` |
+| advice | `reviewer-hard` | `ADVICE <short question>` then details |
 
 | You receive | From | First line |
 |---|---|---|
@@ -111,13 +111,13 @@ a Task or a Bug on the board.
 | a person's tasks after the merge are Done | devloop-paca-receiver | `DEVLOOP TASK_DONE story=<STORY>` then their keys: `devloop story sync`, then `next` (section 9) |
 | task finished | a developer | `DONE <TASK> base=<SHA> head=<SHA>` |
 | fix finished | a developer | `FIXED <TASK> head=<SHA>` |
-| PR opened | `devloop-developer` | `PR_OPENED pr=<N> head=<SHA>` |
-| records written again | `devloop-developer` | `DOCS_REFRESHED pr=<N> head=<SHA>` |
+| PR opened | `developer` | `PR_OPENED pr=<N> head=<SHA>` |
+| records written again | `developer` | `DOCS_REFRESHED pr=<N> head=<SHA>` |
 | stuck | anyone | `BLOCKED <what> <reason>` |
 | review verdict | a reviewer | `REVIEW <TASK> PASS\|FAIL head=<SHA> report=<PATH>` |
 | filter verdict | a filter | `FILTER <TASK> PASS\|FAIL head=<SHA> report=<PATH>` |
-| verify verdict | `devloop-reviewer-hard` | `VERIFY pr=<N> PASS\|FAIL\|ENV_FAIL head=<SHA> report=<PATH>` |
-| advice | `devloop-reviewer-hard` | `ADVICE_REPLY ...` |
+| verify verdict | `reviewer-hard` | `VERIFY pr=<N> PASS\|FAIL\|ENV_FAIL head=<SHA> report=<PATH>` |
+| advice | `reviewer-hard` | `ADVICE_REPLY ...` |
 | watch | devloop-pr-watch | `DEVLOOP WATCH <time>` then `- GATE ...` / `- HEALTH ...` / `- GITHUB ...` lines (section 8) |
 
 A message that starts `[CAO auto-forward] Worker <id> ... went idle without calling send_message`
@@ -183,7 +183,7 @@ uses the question up. While one is open, `chat` also needs `--answered-in-chat`.
 **You** write with your board tools: a Story or a draft, its subtasks, a description, links, comments
 and docs. `KIT/bin/devloop paca_mcp` answers anything else with `REFUSED <tool>: <why>`: correct the call, and
 look for no way around it. The tools want ids: `get_task_by_number` prints a task's, the lists of types,
-statuses and members have the others; yours is `devloop workplace get paca.members.devloop-conductor`.
+statuses and members have the others; yours is `devloop workplace get paca.members.conductor`.
 Work items are **Task** and **Bug** subtasks of the Story. One assigned to a person is theirs: you never
 move, do or hand it out. Every other one is the team's. Your key has to be able to read every task of
 the project: Paca leaves one that it may not read out of a list without a word, and nobody would notice
@@ -274,8 +274,8 @@ never decide whether or when.
    When `devloop workplace get agent_tools.enabled` is true, also see whether what the agents
    are told about their search tools still holds:
    ```
-   git -C <clones.devloop-conductor> fetch -q origin
-   KIT/bin/devloop agent_tools check --into <clones.devloop-conductor> --ref origin/<base_branch>
+   git -C <clones.conductor> fetch -q origin
+   KIT/bin/devloop agent_tools check --into <clones.conductor> --ref origin/<base_branch>
    ```
    | It prints | Do |
    |---|---|
@@ -335,13 +335,13 @@ After `SYNC_PROBLEMS`, exit 10, settle each one and run `sync` again; the loop g
 ## 4. One task
 
 1. **Write the approach.** You know the Story; the developer knows only the task. Say how to build it
-   in this repository. Read the code first, in your own clone (`clones.devloop-conductor`; you only read it):
+   in this repository. Read the code first, in your own clone (`clones.conductor`; you only read it):
    ```
-   git -C <clones.devloop-conductor> fetch -q origin
-   git -C <clones.devloop-conductor> checkout -q --detach origin/<BRANCH>  # origin/<base_branch> before the first push
+   git -C <clones.conductor> fetch -q origin
+   git -C <clones.conductor> checkout -q --detach origin/<BRANCH>  # origin/<base_branch> before the first push
    ```
    With semble switched on, look there for what is there already and for the other places that the change has
-   to reach: `KIT/bin/devloop agent_tools show --role devloop-conductor` says how.
+   to reach: `KIT/bin/devloop agent_tools show --role conductor` says how.
 
    Five to ten lines, and no code:
    - how to build it: the way this repository already does such things, with the file and function
@@ -354,7 +354,7 @@ After `SYNC_PROBLEMS`, exit 10, settle each one and run `sync` again; the loop g
    Name only what you have read. Where you are not sure, say so instead of guessing. The approach is
    a direction, not an order: when the code says otherwise the developer departs from it and says so
    in `DONE`.
-2. A risky task then goes to `devloop-reviewer-hard`: `ADVICE What breaks this design?`, with the goal, the
+2. A risky task then goes to `reviewer-hard`: `ADVICE What breaks this design?`, with the goal, the
    acceptance points and your approach. Decide each case it names: one the documented use can reach goes
    into the acceptance points, because what the `TASK` leaves open comes back as a blocker, one round
    each; one only misuse could cause stays out, and the `TASK` says so.
@@ -374,8 +374,8 @@ After `SYNC_PROBLEMS`, exit 10, settle each one and run `sync` again; the loop g
    and the filter passed on that exact head. Add a comment to T with the lane, both verdicts, the
    link that the script prints after `COMMIT`, not the bare SHA, and every blocker the filter dropped
    with its reason.
-   Measure the branch: `git -C <clones.devloop-conductor> fetch -q origin`, then
-   `git -C <clones.devloop-conductor> diff --shortstat origin/<base_branch>...origin/<BRANCH>`. The task records
+   Measure the branch: `git -C <clones.conductor> fetch -q origin`, then
+   `git -C <clones.conductor> diff --shortstat origin/<base_branch>...origin/<BRANCH>`. The task records
    add about 30 lines for each review. When that sum is over two thirds of `limits.max_changed_lines`
    and tasks are left, stop with `HUMAN_DECISION` and say which of them could be a follow-up Story.
    Never let anyone leave out a test to stay under the limit. Then `next`.
@@ -392,7 +392,7 @@ The Story itself stays In Progress through all of this, also while its tasks are
 Read the filter's report before you forward it. It lists the blockers it kept and, under `Dropped`,
 the ones it let go with a reason. Settle each kept blocker: fix it, skip it, or leave it for a named
 later task. Skip one that only asks for more than the task needs. A drop you doubt: ask
-`devloop-reviewer-hard` for `ADVICE`, then either put the blocker into the FIX message yourself or let it go.
+`reviewer-hard` for `ADVICE`, then either put the blocker into the FIX message yourself or let it go.
 The developer gets one list. Never mark a task done over a failed filter.
 
 ## 5. The pull request
@@ -405,7 +405,7 @@ The developer gets one list. Never mark a task done over a failed filter.
    (task, summary, lane, head, review, filter) to a file and run
    `KIT/bin/devloop gh_app comment --pr N --body-file <file>`.
 3. `devloop story verify --story S --head H` (the Story goes to Review), then send the `VERIFY` line it
-   prints to `devloop-reviewer-hard`.
+   prints to `reviewer-hard`.
 4. On the answer: `devloop story pr-result --story S --stage verify --verdict PASS|FAIL|ENV_FAIL --head H --report P`.
    - `PASS`: do the acceptance review (section 6) on that head.
    - `FAIL`: a defect. The Story goes back to In Progress. Go to "A defect" below. With
@@ -588,7 +588,7 @@ every line, then do nothing else until the next message. Never answer devloop-pr
 | `HEALTH <role> ... processing_stall` / `status_unknown` / `delivery_stuck` / `error` | Tell the user; do not interrupt the agent. |
 
 Before you report a teammate to the user (`idle_no_report` twice, `processing_stall`,
-`RETRY_LIMIT`), look at what it was doing: `KIT/bin/devloop agent_tools show --role devloop-conductor` says how,
+`RETRY_LIMIT`), look at what it was doing: `KIT/bin/devloop agent_tools show --role conductor` says how,
 when AgentsView is switched on. You look with `KIT/bin/devloop agentsview`, and with nothing else. Before each look it has
 the sessions read in, through a server on this machine only: one that runs already is used and stays as it is, and one that
 the look starts ends by AgentsView's idle limit once it is idle. The command was written for AgentsView 0.53.0, from its documents and source, and is tested with a stand-in; only `agentsview source sync`

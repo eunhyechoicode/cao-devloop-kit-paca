@@ -15,6 +15,7 @@ from shared.connections import LOCK_RETRY_SECONDS
 from shared.story.record_questions import work_snapshot
 from shared.story.status import CLOSED
 from shared.story.timing import NotMeasured
+from shared.team.roles import OLD_NAMES
 from shared.write_file import write_in_one_step
 
 
@@ -69,6 +70,13 @@ def auto_merge_locked(cfg, wait_seconds=None):
     return file_locked(os.path.join(records_dir(cfg), '.auto-merge.lock'), wait_seconds)
 
 
+def with_roles(table):
+    """Called for each object of a record as soon as it is read: a record of an older kit has the name that an agent had
+    then where its role belongs, as a key or behind `role` or `by`."""
+    return {OLD_NAMES.get(key, key): OLD_NAMES.get(value, value) if key in ('role', 'by') else value
+            for key, value in table.items()}
+
+
 def read_record(cfg, key, must_exist=True):
     path = record_path(cfg, key)
     if not os.path.exists(path):
@@ -77,7 +85,7 @@ def read_record(cfg, key, must_exist=True):
         return None
     with open(path) as fh:
         try:
-            return json.load(fh)
+            return json.load(fh, object_hook=with_roles)
         except ValueError as exc:
             sys.exit(f'state_corrupt:{path}:{exc}')
 
@@ -110,7 +118,7 @@ def records(cfg):
             continue
         try:
             with open(os.path.join(folder, name)) as fh:
-                data = json.load(fh)
+                data = json.load(fh, object_hook=with_roles)
         except (OSError, ValueError):
             data = unreadable_record(name[:-5])
         out[name[:-5]] = data

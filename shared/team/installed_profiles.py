@@ -4,6 +4,8 @@ this kit. Read only. Library only."""
 import os
 import re
 
+from shared.team.roles import agent_name
+
 END = r'''\s`"',;:|()\]>}#'''       # what ends a path in Markdown and in the lines of an MCP server
 # What the kit writes while it runs, and what is no file: a placeholder, a glob, a folder.
 NOT_CHECKED = re.compile(r'state(/|$)|.*([<{\[$*?]|/$)')
@@ -43,6 +45,6 @@ def file_that_is_gone(cfg, roles):
             continue        # it is not installed, which CAO says when the agent is to start
         for path in files_named(text, cfg['kit']):
             if not os.path.exists(os.path.join(cfg['kit'], path)):
-                return (f'the installed profile of {role} names {path}, which is not in the kit: '
-                        'run bin/devloop team install')
+                return (f"the installed profile of {agent_name(cfg['team']['name'], role)} names {path}, which is not "
+                        'in the kit: run bin/devloop team install')
     return ''

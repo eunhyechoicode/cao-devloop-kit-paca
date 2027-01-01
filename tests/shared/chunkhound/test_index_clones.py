@@ -116,7 +116,7 @@ class IndexClonesTest(ChunkHoundCase):
         self.has_chunkhound(DEVELOPER='', DEVELOPER_HARD=clone / 'inside', REVIEWER=self.folder / 'none',
                             FILTER=clone)
         self.assertEqual(self.index(), [
-            'NOT_INDEXED devloop-developer: clones.devloop-developer is empty',
+            'NOT_INDEXED developer: clones.developer is empty',
             f'NOT_INDEXED {clone}/inside: git finds no clone there',
             f'NOT_INDEXED {self.folder}/none: git finds no clone there', f'INDEXED {clone}'])
 

@@ -55,7 +55,7 @@ task_prefix = ""  # the project's task ID prefix: one to ten capital letters and
 time_logging = false  # true: the time of a merged Story is logged on it with Paca's plugin Time Logging
 
 # Paca's MCP server, which gives the conductor its board tools. For each of these restart the agent
-# devloop-conductor, which starts it.
+# conductor, which starts it.
 [paca.mcp]
 runner = "npx"  # the program that runs a package
 package = "@paca-ai/paca-mcp"
@@ -78,24 +78,24 @@ bug = "Bug"
 
 # The agents as members of the project: each member's id, a UUID in small letters. Next Story.
 [paca.members]
-devloop-conductor = ""
-devloop-developer = ""
-devloop-developer-hard = ""
-devloop-reviewer = ""
-devloop-reviewer-hard = ""
-devloop-filter = ""
-devloop-filter-hard = ""
+conductor = ""
+developer = ""
+developer-hard = ""
+reviewer = ""
+reviewer-hard = ""
+filter = ""
+filter-hard = ""
 
 # The accounts of these members, by the account's own id, which is another one. The policies of the roles need them.
 # Next Story.
 [paca.accounts]
-devloop-conductor = ""
-devloop-developer = ""
-devloop-developer-hard = ""
-devloop-reviewer = ""
-devloop-reviewer-hard = ""
-devloop-filter = ""
-devloop-filter-hard = ""
+conductor = ""
+developer = ""
+developer-hard = ""
+reviewer = ""
+reviewer-hard = ""
+filter = ""
+filter-hard = ""
 analyst = ""  # may stay empty
 
 # The custom fields in Paca for the numbers of a Story, which `bin/devloop story stats` prints: the key of each field,
@@ -139,13 +139,13 @@ approvers = []  # GitHub logins of people with write access; not owner_login and
 # Each agent's clone of the repository: an absolute path or ~/. The conductor only reads in its own.
 # The workdir of an agent can name one of these, and then a new one needs the restart that [team] says.
 [clones]
-devloop-conductor = ""
-devloop-developer = ""
-devloop-developer-hard = ""
-devloop-reviewer = ""
-devloop-reviewer-hard = ""
-devloop-filter = ""
-devloop-filter-hard = ""
+conductor = ""
+developer = ""
+developer-hard = ""
+reviewer = ""
+reviewer-hard = ""
+filter = ""
+filter-hard = ""
 
 # The names of the checks on GitHub. All but ci are set by the kit. Next Story.
 [checks]
@@ -168,21 +168,21 @@ enabled = false
 
 [agent_tools.semble]
 enabled = true
-roles = [  # every role; the conductor searches in clones.devloop-conductor and has no semble while that is empty
-  "devloop-conductor", "devloop-developer", "devloop-developer-hard", "devloop-reviewer", "devloop-reviewer-hard",
-  "devloop-filter", "devloop-filter-hard",
+roles = [  # every role; the conductor searches in clones.conductor and has no semble while that is empty
+  "conductor", "developer", "developer-hard", "reviewer", "reviewer-hard",
+  "filter", "filter-hard",
 ]
 
 [agent_tools.chunkhound]
 enabled = false
-roles = [  # every role; the conductor searches in clones.devloop-conductor and has no ChunkHound while that is empty
-  "devloop-conductor", "devloop-developer", "devloop-developer-hard", "devloop-reviewer", "devloop-reviewer-hard",
-  "devloop-filter", "devloop-filter-hard",
+roles = [  # every role; the conductor searches in clones.conductor and has no ChunkHound while that is empty
+  "conductor", "developer", "developer-hard", "reviewer", "reviewer-hard",
+  "filter", "filter-hard",
 ]
 
 [agent_tools.agentsview]
 enabled = true
-roles = ["devloop-conductor"]  # the conductor alone
+roles = ["conductor"]  # the conductor alone
 
 # Past a number of rounds the Story stops and a person decides. A change counts for the open Story too, from
 # the next command that asks for the limit.
@@ -195,6 +195,12 @@ pr_fix_rounds = 3  # times that the build and test of the pull request may fail
 final_review_rounds = 2  # times that the conductor's acceptance review may ask for changes
 max_changed_lines = 1500  # lines added and removed; a larger pull request waits for an approver
 
+# People see each agent as <name>-<role>. The name has 2 to 12 small letters and digits and begins with a letter. No
+# person's name, address or secret belongs in it: it is seen on GitHub and in Paca. The kit renames nothing in Paca:
+# `bin/devloop check` says which name a member should have.
+[team]
+name = "devloop"
+
 # The seven agents. For profile, provider, model, effort and workdir restart the team, first `bin/devloop team install`,
 # then devloop-paca-receiver and devloop-pr-watch.
 #   profile   the name of its profile in CAO; its window has the same name, with four characters of CAO behind it
@@ -203,61 +209,61 @@ max_changed_lines = 1500  # lines added and removed; a larger pull request waits
 #   label     the model's name in reports and records
 #   effort    the reasoning effort: "low", "medium", "high" or "xhigh", for claude_code also "max"; "" means the
 #             model's default, as does no effort in either file
-#   workdir   the folder it starts in; {kit} is the kit's folder, {clones.devloop-developer} is that setting
-[team.devloop-conductor]
+#   workdir   the folder it starts in; {kit} is the kit's folder, {clones.developer} is that setting
+[team.conductor]
 profile = "devloop-conductor"
 provider = "claude_code"
 model = "claude-fable-5-2"
 label = "Claude Fable 5.2"
 workdir = "{kit}"
 
-[team.devloop-developer]
+[team.developer]
 profile = "devloop-developer"
 provider = "claude_code"
 model = "claude-opus-5-6"
 label = "Claude Opus 5.6"
 effort = "medium"
-workdir = "{clones.devloop-developer}"
+workdir = "{clones.developer}"
 
-[team.devloop-developer-hard]
+[team.developer-hard]
 profile = "devloop-developer-hard"
 provider = "claude_code"
 model = "claude-opus-5-6"
 label = "Claude Opus 5.6"
 effort = "xhigh"
-workdir = "{clones.devloop-developer-hard}"
+workdir = "{clones.developer-hard}"
 
-[team.devloop-reviewer]
+[team.reviewer]
 profile = "devloop-reviewer"
 provider = "codex"
 model = "gpt-6.3-astra"
 label = "GPT-6.3-Astra"
 effort = "medium"
-workdir = "{clones.devloop-reviewer}"
+workdir = "{clones.reviewer}"
 
-[team.devloop-reviewer-hard]
+[team.reviewer-hard]
 profile = "devloop-reviewer-hard"
 provider = "codex"
 model = "gpt-6.3-astra"
 label = "GPT-6.3-Astra"
 effort = "high"
-workdir = "{clones.devloop-reviewer-hard}"
+workdir = "{clones.reviewer-hard}"
 
-[team.devloop-filter]
+[team.filter]
 profile = "devloop-filter"
 provider = "claude_code"
 model = "claude-sonnet-5-6"
 label = "Claude Sonnet 5.6"
 effort = "low"
-workdir = "{clones.devloop-filter}"
+workdir = "{clones.filter}"
 
-[team.devloop-filter-hard]
+[team.filter-hard]
 profile = "devloop-filter-hard"
 provider = "claude_code"
 model = "claude-opus-5-6"
 label = "Claude Opus 5.6"
 effort = "medium"
-workdir = "{clones.devloop-filter-hard}"
+workdir = "{clones.filter-hard}"
 
 # Where the programs of the agents keep their conversations, by provider: an absolute path or ~/. The kit reads there
 # which session worked for a Story, and changes nothing.

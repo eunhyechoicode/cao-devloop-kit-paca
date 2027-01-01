@@ -41,7 +41,7 @@ class AgentToolsTest(unittest.TestCase):
         with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
             self.cfg = tomllib.load(fh)
         self.cfg['kit'] = self.kit
-        self.cfg['clones']['devloop-conductor'] = '/clones/conductor'
+        self.cfg['clones']['conductor'] = '/clones/conductor'
         self.cfg['agent_tools']['enabled'] = True
         self.cfg['agent_tools']['chunkhound']['enabled'] = True
         self.installed = dict(VERSIONS)
@@ -121,8 +121,8 @@ class AgentToolsTest(unittest.TestCase):
         self.assertIn('chunkhound research', own)
 
     def test_the_heading_names_the_roles_when_only_some_have_chunkhound(self):
-        for roles, heading in ((['devloop-developer', 'devloop-developer-hard'], 'work together? (the developer)\n'),
-                               (['devloop-conductor', 'devloop-reviewer', 'devloop-filter'],
+        for roles, heading in ((['developer', 'developer-hard'], 'work together? (the developer)\n'),
+                               (['conductor', 'reviewer', 'filter'],
                                 'work together? (the reviewer, the filter)\n')):
             self.cfg['agent_tools']['chunkhound']['roles'] = roles
             self.assertIn(heading, section(self.cfg, list(CLONE_ROLES), {}))
@@ -132,7 +132,7 @@ class AgentToolsTest(unittest.TestCase):
 
     def test_the_conductor_searches_in_its_clone_also_when_the_path_has_a_space(self):
         for clone in ('/clones/conductor', '/my clones/conductor'):
-            self.cfg['clones']['devloop-conductor'] = clone
+            self.cfg['clones']['conductor'] = clone
             commands = [shlex.split(line, comments=True) for line in self.conductor_section().splitlines()
                         if line.startswith('semble ') and '    #' in line]
             self.assertEqual(commands, [
@@ -141,7 +141,7 @@ class AgentToolsTest(unittest.TestCase):
 
     def test_the_conductor_asks_chunkhound_about_its_clone_also_when_the_path_has_a_space(self):
         for clone in ('/clones/conductor', '/my clones/conductor'):
-            self.cfg['clones']['devloop-conductor'] = clone
+            self.cfg['clones']['conductor'] = clone
             commands = [shlex.split(line, comments=True) for line in self.conductor_section().splitlines()
                         if line.startswith('chunkhound ')]
             self.assertEqual(commands, [
@@ -187,7 +187,7 @@ class AgentToolsTest(unittest.TestCase):
 
     def test_show_prints_what_setup_writes_for_the_conductor(self):
         self.setup_machine()
-        with mock.patch('sys.argv', ['devloop agent_tools', 'show', '--role', 'devloop-conductor']), \
+        with mock.patch('sys.argv', ['devloop agent_tools', 'show', '--role', 'conductor']), \
                 mock.patch('commands.agent_tools.load', return_value=self.cfg), \
                 mock.patch('commands.agent_tools.require_valid'), \
                 contextlib.redirect_stdout(io.StringIO()) as shown:
@@ -201,8 +201,8 @@ class AgentToolsTest(unittest.TestCase):
                 open(os.path.join(self.kit, 'workplace.toml'), 'w') as fh:
             fh.write(shipped.read())
         with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
-            fh.write('[agent_tools]\nenabled = true\n[agent_tools.semble]\nroles = ["devloop-developer"]\n'
-                     '[clones]\ndevloop-conductor = "/clones/conductor"\n')
+            fh.write('[agent_tools]\nenabled = true\n[agent_tools.semble]\nroles = ["developer"]\n'
+                     '[clones]\nconductor = "/clones/conductor"\n')
         self.cfg = load(self.kit)
         self.setup_machine()
         own = self.get('CLAUDE.local.md', self.kit)
@@ -210,7 +210,7 @@ class AgentToolsTest(unittest.TestCase):
         self.assertNotIn('semble', own)
 
     def test_a_conductor_without_a_clone_gets_neither_semble_nor_chunkhound(self):
-        self.cfg['clones']['devloop-conductor'] = ''
+        self.cfg['clones']['conductor'] = ''
         self.assertNotIn('semble', self.conductor_section())
         self.assertNotIn('chunkhound', self.conductor_section().lower())
         self.assertIn('semble search', section(self.cfg, list(CLONE_ROLES), {}))
@@ -228,7 +228,7 @@ class AgentToolsTest(unittest.TestCase):
         self.assertEqual([line.split(':')[0] for line in findings(self.cfg)], ['OUTDATED CLAUDE.local.md'])
 
     def test_a_codex_conductor_gets_the_file_codex_reads(self):
-        self.cfg['team']['devloop-conductor']['provider'] = 'codex'
+        self.cfg['team']['conductor']['provider'] = 'codex'
         self.setup_machine()
         text = self.get('AGENTS.override.md', self.kit)
         self.assertIn('agentsview', text)
@@ -377,15 +377,15 @@ class AgentToolsTest(unittest.TestCase):
         with mock.patch('sys.argv', ['devloop agent_tools', 'show', '--role', 'filter_hrd']), \
                 contextlib.redirect_stderr(io.StringIO()) as answer, self.assertRaises(SystemExit):
             main()
-        self.assertIn("invalid choice: 'filter_hrd', maybe you meant 'devloop-filter-hard'? (choose from "
-                      "'devloop-conductor', 'devloop-developer', 'devloop-developer-hard', 'devloop-filter', "
-                      "'devloop-filter-hard', 'devloop-reviewer', 'devloop-reviewer-hard')\n",
+        self.assertIn("invalid choice: 'filter_hrd', maybe you meant 'filter-hard'? (choose from "
+                      "'conductor', 'developer', 'developer-hard', 'filter', "
+                      "'filter-hard', 'reviewer', 'reviewer-hard')\n",
                       answer.getvalue())
 
     def test_settings_that_make_no_sense_are_errors(self):
         self.assertEqual(errors_and_empty(self.cfg, 'agent_tools')[0], [])
         bad = copy.deepcopy(self.cfg)
-        bad['agent_tools']['agentsview']['roles'] = ['devloop-conductor', 'devloop-filter']
+        bad['agent_tools']['agentsview']['roles'] = ['conductor', 'filter']
         bad['agent_tools']['chunkhound']['roles'] = ['analyst']
         bad['agent_tools']['grepper'] = {'enabled': True}
         for on in (True, False):        # also while the tools are off

@@ -14,6 +14,7 @@ from setup.update.toml_text import toml_text
 from shared.fill_templates import render, template_path
 from shared.settings import CLONE_ROLES, PACA_VERSION, deep_merge, load
 from shared.settings_check import check_paca, check_receiver, check_settings, effort_errors
+from shared.team.roles import ROLE_ORDER
 from tests.helpers.paca import PacaCase
 
 SHA1, SHA2 = '1' * 40, '2' * 40
@@ -78,7 +79,7 @@ class WorkplaceTest(unittest.TestCase):
         shutil.copytree(os.path.join(ROOT, 'agents'), os.path.join(self.kit, 'agents'))
         with open(os.path.join(self.kit, 'workplace.local.toml'), 'w') as fh:
             fh.write(toml_text({'repo': 'acme/app', 'owner_login': 'acme-dev',
-                                'clones': {'devloop-developer': '/srv/dev'}}))
+                                'clones': {'developer': '/srv/dev'}}))
 
     def tearDown(self):
         shutil.rmtree(self.kit)
@@ -86,13 +87,14 @@ class WorkplaceTest(unittest.TestCase):
     def test_merge_and_expand(self):
         cfg = load(self.kit)
         self.assertEqual(cfg['repo'], 'acme/app')
-        self.assertEqual(cfg['team']['devloop-developer']['workdir'], '/srv/dev')
-        self.assertEqual(cfg['team']['devloop-conductor']['workdir'], self.kit)
-        self.assertEqual(cfg['team']['devloop-reviewer-hard']['model'], 'gpt-6.3-astra')
+        self.assertEqual(cfg['team']['developer']['workdir'], '/srv/dev')
+        self.assertEqual(cfg['team']['conductor']['workdir'], self.kit)
+        self.assertEqual(cfg['team']['reviewer-hard']['model'], 'gpt-6.3-astra')
 
     def test_every_template_renders(self):
         cfg = load(self.kit)
-        for role, spec in cfg['team'].items():
+        for role in ROLE_ORDER:
+            spec = cfg['team'][role]
             text = render(cfg, template_path(cfg, role), role)
             self.assertIn(f"name: {spec['profile']}\n", text)
             self.assertIn(f"model: {spec['model']}", text)
@@ -100,58 +102,58 @@ class WorkplaceTest(unittest.TestCase):
             self.assertNotIn('{{', text)
             self.assertEqual('**hard-lane ' in text, role.endswith('-hard'))
             self.assertIn(f'(role `{role}`) of a fixed', text)
-            if role == 'devloop-conductor':      # its head names the board twice: in what it does and in what it can
+            if role == 'conductor':      # its head names the board twice: in what it does and in what it can
                 self.assertEqual(text.split('---')[1].count('of the Paca board'), 2)
             # Replying to the conductor is a message to a sibling: CAO requires the discovery grant.
             self.assertIn('"discovery"', text)
 
     def test_what_the_conductor_may_change_on_the_board(self):
         cfg = load(self.kit)
-        for role in cfg['team']:
+        for role in ROLE_ORDER:
             text = ' '.join(render(cfg, template_path(cfg, role), role).split())
             for words in ('change only the Stories and drafts that you created or that were assigned to you',
                           'Never a draft that a person wrote', 'unless the user names it in chat to start',
                           'Paca does not enforce this for your account', '`KIT/bin/devloop paca_mcp`'):
-                self.assertEqual(words in text, role == 'devloop-conductor', (role, words))
+                self.assertEqual(words in text, role == 'conductor', (role, words))
 
     def test_each_role_gets_its_own_effort(self):
         cfg = load(self.kit)
-        text = {role: render(cfg, template_path(cfg, role), role) for role in cfg['team']}
-        self.assertIn('claudeConfig:\n  effort: "medium"\n', text['devloop-developer'])
-        self.assertIn('claudeConfig:\n  effort: "xhigh"\n', text['devloop-developer-hard'])
-        self.assertIn('claudeConfig:\n  effort: "low"\n', text['devloop-filter'])
-        self.assertIn('codexConfig:\n  model_reasoning_effort: "medium"\n', text['devloop-reviewer'])
-        self.assertIn('codexConfig:\n  model_reasoning_effort: "high"\n', text['devloop-reviewer-hard'])
-        front = text['devloop-conductor'].split('---')[1]
+        text = {role: render(cfg, template_path(cfg, role), role) for role in ROLE_ORDER}
+        self.assertIn('claudeConfig:\n  effort: "medium"\n', text['developer'])
+        self.assertIn('claudeConfig:\n  effort: "xhigh"\n', text['developer-hard'])
+        self.assertIn('claudeConfig:\n  effort: "low"\n', text['filter'])
+        self.assertIn('codexConfig:\n  model_reasoning_effort: "medium"\n', text['reviewer'])
+        self.assertIn('codexConfig:\n  model_reasoning_effort: "high"\n', text['reviewer-hard'])
+        front = text['conductor'].split('---')[1]
         self.assertNotIn('Config:', front)        # no effort set: the model's own default
         self.assertNotIn('\n\n', front)          # and no empty line where it would have been
         self.assertEqual(effort_errors(cfg), [])
 
     def test_an_unknown_effort_is_an_error(self):
         cfg = load(self.kit)
-        cfg['team']['devloop-filter']['effort'] = 'ultra'
-        cfg['team']['devloop-reviewer']['effort'] = 'ultra'      # Codex checks its own levels
-        cfg['team']['devloop-developer']['effort'] = 'X-High'
+        cfg['team']['filter']['effort'] = 'ultra'
+        cfg['team']['reviewer']['effort'] = 'ultra'      # Codex checks its own levels
+        cfg['team']['developer']['effort'] = 'X-High'
         self.assertEqual(effort_errors(cfg), [
             f'team.{role}.effort must be "low", "medium", "high", "xhigh" or "max" for Claude Code, or empty '
             '(workplace.toml)'
-            for role in ('devloop-developer', 'devloop-filter')])
+            for role in ('developer', 'filter')])
 
     def test_settings_of_the_four_agent_team_are_named(self):
         cfg = load(self.kit)
         cfg['clones']['task_reviewer'] = '/srv/rev'
         cfg['checks']['task_review_1'] = 'devloop/review-1'
-        del cfg['team']['devloop-filter-hard']
+        del cfg['team']['filter-hard']
         errors = '\n'.join(check_settings(cfg)[0])
-        self.assertIn('clones.task_reviewer is from an older kit: use clones.devloop-filter', errors)
+        self.assertIn('clones.task_reviewer is from an older kit: use clones.filter', errors)
         self.assertIn('checks.task_review_1 is from an older kit: use checks.task_filter (one review, then the filter)',
                       errors)
-        self.assertIn('team.devloop-filter-hard is missing: it must be a table', errors)
+        self.assertIn('team.filter-hard is missing: it must be a table', errors)
 
     PACA = {'url': 'https://paca.example.org', 'project_id': '6d1f0c1e-0000-4000-8000-000000000001',
             'key_file': '/srv/paca.key', 'task_prefix': 'DEV',
             'members': {role: f'6d1f0c1e-0000-4000-8000-0000000001{i:02d}'
-                        for i, role in enumerate(('devloop-conductor',) + CLONE_ROLES)}}
+                        for i, role in enumerate(('conductor',) + CLONE_ROLES)}}
 
     def paca(self, **changes):
         cfg = load(self.kit)
@@ -161,7 +163,7 @@ class WorkplaceTest(unittest.TestCase):
     def test_paca_settings_that_are_not_filled_in_are_a_warning(self):
         errors, warnings = check_paca(load(self.kit))
         self.assertEqual((errors, len(warnings)), ([], 1))
-        for name in ('url', 'project_id', 'key_file', 'task_prefix', 'members.devloop-filter-hard'):
+        for name in ('url', 'project_id', 'key_file', 'task_prefix', 'members.filter-hard'):
             self.assertIn(name, warnings[0])
         self.assertEqual(self.paca(), ([], []))
         self.assertEqual(self.paca(statuses={'review': ''}), ([], ['paca is unfinished, empty: statuses.review']))
@@ -182,8 +184,8 @@ class WorkplaceTest(unittest.TestCase):
             self.assertEqual((len(errors), warnings), (1, []), value)
             self.assertIn(f'paca.{name} must be ', errors[0])
             self.assertNotIn('secret', errors[0])
-        self.assertEqual(self.paca(members={'devloop-filter': 'secret'})[0],
-                         ["paca.members.devloop-filter must be a member's id (a UUID in small letters) "
+        self.assertEqual(self.paca(members={'filter': 'secret'})[0],
+                         ["paca.members.filter must be a member's id (a UUID in small letters) "
                           "(workplace.toml)"])
         for name in (['Bug'], '  '):
             self.assertEqual(self.paca(types={'bug': name})[0], ['paca.types.bug must be a name (workplace.toml)'])
@@ -219,10 +221,10 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_two_paca_settings_with_one_value(self):
         self.assertEqual(self.paca(statuses={'backlog': 'Todo'}, types={'bug': 'Task'},
-                                   members={'devloop-reviewer': self.PACA['members']['devloop-developer']})[0],
+                                   members={'reviewer': self.PACA['members']['developer']})[0],
                          ['paca.statuses: backlog, todo must differ from each other',
                           'paca.types: task, bug must differ from each other',
-                          'paca.members: devloop-developer, devloop-reviewer must differ from each other'])
+                          'paca.members: developer, reviewer must differ from each other'])
 
     def test_workplace_check_covers_paca(self):
         def check(paca):
@@ -232,7 +234,7 @@ class WorkplaceTest(unittest.TestCase):
                                   capture_output=True, text=True, env=dict(os.environ, DEVLOOP_KIT=self.kit))
         res = check(dict(self.PACA, key_file='~/paca.key', enabled=False))   # load() expands ~
         self.assertEqual((res.returncode, 'paca' in res.stdout), (0, False), res.stdout)
-        wrong = {'task_prefix': 'ABCDEFGHI10', 'accounts': {'devloop-conductor': 'secret'}}
+        wrong = {'task_prefix': 'ABCDEFGHI10', 'accounts': {'conductor': 'secret'}}
         res = check(dict(wrong, enabled=False))   # neither `open` nor the gate needs them then
         self.assertEqual((res.returncode, 'paca' in res.stdout), (0, False), res.stdout)
         res = check(wrong)
@@ -317,30 +319,30 @@ class WorkplaceTest(unittest.TestCase):
 
     def test_a_key_that_only_explains_is_left_out_at_every_depth(self):
         self.local('_note = "zq7"\n[_notes]\na = "zq7"\n[clones]\n_note = "zq7"\n[team]\n_note = "zq7"\n'
-                   '[team.devloop-filter]\n_note = "zq7"\n[paca.mcp]\n_note = "zq7"\n')
+                   '[team.filter]\n_note = "zq7"\n[paca.mcp]\n_note = "zq7"\n')
         self.assertEqual(self.run_it('workplace', 'check').returncode, 0)
         shown = self.run_it('workplace', 'show').stdout
         self.assertEqual((json.loads(shown), 'zq7' in shown), (load(self.kit), False))
-        for key in ('_note', 'team.devloop-filter._note'):
+        for key in ('_note', 'team.filter._note'):
             self.assertEqual(self.run_it('workplace', 'get', key).stderr, f'no such key: {key}\n')
 
     def test_an_empty_effort_is_the_default_of_the_model(self):
-        self.local('[team.devloop-filter]\neffort = ""\n[team.devloop-reviewer]\neffort = ""\n')
+        self.local('[team.filter]\neffort = ""\n[team.reviewer]\neffort = ""\n')
         cfg = load(self.kit)
         self.assertEqual(check_settings(cfg)[0], [])
-        for role in ('devloop-filter', 'devloop-reviewer'):
+        for role in ('filter', 'reviewer'):
             text = render(cfg, template_path(cfg, role), role)
             self.assertNotIn('Config:', text.split('---')[1])
             self.assertIn('effort model default', text)
 
     def test_what_uses_a_provider_refuses_an_unknown_one(self):
-        self.local('[cao]\napi = "http://127.0.0.1:1"\n[team.devloop-filter]\nprovider = "claude"\n')  # no CAO is there
-        profile = os.path.join(self.kit, 'agents', 'profiles', 'devloop-filter.md.tmpl')
-        for command in (('team', 'render'), ('team', 'status'), ('agent_tools', 'show', '--role', 'devloop-conductor'),
-                        ('workplace', 'render', profile, os.path.join(self.kit, 'out.md'), '--role', 'devloop-filter')):
+        self.local('[cao]\napi = "http://127.0.0.1:1"\n[team.filter]\nprovider = "claude"\n')  # no CAO is there
+        profile = os.path.join(self.kit, 'agents', 'profiles', 'filter.md.tmpl')
+        for command in (('team', 'render'), ('team', 'status'), ('agent_tools', 'show', '--role', 'conductor'),
+                        ('workplace', 'render', profile, os.path.join(self.kit, 'out.md'), '--role', 'filter')):
             res = self.run_it(*command)
             self.assertEqual((res.returncode, res.stdout, res.stderr), (1, '', (
-                'configuration_error:\n- team.devloop-filter.provider must be "claude_code" or "codex", not \'claude\' '
+                'configuration_error:\n- team.filter.provider must be "claude_code" or "codex", not \'claude\' '
                 '(workplace.local.toml)\n')), command)
         os.mkdir(os.path.join(self.kit, 'state'))
         with open(os.path.join(self.kit, 'state', 'team.json'), 'w') as fh:
@@ -446,29 +448,29 @@ class StoryTest(PacaCase):
         self.story('add-task', '--story', 'K-1', '--task', 'K-3', '--summary', 'u', '--lane', 'hard')
         self.story('planned', '--story', 'K-1')
         self.assertIn('K-2 has no lane yet', self.story(*task, 'implementing', ok=False).stderr)
-        self.assertEqual(to(self.story(*task, 'implementing', '--lane', 'normal')), 'devloop-developer')
+        self.assertEqual(to(self.story(*task, 'implementing', '--lane', 'normal')), 'developer')
         self.story(*task, 'fixing', '--lane', 'hard', ok=False)      # the lane is chosen before the work starts
-        self.assertEqual(to(self.story(*task, 'review', '--base', SHA1, '--head', SHA2)), 'devloop-reviewer')
+        self.assertEqual(to(self.story(*task, 'review', '--base', SHA1, '--head', SHA2)), 'reviewer')
         self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review', '--verdict', 'FAIL',
                    '--head', SHA2, '--report', 'r')
-        self.assertEqual(to(self.story(*task, 'filter')), 'devloop-filter')
-        self.assertEqual(to(self.story(*task, 'fixing')), 'devloop-developer')
-        self.assertEqual(to(self.story(*task, 'review', '--head', SHA1)), 'devloop-reviewer')  # one fix: still its lane
-        self.assertEqual(to(self.story(*task, 'fixing')), 'devloop-developer')                     # its own developer
-        self.assertEqual(to(self.story(*task, 'review', '--head', SHA2)), 'devloop-reviewer-hard')  # two fixes
+        self.assertEqual(to(self.story(*task, 'filter')), 'filter')
+        self.assertEqual(to(self.story(*task, 'fixing')), 'developer')
+        self.assertEqual(to(self.story(*task, 'review', '--head', SHA1)), 'reviewer')  # one fix: still its lane
+        self.assertEqual(to(self.story(*task, 'fixing')), 'developer')                     # its own developer
+        self.assertEqual(to(self.story(*task, 'review', '--head', SHA2)), 'reviewer-hard')  # two fixes
         self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'review', '--verdict', 'PASS',
                    '--head', SHA2, '--report', 'r')
         self.story(*task, 'filter')
-        self.assertIn('status=filter rounds=2 lane=normal to=devloop-filter-hard review=PASS',
+        self.assertIn('status=filter rounds=2 lane=normal to=filter-hard review=PASS',
                       self.story('next', '--story', 'K-1').stdout)
         self.story('review', '--story', 'K-1', '--task', 'K-2', '--stage', 'filter', '--verdict', 'PASS',
                    '--head', SHA2, '--report', 'r')
         self.story(*task, 'done')
-        self.assertIn('K-3 status=todo rounds=0 lane=hard to=devloop-developer-hard',
+        self.assertIn('K-3 status=todo rounds=0 lane=hard to=developer-hard',
                       self.story('next', '--story', 'K-1').stdout)
         data = json.loads(self.story('show', '--story', 'K-1').stdout)
         self.assertEqual([data['tasks'][0]['reviews'][s]['by'] for s in ('review', 'filter')],
-                         ['devloop-reviewer-hard', 'devloop-filter-hard'])
+                         ['reviewer-hard', 'filter-hard'])
 
     def test_round_limit(self):
         self.story('open', '--story', 'K-1', '--summary', 's', '--branch', 'b', '--base-sha', SHA1)

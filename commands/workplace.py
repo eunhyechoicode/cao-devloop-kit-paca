@@ -33,6 +33,7 @@ from shared.kit_folder import KIT_FOLDER
 from shared.paca.links import task_link
 from shared.settings import board_on, dotted, load, public_view
 from shared.settings_check import check_settings, errors_and_empty, old_file_warnings, require_valid
+from shared.team.roles import TeamRole
 
 
 def do_show(cfg):
@@ -78,8 +79,8 @@ def do_link(cfg, key):
 
 def do_render(cfg, template, out, agent):
     require_valid(cfg, board_on(cfg))
-    if agent not in cfg['team']:
-        sys.exit(f'unknown role {agent!r}; roles: {sorted(cfg["team"])}')
+    if agent not in TeamRole:
+        sys.exit(f'unknown role {agent!r}; roles: {sorted(map(str, TeamRole))}')
     text = render(cfg, template, agent)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, 'w') as fh:

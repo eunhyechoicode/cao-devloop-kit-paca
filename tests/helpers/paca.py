@@ -255,7 +255,7 @@ class PacaCase(unittest.TestCase):
         roles = dict(zip(PACA_NAMES['members'], (CONDUCTOR, DEVELOPER, *(uid(n) for n in range(35, 40)))))
         self.server.prefix = prefix
         self.server.tasks, self.server.links = [task(number, 'Story', 'Todo', [CONDUCTOR])], []
-        self.server.lists['/members'] += [member(i, 'service_account', '', role) for role, i in roles.items()
+        self.server.lists['/members'] += [member(i, 'service_account', '', f'devloop-{role}') for role, i in roles.items()
                                           if i not in (CONDUCTOR, DEVELOPER)]
         return dict(self.cfg['paca'], task_prefix=prefix, members=roles)
 

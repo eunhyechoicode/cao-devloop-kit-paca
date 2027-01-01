@@ -14,10 +14,10 @@ WITH_CHUNKHOUND = '''[agent_tools]
 enabled = true
 [agent_tools.chunkhound]
 enabled = true
-roles = ["devloop-developer", "devloop-reviewer"]
+roles = ["developer", "reviewer"]
 [clones]
-devloop-developer = "{}"
-devloop-reviewer = "{}"
+developer = "{}"
+reviewer = "{}"
 '''
 
 

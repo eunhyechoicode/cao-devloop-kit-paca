@@ -1,10 +1,28 @@
-"""Stands in for what a kit from before the agents' one name has left: its texts, with the names of that time."""
+"""Stands in for what an older kit has left: its texts, with the names that the agents had then."""
+import json
 import re
 
-from shared.team.roles import OLD_NAMES
+from shared.team.roles import OLD_NAMES, TeamRole
+
+# {role: what it was called}, of the last kit before the roles had a name of their own, and of an older one. In that one
+# the profiles had other names too.
+WITH_DEVLOOP = {role: old for old, role in OLD_NAMES.items() if old.startswith('devloop-')}
+WITH_UNDERSCORE = {role: old for old, role in OLD_NAMES.items() if '_' in old}
 
 
-def with_old_names(text):
-    old = {str(role): name for name, role in OLD_NAMES.items()}
-    return re.sub(f"""(profile"? *[=:] *["'])?({'|'.join(sorted(old, reverse=True))})""",       # the longer one first
-                  lambda found: (f'{found[1]}devloop_' if found[1] else '') + old[found[2]], text)
+def with_old_names(text, names):
+    """For settings and state/team.json."""
+    roles = '|'.join(sorted(TeamRole, reverse=True))       # the longer one first
+    if names == WITH_UNDERSCORE:
+        text = re.sub(f'(?<=profile = ")devloop-({roles})', lambda found: f'devloop_{found[1].replace('-', '_')}', text)
+    return re.sub(rf'''(^|["'.])({roles})(?=["'.\]}}]| =)''',
+                  lambda found: found[1] + names.get(found[2], found[2]), text, flags=re.M)
+
+
+def record_with_old_names(text, names):
+    """For the record of a Story, which has words such as filter for other things too."""
+    def rename(table):
+        return {key: names.get(value, value) if key in ('role', 'by') else
+                {names.get(role, role): item for role, item in value.items()} if key == 'team' else value
+                for key, value in table.items()}
+    return json.dumps(json.loads(text, object_hook=rename))

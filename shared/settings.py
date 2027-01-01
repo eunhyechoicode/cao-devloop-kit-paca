@@ -56,6 +56,7 @@ FROM_0, FROM_1 = range(sys.maxsize), range(1, sys.maxsize)
 PRICES = ('input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output')
 ANY_TEXT = Text(r'(?s:.*)', 'a text')
 NAME = Text(r'.*\S.*', 'a text that is not empty')
+TEAM_NAME = Text(r'[a-z][a-z0-9]{1,11}', '2 to 12 small letters and digits, and begin with a letter')
 # CAO makes a window's name of a profile's, a hyphen and four more characters, 64 in all.
 PROFILE = Text(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,58}', 'at most 59 letters, digits, _ and -, and not begin with -')
 # The same rule in a row of its own: what was a profile's name in an older kit may name a program.
@@ -159,14 +160,14 @@ SETTINGS = {
         'final_review_rounds': FROM_0,
         'max_changed_lines': FROM_1,
     },
-    'team': dict.fromkeys(TeamRole, {
+    'team': {'name': TEAM_NAME, **dict.fromkeys(TeamRole, {
         'profile': PROFILE,
         'provider': Provider,
         'model': NAME,
         'label': NAME,
         'effort': Text(r'[a-z]*', "a level such as low, medium, high or xhigh, or empty: the model's default"),
         'workdir': ANY_TEXT,
-    }),
+    })},
     'conversation_folders': dict.fromkeys(Provider, ABSOLUTE_PATH),
     'watch': {
         'name': PROGRAM,

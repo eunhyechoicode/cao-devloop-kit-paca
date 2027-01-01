@@ -17,7 +17,7 @@ def post_story_table(cfg, data):
     data['table_on_board'] = {'comment': None}
     write_record(cfg, data)
     values = story_values(cfg, data)
-    text = f"What {data['story']} took:\n{build_story_table(values)}"
+    text = f"What {data['story']} took:\n{build_story_table(cfg, values)}"
     try:
         data['table_on_board']['comment'] = Paca(cfg).add_comment(data['story_id'], text)
     except PacaError as exc:

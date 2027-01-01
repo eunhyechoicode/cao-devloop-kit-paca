@@ -19,7 +19,7 @@ from shared.story.status import StoryState
 
 ID = [f'6d1f0c1e-0000-4000-8000-00000000000{n}' for n in range(5)]
 OWN = {'owner_login': 'zq-owner', 'limits': {'pr_fix_rounds': 7},
-       'paca': {'members': {'devloop-filter': ID[1]}, 'accounts': {'devloop-filter': ID[2]}}}
+       'paca': {'members': {'filter': ID[1]}, 'accounts': {'filter': ID[2]}}}
 WRONG, SAYS_WHY = 'the settings are wrong, the last good ones stay: ', '; `bin/devloop workplace check` says why'
 ALERT = ('[devloop] the settings are wrong', 'workplace.toml or workplace.local.toml is wrong, so devloop-pr-watch '
          'goes on with the last good settings. state/devloop-pr-watch/log.md says what is wrong.')
@@ -30,7 +30,7 @@ RESTART_OF_RECEIVER = (
     'paca_receiver.name', 'paca_receiver.address', 'paca_receiver.listen_on_every_interface', 'paca_receiver.port',
     'paca_receiver.path', 'paca_receiver.cert_file', 'paca_receiver.key_file', 'paca_receiver.secret_file',
     'paca_receiver.start_secret_file')
-RESTART_OF_TEAM = [f'team.devloop-{role}.{name}' for role in (
+RESTART_OF_TEAM = [f'team.{role}.{name}' for role in (
     'conductor', 'developer', 'developer-hard', 'reviewer', 'reviewer-hard', 'filter', 'filter-hard')
     for name in ('profile', 'provider', 'model', 'effort', 'workdir')]
 
@@ -114,8 +114,8 @@ class SettingsReaderTest(unittest.TestCase):
 
     def test_the_log_and_the_alert_name_a_wrong_setting_without_its_value(self):
         for name, value in (('mode', 'zq7'), ('watch.interval_seconds', 'zq7'),
-                            ('merge_policy.approvers', ['zq-owner']), ('agent_tools.semble.roles', ['filter']),
-                            ('team.devloop-filter.profile', 'devloop_filter'), ('clones.filter', '/zq7'),
+                            ('merge_policy.approvers', ['zq-owner']), ('agent_tools.semble.roles', ['filter_hard']),
+                            ('team.filter.profile', 'devloop_filter'), ('clones.filter_hard', '/zq7'),
                             ('paca."z q"', 1)):
             with self.subTest(name):
                 self.setUp()
@@ -168,14 +168,14 @@ class SettingsReaderTest(unittest.TestCase):
         self.assertEqual([name for name in EFFECTS if dotted(SETTINGS, name) is None], [])
 
     def test_a_setting_that_needs_a_restart_keeps_its_value_and_the_log_says_so_once(self):
-        changes = {'paca_receiver': {'port': 4711}, 'team': {'devloop-filter': {'effort': 'max', 'label': 'zq'}}}
+        changes = {'paca_receiver': {'port': 4711}, 'team': {'filter': {'effort': 'max', 'label': 'zq'}}}
         self.save(changes)
-        settings, lines = self.round('paca_receiver.port', 'team.devloop-filter.effort', 'team.devloop-filter.label')
+        settings, lines = self.round('paca_receiver.port', 'team.filter.effort', 'team.filter.label')
         self.assertEqual(settings, [9890, 'low', 'zq'])
         self.assertEqual(lines, [
-            'settings changed: team.devloop-filter.label',
+            'settings changed: team.filter.label',
             'paca_receiver.port: the change takes effect after a restart of devloop-paca-receiver',
-            'team.devloop-filter.effort: the change takes effect after a restart of the team (first bin/devloop team '
+            'team.filter.effort: the change takes effect after a restart of the team (first bin/devloop team '
             'install), devloop-paca-receiver and devloop-pr-watch'])
         self.save({**changes, 'paused': True})
         self.assertEqual(self.round('paused', 'paca_receiver.port'), ([True, 9890], ['settings changed: paused']))
@@ -220,8 +220,8 @@ class SettingsReaderTest(unittest.TestCase):
 
     def test_settings_that_the_check_compares_wait_together(self):
         def ids(member, account):
-            return {'paca': {'members': {'devloop-filter': member}, 'accounts': {'devloop-filter': account}}}
-        names = 'paca.members.devloop-filter', 'paca.accounts.devloop-filter'
+            return {'paca': {'members': {'filter': member}, 'accounts': {'filter': account}}}
+        names = 'paca.members.filter', 'paca.accounts.filter'
         self.story('DEV-1')
         self.save(ids(ID[2], ID[2]))
         self.round()
@@ -233,5 +233,5 @@ class SettingsReaderTest(unittest.TestCase):
     def test_without_workplace_local_toml_the_shipped_values_hold(self):
         self.local.unlink()
         self.assertEqual(self.round('owner_login', 'limits.pr_fix_rounds'), (['your-login', 3], [
-            'settings changed: owner_login, paca.members.devloop-filter, paca.accounts.devloop-filter, '
+            'settings changed: owner_login, paca.members.filter, paca.accounts.filter, '
             'limits.pr_fix_rounds']))

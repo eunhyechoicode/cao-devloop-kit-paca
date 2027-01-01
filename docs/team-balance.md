@@ -196,11 +196,11 @@ a time.
 | hard tasks pass at once, with little to find | the same rule, the other way: the hard lane is several times slower |
 | most blockers are about tests | the `Proved:` line of `DONE`: did the developer break the right thing? |
 | many rounds, only nits left | the section "Blocker or nit", in the reviewer's and the filter's playbooks |
-| `review` takes the most time | the reviewer's reasoning effort, `team.devloop-reviewer.effort` or `team.devloop-reviewer-hard.effort` in `workplace.toml` |
-| the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.devloop-filter.effort` |
-| the filter takes long or misses what the report names | `team.devloop-filter.effort` one level up |
-| developers depart from the approach often | the conductor reads too little before it writes: `clones.devloop-conductor`, and section 4, step 1 of its playbook |
-| changes larger than their task, new options or layers | the "Keep it small" rules in `agents/profiles/devloop-developer.md.tmpl`; the acceptance points of the split |
+| `review` takes the most time | the reviewer's reasoning effort, `team.reviewer.effort` or `team.reviewer-hard.effort` in `workplace.toml` |
+| the filter drops blockers that later turn out real | the drop reasons in the filter's playbook; its effort, `team.filter.effort` |
+| the filter takes long or misses what the report names | `team.filter.effort` one level up |
+| developers depart from the approach often | the conductor reads too little before it writes: `clones.conductor`, and section 4, step 1 of its playbook |
+| changes larger than their task, new options or layers | the "Keep it small" rules in `agents/profiles/developer.md.tmpl`; the acceptance points of the split |
 | pull requests near the limit | smaller Stories, before a higher `limits.max_changed_lines`: past it, a person looks |
 | the code has outgrown reading | `agent_tools.chunkhound.enabled`, and `MAP` questions |
 

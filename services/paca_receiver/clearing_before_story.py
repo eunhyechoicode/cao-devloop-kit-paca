@@ -19,7 +19,7 @@ from shared.team.clear_sessions import ClearingMustWait, clear_sessions, get_or_
 from shared.team.clearing_state import RUNNING_STATES, ClearingState, read_clearing_file
 from shared.team.installed_profiles import file_that_is_gone
 from shared.team.record import OTHER_PROFILES, other_profiles
-from shared.team.roles import ROLE_ORDER
+from shared.team.roles import ROLE_ORDER, agent_name
 from services.paca_receiver.conductor_messages import send_notices
 from services.paca_receiver.follow_up_claim import is_overdue
 
@@ -52,7 +52,7 @@ def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
         return ''
     if last_clearing.get('story') != key or last_clearing['state'] in RUNNING_STATES:
         if last_clearing.get('state') == ClearingState.FAILED:
-            report_failed_clearing(store, alerts, last_clearing)   # another Story came first before this was told
+            report_failed_clearing(cfg, store, alerts, last_clearing)   # another Story came first before this was told
         try:
             last_clearing = get_or_start_clearing(cfg, cao, key)
             if last_clearing['state'] == ClearingState.ASKED:
@@ -72,18 +72,18 @@ def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
         if last_clearing['state'] == ClearingState.CLEARED:
             return ClearingWaitsFor.SAFE        # it took minutes: the next pass chooses anew
     if last_clearing['state'] == ClearingState.FAILED:
-        report_failed_clearing(store, alerts, last_clearing)
+        report_failed_clearing(cfg, store, alerts, last_clearing)
         return ClearingWaitsFor.MARK
     return ''
 
 
-def report_failed_clearing(store, alerts, clearing):
+def report_failed_clearing(cfg, store, alerts, clearing):
     key = clearing['story']
     store.log(f"{key} waits: clearing {clearing['id']} failed")      # not why: that may be the conductor's words
     alerts.tell_user_once(f"clearing:{clearing['id']}", f'{key} was not started: the sessions were not all cleared',
                           f"{clearing['cleared']} sessions were cleared before {key}. It stopped at "
-                          f"{clearing['role']}: {clearing['why']}. Look at that session. devloop clearing skip --by "
-                          'WHO starts the next Story without another clearing.')
+                          f"{agent_name(cfg['team']['name'], clearing['role'])}: {clearing['why']}. Look at that "
+                          'session. devloop clearing skip --by WHO starts the next Story without another clearing.')
 
 
 def report_waiting_story(cfg, store, alerts, key, reason):

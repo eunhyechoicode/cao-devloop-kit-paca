@@ -11,8 +11,8 @@ Which step asks for which tool, and what that brought: [team-balance.md](team-ba
 
 | Tool | For | Roles by default | Why not the others |
 |---|---|---|---|
-| [semble](https://github.com/MinishLab/semble) | is there something like this already? Runs locally, needs no key | every role; the conductor searches in its clone, `clones.devloop-conductor` | nobody is left out |
-| [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | every role, **off** until switched on, as it costs money and time; the conductor asks about its clone, `clones.devloop-conductor` | nobody is left out |
+| [semble](https://github.com/MinishLab/semble) | is there something like this already? Runs locally, needs no key | every role; the conductor searches in its clone, `clones.conductor` | nobody is left out |
+| [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | every role, **off** until switched on, as it costs money and time; the conductor asks about its clone, `clones.conductor` | nobody is left out |
 | [AgentsView](https://github.com/kenn-io/agentsview) | looking up what a teammate did in its session | conductor only | a reviewer must not know how the code came about, and a repository must not say where sessions are kept |
 
 `bin/devloop workplace check` refuses other combinations (AgentsView for a role that works in a clone).
@@ -32,7 +32,7 @@ runs semble on its clone and only reads ([paca-analyst.md](paca-analyst.md#searc
 | `CLAUDE.local.md` in the kit folder (`AGENTS.override.md` when the conductor runs on Codex) | the conductor | no |
 
 The conductor's file has texts of its own for semble, for the moment before an approach, and for ChunkHound, before a
-split or an approach. Their commands name `clones.devloop-conductor`, as the conductor works in the kit folder; while
+split or an approach. Their commands name `clones.conductor`, as the conductor works in the kit folder; while
 that setting is empty, the conductor has neither.
 
 Everything outside the markers belongs to people and is never touched. The start marker also holds the

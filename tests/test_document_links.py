@@ -91,7 +91,7 @@ class DocumentLinksTest(unittest.TestCase):
                           '../commands/#x'])
 
     def test_what_is_a_missing_name(self):
-        text = ('`cao.session`, `cao.session = "x"`, `team.devloop-filter.model`, `clones.sh`, `team.<role>.none`, '
+        text = ('`cao.session`, `cao.session = "x"`, `team.filter.model`, `clones.sh`, `team.<role>.none`, '
                 '`other.none`, `cao.none`, `cao.none = 1`, `team.devloop-none.model`, `limits.pr_fix_rounds.none`')
         self.assertEqual(missing_settings(text),
                          ['cao.none', 'cao.none', 'team.devloop-none.model', 'limits.pr_fix_rounds.none'])

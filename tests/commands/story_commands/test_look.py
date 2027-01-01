@@ -8,6 +8,7 @@ from unittest import mock
 from shared.story.records import record_path, write_record
 from tests.helpers.conversations import (CONTENT, claude_code_block, claude_code_entry, claude_code_tool_use,
                                          codex_command, write_lines)
+from tests.helpers.old_kit import WITH_DEVLOOP, WITH_UNDERSCORE, record_with_old_names
 from tests.helpers.story import S, StoryCase
 NO_TEST_RUNS = ', '.join(f'{name} not measured (full_test_commands in the settings is empty)'
                          for name in ('full test runs', 'full test runs without change'))
@@ -79,8 +80,8 @@ FULL_RECORD = {
     'merged': {'head': 'c'}, 'merged_size': {'additions': 120, 'deletions': 45, 'changed_files': 0},
     'clearing': {'state': 'cleared', 'asked_at': at(0)},
     'settings': {'kit_commit': 'abc123', 'agent_tools': ['semble', 'agentsview'], 'team': {
-        'devloop-conductor': {'model': 'model-1', 'effort': 'high'},
-        'devloop-developer': {'not_recorded': 'the role is not there'}}}}
+        'conductor': {'model': 'model-1', 'effort': 'high'},
+        'developer': {'not_recorded': 'the role is not there'}}}}
 
 
 class StoryTableTest(StoryCase):
@@ -156,7 +157,7 @@ Settings at the start
     def test_json_is_one_object_with_the_same_values_and_nothing_from_a_session(self):
         printed = self.stats({**FULL_RECORD, 'clearing': None}, '--json')
         self.assertEqual(json.loads(printed), {
-            'version': 5, 'story': S, 'total_seconds': 48 * 60,
+            'version': 6, 'story': S, 'total_seconds': 48 * 60,
             'part_seconds': {
                 'team_preparation': {'not_measured': 'there was no clearing before the Story'}, 'implementing': 240,
                 'fixing': 300, 'review': 180, 'filter': 240, 'build_and_test': 420, 'final_review': 480,
@@ -169,8 +170,8 @@ Settings at the start
             'model_tokens': {'not_measured': 'the record is older than this value'},
             'tool_calls': {'not_measured': 'the record is older than this value'},
             'settings': {'kit_commit': 'abc123', 'agent_tools': ['semble', 'agentsview'], 'team': {
-                'devloop-conductor': {'model': 'model-1', 'effort': 'high'},
-                'devloop-developer': {'not_measured': 'the role is not there'}}},
+                'conductor': {'model': 'model-1', 'effort': 'high'},
+                'developer': {'not_measured': 'the role is not there'}}},
             'settings_changes': []})
         self.assertNotIn('PRIVATE', printed)
 
@@ -180,8 +181,8 @@ Settings at the start
                     claude_code_entry('06:00.000', 'm2', 'model-1', (7, 7, 7, 7), 7))       # at the end
         start, end = '2026-01-02T03:00:00.000Z', '2026-01-02T03:06:00.000Z'
         return {**FULL_RECORD, 'sessions': [
-            {'role': 'devloop-developer', 'provider': 'claude_code', 'session_id': 's1', 'start': start, 'end': end},
-            {'role': 'devloop-filter', 'provider': 'claude_code', 'start': start, 'end': None,
+            {'role': 'developer', 'provider': 'claude_code', 'session_id': 's1', 'start': start, 'end': end},
+            {'role': 'filter', 'provider': 'claude_code', 'start': start, 'end': None,
              'session_id': {'not_recorded': 'no conversation file fits'}}]}
 
     def test_the_table_and_the_json_have_the_model_tokens_of_each_role_and_an_estimate_of_the_cost(self):
@@ -199,9 +200,9 @@ Settings at the start
                 '  devloop-filter: not measured (no conversation file fits)'])
             printed = self.stats(record, '--json')
             self.assertEqual(json.loads(printed)['model_tokens'], {
-                'devloop-developer': {'input': 1000, 'cache_write_5m': 2000, 'cache_write_1h': 500,
+                'developer': {'input': 1000, 'cache_write_5m': 2000, 'cache_write_1h': 500,
                                       'cache_read': 40000, 'output': 600, 'estimated_cost': cost},
-                'devloop-filter': {'not_measured': 'no conversation file fits'}})
+                'filter': {'not_measured': 'no conversation file fits'}})
             self.assertNotIn(CONTENT, printed + '\n'.join(table))
 
     def test_the_table_and_the_json_have_the_tool_calls_of_each_role(self):
@@ -213,7 +214,7 @@ Settings at the start
                     claude_code_block('05:50.000', 'user', type='tool_result', tool_use_id='c2', is_error=True))
         write_lines(Path(folders['codex'], '2026', '01', '02', 'rollout-x-s2.jsonl'),
                     codex_command('05:00.000', 'agentsview session list'))
-        record['sessions'].append({**record['sessions'][0], 'role': 'devloop-reviewer', 'provider': 'codex',
+        record['sessions'].append({**record['sessions'][0], 'role': 'reviewer', 'provider': 'codex',
                                    'session_id': 's2'})
         table, printed = self.table(record), self.stats(record, '--json')
         self.assertEqual(table[table.index('Tool calls') + 1:table.index('Settings at the start')], [
@@ -226,10 +227,10 @@ Settings at the start
         test_runs = dict.fromkeys(('full_test_runs', 'full_test_runs_without_change'),
                                   {'not_measured': 'full_test_commands in the settings is empty'})
         self.assertEqual(json.loads(printed)['tool_calls'], {
-            'devloop-developer': {'calls': 3, 'failed_calls': 1, 'repeated_calls': 0, 'semble_executions': 2,
+            'developer': {'calls': 3, 'failed_calls': 1, 'repeated_calls': 0, 'semble_executions': 2,
                                   'chunkhound_executions': 1, 'agentsview_executions': 0, **test_runs},
-            'devloop-filter': {'not_measured': 'no conversation file fits'},
-            'devloop-reviewer': {'calls': 1, 'semble_executions': 0, 'chunkhound_executions': 0,
+            'filter': {'not_measured': 'no conversation file fits'},
+            'reviewer': {'calls': 1, 'semble_executions': 0, 'chunkhound_executions': 0,
                                  'agentsview_executions': 1, **test_runs,
                                  'failed_calls': {'not_measured': 'Codex does not mark each call that failed'},
                                  'repeated_calls': {
@@ -249,14 +250,14 @@ Settings at the start
         write_lines(Path(folders['codex'], '2026', '01', '02', 'rollout-x-s2.jsonl'),
                     codex_command('05:00.000', 'npm test'), codex_command('05:10.000', 'npm test | tail -5'))
         record['sessions'][0]['end'] = None
-        record['sessions'].append({**record['sessions'][0], 'role': 'devloop-reviewer', 'provider': 'codex',
+        record['sessions'].append({**record['sessions'][0], 'role': 'reviewer', 'provider': 'codex',
                                    'session_id': 's2'})
         table, values = self.table(record), json.loads(self.stats(record, '--json'))['tool_calls']
         why = 'Codex does not record a command that never ended'
-        for role, repeated, runs, without_change in (('devloop-developer', 3, 4, 2),
-                                                     ('devloop-reviewer', None, 2, None)):
+        for role, repeated, runs, without_change in (('developer', 3, 4, 2),
+                                                     ('reviewer', None, 2, None)):
             in_table = [f'not measured ({why})' if number is None else number for number in (repeated, without_change)]
-            [line] = [line for line in table if line.startswith(f'  {role}: calls ')]
+            [line] = [line for line in table if line.startswith(f'  devloop-{role}: calls ')]
             self.assertIn(f', repeated calls {in_table[0]}, full test runs {runs}, '
                           f'full test runs without change {in_table[1]}, ', line)
             in_json = [{'not_measured': why} if number is None else number for number in (repeated, without_change)]
@@ -266,7 +267,7 @@ Settings at the start
     def test_a_story_that_was_closed_before_has_0_for_a_role_that_had_no_conversation_and_no_work(self):
         record = self.record_with_sessions()
         record['sessions'][1]['end'] = record['sessions'][0]['end']
-        for role in ('devloop-developer', 'devloop-filter'):
+        for role in ('developer', 'filter'):
             self.cfg['team'][role]['workdir'] = f'/clones/{role}'
         table = self.table(record)
         for line in ('  devloop-filter: input 0, cache writes for 5 minutes 0, cache writes for 1 hour 0, '
@@ -274,8 +275,26 @@ Settings at the start
                      '  devloop-filter: calls 0, failed calls 0, repeated calls 0, '
                      f'{NO_TEST_RUNS}, semble executions 0, chunkhound executions 0, agentsview executions 0'):
             self.assertIn(line, table)
-        record['history'] = [{**step(1, 'filter'), 'at': '2026-01-02T03:05:00Z', 'role': 'devloop-filter'}, *HISTORY]
+        record['history'] = [{**step(1, 'filter'), 'at': '2026-01-02T03:05:00Z', 'role': 'filter'}, *HISTORY]
         self.assertEqual(self.table(record).count('  devloop-filter: not measured (no conversation file fits)'), 2)
+
+    def test_the_table_has_the_name_of_the_team_and_a_record_with_older_names_has_the_same_numbers(self):
+        record = self.record_with_sessions()
+        developer, reviewer = record['sessions']
+        reviewer.update(role='filter-hard', end=developer['end'])           # it had no work: 0 in place of no number
+        record['sessions'].append({**developer, 'session_id': 's1', 'model': 'model-2', 'effort': 'low'})
+        for role in ('developer', 'filter-hard'):
+            self.cfg['team'][role]['workdir'] = f'/clones/{role}'
+        table, values = self.table(record), self.stats(record, '--json')
+        self.assertIn('  devloop-filter-hard: input 0, cache writes for 5 minutes 0, cache writes for 1 hour 0, '
+                      'cache reads 0, output 0', table)
+        for names in (WITH_DEVLOOP, WITH_UNDERSCORE):
+            older = json.loads(record_with_old_names(json.dumps(record), names))
+            self.assertNotEqual(older, record)
+            self.assertEqual((self.table(older), self.stats(older, '--json')), (table, values))
+        self.cfg['team']['name'] = 'acme'
+        self.assertEqual(self.table(record), [line.replace('devloop-', 'acme-') for line in table])
+        self.assertEqual(self.stats(record, '--json'), values)
 
     def test_a_start_with_other_settings_than_the_role_had_before_has_a_line(self):
         opening = ('claude_code', 'model-1', 'high')
@@ -292,7 +311,7 @@ Settings at the start
             with self.subTest(name):
                 entries = [dict(zip(('provider', 'model', 'effort'), values)) for values in (opening[:1], *starts)]
                 record = {**FULL_RECORD, 'sessions': [
-                    {'role': 'devloop-conductor', 'session_id': {'not_recorded': 'why'}, 'end': None,
+                    {'role': 'conductor', 'session_id': {'not_recorded': 'why'}, 'end': None,
                      'start': f'2026-01-02T03:0{minute}:00.000Z', **values} for minute, values in enumerate(entries)]}
                 table = self.table(record)
                 self.assertEqual(table[table.index(last_line) + 1:], [line.format(*change) for change in expected])
@@ -301,7 +320,7 @@ Settings at the start
                                  [values for _, values in expected])
 
     def test_what_the_record_lacks_of_the_opening_is_no_change(self):
-        start = {'role': 'devloop-developer', 'provider': 'codex', 'session_id': {'not_recorded': 'why'}, 'end': None,
+        start = {'role': 'developer', 'provider': 'codex', 'session_id': {'not_recorded': 'why'}, 'end': None,
                  'start': '2026-01-02T03:01:00.000Z'}
         for settings in (FULL_RECORD['settings'], None,
                          {**FULL_RECORD['settings'], 'team': {'not_recorded': 'no record of the team'}}):
@@ -312,7 +331,7 @@ Settings at the start
     def test_only_the_json_of_all_stories_has_the_model_tokens(self):
         write_record(self.cfg, self.record_with_sessions())
         [values] = json.loads(self.run_cli('stats', '--all', '--json'))
-        self.assertEqual(values['model_tokens']['devloop-developer']['input'], 1000)
+        self.assertEqual(values['model_tokens']['developer']['input'], 1000)
         with mock.patch('commands.story_commands.model_tokens.entries_in_files') as read:
             self.assertNotIn('odel tokens', self.run_cli('stats', '--all'))
         read.assert_not_called()

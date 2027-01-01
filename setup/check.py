@@ -35,7 +35,7 @@ from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
 from shared.settings import PACA_NAMES, PACA_VERSION, SETTINGS, board_on, dotted, load
 from shared.settings_check import check_paca, check_receiver, fits
-from shared.team.roles import TeamRole
+from shared.team.roles import TeamRole, agent_name
 
 
 def text_settings(cfg, path):
@@ -153,9 +153,9 @@ def compare_with_settings(cfg, from_paca):
 def other_display_names(cfg, members):
     """A line for each agent whose member, one of the project's `members`, has another display name than the agent."""
     ids, names = text_settings(cfg, 'paca.members'), {m['id']: m['name'] for m in members}
-    return [f"WARN paca.members.{role}: the agent's name is {str(role)!r}, "
-            f'its display name in Paca is {names[ids[role]]!r}'
-            for role in TeamRole if names.get(ids.get(role), role) != role]
+    wanted = {role: agent_name(cfg['team']['name'], role) for role in TeamRole}
+    return [f"WARN paca.members.{role}: the agent's name is {name!r}, its display name in Paca is {names[ids[role]]!r}"
+            for role, name in wanted.items() if names.get(ids.get(role), name) != name]
 
 
 def check(cfg):

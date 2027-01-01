@@ -4,9 +4,9 @@ from commands.story_commands.model_tokens_by_role import model_tokens_by_role
 from commands.story_commands.tool_calls_by_role import tool_calls_by_role
 from shared.story.records import not_recorded
 from shared.story.timing import NotMeasured, StoryPart, measure_story
-from shared.team.roles import Lane
+from shared.team.roles import Lane, TeamRole, agent_name
 
-STORY_VALUES_VERSION = 5    # of the form of story_values(): a program that reads it looks here first
+STORY_VALUES_VERSION = 6    # of the form of story_values(): a program that reads it looks here first
 
 # The words of the table, in its order.
 PART_WORDS = {
@@ -77,15 +77,22 @@ def with_reasons(value):
     return {key: with_reasons(inner) for key, inner in value.items()}
 
 
-def build_story_table(values):
+def build_story_table(cfg, values):
     """`values` are those of story_values()."""
+    settings = {**values['settings'], 'team': with_agent_names(cfg, values['settings']['team'])}
     return '\n'.join(['Time in minutes', *time_lines(values), 'Counts', *count_lines(values['counts']),
                       'Size of the pull request',
                       *(f'  {word}: {in_words(values["size"][field])}' for field, word in SIZE_WORDS.items()),
-                      'Model tokens', *model_tokens_lines(values['model_tokens']),
-                      'Tool calls', *tool_calls_lines(values['tool_calls']),
-                      'Settings at the start', *settings_lines(values['settings']),
-                      *map(settings_change_line, values['settings_changes'])])
+                      'Model tokens', *model_tokens_lines(with_agent_names(cfg, values['model_tokens'])),
+                      'Tool calls', *tool_calls_lines(with_agent_names(cfg, values['tool_calls'])),
+                      'Settings at the start', *settings_lines(settings),
+                      *(settings_change_line({**change, 'role': agent_name(cfg['team']['name'], change['role'])})
+                        for change in values['settings_changes'])])
+
+
+def with_agent_names(cfg, by_role):
+    """The same with the name of each agent in place of its role. `not_measured` is no role and stays."""
+    return {agent_name(cfg['team']['name'], key) if key in TeamRole else key: value for key, value in by_role.items()}
 
 
 def time_lines(values):

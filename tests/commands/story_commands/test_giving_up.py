@@ -18,7 +18,7 @@ class GivingUpTest(OpenStoryCase):
                 self.written()
                 self.assertIn(f'CLOSED {S} abandoned', self.give_up())
                 self.assertEqual(self.written(),
-                                 [(S, self.GIVEN_UP), *[(S, 'devloop-conductor')] * asks, (S, 'Refinement')])
+                                 [(S, self.GIVEN_UP), *[(S, 'conductor')] * asks, (S, 'Refinement')])
                 self.assertEqual((self.on_story(), self.status()), ([CONDUCTOR], 'Refinement'))
                 self.assertEqual((self.record()['blocked'], self.next()), (None, 'CLOSED abandoned'))
                 self.assertIn('is closed (abandoned)', self.st('sync', code=1))

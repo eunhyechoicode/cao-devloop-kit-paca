@@ -19,12 +19,12 @@ class TerminalStatusTest(unittest.TestCase):
             with self.subTest(word):
                 remembered = {'gen': 1, 'status': word or 'unknown', 'since': AN_HOUR_AGO}
                 findings, snapshots = evaluate(
-                    {'devloop-developer': 'd0', 'devloop-conductor': 'c0'},
+                    {'developer': 'd0', 'conductor': 'c0'},
                     {'d0': {'status': word, 'output_generation': 1}, 'c0': {'status': 'processing'}},
-                    {'devloop-developer': [request]}, {}, None, {'devloop-developer': remembered}, NOW,
+                    {'developer': [request]}, {}, None, {'developer': remembered}, NOW,
                     {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900})
                 self.assertEqual([finding['kind'] for finding in findings], kinds)
-                self.assertEqual(snapshots['devloop-developer'], remembered)
+                self.assertEqual(snapshots['developer'], remembered)
 
 
 if __name__ == '__main__':

@@ -27,12 +27,12 @@ STARTS = {
     'story_doc': (['check', '--story', 'K-1', '--into', '.'], 'MISSING doc-tasks/K-1-s/README.md'),
     'verdict': (['task', '--stage', 'review', '--task', 'K-2', '--story', 'K-1', '--head', 'a' * 40, '--report',
                  'report.md', '--verdict', 'PASS'], 'github_app.app_id'),    # after the report is kept
-    'workplace': (['render', str(ROOT / 'agents' / 'profiles' / 'devloop-conductor.md.tmpl'), 'out.md', '--role',
-                   'devloop-conductor'], 'RENDERED out.md'),
+    'workplace': (['render', str(ROOT / 'agents' / 'profiles' / 'conductor.md.tmpl'), 'out.md', '--role',
+                   'conductor'], 'RENDERED out.md'),
 }
 # These read no settings. The others that are not above need these arguments to come as far as that.
 WITHOUT_SETTINGS = {'analyst', 'analyst_clone', 'leak_check', 'repackage', 'story_check'}
-TO_THE_SETTINGS = {'agent_tools': ['show', '--role', 'devloop-conductor'], 'check': [], 'clearing': ['notes'],
+TO_THE_SETTINGS = {'agent_tools': ['show', '--role', 'conductor'], 'check': [], 'clearing': ['notes'],
                    'connections': [], 'gh_app': ['whoami'], 'paca_receiver': [], 'pr_watch': ['once'], 'team': ['ids']}
 # Each file that has a test, whatever its name is and wherever it stands, by the name of its module.
 TEST_FILES = sorted('.'.join(path.relative_to(ROOT).with_suffix('').parts) for path in ROOT.glob('tests/**/*.py')
@@ -86,7 +86,7 @@ class StartTest(unittest.TestCase):
         with ThreadPoolExecutor() as pool:
             for program, output in zip(reads, pool.map(with_an_old_name, reads)):
                 with self.subTest(program, settings='an old name'):
-                    self.assertIn('- clones.filter_hard is from an older kit: use clones.devloop-filter-hard; ', output)
+                    self.assertIn('- clones.filter_hard is from an older kit: use clones.filter-hard; ', output)
                     self.assertEqual(output.count('\n'), 3)
 
     def test_bin_holds_only_the_launcher(self):

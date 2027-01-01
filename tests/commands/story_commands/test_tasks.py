@@ -93,7 +93,7 @@ class LinkTest(StoryCase):
 
     def test_a_subtask_of_a_person_and_a_role_at_once_stops_the_loop(self):
         self.open()
-        self.cfg['paca']['members']['devloop-filter-hard'] = uid(78)       # a role that left: a person, by the rule
+        self.cfg['paca']['members']['filter-hard'] = uid(78)       # a role that left: a person, by the rule
         self.add('APPAI-457', who=[DEVELOPER, DANA])                        # not recorded yet
         self.stops_until('ASSIGNEE_CONFLICT APPAI-457', lambda: self.give('APPAI-457', DEVELOPER))
         self.give('APPAI-457', CONDUCTOR, uid(77))                          # recorded

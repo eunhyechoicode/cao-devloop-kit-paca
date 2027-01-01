@@ -76,9 +76,9 @@ class AdmissionTest(StoryCase):
 
     def test_every_role_is_a_service_account_of_the_project(self):
         members = self.cfg['paca']['members']
-        for role, wrong, words in (('devloop-conductor', DANA, 'of the kind human'),
-                                   ('devloop-filter-hard', HELPER, 'of the kind agent'),
-                                   ('devloop-reviewer', uid(99), 'no member of it')):
+        for role, wrong, words in (('conductor', DANA, 'of the kind human'),
+                                   ('filter-hard', HELPER, 'of the kind agent'),
+                                   ('reviewer', uid(99), 'no member of it')):
             right, members[role] = members[role], wrong
             self.refused(f'configuration_error: paca 0: paca.members.{role} has to be', words)
             members[role] = right
@@ -270,7 +270,7 @@ class RecordAtOpenTest(StoryCase):
         asked_at = '2026-01-02T03:04:05Z'
         with change_clearing_file(self.cfg) as clearing_file:
             clearing_file['clearing'] = {'id': 'a1', 'story': S, 'state': 'cleared', 'asked_at': asked_at,
-                                         'sessions': {'devloop-conductor': 'x'}, 'cleared': '7/7'}
+                                         'sessions': {'conductor': 'x'}, 'cleared': '7/7'}
         self.open()
         self.assertEqual(self.record()['clearing'], {'state': 'cleared', 'asked_at': asked_at})
         self.assertNotIn('clearing', read_clearing_file(self.cfg))
