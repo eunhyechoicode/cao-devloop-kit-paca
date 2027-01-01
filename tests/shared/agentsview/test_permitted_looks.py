@@ -54,6 +54,9 @@ class PermittedLooksTest(unittest.TestCase):
                 with self.subTest(subcommand, form=form):
                     self.assertEqual(is_answer_of(subcommand, answer), form == subcommand)
             for answer in (b'', b'No sessions', b'\xff', b'[]', b'{}', b'null', b'[' * 100000, b'{"matches": null}',
-                           b'{"sessions": {}}', b'{"id": 7}', b'{"messages": "x"}', answers[subcommand] + b'{}'):
-                with self.subTest(subcommand, answer=answer[:20]):
+                           b'{"sessions": {}}', b'{"id": 7}', b'{"messages": "x"}', answers[subcommand] + b'{}',
+                           b'{"matches": [false]}', b'{"matches": [{}, NaN]}', b'{"sessions": [1]}',
+                           b'{"messages": ["oops"]}', *(answers[subcommand][:-1] + b', "x": %b}' % constant
+                                                        for constant in (b'NaN', b'Infinity', b'-Infinity'))):
+                with self.subTest(subcommand, answer=answer[:60]):
                     self.assertFalse(is_answer_of(subcommand, answer))

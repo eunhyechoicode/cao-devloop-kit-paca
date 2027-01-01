@@ -76,11 +76,19 @@ class LookTest(AgentsViewCase):
         self.assertEqual(self.commands(), [])
 
     def test_settings_that_lead_elsewhere_start_nothing(self):
-        settings = self.home / '.agentsview' / 'config.toml'
-        settings.parent.mkdir()
-        settings.write_text('host = "0.0.0.0"\n')
-        self.assert_fails('other machines can reach')
-        self.assertEqual((self.commands(), settings.read_text()), ([], 'host = "0.0.0.0"\n'))
+        file = self.home / '.agentsview' / 'config.toml'
+        file.parent.mkdir()
+        for settings, sentence in (
+                ('host = "0.0.0.0"\n', 'other machines can reach'),
+                # AgentsView takes each of these names in any spelling.
+                ('[[REMOTE_HOSTS]]\nhost = "other"\n', 'name remote hosts'),
+                ('Host = "0.0.0.0"\nrequire_auth = true\n', 'other machines can reach'),
+                ('[Proxy]\nbind_host = "0.0.0.0"\n', 'other machines can reach'),
+                ('[proxy]\nBind_Host = "0.0.0.0"\n', 'other machines can reach')):
+            with self.subTest(settings):
+                file.write_text(settings)
+                self.assert_fails(sentence)
+                self.assertEqual((self.commands(), file.read_text()), ([], settings))
 
     def test_a_step_that_fails_ends_the_look(self):
         for step, sentence, commands in (

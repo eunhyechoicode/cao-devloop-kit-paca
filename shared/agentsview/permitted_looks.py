@@ -41,10 +41,16 @@ def permitted_forms():
 
 
 def is_answer_of(subcommand, printed):
-    """Whether this is the JSON form of that subcommand. A list of results may be empty."""
+    """Whether this is the JSON form of that subcommand. A list of results may be empty, and has only objects."""
     look = PERMITTED_LOOKS[subcommand]
     try:
-        answer = json.loads(printed)
+        answer = json.loads(printed, parse_constant=refuse_constant)
     except (ValueError, RecursionError):
         return False
-    return isinstance(answer, dict) and isinstance(answer.get(look.answer_field), look.field_type)
+    found = answer.get(look.answer_field) if isinstance(answer, dict) else None
+    results = found if isinstance(found, list) else []
+    return isinstance(found, look.field_type) and all(isinstance(result, dict) for result in results)
+
+
+def refuse_constant(constant):
+    raise ValueError(f'{constant} is no JSON')      # NaN, Infinity or -Infinity, which json.loads() would take
