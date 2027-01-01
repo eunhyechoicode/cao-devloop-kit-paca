@@ -42,8 +42,9 @@ WAIT_FOR_TASK = re.compile(r'\s*wait [\w-]+\s*')
 KEYS_OF_ENDED_COMMAND = frozenset((
     'stdout', 'stderr', 'interrupted', 'isImage', 'noOutputExpected', 'bashEditDiff', 'gitOperation', 'exitMeaning',
     'returnCodeInterpretation', 'persistedOutputPath', 'persistedOutputSize'))
-# The signs with a `&` that start no job in the background, and what starts one in the syntax of the shell.
-SIGN_WITHOUT_JOB = re.compile(r'(?<!\S)(?:&&|2>&1)(?!&)')
+# The signs with a `&` that start no job in the background, and what starts one in the syntax of the shell. A `&` right
+# behind one of the first stays and is found.
+SIGN_WITHOUT_JOB = re.compile(r'(?<!\S)(?:&&|2>&1)')
 SIGN_OF_JOB = re.compile(r'&|\bcoproc\b|[<>]\(')
 # The output file of a task, its folder, and the folder in which all of them are.
 OUTPUT_OF_TASK = re.compile(r'\.output|\btasks\b(?!\.)|/tmp\b')
