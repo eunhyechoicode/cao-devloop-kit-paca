@@ -18,11 +18,11 @@ from shared.story.stops import (begin_stop, end_without_merge, has_unposted_ques
                                 open_question, stop_besides_refinement, unposted_reason_comment)
 from shared.story.story_on_board import set_board_status, status_name, stopped_on_board
 from shared.story.task_status import STATUS_JOB, TASK_TO_BOARD, acting, status_of
-from shared.team.roles import TeamRole
+from shared.team.roles import TeamRole, agent_name
 
 # What is due for one task: its `key`, its `board` in the record, the `fields` that have to be there, {field: value},
-# and the `role` that has the task now, or None.
-DueWrite = namedtuple('DueWrite', 'key board fields role')
+# and the `assignee` in the words of a note, or None.
+DueWrite = namedtuple('DueWrite', 'key board fields assignee')
 
 
 def next_field(board, fields):
@@ -43,19 +43,19 @@ def due_writes(cfg, data):
              and not is_human(t) and t['status'] != TaskStatus.TODO and t.get('board') and not t.get('detached')]
     rows = []
     for key, item, board_status in [(data['story'], data, data['board_status'])] + items:
-        role, fields = None, {'status': status_name(cfg, board_status)}
+        assignee, fields = None, {'status': status_name(cfg, board_status)}
         if item is data and 'asked' in item['board']:
             who = [question['person']] if question and question['person'] else []
-            role = ' and '.join([TeamRole.CONDUCTOR] + who)
+            assignee = ' and '.join([agent_name(cfg['team']['name'], TeamRole.CONDUCTOR)] + who)
             fields = {'assignees': sorted([members[TeamRole.CONDUCTOR]] + who), **fields}
         elif item is not data and board_status != BoardStatus.DONE:
             role = acting(cfg, item, STATUS_JOB[item['status']])
-            fields['assignees'] = [members[role]]
+            assignee, fields['assignees'] = agent_name(cfg['team']['name'], role), [members[role]]
         if 'kept' in item['board']:
             fields['status'] = item['board']['seen']['status']
         if is_being_given_up(data) or 'sent' in item['board'] or next_field(item['board'], fields) \
                 or item is data and has_unposted_question(data):
-            rows.append(DueWrite(key, item['board'], fields, role))
+            rows.append(DueWrite(key, item['board'], fields, assignee))
     return rows
 
 
@@ -120,7 +120,7 @@ def words_for(due, field, question):
     if field == 'status':
         return f"the status {due.fields['status']!r}"
     if field == 'assignees':
-        return f'the assignee {due.role}'
+        return f'the assignee {due.assignee}'
     if question['person']:
         return f"the question to {question['person']}"
     return 'the comment that the team gives it up'

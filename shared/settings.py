@@ -56,6 +56,7 @@ FROM_0, FROM_1 = range(sys.maxsize), range(1, sys.maxsize)
 PRICES = ('input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output')
 ANY_TEXT = Text(r'(?s:.*)', 'a text')
 NAME = Text(r'.*\S.*', 'a text that is not empty')
+TEAM_NAME = Text(r'[a-z][a-z0-9]{1,11}', '2 to 12 small letters and digits, and begin with a letter')
 # CAO makes a window's name of a profile's, a hyphen and four more characters, 64 in all.
 PROFILE = Text(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,58}', 'at most 59 letters, digits, _ and -, and not begin with -')
 # The same rule in a row of its own: what was a profile's name in an older kit may name a program.
@@ -159,14 +160,14 @@ SETTINGS = {
         'final_review_rounds': FROM_0,
         'max_changed_lines': FROM_1,
     },
-    'team': dict.fromkeys(TeamRole, {
+    'team': {'name': TEAM_NAME, **dict.fromkeys(TeamRole, {
         'profile': PROFILE,
         'provider': Provider,
         'model': NAME,
         'label': NAME,
         'effort': Text(r'[a-z]*', "a level such as low, medium, high or xhigh, or empty: the model's default"),
         'workdir': ANY_TEXT,
-    }),
+    })},
     'conversation_folders': dict.fromkeys(Provider, ABSOLUTE_PATH),
     'watch': {
         'name': PROGRAM,
@@ -245,11 +246,12 @@ def new_name(word, names):
 
 def with_new_names(value, row=SETTINGS):
     """These settings with the new name of each agent: as a key, in a list of roles and in a reference; and of its
-    profile. A key whose new name is in the same table too stays, so that neither value is lost; old_names() finds it
-    then."""
+    profile. A key stays when another one of the same table has or gets the same new name, so that neither value is
+    lost; old_names() finds it then."""
     if isinstance(value, dict) and isinstance(row, dict):
-        return {key if (new := new_name(key, row)) in value else new: with_new_names(item, row.get(new))
-                for key, item in value.items()}
+        names = [new_name(key, row) for key in value]
+        return {key if names.count(new) > 1 else new: with_new_names(item, row.get(new))
+                for new, (key, item) in zip(names, value.items())}
     if isinstance(value, list) and isinstance(row, list):
         return [new_name(item, row[0]) for item in value]
     if not isinstance(value, str):

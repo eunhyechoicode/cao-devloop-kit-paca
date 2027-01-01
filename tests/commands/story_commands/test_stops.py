@@ -93,7 +93,7 @@ class StopTest(StoryCase):
         self.assertEqual(self.record()['blocked']['at'], '2030-01-01T00:00:00Z')      # a new stop, a new alert
         self.assertEqual(self.record()['tasks'][0]['rounds'], 3)
         self.st('resume', '--note', 'two more', '--more-rounds', '2')
-        self.assertIn('to=devloop-developer', self.st('task', '--task', 'APPAI-457', '--status', 'fixing'))
+        self.assertIn('to=developer', self.st('task', '--task', 'APPAI-457', '--status', 'fixing'))
         self.assertEqual(self.record()['tasks'][0]['rounds'], 4)
 
     def test_the_pull_request_round_limit_stops_the_story_too(self):
@@ -173,7 +173,7 @@ class StopTest(StoryCase):
         self.assertNotIn('review=', self.next())
         self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
         self.st(*task, 'filter')
-        self.assertIn('status=filter rounds=0 lane=normal to=devloop-filter review=FAIL',
+        self.assertIn('status=filter rounds=0 lane=normal to=filter review=FAIL',
                       self.next())      # also after a restart
         self.st('review', '--task', 'APPAI-457', '--stage', 'filter', '--verdict', 'FAIL', '--head', sha(10), '--report', 'r')
         self.assertIn('review=FAIL filter=FAIL', self.next())

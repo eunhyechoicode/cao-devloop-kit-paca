@@ -102,7 +102,7 @@ class Passes:
         self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'devloop-paca-receiver'), Cao(), [], True
         self.cfg['kit'] = self.cfg['state_dir']
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
-            json.dump({'session': 'devloop', 'roles': {'devloop-conductor': {'id': 'c1'}}}, fh)
+            json.dump({'session': 'devloop', 'roles': {'conductor': {'id': 'c1'}}}, fh)
 
     def pause(self, paused):
         self.cfg['paused'] = paused
@@ -167,7 +167,7 @@ class DraftCase(PacaCase):
         with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
             shared = tomllib.load(fh)['paca']
         self.conf = self.cfg['paca']
-        self.conf.update(statuses=shared['statuses'], types=shared['types'], members={'devloop-conductor': CONDUCTOR},
+        self.conf.update(statuses=shared['statuses'], types=shared['types'], members={'conductor': CONDUCTOR},
                          accounts={'analyst': uid(44)})     # the account of HELPER
         self.draft = dict(task(20, 'Story', 'Refinement'), reporter_id=HELPER, description=story())
         self.server.tasks.append(self.draft)

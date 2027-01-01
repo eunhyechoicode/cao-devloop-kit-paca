@@ -47,7 +47,7 @@ from shared.store import Store
 from shared.old_pr_watch import old_pr_watch
 from shared.paca.statuses import BoardStatus
 from shared.team.record import read_team
-from shared.team.roles import TeamRole
+from shared.team.roles import TeamRole, agent_name
 from shared.story.next_step import closed_as
 from shared.story.status import CLOSED, StoryState
 from shared.github.checks import required_contexts
@@ -316,7 +316,8 @@ def check_agent_health(look):
             continue
         if f['route'] == 'user':
             look.user_alerts.append((key, '[devloop] the conductor needs attention',
-                                     f"{f['role']} ({f['terminal']}) is `{f['kind']}`: {f['detail']}. "
+                                     f"{agent_name(cfg['team']['name'], f['role'])} ({f['terminal']}) is "
+                                     f"`{f['kind']}`: {f['detail']}. "
                                      f"Open its window in session `{team['session']}`, or the CAO web UI, and check "
                                      f'it. devloop-pr-watch will not restart or replace it.{open_story_note(cfg)}'))
         else:

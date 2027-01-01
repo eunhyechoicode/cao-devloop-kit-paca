@@ -19,7 +19,7 @@ NO_EFFORT = 'For a role that is to have no effort, where workplace.toml has one,
 # What only one of the two shared files has: the settings that came after the last workplace.json, and those that went.
 # They are no change by a person, so convert() does not stop at them. A later new setting is added here.
 NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit', 'paca_receiver.name', 'watch.name',
-                'model_prices', 'full_test_commands', 'paca.time_logging',
+                'model_prices', 'full_test_commands', 'paca.time_logging', 'team.name',
                 *(f'paca.custom_fields.{number}' for number in StoryNumber),
                 *(f'conversation_folders.{provider}' for provider in Provider), 'paca.version',
                 *(f'team.{role}.template' for role in TeamRole))

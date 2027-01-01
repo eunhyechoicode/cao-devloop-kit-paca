@@ -126,8 +126,9 @@ CLAUDE_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 
 
 def effort_errors(cfg):
+    agents = {role: cfg['team'][role] for role in TeamRole}
     return [error_line(cfg, ('team', agent, 'effort'), f'must be {in_words(CLAUDE_EFFORTS)} for Claude Code, or empty')
-            for agent, spec in cfg['team'].items()
+            for agent, spec in agents.items()
             if spec['provider'] == Provider.CLAUDE_CODE and spec.get('effort') and spec['effort'] not in CLAUDE_EFFORTS]
 
 

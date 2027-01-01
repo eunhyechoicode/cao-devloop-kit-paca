@@ -18,7 +18,7 @@ from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.settings import toml_name
 from shared.team.roles import TeamRole
 from tests.helpers.chunkhound import KEY
-from tests.helpers.old_kit import with_old_names
+from tests.helpers.old_kit import WITH_DEVLOOP, WITH_UNDERSCORE, with_old_names
 
 OLD, NEW, BACKUP = 'workplace.local.json', 'workplace.local.toml', 'workplace.local.json.old'
 TEAM = 'state/team.json'
@@ -34,19 +34,18 @@ MADE_UP = {
     'team': {'reviewer': {'profile': 'devloop_reviewer', 'label': 'devloop_reviewer'}},
     'repo': 'acme/app', 'owner_login': '', 'paused': True,
 }
-CONVERTED = {**MADE_UP, 'paca': {**MADE_UP['paca'], 'members': {'devloop-filter': '4a4a4a4a'}},
-             'team': {'devloop-reviewer': {'profile': 'devloop-reviewer', 'label': 'devloop_reviewer'}},
-             'agent_tools': {'semble': {'roles': ['devloop-developer-hard', 'devloop-filter-hard']}, 'agentsview': {}}}
+CONVERTED = {**MADE_UP, 'team': {'reviewer': {'profile': 'devloop-reviewer', 'label': 'devloop_reviewer'}},
+             'agent_tools': {'semble': {'roles': ['developer-hard', 'filter-hard']}, 'agentsview': {}}}
 # What a person has put into the file of an older kit, beside its example.
 OF_ONES_OWN = '''
-[team.devloop-reviewer-hard]  # as developer_hard has it
+[team.reviewer-hard]  # as developer_hard has it
 profile = "devloop-reviewer-hard"  # not "devloop_reviewer"
-workdir = "{clones.devloop-reviewer-hard}/{team.devloop-filter.workdir}/zq7"
+workdir = "{clones.reviewer-hard}/{team.filter.workdir}/zq7"
 
 [agent_tools.semble]
 roles = [
-  "devloop-developer",  # only the "developer" and
-  'devloop-filter-hard',
+  "developer",  # only the "devloop-developer" and
+  'filter-hard',
 ]
 '''
 
@@ -95,7 +94,7 @@ class ConvertTest(unittest.TestCase):
             self.assertIn(word, said)
 
     def test_every_value_is_kept_and_a_second_run_changes_nothing(self):
-        (self.kit / TEAM).write_text(with_old_names(json.dumps(AGENTS)))
+        (self.kit / TEAM).write_text(with_old_names(json.dumps(AGENTS), WITH_UNDERSCORE))
         before, said = self.files(), self.convert()
         after = self.files()
         del before[TEAM]
@@ -123,11 +122,14 @@ class ConvertTest(unittest.TestCase):
             (self.kit / BACKUP).unlink()
         self.old({'paca': {'url': None, 'web_url': 'x://y'}, 'team': {'filter': {'effort': None}},
                   'limits': [{'z9': 8}]})
-        self.refused(': paca.url, team.devloop-filter.effort, limits\n', 'take the key out', '"effort": ""')
+        self.refused(': paca.url, team.filter.effort, limits\n', 'take the key out', '"effort": ""')
         for both in (['filter', 'devloop-filter'], ['devloop-filter', 'filter']):
             for table, *values in (('clones', '/zq7', None), ('clones', None, '/zq7'), ('team', {'label': 'zq7'}, {})):
                 self.old({table: dict(zip(both, values))})
-                self.refused(f': {table}.filter and {table}.devloop-filter\n')
+                self.refused(f': {table}.devloop-filter and {table}.filter\n')
+        for both in (['filter_hard', 'devloop-filter-hard'], ['devloop-filter-hard', 'filter_hard']):   # both are old
+            self.old({'team': dict(zip(both, ({'model': 'zq7'}, {'label': 'zq7'})))})
+            self.refused(*(f'team.{old} and team.filter-hard' for old in both))
         self.old({'repo': 'acme\x7fapp'})
         self.refused('unusual characters')
         self.old({'repo': 'acme/app'})
@@ -136,19 +138,34 @@ class ConvertTest(unittest.TestCase):
         (self.kit / OLD).unlink()
         self.refused('workplace.local.example.toml')
 
-    def with_toml(self, change=lambda text: text):
+    def with_toml(self, change=lambda text: text, names=WITH_UNDERSCORE):
         """The kit has a workplace.local.toml and a team already, and both have the old names of the agents."""
         (self.kit / OLD).unlink(missing_ok=True)
         text = (ROOT / 'workplace.local.example.toml').read_text()
         text = re.sub('= "(the id of .*)?"', '= "zq7"', text) + OF_ONES_OWN
-        (self.kit / NEW).write_text(change(with_old_names(text)))
+        (self.kit / NEW).write_text(change(with_old_names(text, names)))
         (self.kit / NEW).chmod(0o640)
-        (self.kit / TEAM).write_text(with_old_names(json.dumps(AGENTS)))
+        (self.kit / TEAM).write_text(with_old_names(json.dumps(AGENTS), names))
         self.settings = {'a value': 'zq7'}
         return text
 
     def test_the_agents_get_their_new_names_and_nothing_else_changes(self):
-        text = self.with_toml()
+        for names, renamed, lines in (
+                (WITH_UNDERSCORE, 3 * 3 + 4, (
+                    'clones.developer_hard -> clones.developer-hard',
+                    'team.reviewer_hard.workdir: reviewer_hard -> reviewer-hard',
+                    'team.reviewer_hard.profile: devloop_reviewer_hard -> devloop-reviewer-hard',
+                    'agent_tools.semble.roles: filter_hard -> filter-hard')),
+                (WITH_DEVLOOP, 3 * 7 + 5, (
+                    'clones.devloop-developer-hard -> clones.developer-hard',
+                    'team.devloop-reviewer-hard.workdir: devloop-filter -> filter',
+                    'agent_tools.semble.roles: devloop-developer -> developer'))):
+            with self.subTest(names):
+                self.setUp()
+                self.assert_new_names(names, renamed, lines)
+
+    def assert_new_names(self, names, renamed, lines):
+        text = self.with_toml(names=names)
         (self.kit / TEAM).chmod(0o600)
         (self.kit / f'{TEAM}.tmp').write_text('not of the kit')
         before, said = self.files(), self.convert()
@@ -157,12 +174,9 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(after[TEAM][0], before.pop(TEAM)[0])
         self.assertEqual(json.loads(after.pop(TEAM)[2]), AGENTS)
         self.assertEqual(after, before)
-        for line in ('clones.developer_hard -> clones.devloop-developer-hard',
-                     'team.reviewer_hard.workdir: filter -> devloop-filter',
-                     'team.reviewer_hard.profile: devloop_reviewer_hard -> devloop-reviewer-hard',
-                     'agent_tools.semble.roles: filter_hard -> devloop-filter-hard'):
+        for line in lines:
             self.assertIn(f'RENAMED {line}\n', said)
-        self.assertEqual((said.count('RENAMED '), said.count('\n')), (3 * 7 + 6, 3 * 7 + 7))
+        self.assertEqual((said.count('RENAMED '), said.count('\n')), (renamed, renamed + 1))
         after = self.files()
         self.assertEqual(self.convert()[:8], 'ALREADY ')
         self.assertEqual(self.files(), after)
@@ -177,12 +191,12 @@ class ConvertTest(unittest.TestCase):
         (self.kit / f'{NEW}.old').symlink_to('nothing')
         self.refused(f'{NEW}.old is there already')
         (self.kit / f'{NEW}.old').unlink()
-        for change in (lambda text: text + '[team.devloop-reviewer-hard]\nlabel = "zq7"\n',         # both names
+        for change in (lambda text: text + '[team.reviewer-hard]\nlabel = "zq7"\n',         # both names
                        lambda text: text.replace('\nfilter_hard = ', '\n"filter_hard" = '),
-                       lambda text: text.replace('\nfilter_hard = ', '\ndevloop-filter-hard = 1\n"filter_hard" = '),
-                       lambda text: 'team.filter = { label = "zq7" }\n' + text):
+                       lambda text: text.replace('\nfilter_hard = ', '\nfilter-hard = 1\n"filter_hard" = '),
+                       lambda text: 'team.filter_hard = { label = "zq7" }\n' + text):
             self.with_toml(change)
-            self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.devloop-filter-hard\n')
+            self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.filter-hard\n')
         self.with_toml()
         (self.kit / TEAM).write_text('{"session": "a record that has no roles"}')
         before, _ = self.files(), self.convert(1)
@@ -213,11 +227,11 @@ class ConvertTest(unittest.TestCase):
 
     def test_a_value_of_ones_own_in_the_old_shared_file_is_not_lost(self):
         # The last workplace.json had these settings, but for those that came later and those that are gone.
-        shared = tomllib.loads(with_old_names((ROOT / 'workplace.toml').read_text()))
+        shared = tomllib.loads(with_old_names((ROOT / 'workplace.toml').read_text(), WITH_UNDERSCORE))
         del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
         del shared['paca_receiver']['name'], shared['watch']['name'], shared['conversation_folders']
         del shared['model_prices'], shared['paca']['custom_fields'], shared['paca']['time_logging']
-        del shared['full_test_commands']
+        del shared['full_test_commands'], shared['team']['name']
         shared['paca']['version'] = 'v0.24.0'
         for job in ('developer', 'reviewer', 'filter'):
             shared['team'][f'{job}_hard']['template'] = f'devloop_{job}'
@@ -226,13 +240,13 @@ class ConvertTest(unittest.TestCase):
         shipped = json.dumps(shared)
         shared.update(repo='other/repo', mine={'a': 'b9'})      # the file of this machine has another repo
         shared['limits']['max_changed_lines'] = 777
-        shared['clones'].update({'filter': 'b9', 'devloop-filter': ''})     # both names, the new one as it is shipped
+        shared['clones'].update({'reviewer_hard': 'b9', 'reviewer-hard': ''})    # both names, the new one as shipped
         shared['doc_tasks']['board_links'], shared['paca_receiver']['port'] = 0, 9890.0     # false and 9890 in TOML
         shared['team']['conductor']['effort'] = None        # TOML has none
         del shared['team']['developer']['effort']
         (self.kit / 'workplace.json').write_text(json.dumps(shared))
-        self.refused(': paca_receiver.port, clones.filter, doc_tasks.board_links, limits.max_changed_lines, '
-                     'team.devloop-conductor.effort, mine.a, team.devloop-developer.effort\n',
+        self.refused(': paca_receiver.port, clones.reviewer_hard, doc_tasks.board_links, limits.max_changed_lines, '
+                     'team.conductor.effort, mine.a, team.developer.effort\n',
                      'delete workplace.json', '"effort": ""')
         (self.kit / 'workplace.json').write_text(shipped)       # as it was shipped it is no obstacle: it has an _about,
         self.convert()                                          # and so has this file of the machine

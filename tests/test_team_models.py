@@ -6,8 +6,8 @@ import unittest
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.team.roles import ROLE_ORDER
 
-# | `role` | CLI | label (`model`), effort ... |, where only some rows have the model's id
-TEAM_ROW = re.compile(r'^\| `(?P<role>devloop-[\w-]+)` \| [^|]+ \| (?P<label>[^|(,]+?)(?: \(`(?P<model>[^`]+)`\))?,', re.M)
+# | `devloop-role` | CLI | label (`model`), effort ... |, where only some rows have the model's id
+TEAM_ROW = re.compile(r'^\| `devloop-(?P<role>[\w-]+)` \| [^|]+ \| (?P<label>[^|(,]+?)(?: \(`(?P<model>[^`]+)`\))?,', re.M)
 
 
 def rows_of_the_team():

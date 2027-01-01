@@ -25,10 +25,10 @@ class RefinementTest(OpenStoryCase):
 
     def test_whatever_finds_a_persons_refinement_stops_and_writes_nothing(self):
         bug = ('task', '--task', 'APPAI-458', '--status', 'implementing', '--lane', 'normal')
-        for cmd, later in ((('sync',), []), (bug, [('APPAI-458', 'In Progress'), ('APPAI-458', 'devloop-developer')]),
+        for cmd, later in ((('sync',), []), (bug, [('APPAI-458', 'In Progress'), ('APPAI-458', 'developer')]),
                            (('verify', '--head', sha(20)), [(S, 'Review')]),
                            (('block', '--reason', 'HUMAN_DECISION', '--note', 'which disk', '--ask', DANA),
-                            [(S, self.QUESTION), (S, 'Dana', 'devloop-conductor')])):
+                            [(S, self.QUESTION), (S, 'Dana', 'conductor')])):
             with self.subTest(cmd[0]):
                 self.setUp()
                 self.build()
@@ -71,8 +71,8 @@ class RefinementTest(OpenStoryCase):
         self.add('APPAI-458', 'Bug')
         self.st('sync')
         self.st(*task, 'implementing', '--lane', 'normal')
-        for step, to in ((('review', '--base', sha(20), '--head', sha(21)), 'devloop-reviewer'),
-                         (('filter',), 'devloop-filter')):
+        for step, to in ((('review', '--base', sha(20), '--head', sha(21)), 'reviewer'),
+                         (('filter',), 'filter')):
             self.stopped()
             out = self.st(*task, *step)
             self.hands_nothing_over(out)
@@ -99,7 +99,7 @@ class RefinementTest(OpenStoryCase):
                     self.assertNotIn('question', json.dumps(self.record()['blocked']))
                     self.assertIn('is stopped on the board', self.st('resume', '--note', 'n', code=1))
                     self.go_on()
-                self.assertEqual((self.record()['blocked'], self.written()), (None, [(S, 'devloop-conductor')]))
+                self.assertEqual((self.record()['blocked'], self.written()), (None, [(S, 'conductor')]))
         self.stopped()
         self.st('block', '--reason', 'INFRASTRUCTURE', '--note', 'disk full')
         self.assertIn('reason=REFINEMENT', self.next())

@@ -192,7 +192,7 @@ class EnumTest(unittest.TestCase):
                        "statuses['done']", "data['board_status'] = 'done'", "asked, board_status = True, 'done'",
                        "task.get('owner', 'ai')", "STARTS = ('todo', x)", "STORY_MOVES = {x: ('review',)}",
                        "[stage for stage in ('review', x)]", "STATUS_JOB = {x: 'filter'}", "args.lane == 'hard'",
-                       "conf['members']['devloop-conductor']", "acting(cfg, task, 'filter')",
+                       "conf['members']['conductor']", "acting(cfg, task, 'filter')",
                        "acting(cfg, task, ReviewStage.FILTER)",
                        "EXIT_CODES['HOLD']", "def decide(): return 'DENY', 'paused'",
                        "cur['checks'].get(name) == 'success'", "decision == Verdict.PASS",

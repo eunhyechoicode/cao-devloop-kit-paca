@@ -12,7 +12,7 @@ class ActingTest(unittest.TestCase):
                 hard = '-hard' if fixes >= limit else ''
                 self.assertEqual([acting({'limits': {'hard_lane_after_fixes': limit}},
                                          {'lane': Lane.NORMAL, 'rounds': fixes}, job) for job in Job],
-                                 ['devloop-developer', f'devloop-reviewer{hard}', f'devloop-filter{hard}'],
+                                 ['developer', f'reviewer{hard}', f'filter{hard}'],
                                  (limit, fixes))
 
 

@@ -133,9 +133,9 @@ class ChooseTest(BoardCase):
         self.cfg['paca']['statuses'] = dict(self.cfg['paca']['statuses'], done='')
         self.nothing('paca is unfinished, empty: statuses.done')
         self.cfg['paca']['statuses']['done'] = 'Done'
-        right, self.cfg['paca']['members']['devloop-filter'] = self.cfg['paca']['members']['devloop-filter'], HELPER
-        self.nothing('paca.members.devloop-filter has to be a service account')
-        self.cfg['paca']['members']['devloop-filter'] = right
+        right, self.cfg['paca']['members']['filter'] = self.cfg['paca']['members']['filter'], HELPER
+        self.nothing('paca.members.filter has to be a service account')
+        self.cfg['paca']['members']['filter'] = right
         os.makedirs(self.cfg['state_dir'], exist_ok=True)
         with open(Claims(self.cfg).path, 'w') as fh:
             fh.write('[{')

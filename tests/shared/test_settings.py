@@ -75,28 +75,31 @@ VALUES = (
     ('merge_policy.default', ['auto'], ['never', '']),
     ('merge_policy.require_current_head', [True], [False, 'true']),
     ('merge_policy.approvers', [[], ['dana']], ['dana']),
-    ('clones.devloop-filter', ['/a', '~/a', ''], ['a']),
+    ('clones.filter', ['/a', '~/a', ''], ['a']),
     ('checks.ci', ['x', ''], [1]),
     ('checks.final', ['x'], ['']),
-    ('agent_tools.semble.roles', [[], ['devloop-filter'], ['devloop-conductor']], ['devloop-filter']),
+    ('agent_tools.semble.roles', [[], ['filter'], ['conductor']], ['filter']),
     ('agent_tools.chunkhound.roles', [[], *([role] for role in TeamRole), list(TeamRole)],
-     ['devloop-filter', ['analyst']]),
+     ['filter', ['analyst']]),
     ('limits.pr_fix_rounds', [0, 2 ** 63 - 1, 2 ** 63], [-1, 1.0, '1']),
     ('limits.max_changed_lines', [1, 2 ** 63 - 1, 2 ** 63], [0, '1500']),
     ('limits.hard_lane_after_fixes', [1], [0]),
-    ('team.devloop-filter.provider', ['claude_code', 'codex'], ['claude', '']),
-    ('team.devloop-filter.effort', ['', 'max'], ['High', 'ultra', 1]),
-    ('team.devloop-reviewer.effort', ['', 'ultra'], ['X-High']),
+    ('team.name', ['devloop', 'a1', 'z' + 11 * '9'],
+     ['', 'a', 'a' + 12 * 'b', 'Acme', 'acmE', '1a', 'a-b', 'a_b', 'a b', 'a.b', 'é1', 'aé', 'ab\n', 12, ['ab']]),
+    ('team.filter.provider', ['claude_code', 'codex'], ['claude', '']),
+    ('team.filter.effort', ['', 'max'], ['High', 'ultra', 1]),
+    ('team.reviewer.effort', ['', 'ultra'], ['X-High']),
     ('watch.notify_command', ['', 'a\nb'], [['a']]),
-    ('team.devloop-filter.profile', ['a', '_a-B9', 59 * 'a'], ['', '-a', 'a b', 'a.b', 'a\n', 60 * 'a']),
+    ('team.filter.profile', ['a', '_a-B9', 59 * 'a'], ['', '-a', 'a b', 'a.b', 'a\n', 60 * 'a']),
     ('watch.name', ['my-watch', 'devloop_filter'], ['', 'a:b']),
     ('paca_receiver.name', ['my-receiver', 'devloop_filter'], ['a:b']),
 )
 
 
-NEW_NAMES = {'conductor': 'devloop-conductor', 'developer': 'devloop-developer', 'reviewer': 'devloop-reviewer',
-             'filter': 'devloop-filter', 'developer_hard': 'devloop-developer-hard',
-             'reviewer_hard': 'devloop-reviewer-hard', 'filter_hard': 'devloop-filter-hard'}
+NEW_NAMES = {'devloop-conductor': 'conductor', 'devloop-developer': 'developer', 'devloop-reviewer': 'reviewer',
+             'devloop-filter': 'filter', 'devloop-developer-hard': 'developer-hard',
+             'devloop-reviewer-hard': 'reviewer-hard', 'devloop-filter-hard': 'filter-hard',
+             'developer_hard': 'developer-hard', 'reviewer_hard': 'reviewer-hard', 'filter_hard': 'filter-hard'}
 
 
 class SettingsCheckTest(unittest.TestCase):
@@ -158,11 +161,11 @@ class SettingsCheckTest(unittest.TestCase):
         outside the board is right by itself."""
         one_id = '6d1f0c1e-0000-4000-8000-000000000001'
         wrong = {'paca_receiver': {'port': 0},
-                 'paca': {'accounts': {'devloop-filter': one_id, 'analyst': one_id}, 'task_prefix': 'x', 'zq7': 1},
-                 'team': {'devloop-filter': {'effort': 'x'}}, 'merge_policy': {'approvers': ['zq7[bot]']}}
-        compared = ['merge_policy.approvers:', 'team.devloop-filter.effort']
+                 'paca': {'accounts': {'filter': one_id, 'analyst': one_id}, 'task_prefix': 'x', 'zq7': 1},
+                 'team': {'filter': {'effort': 'x'}}, 'merge_policy': {'approvers': ['zq7[bot]']}}
+        compared = ['merge_policy.approvers:', 'team.filter.effort']
         for board, of_the_board in ((True, ['paca.zq7', 'paca.task_prefix', 'paca_receiver.port',
-                                            'paca.accounts.devloop-filter', 'paca.accounts.analyst']),
+                                            'paca.accounts.filter', 'paca.accounts.analyst']),
                                     (False, ['paca.zq7'])):
             for more, first in (({}, compared), ({'paused': 'x'}, ['paused'])):
                 self.assertEqual([line.split()[0] for line in self.errors({**wrong, **more}, board)],
@@ -170,7 +173,7 @@ class SettingsCheckTest(unittest.TestCase):
         with mock.patch.dict(os.environ, CLAUDE_CODE_EFFORT_LEVEL='high'):
             _, warnings = check_settings(load(str(self.kit)))
         self.assertEqual([line.split()[0] for line in warnings],
-                         ['clones.devloop-conductor', 'paca', 'paca_receiver', 'CLAUDE_CODE_EFFORT_LEVEL'])
+                         ['clones.conductor', 'paca', 'paca_receiver', 'CLAUDE_CODE_EFFORT_LEVEL'])
 
     def test_an_agents_old_name_stops_the_reading_and_the_new_one_and_the_command_are_named(self):
         def said(path, value):
@@ -187,14 +190,15 @@ class SettingsCheckTest(unittest.TestCase):
                                  [line.format(f'{table}.{old}', f'{table}.{new}')])
             for text in (f'{{clones.{old}}}/zq7', f'{{team.{old}.workdir}}/zq7'):
                 self.assertEqual(said(('team', new, 'workdir'), text), [line.format(f'team.{new}.workdir: {old}', new)])
-            self.assertEqual(said(('team', new, 'profile'), f'devloop_{old}'),
-                             [line.format(f'team.{new}.profile: devloop_{old}', new)])
-            line_of_template, = self.with_value(('team', new, 'template'), f'devloop_{old}')
+            old_profile = f"devloop_{new.replace('-', '_')}"
+            self.assertEqual(said(('team', new, 'profile'), old_profile),
+                             [line.format(f'team.{new}.profile: {old_profile}', f'devloop-{new}')])
+            line_of_template, = self.with_value(('team', new, 'template'), old_profile)
             self.assertEqual(line_of_template, f'team.{new}.template is from an older kit: use nothing in its place, '
                                                'delete it (workplace.local.toml)')
-        self.assertEqual(said(('agent_tools', 'semble', 'roles'), ['devloop-filter', 'filter_hard', 'zq7', 'reviewer']),
+        self.assertEqual(said(('agent_tools', 'semble', 'roles'), ['filter', 'filter_hard', 'zq7', 'devloop-reviewer']),
                          [line.format(f'agent_tools.semble.roles: {old}', NEW_NAMES[old])
-                          for old in ('filter_hard', 'reviewer')])
+                          for old in ('filter_hard', 'devloop-reviewer')])
 
     def test_a_key_that_is_missing_or_unknown_is_named_with_its_file(self):
         self.shared = re.sub('^(poll_error_limit|effort) = .*\n', '', self.shared, flags=re.M)
@@ -206,8 +210,8 @@ class SettingsCheckTest(unittest.TestCase):
         self.shared = (ROOT / 'workplace.toml').read_text()
         for path, known in ((('pausd',), 'repo, owner_login'), (('paca.url',), 'repo, owner_login'),
                             (('state_dir',), 'repo, owner_login'), (('paca', 'mcp', 'runer'), 'runner, package'),
-                            (('clones', 'analyst'), 'devloop-conductor, '),
-                            (('team', 'devloop-filter', 'efort'), 'profile, '),
+                            (('clones', 'analyst'), 'conductor, developer, '),
+                            (('team', 'filter', 'efort'), 'profile, '),
                             (('agent_tools', 'grepper'), 'enabled, semble')):
             line, = self.with_value(path, 'x')
             self.assertEqual(line.partition(known)[0], f'{toml_name(path)} is no setting of this kit: delete it, or '

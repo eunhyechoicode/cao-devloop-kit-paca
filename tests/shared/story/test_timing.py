@@ -173,7 +173,7 @@ class SecondsByStepAndRoleTest(unittest.TestCase):
         self.assert_minutes(
             {('implementing', 'dev'): 3 + 29, ('review', 'rev'): 5, ('filter', 'fil'): 7, ('fixing', 'dev'): 11,
              ('review', 'rev-hard'): 13, ('filter', 'fil-hard'): 17, ('implementing', 'dev-hard'): 19,
-             ('build_and_test', 'devloop-reviewer-hard'): 31, ('final_review', 'devloop-conductor'): 37},
+             ('build_and_test', 'reviewer-hard'): 31, ('final_review', 'conductor'): 37},
             step(1, 'implementing', role='dev'), step(4, 'review', role='rev'),
             entry(6, 'review', task='K-2', stage='review', verdict='FAIL', head='a'),       # it ends no step
             step(9, 'filter', role='fil'), step(16, 'fixing', role='dev'), step(27, 'review', role='rev-hard'),
@@ -198,7 +198,7 @@ class RolesWithWorkTest(unittest.TestCase):
         """Besides the conductor. The times are those of an entry of the record's `sessions`, without the date."""
         history = [entry(0, 'open'), *entries, entry(59, 'close')]
         found = roles_with_work(history, f'2026-12-17T03:{start}Z', f'2026-12-17T03:{end}Z')
-        self.assertEqual(found, {'devloop-conductor', *expected})
+        self.assertEqual(found, {'conductor', *expected})
 
     def test_a_role_has_work_from_the_entry_to_the_end_of_its_part_and_in_a_stop_inside_it(self):
         entries = (step(10, 'implementing', role='dev'), block(12, 'DEPENDENCY'), resume(16, 'DEPENDENCY'),
@@ -207,8 +207,8 @@ class RolesWithWorkTest(unittest.TestCase):
         for start, end, *expected in (
                 ('05:00.000', '06:00.000'), ('11:00.000', '11:30.000', 'dev'), ('13:00.000', '14:00.000', 'dev'),
                 ('18:00.000', '22:00.000', 'dev', 'rev'), ('26:00.000', '27:00.000'),
-                ('33:00.000', '34:00.000', 'devloop-reviewer-hard'), ('41:00.000', '42:00.000'),
-                ('00:00.000', '59:00.000', 'dev', 'rev', 'devloop-reviewer-hard')):
+                ('33:00.000', '34:00.000', 'reviewer-hard'), ('41:00.000', '42:00.000'),
+                ('00:00.000', '59:00.000', 'dev', 'rev', 'reviewer-hard')):
             with self.subTest(start):
                 self.assert_roles(expected, start, end, *entries)
 

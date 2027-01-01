@@ -11,6 +11,7 @@ from commands.story_commands.story_table import PART_WORDS
 from shared.paca.api import Paca, PacaError, WriteOutcome
 from shared.story.records import write_record
 from shared.story.timing import seconds_by_step_and_role
+from shared.team.roles import agent_name
 
 
 def write_time_logs(cfg, data):
@@ -22,8 +23,8 @@ def write_time_logs(cfg, data):
     if without_role := [PART_WORDS[step] for (step, role), seconds in seconds_by.items() if seconds and not role]:
         print(f"NOT_SHOWN time logs of {data['story']} on the board: the record names no role for some of the time of "
               f"{', '.join(without_role)}: that time is not logged")
-    minutes_by_note = {f'{role}: {PART_WORDS[step]}': seconds // 60 for (step, role), seconds in seconds_by.items()
-                       if role and seconds >= 60}
+    minutes_by_note = {f"{agent_name(cfg['team']['name'], role)}: {PART_WORDS[step]}": seconds // 60
+                       for (step, role), seconds in seconds_by.items() if role and seconds >= 60}
     if not minutes_by_note:
         return
     confirmed, closed_on = [], data['history'][-1]['at'].partition('T')[0]

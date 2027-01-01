@@ -21,9 +21,9 @@ def effort_block(spec, indent=''):
 
 
 def agents_as_markdown(cfg):
-    """The seven agents as the rows of a Markdown table: name, model, effort."""
+    """The seven agents as the rows of a Markdown table: role, model, effort."""
     return '\n'.join(f"| `{agent}` | {spec['label']} | {spec.get('effort') or 'model default'} |"
-                     for agent, spec in cfg['team'].items())
+                     for agent, spec in cfg['team'].items() if agent in TeamRole)
 
 
 def paca_values(cfg):

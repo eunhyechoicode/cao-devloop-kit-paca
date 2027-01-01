@@ -123,7 +123,7 @@ class UpWithOpenStoryTest(StoryCase):
         self.up(DEVELOPER)
         started = self.entries(DEVELOPER)[-1]['start']
         self.assertEqual(self.st('stats').splitlines()[-1],
-                         f'Settings of {DEVELOPER} from {started} on: codex, model-2, model default')
+                         f'Settings of devloop-{DEVELOPER} from {started} on: codex, model-2, model default')
 
     def test_a_command_that_starts_nothing_writes_nothing(self):
         before = self.record()

@@ -104,7 +104,7 @@ class StoryTableOnBoardTest(StoryCase):
         self.written()
         self.assertEqual(self.close(), f'CLOSED {S} merged\n')
         [(_, text)] = self.written()
-        self.assertIn(f"  {record['sessions'][0]['role']}: not measured (a conversation file could not be read: "
+        self.assertIn(f"  devloop-{record['sessions'][0]['role']}: not measured (a conversation file could not be read: "
                       'IsADirectoryError)', text)
 
     def test_a_line_that_cannot_be_read_leaves_a_role_without_work_not_measured(self):

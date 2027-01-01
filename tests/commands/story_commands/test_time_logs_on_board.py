@@ -121,6 +121,13 @@ class TimeLogsOnBoardTest(StoryCase):
         self.assertEqual(self.record()['time_logs_on_board'], {'confirmed': list(self.sent_time_logs())})
         self.assert_nothing_is_sent_again()
 
+    def test_a_note_begins_with_the_name_of_the_team(self):
+        self.cfg['team']['name'] = 'acme'
+        self.write_and_review(120, 180)
+        self.merge()
+        self.assertEqual(self.close(), [CLOSED])
+        self.assertEqual(self.sent_time_logs(), {'acme-developer: writing': 2, 'acme-reviewer: review': 3})
+
     def test_the_record_keeps_the_role_that_the_command_prints(self):
         self.plan('APPAI-457')
         printed = [self.step(0, 'implementing', '--lane', 'hard'),
@@ -132,7 +139,7 @@ class TimeLogsOnBoardTest(StoryCase):
         *steps, done = [entry for entry in self.record()['history'] if entry['event'] == 'task']
         self.assertEqual([entry['role'] for entry in steps], [line.split(' to=')[1].strip() for line in printed])
         self.assertEqual({entry['role'] for entry in steps}, {
-            f'devloop-{job}-hard' for job in ('developer', 'reviewer', 'filter')})
+            f'{job}-hard' for job in ('developer', 'reviewer', 'filter')})
         self.assertNotIn('role', done)
 
     def test_a_task_that_a_person_takes_counts_up_to_then(self):

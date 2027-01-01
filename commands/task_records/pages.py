@@ -6,7 +6,7 @@ from shared.paca.links import board_links, task_link
 from shared.story.record_questions import is_human
 from shared.story.status import PullRequestStage, ReviewStage, TaskSource, Verdict
 from shared.story.task_status import acting
-from shared.team.roles import OLD_NAMES, Job
+from shared.team.roles import Job, TeamRole, agent_name
 
 START = '<!-- what-changed:start -->'
 END = '<!-- what-changed:end -->'
@@ -67,12 +67,12 @@ def story_line(cfg, story, key):
 
 def model_and_effort(cfg, role):
     """`GPT-6.3-Astra high`: the model and effort behind a role; '' for a role the team lacks."""
-    spec = (cfg.get('team') or {}).get(OLD_NAMES.get(role, role))     # a record of an older kit has the old name
+    spec = (cfg.get('team') or {}).get(role)
     return ' '.join(x for x in (spec.get('label') or spec.get('model'), spec.get('effort')) if x) if spec else ''
 
 
 def team_line(cfg):
-    return ' · '.join(f'{role}: {model_and_effort(cfg, role)}' for role in cfg.get('team') or {})
+    return ' · '.join(f"{agent_name(cfg['team']['name'], role)}: {model_and_effort(cfg, role)}" for role in TeamRole)
 
 
 def escape_for_table_cell(text):

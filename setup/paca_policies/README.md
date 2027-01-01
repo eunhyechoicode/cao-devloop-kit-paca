@@ -22,8 +22,8 @@ take a workspace role from them.
 2. Run `bin/devloop workplace policies`. It writes both files into `state/paca-policies/` and sends nothing.
 3. On the project's Roles page create two roles: `Devloop Conductor` for `conductor.json` and `Devloop Team` for
    `team.json`. Open **Advanced (JSON)** in each, paste its file and save. Do not edit one of Paca's own roles.
-4. On the project's Team page give `Devloop Conductor` to the account `devloop-conductor` and `Devloop Team` to the other
-   six, which are named `devloop-<role>` with hyphens too, such as `devloop-filter-hard`. Take
+4. On the project's Team page give `Devloop Conductor` to the account `<team.name>-conductor` and `Devloop Team` to the
+   other six, which are named `<team.name>-<role>` with hyphens too, such as `<team.name>-filter-hard`. Take
    every other role from them, there and under Administration: an account may do whatever any one of its roles allows.
 
 When an id changes, or an update of the kit changes a template, repeat step 2 and paste the files into the same two

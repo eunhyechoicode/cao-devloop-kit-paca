@@ -15,7 +15,7 @@ from shared.connections import QUIET_SECONDS, SESSION_TIMEOUT_SECONDS
 from shared.team.clearing_state import (RUNNING_STATES, ClearingState, SessionStep, change_clearing_file,
                                         change_running_clearing, read_clearing_file)
 from shared.team.record import read_team
-from shared.team.roles import ROLE_ORDER, Provider, TeamRole
+from shared.team.roles import ROLE_ORDER, Provider, TeamRole, agent_name
 from shared.cao.api import READY, CaoError, TerminalStatus
 from shared.story.records import now, open_stories
 
@@ -48,32 +48,33 @@ def why_clearing_must_wait(cfg, cao, output_generations=None):
             return f"{','.join(stories)} is not closed"
         team = (read_team(cfg) or {}).get('roles') or {}
         for role in ROLE_ORDER:
-            reason = (why_session_must_wait(cao, role, team[role]['id'], output_generations) if role in team
-                      else f'{role} is not in state/team.json')
+            name = agent_name(cfg['team']['name'], role)
+            reason = (why_session_must_wait(cao, name, team[role]['id'], output_generations) if role in team
+                      else f'{name} is not in state/team.json')
             if reason:
                 return reason
     return ''
 
 
-def why_session_must_wait(cao, role, terminal_id, output_generations):
+def why_session_must_wait(cao, name, terminal_id, output_generations):
     """'' when nothing goes on in this session and nothing waits for it, else what. `output_generations` keeps for each
-    role how much its session had printed at the first look."""
+    agent, by its name, how much its session had printed at the first look."""
     try:                    # the inbox first: a message that is delivered after that makes the session work
         messages, terminal = cao.inbox(terminal_id, limit=100), cao.terminal(terminal_id)
     except CaoError as exc:
         if exc.status != 404:
             raise
-        return f'{role} is gone'
+        return f'{name} is gone'
     delivered_later = set()     # whose newer message was delivered: an older one of theirs that failed is made up for
     for message in messages:
         if message['status'] == 'pending' or (
                 message['status'] == 'failed' and message['sender_id'] not in delivered_later):
-            return f"{role} did not get message {message['id']} ({message['status']})"
+            return f"{name} did not get message {message['id']} ({message['status']})"
         delivered_later.add(message['sender_id'])
     if terminal['status'] not in READY:
-        return f"{role} is {terminal['status']}"
-    if output_generations.setdefault(role, terminal['output_generation']) != terminal['output_generation']:
-        return f'{role} is working'
+        return f"{name} is {terminal['status']}"
+    if output_generations.setdefault(name, terminal['output_generation']) != terminal['output_generation']:
+        return f'{name} is working'
     return ''
 
 
@@ -147,7 +148,8 @@ def clear_one_session(cfg, cao, clearing, role, agent, output_generations):
                         del clearing_file['clearing']
                     raise ClearingMustWait('the conductor did something after its answer: it has to be asked again')
                 # Once more: why_clearing_must_wait() looked at the others after it.
-                reason = why_session_must_wait(cao, role, agent['id'], output_generations)
+                reason = why_session_must_wait(cao, agent_name(cfg['team']['name'], role), agent['id'],
+                                               output_generations)
                 if reason:
                     raise ClearingMustWait(reason)
                 write_session_step(cfg, clearing, role, SessionStep.SENDING, active=last_active)

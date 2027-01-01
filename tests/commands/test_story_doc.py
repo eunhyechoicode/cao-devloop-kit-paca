@@ -10,7 +10,8 @@ from commands.task_records.pages import PLACEHOLDER, START, index_page, sentence
 from commands.task_records.review_reports import findings, read_reports
 from commands.task_records.save_and_check import do_check, do_write
 from shared.paca.links import for_github
-from tests.helpers.old_kit import with_old_names
+from shared.story.records import read_record, write_record
+from tests.helpers.old_kit import WITH_DEVLOOP, WITH_UNDERSCORE, record_with_old_names
 
 B, H1, H2, H3 = '0' * 40, '1' * 40, '2' * 40, '3' * 40
 
@@ -19,13 +20,13 @@ def cfg_for(state_dir):
     return {
         'state_dir': state_dir, 'repo': 'owner/repo',
         'doc_tasks': {'enabled': True, 'dir': 'doc-tasks'},
-        'team': {'devloop-conductor': {'label': 'Conductor M'},
-                 'devloop-developer': {'label': 'Dev M', 'effort': 'medium'},
-                 'devloop-developer-hard': {'label': 'Dev M', 'effort': 'xhigh'},
-                 'devloop-reviewer': {'label': 'Rev M', 'effort': 'medium'},
-                 'devloop-reviewer-hard': {'label': 'Rev M', 'effort': 'high'},
-                 'devloop-filter': {'label': 'Small M', 'effort': 'low'},
-                 'devloop-filter-hard': {'label': 'Dev M', 'effort': 'medium'}},
+        'team': {'name': 'devloop', 'conductor': {'label': 'Conductor M'},
+                 'developer': {'label': 'Dev M', 'effort': 'medium'},
+                 'developer-hard': {'label': 'Dev M', 'effort': 'xhigh'},
+                 'reviewer': {'label': 'Rev M', 'effort': 'medium'},
+                 'reviewer-hard': {'label': 'Rev M', 'effort': 'high'},
+                 'filter': {'label': 'Small M', 'effort': 'low'},
+                 'filter-hard': {'label': 'Dev M', 'effort': 'medium'}},
     }
 
 
@@ -38,11 +39,11 @@ def story():
         'criteria': ['summary() returns the totals', 'tests pass'], 'pr': None, 'pr_results': [],
         'tasks': [
             {'key': 'K-2', 'summary': 'add summary()', 'status': 'done', 'lane': 'hard', 'base': B, 'head': H2,
-             'rounds': 1, 'reviews': {'review': {'verdict': 'PASS', 'head': H2, 'by': 'devloop-reviewer-hard'},
-                                      'filter': {'verdict': 'PASS', 'head': H2, 'by': 'devloop-filter-hard'}}},
+             'rounds': 1, 'reviews': {'review': {'verdict': 'PASS', 'head': H2, 'by': 'reviewer-hard'},
+                                      'filter': {'verdict': 'PASS', 'head': H2, 'by': 'filter-hard'}}},
             {'key': 'K-3', 'summary': 'docs', 'status': 'done', 'lane': 'normal', 'base': H2, 'head': H3, 'rounds': 0,
-             'reviews': {'review': {'verdict': 'PASS', 'head': H3, 'by': 'devloop-reviewer'},
-                         'filter': {'verdict': 'PASS', 'head': H3, 'by': 'devloop-filter'}}},
+             'reviews': {'review': {'verdict': 'PASS', 'head': H3, 'by': 'reviewer'},
+                         'filter': {'verdict': 'PASS', 'head': H3, 'by': 'filter'}}},
         ],
         'history': [rv('K-2', 'review', 'FAIL', H1), rv('K-2', 'filter', 'FAIL', H1),
                     rv('K-2', 'review', 'PASS', H2), rv('K-2', 'filter', 'PASS', H2),
@@ -142,8 +143,10 @@ class StoryDocTest(unittest.TestCase):
     def test_a_record_of_an_older_kit_names_the_same_models(self):
         quiet(do_write, self.cfg, story(), 4, self.repo)
         page = self.read(self.folder(), 'K-2.md')
-        quiet(do_write, self.cfg, json.loads(with_old_names(json.dumps(story()))), 4, self.repo)
-        self.assertEqual(self.read(self.folder(), 'K-2.md'), page)
+        for names in (WITH_DEVLOOP, WITH_UNDERSCORE):
+            write_record(self.cfg, json.loads(record_with_old_names(json.dumps(story()), names)))
+            quiet(do_write, self.cfg, read_record(self.cfg, 'K-1'), 4, self.repo)
+            self.assertEqual(self.read(self.folder(), 'K-2.md'), page)
 
     def test_links_to_the_board_only_with_the_switch_on(self):
         st = story()

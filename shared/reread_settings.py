@@ -14,7 +14,7 @@ from shared.alerts import notify_user
 from shared.connections import LOST_ALERT_RETRY_SECONDS
 from shared.settings import WrongSettingsFile, dotted, read_settings, toml_name
 from shared.story.records import open_stories
-from shared.team.roles import TeamRole
+from shared.team.roles import TeamRole, agent_name
 
 
 class EffectTime(StrEnum):
@@ -39,7 +39,7 @@ EFFECTS = {
        for name in ('name', 'address', 'listen_on_every_interface', 'port', 'path', 'cert_file', 'key_file',
                     'secret_file', 'start_secret_file')},
     'watch.name': Effect(EffectTime.AFTER_RESTART, PR_WATCH),
-    'paca.mcp': Effect(EffectTime.AFTER_RESTART, f'the agent {TeamRole.CONDUCTOR}, which starts the MCP server'),
+    'paca.mcp': Effect(EffectTime.AFTER_RESTART, 'the agent {conductor}, which starts the MCP server'),
     **{name: Effect(EffectTime.AFTER_RESTART, TEAM)
        for name in ('cao.session', 'cao.group', *(f'team.{role}.{name}' for role in TeamRole for name in (
            'profile', 'provider', 'model', 'effort', 'workdir')))},
@@ -140,13 +140,13 @@ class SettingsReader:
 
     def hold_until_restart(self, settings, read):
         """Returns the lines for the log about what this reading changed."""
-        lines = []
+        lines, conductor = [], agent_name(self.last_good['team']['name'], TeamRole.CONDUCTOR)
         for row in rows_with(EffectTime.AFTER_RESTART):
             keep_value(settings, row, self.last_good)
             new = changed_names(self.last_read, read, [row])
             if names := [name for name in changed_names(self.last_good, read, [row]) if name in new]:
                 lines.append(f"{', '.join(names)}: the change takes effect {EffectTime.AFTER_RESTART} of "
-                             f'{EFFECTS[row].to_restart}')
+                             f'{EFFECTS[row].to_restart.format(conductor=conductor)}')
         return lines
 
     def hold_until_next_story(self, settings, stories):

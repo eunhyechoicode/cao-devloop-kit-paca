@@ -23,19 +23,19 @@ class WriteTest(TaskUnderWayCase):
             review = lambda stage, verdict: self.st('review', '--task', key, '--stage', stage, '--verdict', verdict,
                                                     '--head', sha(2), '--report', 'r')
             self.assertEqual(step('implementing', '--lane', lane),
-                             f'TASK {key} status=implementing rounds=0 to=devloop-developer{hard}\n')
-            self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'devloop-developer' + hard)])
+                             f'TASK {key} status=implementing rounds=0 to=developer{hard}\n')
+            self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'developer' + hard)])
             for rounds in range(3):
                 step('review', '--base', sha(1), '--head', sha(2))
                 lane = '-hard' if rounds == 2 else hard                     # after two fixes the hard lane looks
-                self.assertEqual(self.written(), [(key, 'Review'), (key, 'devloop-reviewer' + lane)])
+                self.assertEqual(self.written(), [(key, 'Review'), (key, 'reviewer' + lane)])
                 review('review', 'PASS')
                 step('filter')
-                self.assertEqual(self.written(), [(key, 'devloop-filter' + lane)])
+                self.assertEqual(self.written(), [(key, 'filter' + lane)])
                 review('filter', 'PASS' if rounds == 2 else 'FAIL')
                 if rounds < 2:
                     step('fixing')
-                    self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'devloop-developer' + hard)])
+                    self.assertEqual(self.written(), [(key, 'In Progress'), (key, 'developer' + hard)])
             self.assertEqual(step('done').splitlines()[0], f'TASK {key} status=done rounds=2')
             self.assertEqual(self.written(), [(key, 'Done')])               # it keeps the assignee it has
             self.st('sync')
@@ -55,7 +55,7 @@ class WriteTest(TaskUnderWayCase):
         self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'hard')
         self.shows('Todo')
         self.st('sync')
-        self.shows('In Progress', 'devloop-developer-hard')
+        self.shows('In Progress', 'developer-hard')
 
     def test_a_persons_subtask_is_never_written(self):
         self.open()
@@ -81,15 +81,15 @@ class WriteTest(TaskUnderWayCase):
         self.assertTrue(self.next().startswith('NEXT APPAI-457 status=review'))
         self.assertIn('BOARD_BEHIND', self.st('ack', '--note', 'n'))
         self.server.instead = None
-        self.shows('In Progress', 'devloop-developer')
+        self.shows('In Progress', 'developer')
         self.assertNotIn('BOARD', self.st('ack', '--note', 'n'))
-        self.shows('Review', 'devloop-reviewer')
-        self.assertEqual(self.written(), [('APPAI-457', 'Review'), ('APPAI-457', 'devloop-reviewer')])
+        self.shows('Review', 'reviewer')
+        self.assertEqual(self.written(), [('APPAI-457', 'Review'), ('APPAI-457', 'reviewer')])
         self.st('ack', '--note', 'n')
         self.assertEqual(self.written(), [])
 
     def test_a_write_whose_answer_was_lost_is_not_made_twice(self):
-        for role in ('devloop-reviewer', 'devloop-filter'):
+        for role in ('reviewer', 'filter'):
             with self.subTest(role):
                 self.setUp()
                 self.started()
@@ -97,8 +97,8 @@ class WriteTest(TaskUnderWayCase):
                 self.assertIn('the outcome of this write is unknown', self.to_review())
                 self.assertEqual(self.written(), [('APPAI-457', 'Review')])
                 self.assertIn('was to have the assignee devloop-reviewer', self.st('ack', '--note', 'n'))
-                self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
-                if role == 'devloop-filter':                                # the work goes on while Paca is away
+                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
+                if role == 'filter':                                # the work goes on while Paca is away
                     self.server.instead = (503, b'down')
                     self.st('review', '--task', 'APPAI-457', '--stage', 'review', '--verdict', 'PASS',
                             '--head', sha(2), '--report', 'r')
@@ -106,7 +106,7 @@ class WriteTest(TaskUnderWayCase):
                 self.server.lose = self.server.instead = None
                 self.st('sync')
                 self.assertEqual(self.written(),
-                                 [] if role == 'devloop-reviewer' else [('APPAI-457', 'devloop-filter')])
+                                 [] if role == 'reviewer' else [('APPAI-457', 'filter')])
                 self.shows('Review', role)
 
     def test_a_write_that_was_answered_is_settled(self):
@@ -127,9 +127,9 @@ class WriteTest(TaskUnderWayCase):
                 with mock.patch.object(Paca, 'set_assignees', side_effect=error):
                     self.assertIn('BOARD_BEHIND APPAI-457 was to have the assignee devloop-reviewer', self.to_review())
                 self.assertEqual(self.written(), [('APPAI-457', 'Review')])
-                self.shows('Review', 'devloop-developer')
+                self.shows('Review', 'developer')
                 self.st('ack', '--note', 'n')
-                self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
+                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
 
     def test_a_command_that_ends_in_the_middle_of_a_write_leaves_it_to_the_next(self):
         real = Paca.set_status
@@ -137,7 +137,7 @@ class WriteTest(TaskUnderWayCase):
         def cut_off(*args):
             real(*args)
             raise KeyboardInterrupt
-        for then, left in ((('ack', '--note', 'n'), ('APPAI-457', 'devloop-reviewer')),
+        for then, left in ((('ack', '--note', 'n'), ('APPAI-457', 'reviewer')),
                            (('task', '--task', 'APPAI-457', '--status', 'fixing'), ('APPAI-457', 'In Progress'))):
             with self.subTest(then):
                 self.setUp()
@@ -149,7 +149,7 @@ class WriteTest(TaskUnderWayCase):
                 self.assertEqual(self.written(), [left])
 
     def test_a_task_a_person_changed_is_never_moved(self):
-        reviewer = self.cfg['paca']['members']['devloop-reviewer']
+        reviewer = self.cfg['paca']['members']['reviewer']
         theirs = ((lambda: self.move('APPAI-457', 'Todo'), "has status 'Todo', assigned to Developer"),
                   (lambda: self.move('APPAI-457', 'Review'), "has status 'Review', assigned to Developer"),   # not our Review
                   (lambda: self.give('APPAI-457', DANA), "has status 'In Progress', assigned to Dana Kim"),
@@ -178,7 +178,7 @@ class WriteTest(TaskUnderWayCase):
                     self.move('APPAI-457', 'In Progress')
                     self.give('APPAI-457', DEVELOPER)
                     self.assertNotIn('BOARD', self.st('resume', '--note', 'put right'))
-                    self.shows('Review', 'devloop-reviewer')
+                    self.shows('Review', 'reviewer')
                     self.st('sync')
                     self.assertTrue(self.next().startswith('NEXT APPAI-457 status=review'))
 
@@ -202,9 +202,9 @@ class WriteTest(TaskUnderWayCase):
         self.server.lose = lambda paca: None                                # now the answer to the second write
         self.st('resume', '--note', 'put right')
         self.server.lose = None
-        self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
+        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
         self.give('APPAI-457', DEVELOPER)
-        reviewer = self.cfg['paca']['members']['devloop-reviewer']
+        reviewer = self.cfg['paca']['members']['reviewer']
         self.assertIn(f'set its assignee to devloop-reviewer ({reviewer}) alone to go on',
                       self.st('ack', '--note', 'n', code=11))
         self.give('APPAI-457', reviewer)
@@ -215,7 +215,7 @@ class WriteTest(TaskUnderWayCase):
         self.lost_review()
         self.change('APPAI-457', title='New')
         self.st('ack', '--note', 'n')
-        self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
+        self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
 
     def test_the_end_of_another_stop_does_not_settle_a_lost_answer(self):
         back = lambda: self.move('APPAI-457', 'In Progress')
@@ -239,7 +239,7 @@ class WriteTest(TaskUnderWayCase):
                 self.assertEqual(self.written(), [])
                 self.move('APPAI-457', 'Review')
                 self.st('resume', '--note', 'put right')
-                self.assertEqual(self.written(), [('APPAI-457', 'devloop-reviewer')])
+                self.assertEqual(self.written(), [('APPAI-457', 'reviewer')])
 
     def test_nothing_comes_between_the_look_and_the_write(self):
         for write, before in (('set_status', []), ('set_assignees', [('APPAI-457', 'Review')])):
@@ -303,7 +303,7 @@ class WriteTest(TaskUnderWayCase):
         self.move('APPAI-457', 'Todo')
         self.st('sync')
         self.st('task', '--task', 'APPAI-457', '--status', 'implementing', '--lane', 'normal')
-        self.shows('In Progress', 'devloop-developer')
+        self.shows('In Progress', 'developer')
 
     def test_the_stop_names_the_field_that_is_written(self):
         self.started()
@@ -334,7 +334,7 @@ class WriteTest(TaskUnderWayCase):
                     self.assertEqual(self.record()['tasks'][0]['status'], 'review')
                     self.server.instead, self.server.meanwhile = None, lambda: None
                     self.st('resume', '--note', 'settled')
-                    self.shows('Review', 'devloop-reviewer')
+                    self.shows('Review', 'reviewer')
 
     def not_the_teams(self, status=403):
         """Paca refused the first write to a subtask in Refinement with an account that the kit does not know."""
@@ -370,7 +370,7 @@ class WriteTest(TaskUnderWayCase):
                 self.assertEqual(self.record()['blocked']['reason'], 'HUMAN_DECISION')
                 self.put_right(parent_task_id=was['parent_task_id'], task_type_id=was['task_type_id'])
                 self.st('resume', '--note', 'put right')
-                self.shows('In Progress', 'devloop-developer')
+                self.shows('In Progress', 'developer')
 
     def test_a_subtask_of_the_team_that_is_changed_after_a_refusal_is_a_conflict(self):
         for write, status in (('set_status', 'In Progress'), ('set_assignees', 'Review')):
@@ -428,7 +428,7 @@ class WriteTest(TaskUnderWayCase):
                     self.conflict('the team left it with', 'sync')
                     self.conflict('the team left it with') if moved else self.st('resume', '--note', 'n')
                 if not moved:
-                    self.shows('In Progress', 'devloop-developer')
+                    self.shows('In Progress', 'developer')
 
     def test_a_repair_does_not_hide_what_happened_to_the_story(self):
         for change, code, words in ((lambda: self.give(S, DANA), 12, 'TAKEN_OVER'),

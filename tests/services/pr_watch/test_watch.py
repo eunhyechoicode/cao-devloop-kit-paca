@@ -20,8 +20,8 @@ from shared.store import Store
 from tests.helpers.cao import Cao
 from tests.helpers.github import GitHub
 
-PROMPT = '- HEALTH devloop-developer d1 waiting_user: it shows a prompt that only a human can answer'
-ERROR = '- HEALTH devloop-developer d1 error: CAO reports status error'
+PROMPT = '- HEALTH developer d1 waiting_user: it shows a prompt that only a human can answer'
+ERROR = '- HEALTH developer d1 error: CAO reports status error'
 
 
 class Stop(BaseException):
@@ -112,8 +112,9 @@ class HealthLineTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.state, self.now = Path(folder.name), datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
+        shipped = tomllib.loads((ROOT / 'workplace.toml').read_text())
         self.cfg = {'kit': 'kit', 'state_dir': folder.name, 'owner_login': 'owner', 'base_branch': 'main',
-                    'watch': tomllib.loads((ROOT / 'workplace.toml').read_text())['watch']}
+                    'watch': shipped['watch'], 'team': shipped['team']}
         self.store, self.cao, self.alerts = Store(self.cfg, 'devloop-pr-watch'), Cao(), []
         self.cao.terminals, self.cao.status_of = ['c1', 'd1', 'd2'], {'d1': 'waiting_user_answer'}
         self.write_team()
@@ -128,7 +129,7 @@ class HealthLineTest(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def write_team(self, **ids):
-        ids = {'devloop-conductor': 'c1', 'devloop-developer': 'd1', **ids}
+        ids = {'conductor': 'c1', 'developer': 'd1', **ids}
         (self.state / 'team.json').write_text(json.dumps(
             {'session': 's', 'roles': {role: {'id': terminal} for role, terminal in ids.items() if terminal}}))
 
@@ -146,7 +147,7 @@ class HealthLineTest(unittest.TestCase):
         return [line for sent in self.cao.messages for line in sent['message'].splitlines() if line.startswith('- ')]
 
     def test_while_no_story_goes_on_a_line_that_stays_the_same_is_sent_once_whatever_its_minutes(self):
-        line = '- HEALTH devloop-developer d1 processing_stall: processing with no output change for {} min'
+        line = '- HEALTH developer d1 processing_stall: processing with no output change for {} min'
         for stop in (None, 'HUMAN_DECISION', 'REFINEMENT', 'AFTER_MERGE'):
             with self.subTest(stop):
                 self.setUp()
@@ -176,7 +177,7 @@ class HealthLineTest(unittest.TestCase):
         self.assertEqual(self.look(), [])
         self.cao.status_of.update(d1='error', d2='error')
         self.assertEqual([self.look(), self.look()], [[ERROR], []])
-        self.write_team(**{'devloop-developer': 'd2'})
+        self.write_team(**{'developer': 'd2'})
         self.assertEqual([self.look(), self.look(31)], [[ERROR.replace('d1', 'd2')], []])
 
     def test_the_first_look_that_sees_a_story_go_on_sends_what_was_sent_while_none_did(self):
@@ -216,7 +217,7 @@ class HealthLineTest(unittest.TestCase):
             with self.subTest(stop):
                 self.store.write('alerts.json', {})
                 self.write_story(stop)
-                self.write_team(**{'devloop-conductor': None})
+                self.write_team(**{'conductor': None})
                 self.assertEqual(self.look(), [])
                 self.write_team()
                 self.assertEqual([self.look(), self.look()], [[PROMPT], []])
@@ -229,7 +230,7 @@ class HealthLineTest(unittest.TestCase):
 
     def test_an_entry_from_before_the_terminal_was_kept_is_due_by_the_time_once_more(self):
         sent = self.now.isoformat()
-        self.store.write('alerts.json', {'health:devloop-developer:waiting_user': {'first': sent, 'last_sent': sent}})
+        self.store.write('alerts.json', {'health:developer:waiting_user': {'first': sent, 'last_sent': sent}})
         self.assertEqual([self.look(29), self.look(1), self.look(31)], [[], [PROMPT], []])
 
     def test_while_no_story_goes_on_the_gate_and_the_alerts_to_the_user_repeat_all_the_same(self):

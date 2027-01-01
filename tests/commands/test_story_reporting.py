@@ -9,7 +9,7 @@ from commands.gate.decision import decide
 from services.pr_watch.watch import armed_stories, watched_prs
 from shared.paca.api import Paca, PacaError
 from shared.story.records import open_stories
-from tests.helpers.old_kit import with_old_names
+from tests.helpers.old_kit import WITH_DEVLOOP, WITH_UNDERSCORE, record_with_old_names
 from tests.helpers.story import S, StoryCase, sha
 from tests.helpers.paca import DANA, DEVELOPER, uid
 
@@ -93,9 +93,10 @@ class ReportingTest(StoryCase):
                     decide(self.cfg, self.record(), self.pull(7), *[[]] * 4, {}, {}, {}, 'bot'),
                     armed_stories(self.cfg, None, {}, {}, 0, 60), watched_prs(self.cfg, github))
         record, now = path.read_text(), looks()
-        path.write_text(with_old_names(record))
-        self.assertIn('"by": "reviewer"', path.read_text())
-        self.assertEqual(looks(), (*map(with_old_names, now[:2]), *now[2:]))
+        for names, by in ((WITH_DEVLOOP, 'devloop-reviewer'), (WITH_UNDERSCORE, 'reviewer')):
+            path.write_text(record_with_old_names(record, names))
+            self.assertIn(f'"by": "{by}"', path.read_text())
+            self.assertEqual(looks(), now)
 
     def test_the_result_has_no_address_of_the_board(self):
         self.cfg['paca']['web_url'] = 'https://board.example.org'
