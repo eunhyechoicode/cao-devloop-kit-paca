@@ -59,6 +59,10 @@ TOOL_TIMEOUT_SECONDS = 60           # for a search tool's --version, and for its
 AGENTSVIEW_LOOK_TIMEOUT_SECONDS = 100
 # After so long without a request a server that a look started ends by itself: longer than from the sync to the read.
 AGENTSVIEW_SERVER_IDLE_SECONDS = 60
+# For ChunkHound's index of one clone. In the old team's container 296 files took 32 s: at that rate this is enough for
+# about 8,000. An index that needs longer never gets complete through the kit, so there is room. Not more, as `devloop
+# team up` starts no agent before the last clone is done, and waits so long for each one in which ChunkHound hangs.
+CHUNKHOUND_INDEX_TIMEOUT_SECONDS = 900
 KIT_COMMIT_TIMEOUT_SECONDS = 10     # for git, which is asked for the kit's commit
 
 
@@ -343,6 +347,19 @@ CONNECTIONS = (
                    f'look started ends by itself once it is idle for {AGENTSVIEW_SERVER_IDLE_SECONDS} s',
         on_failure='the command says why in one sentence and ends with an error; nothing is tried again',
         files=('commands/agentsview.py', 'shared/agentsview/look.py', 'shared/agentsview/run_agentsview.py')),
+    Connection(
+        opened_by='devloop agent_tools index, devloop team up and setup/clones.sh',
+        to='ChunkHound, a program on this machine, which asks the embedding provider that is set for it',
+        way=ConnectionWay.API_CALL,
+        started_by='a person who makes the clones, starts the team or calls the command, while ChunkHound is switched '
+                   'on',
+        how_often='once for each clone whose role has ChunkHound; devloop team up only when it has an agent to start',
+        settings=(),
+        time_limit=f'{CHUNKHOUND_INDEX_TIMEOUT_SECONDS} s for the index of one clone; then ChunkHound is ended with '
+                   'its process group',
+        on_failure='one line names the clone and the fault, and the next clone comes; nothing is tried again, and the '
+                   'index counts as one with gaps until devloop agent_tools index --force-reindex ends without a fault',
+        files=('shared/chunkhound/index_clones.py', 'shared/chunkhound/run_chunkhound.py')),
     Connection(
         opened_by='devloop story open', to='git, a program on this machine', way=ConnectionWay.API_CALL,
         started_by='a Story that is opened',

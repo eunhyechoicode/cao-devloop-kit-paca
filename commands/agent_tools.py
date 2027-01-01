@@ -13,11 +13,17 @@
                                      --ref: look at that commit instead of the files checked out
   devloop agent_tools show --role ROLE
                                      what one role is told right now
+  devloop agent_tools index [--force-reindex]
+                                     make ChunkHound's index in each clone whose role has ChunkHound, or
+                                     bring it up to date. One line for each clone; a fault in one stops
+                                     nothing. --force-reindex starts each index over, which costs money:
+                                     only that fills the gaps of an index that has some
 
 Settings: `agent_tools` in workplace.toml (docs/agent-tools.md). Which role gets which tool decides
 the file: the developers, the reviewers and the filters work in a clone and read the repository's
 AGENTS.md, the conductor works in the kit folder. Nothing here installs or updates a tool, and the only search is the
-small look that `check` makes to see whether AgentsView answers.
+small look that `check` makes to see whether AgentsView answers. `setup/clones.sh` and `devloop
+team up` do the same as `index`.
 """
 import argparse
 import os
@@ -28,11 +34,14 @@ import subprocess
 import sys
 
 from shared.agentsview.look import LookFailed, look_into_agentsview
+from shared.chunkhound.ignore_in_clone import LEFT_BY_CHUNKHOUND
+from shared.chunkhound.index_clones import index_clones
 from shared.connections import TOOL_TIMEOUT_SECONDS
 from shared.leaks import scan_text
 from shared.settings import CLONE_ROLES, agent_tools_on, board_on, load
 from shared.settings_check import require_valid
 from shared.team.roles import Job, Lane, Provider, TeamRole, lane_role
+from shared.team.tools_of_roles import tools_for
 
 START = '<!-- devloop-tools:start'
 END = '<!-- devloop-tools:end -->'
@@ -184,25 +193,7 @@ USES = {
                    ('session', 'messages'): ['--around', '--before', '--after']},
 }
 # What a tool leaves in the working tree; every agent needs `git status` to stay empty.
-LEAVES = {'chunkhound': ['.chunkhound/', '.chunkhound.json']}
-
-
-def conductor_has_no_clone_for(cfg, tool):
-    """True when the conductor would search in its clone with this tool, and the settings name no clone."""
-    return tool in CONDUCTOR_TEXT and not cfg['clones'][TeamRole.CONDUCTOR]
-
-
-def tools_for(cfg, roles):
-    """[(tool, the roles among `roles` that have it)], in a fixed order."""
-    out = []
-    for tool in TEXT:
-        spec = (cfg.get('agent_tools') or {}).get(tool) or {}
-        have = [r for r in roles if r in (spec.get('roles') or [])]
-        if conductor_has_no_clone_for(cfg, tool):
-            have = [r for r in have if r != TeamRole.CONDUCTOR]
-        if agent_tools_on(cfg) and spec.get('enabled') and have:
-            out.append((tool, have))
-    return out
+LEAVES = {'chunkhound': LEFT_BY_CHUNKHOUND}
 
 
 def who(have):
@@ -423,11 +414,14 @@ def main():
     c.add_argument('--into')
     c.add_argument('--ref')
     sub.add_parser('show').add_argument('--role', required=True, choices=sorted(role.value for role in TeamRole))
+    sub.add_parser('index').add_argument('--force-reindex', action='store_true')
     args = ap.parse_args()
     cfg = load()
     require_valid(cfg, board_on(cfg))
     if args.cmd == 'setup':
         sys.exit(do_setup(cfg))
+    if args.cmd == 'index':
+        return index_clones(cfg, args.force_reindex)
     if args.cmd == 'write':
         do_write(cfg, os.path.abspath(args.into))
     elif args.cmd == 'show':

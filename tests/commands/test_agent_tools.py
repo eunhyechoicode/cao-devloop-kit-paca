@@ -15,10 +15,12 @@ from commands.agent_tools import (CONDUCTOR_TEXT, END, START, TEXT, USES, do_set
                                   main, read, section)
 from shared.agentsview.permitted_looks import is_permitted_look
 from shared.leaks import scan_text
-from shared.settings import CLONE_ROLES, load
+from shared.settings import CLONE_ROLES, TOOL_ROLES, load
 from shared.settings_check import check_settings, errors_and_empty
 from shared.team.roles import TeamRole
+from shared.team.tools_of_roles import CONDUCTOR_NEEDS_CLONE_FOR
 from tests.helpers.agentsview import AgentsViewCase
+from tests.helpers.chunkhound import KEY, ChunkHoundCase
 
 VERSIONS = {'semble': '0.9.1', 'chunkhound': '6.2.0', 'agentsview': '0.51.0'}
 HAND = '# Rules\n\n- Run `npm test`.\n'
@@ -316,6 +318,9 @@ class AgentToolsTest(unittest.TestCase):
                 for word in (w for w in words if w.startswith('--')):
                     self.assertIn(word, TEXT[tool])
 
+    def test_each_tool_has_its_texts(self):
+        self.assertEqual((tuple(TEXT), tuple(CONDUCTOR_TEXT)), (tuple(TOOL_ROLES), CONDUCTOR_NEEDS_CLONE_FOR))
+
     def test_every_option_that_the_conductor_is_told_is_checked(self):
         for tool, text in CONDUCTOR_TEXT.items():
             checked = {word for words in USES[tool].values() for word in words}
@@ -413,6 +418,27 @@ class CheckOfAgentsViewTest(AgentsViewCase):
         self.installed = ''
         self.assertEqual([line.split(':')[0] for line in findings(self.cfg)], ['MISSING agentsview'])
         self.assertEqual(self.given_to_agentsview(), [])
+
+
+class IndexCommandTest(ChunkHoundCase):
+    def run_command(self, *args):
+        with mock.patch('sys.argv', ['devloop agent_tools', 'index', *args]), \
+                mock.patch('commands.agent_tools.load', return_value=self.cfg), \
+                mock.patch('commands.agent_tools.require_valid'), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+            main()      # an exit status other than 0 would be a SystemExit
+        return out.getvalue()
+
+    def test_index_makes_the_index_and_goes_on_after_a_fault(self):
+        clone = self.make_clone('one')
+        self.has_chunkhound(DEVELOPER=clone)
+        self.assertEqual(self.run_command(), f'INDEXED {clone}\n')
+        self.other_chunkhound(status=1)
+        printed = self.run_command('--force-reindex')
+        self.assertRegex(printed, rf'^INDEX_HAS_GAPS {clone}: [^\n]+\n$')
+        self.assertNotIn(KEY, printed)
+        self.assertEqual([arguments for _, arguments, _ in self.given_to_chunkhound()],
+                         [['index', '.'], ['index', '.', '--force-reindex']])
 
 
 if __name__ == '__main__':

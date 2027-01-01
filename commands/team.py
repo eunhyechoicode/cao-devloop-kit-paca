@@ -14,7 +14,8 @@ conductor, and a developer, a reviewer and a filter for each of the two lanes (n
 This kit never deletes, replaces or re-creates an agent on its own. `up` refuses to touch a
 session that is partly there unless you pass --add-missing, and nothing else in the kit creates
 terminals: no assign, no handoff, no workflows, no flows. It also stops, before anything else, when an
-installed profile names a file of the kit that is gone: `install` puts that right.
+installed profile names a file of the kit that is gone: `install` puts that right. Before it starts an agent it makes
+ChunkHound's index in the clones, as `devloop agent_tools index` does, when ChunkHound is switched on.
 
 While agents run that were started with other profiles than the settings name now, `up` and `status` stop and
 change nothing: `up` would start a second team beside them, and `status` would lose them from state/team.json.
@@ -29,6 +30,7 @@ import sys
 import time
 import urllib.parse
 
+from shared.chunkhound.index_clones import index_clones, roles_with_chunkhound
 from shared.clock import utcnow
 from shared.connections import ADD_TIMEOUT_SECONDS, LAUNCH_CHECK_EVERY_SECONDS, LAUNCH_TIMEOUT_SECONDS
 from shared.old_pr_watch import old_pr_watch
@@ -159,7 +161,9 @@ def wait_for(cfg, cao, profile, seconds=LAUNCH_TIMEOUT_SECONDS):
     return None
 
 
-def do_up(cfg, add_missing):
+def running_and_missing(cfg, add_missing):
+    """(CAO, the agents of the session by their profiles, the roles to start). Ends the command when something refuses
+    the start."""
     problem = file_that_is_gone(cfg, ROLE_ORDER)
     if problem:
         sys.exit(f'OLD_PROFILE {problem}')
@@ -171,7 +175,7 @@ def do_up(cfg, add_missing):
     if not missing:
         data = save_team(cfg, cao)
         print(f'UP_ALREADY {sess}: ' + ' '.join(f"{r}={v['id']}" for r, v in data['roles'].items()))
-        return
+        return cao, have, missing
     if have and not add_missing:
         sys.exit(f"PARTIAL {sess}: missing {', '.join(missing)}\n"
                  'hint: nothing was changed. Find out why the agent is gone first; then run '
@@ -181,6 +185,17 @@ def do_up(cfg, add_missing):
         workdir = spec['workdir']
         if not workdir or not os.path.isdir(workdir):
             sys.exit(f'configuration_error: workdir for {role} does not exist: {workdir!r}')
+    return cao, have, missing
+
+
+def do_up(cfg, add_missing):
+    sess = session_name(cfg)
+    cao, have, missing = running_and_missing(cfg, add_missing)
+    if missing and roles_with_chunkhound(cfg):
+        index_clones(cfg)
+        cao, have, missing = running_and_missing(cfg, add_missing)      # the index can take minutes
+    if not missing:
+        return
     if not have:
         first = missing.pop(0)
         spec = cfg['team'][first]

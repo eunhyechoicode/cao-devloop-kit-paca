@@ -132,6 +132,37 @@ class UpWithOpenStoryTest(StoryCase):
             self.up(DEVELOPER, add_missing=False)
         self.assertEqual(self.record(), before)
 
+    def up_with_chunkhound(self, *gone, meanwhile=(), add_missing=True):
+        """How often the index was made, and what `up` printed. While it is made, the session gets the agents
+        `meanwhile`."""
+        self.cfg['agent_tools'].update(enabled=True, chunkhound={'enabled': True, 'roles': [DEVELOPER]})
+        self.running = [role for role in self.running if role not in gone]
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch(
+                'commands.team.index_clones', side_effect=lambda cfg: self.running.extend(meanwhile)) as index, \
+                mock.patch('subprocess.run', side_effect=AssertionError('a program of this machine was started')):
+            try:
+                do_up(self.cfg, add_missing)
+            except SystemExit as stop:
+                print(stop)
+        return index.call_count, out.getvalue()
+
+    def test_the_index_is_made_before_an_agent_starts_and_then_the_session_is_read_again(self):
+        made, printed = self.up_with_chunkhound(DEVELOPER, HARD, meanwhile=[DEVELOPER])
+        self.assertEqual((made, list(self.began)), (1, [HARD]))
+        made, printed = self.up_with_chunkhound(DEVELOPER, meanwhile=[DEVELOPER])
+        self.assertEqual((made, list(self.began), printed.split()[0]), (1, [HARD], 'UP_ALREADY'))
+        made, printed = self.up_with_chunkhound(*ROLE_ORDER, meanwhile=[CONDUCTOR], add_missing=False)
+        self.assertEqual((made, list(self.began), printed.split()[0]), (1, [HARD], 'PARTIAL'))
+
+    def test_no_index_is_made_where_no_agent_is_started(self):
+        made, printed = self.up_with_chunkhound()
+        self.assertEqual((made, printed.split()[0]), (0, 'UP_ALREADY'))
+        made, printed = self.up_with_chunkhound(DEVELOPER, add_missing=False)
+        self.assertEqual((made, printed.split()[0]), (0, 'PARTIAL'))
+        self.cfg['team'][DEVELOPER]['workdir'] = '/none'
+        made, printed = self.up_with_chunkhound()
+        self.assertEqual((made, printed.split()[0]), (0, 'configuration_error:'))
+
     def test_a_record_without_entries_or_that_cannot_be_read_stays_and_the_agent_starts(self):
         old = {field: value for field, value in self.record().items() if field != 'sessions'}
         for text in (json.dumps(old), '{', '[]'):
