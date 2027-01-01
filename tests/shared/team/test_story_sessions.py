@@ -1,13 +1,15 @@
-"""Which session each entry in the record of a Story gets when the Story is closed."""
+"""Which session each entry in the record of a Story gets when the Story is closed, and when one without a session used
+nothing."""
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from shared.team.story_sessions import end_sessions
+from shared.team.roles import ROLE_ORDER
+from shared.team.story_sessions import end_sessions, used_nothing
 from tests.helpers.conversations import write_claude_code_file, write_codex_file
 
-DEVELOPER, HARD, REVIEWER = 'devloop-developer', 'devloop-developer-hard', 'devloop-reviewer'
+CONDUCTOR, DEVELOPER, HARD, REVIEWER = ROLE_ORDER[:4]
 NONE_FITS = {'not_recorded': 'no conversation file fits'}
 UNREADABLE = {'not_recorded': 'the conversation files could not be read: ValueError'}
 
@@ -94,6 +96,54 @@ class EndSessionsTest(unittest.TestCase):
         data = {'story': 'K-1'}
         end_sessions(self.cfg, data)
         self.assertEqual(data, {'story': 'K-1'})
+
+
+class UsedNothingTest(unittest.TestCase):
+    """A closed Story in which the developer wrote the code, and the hard lane's developer has no conversation."""
+    def setUp(self):
+        self.cfg = {'team': {DEVELOPER: {'workdir': '/clones/a'}, HARD: {'workdir': '/clones/b'},
+                             CONDUCTOR: {'workdir': '/kit'}}}
+        self.hard = {'role': HARD, 'provider': 'claude_code', 'session_id': NONE_FITS, 'start': at(10), 'end': at(20)}
+        self.developer = {**self.hard, 'role': DEVELOPER, 'session_id': 's1', 'end': at(50)}
+        self.step = {'at': '2026-01-02T03:04:12Z', 'event': 'task', 'task': 'K-2', 'status': 'implementing',
+                     'role': DEVELOPER}
+
+    def used_nothing(self):
+        return used_nothing(self.cfg, {'sessions': [self.developer, self.hard], 'history': [
+            self.step, {'at': '2026-01-02T03:04:40Z', 'event': 'close'}]}, self.hard)
+
+    def test_a_role_without_a_conversation_and_without_work_used_nothing(self):
+        self.assertTrue(self.used_nothing())
+
+    def test_what_is_not_known_is_never_nothing(self):
+        for name, changed, changes in (
+                ('it had work', 'step', {'role': HARD}), ('a step names no role', 'step', {'role': None}),
+                ('the conductor always has work', 'hard', {'role': CONDUCTOR}),
+                ('more than one file fits', 'hard',
+                 {'session_id': {'not_recorded': 'more than one conversation file fits'}}),
+                ('the files could not be read', 'hard', {'session_id': UNREADABLE}),
+                ('the Story is open', 'developer', {'end': None})):
+            with self.subTest(name):
+                self.setUp()
+                getattr(self, changed).update(changes)
+                self.assertFalse(self.used_nothing())
+
+    def test_a_record_of_an_older_kit_has_the_old_names(self):
+        self.developer['role'] = self.step['role'] = 'developer'
+        self.hard['role'] = 'developer_hard'
+        self.assertTrue(self.used_nothing())
+        self.step['role'] = 'developer_hard'
+        self.assertFalse(self.used_nothing())
+        self.step['role'], self.hard['role'] = 'developer', 'conductor'
+        self.assertFalse(self.used_nothing())
+
+    def test_two_roles_with_one_provider_in_one_folder_cannot_be_told_apart(self):
+        self.cfg['team'][HARD]['workdir'] = '/clones/b/../a'
+        for session_id in ('s1', NONE_FITS):        # one of them got the only conversation, or none did
+            self.developer['session_id'] = session_id
+            self.assertFalse(self.used_nothing())
+        self.developer['provider'] = 'codex'
+        self.assertTrue(self.used_nothing())
 
 
 if __name__ == '__main__':

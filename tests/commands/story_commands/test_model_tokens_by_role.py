@@ -16,7 +16,8 @@ class ModelTokensByRoleTest(unittest.TestCase):
         """`counts` are (role, what the count of one of its sessions gives or raises)."""
         with mock.patch('commands.story_commands.model_tokens_by_role.count_model_tokens',
                         side_effect=[count for _, count in counts]):
-            return model_tokens_by_role({'model_prices': list(prices)}, [{'role': role} for role, _ in counts])
+            return model_tokens_by_role({'model_prices': list(prices)},
+                                        {'sessions': [{'role': role, 'session_id': 's'} for role, _ in counts]})
 
     def test_the_sessions_and_the_models_of_a_role_are_added_up_each_with_its_own_price(self):
         found = self.add_up(('x', {'a': ModelTokens(MILLION, 2 * MILLION, 3 * MILLION, 4 * MILLION, 5 * MILLION)}),
@@ -50,6 +51,19 @@ class ModelTokensByRoleTest(unittest.TestCase):
                             ('z', measured), prices=[PRICE_A])
         self.assertEqual((found['x'], found['y'], found['z']['input']), (
             not_found, not_recorded('a conversation file could not be read: OSError'), 1))
+
+    def test_a_session_in_which_the_role_used_nothing_counts_as_0_and_costs_nothing(self):
+        sessions = [{'role': role, 'session_id': session_id}
+                    for role, session_id in (('x', 'unused'), ('x', 's1'), ('y', 'unused'))]
+        with mock.patch('commands.story_commands.model_tokens_by_role.count_model_tokens',
+                        return_value={'b': ModelTokens(MILLION, 0, 0, 0, 2)}), \
+                mock.patch('commands.story_commands.model_tokens_by_role.used_nothing',
+                           lambda cfg, data, session: session['session_id'] == 'unused'):
+            found = model_tokens_by_role({'model_prices': [PRICE_B]}, {'sessions': sessions})
+        self.assertEqual(found, {
+            'x': {'input': MILLION, 'cache_write_5m': 0, 'cache_write_1h': 0, 'cache_read': 0, 'output': 2,
+                  'estimated_cost': 7},
+            'y': dict.fromkeys((*ModelTokens._fields, 'estimated_cost'), 0)})
 
 
 if __name__ == '__main__':

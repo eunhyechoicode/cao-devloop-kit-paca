@@ -120,9 +120,16 @@ The model tokens and the tool calls are those of the sessions that the kit clear
 its start to its end.
 Without a clearing it is the session that the agent wrote to last before the Story was opened. A session that a person
 starts by hand adds no entry to the Story. A role is "not measured", with the reason, when the record is older than these values,
-or when for one of its sessions no conversation file, or more than one, was found, or the file cannot be read. In one case
-a 0 is wrong: the Story had no clearing and the agent had not written anything yet. Then the record can name an older
-session from the agent's folder, which has nothing in the time of the Story.
+or when for one of its sessions no conversation file, or more than one, was found, or a file or its folder cannot be read.
+
+A session without a conversation file counts as 0 when the kit knows that the role did nothing in it: the Story is closed,
+the files could be read and none fits, no other role with the same provider works in the same folder, and the record has no
+work of the role from the start to the end of the session. Work is a step of a task, for the role that the record names, and
+build and test of the pull request, for `devloop-reviewer-hard`, each with the stops in it. The conductor always has work.
+When the record does not name the role of a step in that time, the session stays "not measured".
+
+In one case a 0 is wrong: the Story had no clearing and the agent had not written anything yet. Then the record can name an
+older session from the agent's folder, which has nothing in the time of the Story.
 
 Two settings belong to the table. `conversation_folders` says where Claude Code and Codex keep their conversations: change it
 only when the agents run with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. `model_prices` is shipped empty: fill in, for each model

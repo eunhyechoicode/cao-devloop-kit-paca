@@ -228,6 +228,20 @@ Settings at the start
                                  'failed_calls': {'not_measured': 'Codex does not mark each call that failed'}}})
         self.assertNotIn(CONTENT, printed + '\n'.join(table))
 
+    def test_a_story_that_was_closed_before_has_0_for_a_role_that_had_no_conversation_and_no_work(self):
+        record = self.record_with_sessions()
+        record['sessions'][1]['end'] = record['sessions'][0]['end']
+        for role in ('devloop-developer', 'devloop-filter'):
+            self.cfg['team'][role]['workdir'] = f'/clones/{role}'
+        table = self.table(record)
+        for line in ('  devloop-filter: input 0, cache writes for 5 minutes 0, cache writes for 1 hour 0, '
+                     'cache reads 0, output 0', '    estimated cost: 0.00',
+                     '  devloop-filter: calls 0, failed calls 0, semble executions 0, chunkhound executions 0, '
+                     'agentsview executions 0'):
+            self.assertIn(line, table)
+        record['history'] = [{**step(1, 'filter'), 'at': '2026-01-02T03:05:00Z', 'role': 'devloop-filter'}, *HISTORY]
+        self.assertEqual(self.table(record).count('  devloop-filter: not measured (no conversation file fits)'), 2)
+
     def test_only_the_json_of_all_stories_has_the_model_tokens(self):
         write_record(self.cfg, self.record_with_sessions())
         [values] = json.loads(self.run_cli('stats', '--all', '--json'))

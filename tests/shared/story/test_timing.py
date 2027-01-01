@@ -1,8 +1,8 @@
-"""Where the time of a whole Story went and how often its work came back, measure_story(), and which role worked in it,
-seconds_by_step_and_role()."""
+"""Where the time of a whole Story went and how often its work came back, measure_story(), which role worked in it,
+seconds_by_step_and_role(), and which roles had work between two times, roles_with_work()."""
 import unittest
 
-from shared.story.timing import NotMeasured, StoryPart, measure_story, seconds_by_step_and_role
+from shared.story.timing import NotMeasured, StoryPart, measure_story, roles_with_work, seconds_by_step_and_role
 
 
 def at(minute):
@@ -191,6 +191,42 @@ class SecondsByStepAndRoleTest(unittest.TestCase):
     def test_a_step_whose_entry_names_no_role_stays_apart(self):
         self.assert_minutes({('implementing', None): 3, ('implementing', 'dev'): 5}, step(1, 'implementing'),
                             step(4, 'implementing', role='dev'), step(9, 'done'))
+
+
+class RolesWithWorkTest(unittest.TestCase):
+    def assert_roles(self, expected, start, end, *entries):
+        """Besides the conductor. The times are those of an entry of the record's `sessions`, without the date."""
+        history = [entry(0, 'open'), *entries, entry(59, 'close')]
+        found = roles_with_work(history, f'2026-12-17T03:{start}Z', f'2026-12-17T03:{end}Z')
+        self.assertEqual(found, {'devloop-conductor', *expected})
+
+    def test_a_role_has_work_from_the_entry_to_the_end_of_its_part_and_in_a_stop_inside_it(self):
+        entries = (step(10, 'implementing', role='dev'), block(12, 'DEPENDENCY'), resume(16, 'DEPENDENCY'),
+                   step(20, 'review', role='rev'), step(25, 'done'), entry(30, 'verify'), block(32, 'DEPENDENCY'),
+                   resume(36, 'DEPENDENCY'), result(40, 'verify', 'PASS'), result(45, 'final', 'PASS'))
+        for start, end, *expected in (
+                ('05:00.000', '06:00.000'), ('11:00.000', '11:30.000', 'dev'), ('13:00.000', '14:00.000', 'dev'),
+                ('18:00.000', '22:00.000', 'dev', 'rev'), ('26:00.000', '27:00.000'),
+                ('33:00.000', '34:00.000', 'devloop-reviewer-hard'), ('41:00.000', '42:00.000'),
+                ('00:00.000', '59:00.000', 'dev', 'rev', 'devloop-reviewer-hard')):
+            with self.subTest(start):
+                self.assert_roles(expected, start, end, *entries)
+
+    def test_the_times_are_compared_as_whole_seconds_at_both_ends(self):
+        entries = step(10, 'implementing', role='dev'), step(20, 'done')
+        for start, end, *expected in (
+                ('05:00.000', '09:59.999'), ('05:00.000', '10:00.000', 'dev'),
+                ('20:00.999', '25:00.000', 'dev'), ('20:01.000', '25:00.000')):
+            with self.subTest(start=start, end=end):
+                self.assert_roles(expected, start, end, *entries)
+
+    def test_a_step_of_zero_seconds_counts(self):
+        self.assert_roles(['fil'], '10:00.250', '10:00.750', step(10, 'filter', role='fil'), step(10, 'done'))
+
+    def test_a_step_whose_entry_names_no_role_is_none_in_its_time_only(self):
+        entries = step(10, 'implementing'), step(20, 'review', role='rev'), step(30, 'done')
+        self.assert_roles([None], '12:00.000', '13:00.000', *entries)
+        self.assert_roles(['rev'], '22:00.000', '23:00.000', *entries)
 
 
 if __name__ == '__main__':

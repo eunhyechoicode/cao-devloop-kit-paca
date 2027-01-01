@@ -58,6 +58,8 @@ ARRAY = re.compile(r'=\([^()]*')
 FIRST_WORD = re.compile(r'''(?:^|[;&|()`\n])\s*
                             (?:(?:\w+=[^\s;&|()`]*|if|then|elif|else|while|until|do|time|!|\{)\s+)*
                             ([^\s;&|()`]+)''', re.VERBOSE)
+# What count_tool_calls() gives for a session without a call.
+NO_TOOL_CALLS = {'calls': 0, 'failed_calls': 0, **{f'{program}_executions': 0 for program in TOOL_ROLES}}
 
 
 def count_tool_calls(cfg, session):

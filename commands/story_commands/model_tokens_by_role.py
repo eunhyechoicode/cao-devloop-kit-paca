@@ -4,22 +4,24 @@ from commands.story_commands.model_tokens import ModelTokens, count_model_tokens
 from shared.settings_check import errors_and_empty
 from shared.story.records import not_recorded
 from shared.story.timing import NotMeasured
+from shared.team.story_sessions import used_nothing
 
 MODEL_TOKENS_OF_A_PRICE = 1_000_000
 
 
-def model_tokens_by_role(cfg, sessions):
+def model_tokens_by_role(cfg, data):
     """{role: {each field of ModelTokens: their number, 'estimated_cost': a number}} of the record's `sessions`. What is
-    not measured is a not_recorded(): the whole role when one of its sessions is not."""
+    not measured is a not_recorded(): the whole role when one of its sessions is not. One in which it used_nothing()
+    counts as 0."""
     counts = {}
-    for session in sessions:
-        counts.setdefault(session['role'], []).append(count_or_say_why_not(cfg, session))
+    for session in data['sessions']:
+        counts.setdefault(session['role'], []).append(count_or_say_why_not(cfg, data, session))
     return {role: add_up_role(cfg, of_role) for role, of_role in counts.items()}
 
 
-def count_or_say_why_not(cfg, session):
+def count_or_say_why_not(cfg, data, session):
     try:
-        return count_model_tokens(cfg, session)
+        return {} if used_nothing(cfg, data, session) else count_model_tokens(cfg, session)
     except Exception as exc:  # noqa: BLE001 - the files are not the kit's; the text of the error can have a path
         return not_recorded(f'a conversation file could not be read: {type(exc).__name__}')
 

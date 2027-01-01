@@ -31,8 +31,8 @@ def story_values(cfg, data):
     """Each value of the table. One that is not measured is {'not_measured': the reason}."""
     sessions = data.get('sessions')
     return {**values_of_record(data),
-            'model_tokens': with_reasons(model_tokens_by_role(cfg, sessions) if sessions else older_record()),
-            'tool_calls': with_reasons(tool_calls_by_role(cfg, sessions) if sessions else older_record())}
+            'model_tokens': with_reasons(model_tokens_by_role(cfg, data) if sessions else older_record()),
+            'tool_calls': with_reasons(tool_calls_by_role(cfg, data) if sessions else older_record())}
 
 
 def older_record():

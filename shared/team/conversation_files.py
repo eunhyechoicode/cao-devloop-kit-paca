@@ -8,6 +8,7 @@ Their form belongs to the two programs. This was seen in Claude Code 2.1 and Cod
   Codex         <year>/<month>/<day>/rollout-<time>-<session id>.jsonl. The first line, `session_meta`, has the `cwd`
                 and when the session began. The file is written with the first message, which can be much later.
 """
+import fnmatch
 import glob
 import json
 import os
@@ -23,13 +24,24 @@ Conversation = namedtuple('Conversation', 'session_id began last_written')
 
 def read_conversations(cfg, provider, workdir):
     """A Conversation for each session of this provider that began in this working folder."""
-    folder, workdir = glob.escape(cfg['conversation_folders'][provider]), os.path.realpath(workdir)
+    folder, workdir = cfg['conversation_folders'][provider], os.path.realpath(workdir)
     if provider == Provider.CODEX:
-        found = [read_codex_file(path, workdir) for path in glob.glob(f'{folder}/*/*/*/rollout-*.jsonl')]
+        found = [read_codex_file(path, workdir) for path in find_files(folder, '*', '*', '*', 'rollout-*.jsonl')]
     else:       # `?` for all that may have become a `-`; the `cwd` in the file decides
         name = re.sub('[^A-Za-z0-9]', '?', workdir)
-        found = [read_claude_code_file(path, workdir) for path in glob.glob(f'{folder}/{name}/*.jsonl')]
+        found = [read_claude_code_file(path, workdir) for path in find_files(folder, name, '*.jsonl')]
     return [conversation for conversation in found if conversation]
+
+
+def find_files(folder, pattern, *deeper_patterns):
+    """What glob.glob() finds below this folder with a pattern for each level. But a folder that is there and cannot be
+    listed is an error, where glob goes on as if it were empty."""
+    try:
+        names = os.listdir(folder)
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    paths = [os.path.join(folder, name) for name in fnmatch.filter(names, pattern) if not name.startswith('.')]
+    return [found for path in paths for found in find_files(path, *deeper_patterns)] if deeper_patterns else paths
 
 
 def files_of_session(cfg, provider, session_id):

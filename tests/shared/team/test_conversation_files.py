@@ -57,6 +57,19 @@ class ConversationFilesTest(unittest.TestCase):
     def test_without_a_file_there_is_no_session(self):
         self.assertEqual((self.read('claude_code'), self.read('codex')), ([], []))
 
+    def test_a_folder_that_is_there_and_cannot_be_listed_is_an_error(self):
+        write_claude_code_file(self.cfg, 's1', self.workdir, '2026-01-02T03:04:05.250Z')
+        write_codex_file(self.cfg, 's2', self.workdir, '2026-01-02T03:04:05.250Z', '2026-01-02T03:04:06.000Z')
+        for provider in ('claude_code', 'codex'):
+            [file] = (self.folder / provider).glob('**/*.jsonl')
+            for folder in file.parents[:len(file.relative_to(self.folder).parts) - 1]:
+                with self.subTest(folder=folder.relative_to(self.folder)):
+                    folder.chmod(0o300)         # what is in it can be opened by its name
+                    self.addCleanup(folder.chmod, 0o700)
+                    self.assertRaises(PermissionError, self.read, provider)
+                    folder.chmod(0o700)
+                    self.assertEqual(len(self.read(provider)), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

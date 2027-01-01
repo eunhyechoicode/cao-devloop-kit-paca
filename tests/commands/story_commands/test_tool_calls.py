@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from commands.story_commands.tool_calls import (count_tool_calls, executed_programs, read_claude_code_calls,
-                                                read_codex_calls)
+from commands.story_commands.tool_calls import (NO_TOOL_CALLS, count_tool_calls, executed_programs,
+                                                read_claude_code_calls, read_codex_calls)
 from commands.story_commands.tool_calls_by_role import tool_calls_by_role
 from shared.settings import TOOL_ROLES
 from shared.story.records import not_recorded
@@ -78,6 +78,9 @@ class ToolCallsTest(unittest.TestCase):
             'calls': 6, 'failed_calls': 3, 'semble_executions': 3, 'chunkhound_executions': 1,
             'agentsview_executions': 1})
 
+    def test_a_session_without_a_call_has_each_count_as_0(self):
+        self.assertEqual(self.count('claude_code', 's1', end=START), NO_TOOL_CALLS)
+
     def test_codex_counts_a_call_when_it_was_made_and_none_that_only_waits(self):
         no_mark = not_recorded('Codex does not mark each call that failed')
         self.assertEqual(self.count('codex', 's2'), {
@@ -110,7 +113,7 @@ class ToolCallsTest(unittest.TestCase):
             session = {'role': 'x', 'provider': provider, 'session_id': session_id, 'start': START, 'end': END}
             for broken, error in ((b'\xff\xfe\n', 'UnicodeDecodeError'), (b'{"type": broken}\n', 'JSONDecodeError')):
                 path.write_bytes(broken + lines)
-                self.assertEqual(tool_calls_by_role({'conversation_folders': self.folders}, [session]), {
+                self.assertEqual(tool_calls_by_role({'conversation_folders': self.folders}, {'sessions': [session]}), {
                     'x': not_recorded(f'a conversation file could not be read: {error}')})
 
     def test_a_program_is_executed_when_a_command_of_the_line_begins_with_it(self):
