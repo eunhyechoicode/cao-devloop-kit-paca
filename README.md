@@ -317,8 +317,8 @@ templates, the playbooks and the Analyst to folders of `agents/`, and `clones.sh
 paths are gone.
 What was started or installed before its move still uses them: each installed profile for its playbook, the
 conductor's for its board tools too, a running devloop-pr-watch for the merge gate and for `gh_app`, and an installed
-unit for its program. The seven agents have new names too, such as `devloop-developer-hard`, and so have their profiles
-and windows in CAO: with an old one in your settings each command that reads them stops, and neither program starts,
+unit for its program. The seven roles have lost the team's word, such as `developer-hard`; profiles and windows in CAO
+keep it. With an old role in your settings each command that reads them stops, and neither program starts,
 until step 2 is done. A program that runs goes on with [the last good settings](docs/paca.md#when-a-file-is-wrong) and
 says so once.
 
@@ -400,7 +400,7 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 Close the team's session first, then do the steps 2 and 3. With the session open, the Story could go on after the
 install with agents that still have the old text: the check reads the installed files and the names of the profiles, not
 what a running agent knows. When the old session is closed and the new profiles are not installed, `bin/devloop team up`
-says `FAILED launch devloop-conductor`: do step 2 then, and start the team.
+says `FAILED launch conductor`: do step 2 then, and start the team.
 
 **What stays as it is**, because it is a copy or stands outside the kit's files:
 
