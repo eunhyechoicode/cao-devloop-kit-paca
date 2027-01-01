@@ -8,9 +8,8 @@ class ReadingLineTest(unittest.TestCase):
     def test_a_line_reads_when_each_of_its_commands_is_known_to(self):
         for line in ('cat a.md', "cat 'a $(b) > c' \"d; e\" f\\ g", 'ls -la *.py | head -n 5',
                      'pwd; ls && wc -l a || echo b',
-                     'cat a 2>/dev/null | tail -3 2>&1\n\necho "a \\"b\\"" > /dev/null;\n', 'git status --short',
-                     'git log --oneline -5 main..HEAD -- a.py', "git show HEAD:a 'b*'", 'git diff --cached --stat',
-                     "grep -rn 'a|b' . --include='*.py'", 'grep -A3 -e a b', "grep '' a"):
+                     'cat a 2>/dev/null | tail -3 2>&1\n\necho "a \\"b\\"" > /dev/null;\n',
+                     'git rev-parse --short HEAD', "grep -rn 'a|b' . --include='*.py'", 'grep -A3 -e a b', "grep '' a"):
             with self.subTest(line):
                 self.assertTrue(is_reading_line(line))
 
@@ -27,10 +26,10 @@ class ReadingLineTest(unittest.TestCase):
                 'cat <(make)', 'ls >(make)', 'cat $(make)', 'cat "$(make)"', 'cat `make`', 'cat "`make`"', 'cat $A',
                 'cat "$A"', 'cat {a,b}', '(cat a)', 'cat() { make; }; cat',
                 # git and grep
-                'git', 'git stash', 'git branch -D a', 'git -c core.pager=make log', 'git -C a status',
-                'git diff --output=a', 'git diff "--output=a"', "git diff --out'put'=a", 'git log --ext-diff',
-                'git show --show-signature', 'git diff *', 'git grep -Omake a', 'grep --filter=make a b',
-                'grep --pager=make a b', 'grep --save-config a', 'grep -Q a', 'grep a *'):
+                'git', 'git stash', 'git branch -D a', 'git -c core.pager=make rev-parse a', 'git -C a rev-parse b',
+                'git status --short', 'git log --oneline -5', 'git show HEAD:a', 'git diff --stat', 'git blame a',
+                'git ls-files', 'grep --filter=make a b', 'grep --pager=make a b', 'grep --save-config a', 'grep -Q a',
+                'grep a *'):
             with self.subTest(line):
                 self.assertFalse(is_reading_line(line))
 

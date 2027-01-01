@@ -146,11 +146,15 @@ class ToolCallsTest(unittest.TestCase):
         mcp_call, detached = ('mcp__x__send', {'to': CONTENT}), ('Bash', {'command': f'serve {CONTENT} & echo on'})
         output_file = ('Read', {'file_path': '/tmp/x/s0/tasks/b1.output'})
         wait, wait_and_more = ('Bash', {'command': 'wait b1'}), ('Bash', {'command': 'wait b1; make a'})
+        cat, tail, cat_and_more, cat_two = (('Bash', {'command': line}) for line in (
+            'cat /tmp/x/s0/tasks/b1.output', 'tail -n 5 "/tmp/x/s0/tasks/b1.output" 2> /dev/null',
+            'cat /tmp/x/s0/tasks/b1.output; cat a', 'cat a /tmp/x/s0/tasks/b1.output'))
         for name, calls, repeated in (
                 ('the same twice', [READ, READ], 1), ('three times', [READ, READ, READ], 2),
                 ('another input', [READ, ('Read', {**READ[1], 'limit': 5})], 0),
                 ('another tool', [READ, ('Grep', READ[1])], 0),
-                ('a reading call between', [READ, ('Bash', {'command': 'git status'}), READ], 1),
+                ('a reading call between', [READ, ('Bash', {'command': 'git rev-parse HEAD'}), READ], 1),
+                ('a git command that may write between', [READ, ('Bash', {'command': 'git diff'}), READ], 0),
                 ('an edit between', [READ, EDIT, READ], 0), ('and once more', [READ, EDIT, READ, READ], 1),
                 ('an edit before', [EDIT, READ, READ], 1),
                 ('an unknown program between', [READ, UNKNOWN_PROGRAM, READ], 0),
@@ -164,7 +168,9 @@ class ToolCallsTest(unittest.TestCase):
                 ('a line with a command in the background', [detached, READ, READ], 0),
                 ('an agent before', [('Agent', {'prompt': CONTENT}), READ, READ], 0),
                 ('asked again, of a command from before a /clear', [output_file, output_file, wait, wait], 0),
-                ('asked between', [READ, output_file, wait, READ], 1),
+                ('asked again with cat or tail, of a command from before a /clear', [cat, cat, tail, tail], 0),
+                ('asked between', [READ, output_file, wait, tail, READ], 1),
+                ('a line that shows the output file and another', [cat_and_more] * 2 + [cat_two] * 2, 2),
                 ('a line that waits and does something else', [wait_and_more, wait_and_more], 1)):
             with self.subTest(name):
                 self.assertEqual(self.count_repeated(*(
@@ -187,6 +193,12 @@ class ToolCallsTest(unittest.TestCase):
                                              of_subagent=[('12:00.000', READ)]), 0)
         self.assertEqual(self.count_repeated(('09:59.999', READ), ('11:00.000', READ)), 0)
         self.assertEqual(self.count_repeated(('09:59.999', READ), ('11:00.000', READ), ('12:00.000', READ)), 1)
+
+    def test_a_failed_read_whose_path_is_no_text_is_counted(self):
+        write_lines(Path(self.folders['claude_code'], '-work-clone', 's5.jsonl'),
+                    claude_code_tool_use('11:00.000', 'c1', 'Read', file_path=None),
+                    tool_result('11:00.001', 'c1', is_error=True))
+        self.assertEqual(self.count('claude_code', 's5'), {**NO_TOOL_CALLS, 'calls': 1, 'failed_calls': 1})
 
     def test_the_repeated_calls_of_codex_are_not_measured_when_it_made_a_call(self):
         line = f'cat "{CONTENT}"'

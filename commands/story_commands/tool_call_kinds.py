@@ -7,10 +7,12 @@ Seen in Claude Code 2.1.358 and its documentation:
                 `backgroundTaskId` in the `toolUseResult` of its entry. A call of an MCP server that takes long moves
                 there too, and only the text of its result says so. An agent, a monitor or a skill can go on as well.
   Waiting       To ask how a command in the background goes, Claude Code reads its output file, <folder of the
-                session>/tasks/<task id>.output, or calls Bash with `wait <task id>`, which the result of a command that
-                was moved at its timeout offers. The command can be one from before a `/clear`, which is in no file of
-                the session.
+                session>/tasks/<task id>.output, with Read or with `cat` or `tail` in Bash, or calls Bash with
+                `wait <task id>`, which the result of a command that was moved at its timeout offers. The command can be
+                one from before a `/clear`, which is in no file of the session.
   grep          is a function that starts ugrep, which has options that start a program or write a file.
+  git           writes its index in `git diff` and `git status`, and starts programs that its configuration names in
+                these and in `log`, `show`, `blame` and `ls-files`. The line shows none of this.
 
 What a program leaves running without a `&` in the line, such as `tmux new -d`, is not seen.
 """
@@ -30,10 +32,8 @@ READING_TOOLS = frozenset(('Glob', 'Grep', 'Read', 'ToolSearch', 'WebFetch', 'We
 TOOLS_OVER_WITH_THEIR_RESULT = READING_TOOLS | {'Edit', 'NotebookEdit', 'Write'}
 # None of these has an option that writes or starts a program.
 READING_PROGRAMS = frozenset(('cat', 'echo', 'head', 'ls', 'pwd', 'tail', 'wc'))
-READING_GIT_SUBCOMMANDS = frozenset(('blame', 'diff', 'log', 'ls-files', 'rev-parse', 'show', 'status'))
-# An argument of git or grep: one of these options, or no option. A file name in place of a * can be an option.
-GIT_ARGUMENT = re.compile(r'''--|-\d+|-[ps]|--(?:cached|name-only|name-status|oneline|short|staged|stat)
-                              |(?![-*?[]).*''', re.DOTALL | re.VERBOSE)
+READING_GIT_SUBCOMMANDS = frozenset(('rev-parse',))
+# An argument of grep: one of these options, or no option. A file name in place of a * can be an option.
 GREP_ARGUMENT = re.compile(r'''--|-[ABCEFHLPRcefhilnoqrsvwx\d]+|--(?:include|exclude|exclude-dir)=.*
                                |(?![-*?[]).*''', re.DOTALL | re.VERBOSE)
 # A line of commands with nothing but words, what stands between commands, and output that is thrown away.
@@ -44,6 +44,8 @@ LINE_OF_COMMANDS = re.compile(rf'\s*{COMMAND.pattern}(?:[ \t]*(?:&&|\|\|?|[;\n])
 RUNS_IN_BACKGROUND = re.compile(r'(?<![&|<>])&(?![&>])')
 WAIT_FOR_TASK = re.compile(r'\s*wait [\w-]+\s*')
 OUTPUT_FILE_OF_TASK = re.compile(r'/tasks/[^/]+\.output$')
+# An argument of cat or tail that is no file: an option, its number, or output that is thrown away.
+NO_FILE = re.compile(r'-.*|\+?\d\w*|2>&1|[12]?>|(?:[12]?>)?/dev/null')
 
 
 def kind_of_call(tool, tool_input):
@@ -56,8 +58,20 @@ def kind_of_call(tool, tool_input):
 
 def only_waits(tool, tool_input):
     if tool == 'Read':
-        return bool(OUTPUT_FILE_OF_TASK.search(tool_input.get('file_path', '')))
-    return tool == 'Bash' and bool(WAIT_FOR_TASK.fullmatch(tool_input.get('command', '')))
+        path = tool_input.get('file_path')      # in a call that failed it can be something else than a text
+        return isinstance(path, str) and bool(OUTPUT_FILE_OF_TASK.search(path))
+    shell_line = tool_input.get('command', '') if tool == 'Bash' else ''
+    return bool(WAIT_FOR_TASK.fullmatch(shell_line)) or only_shows_output_file(shell_line)
+
+
+def only_shows_output_file(shell_line):
+    """Whether the line is one `cat` or `tail` of the output file of a task, and nothing else."""
+    command = shell_line.strip(' \t\n;')
+    if not COMMAND.fullmatch(command):
+        return False
+    program, *arguments = shlex.split(command)
+    files = [argument for argument in arguments if not NO_FILE.fullmatch(argument)]
+    return program in ('cat', 'tail') and bool(files) and all(map(OUTPUT_FILE_OF_TASK.search, files))
 
 
 def is_reading_line(shell_line):
@@ -67,8 +81,7 @@ def is_reading_line(shell_line):
 
 def is_reading_command(program, *arguments):
     if program == 'git':
-        return bool(arguments) and arguments[0] in READING_GIT_SUBCOMMANDS and all(
-            map(GIT_ARGUMENT.fullmatch, arguments))
+        return bool(arguments) and arguments[0] in READING_GIT_SUBCOMMANDS
     if program == 'grep':
         return all(map(GREP_ARGUMENT.fullmatch, arguments))
     return program in READING_PROGRAMS
