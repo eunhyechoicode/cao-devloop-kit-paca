@@ -1,12 +1,16 @@
 """What a merged Story took, as one comment on the board when the Story is closed."""
 import itertools
+import json
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from commands.story_commands.finish import do_close  # noqa: F401 - its show_pull_request is patched here
+from commands.story_commands.tool_calls import NO_TOOL_CALLS
 from shared.paca.api import Paca
 from shared.story.records import write_record
+from shared.team.roles import TeamRole
+from tests.helpers.conversations import write_codex_file
 from tests.helpers.paca import DANA
 from tests.helpers.story import S, StoryCase, sha
 
@@ -102,6 +106,30 @@ class StoryTableOnBoardTest(StoryCase):
         [(_, text)] = self.written()
         self.assertIn(f"  {record['sessions'][0]['role']}: not measured (a conversation file could not be read: "
                       'IsADirectoryError)', text)
+
+    def test_a_codex_file_whose_first_line_cannot_be_read_leaves_a_role_without_work_not_measured(self):
+        """The reviewer's own conversation is found all the same. A line that is only half written yet says nothing."""
+        not_measured = lambda error: {'not_measured': f'the conversation files could not be read: {error}'}
+        for first_line, tool_calls in ((b'\xff{"type": "session_meta"}\n', not_measured('UnicodeDecodeError')),
+                                       (b'{{"type": "session_meta"}\n', not_measured('JSONDecodeError')),
+                                       (b'{"type": "session_me', NO_TOOL_CALLS)):
+            with self.subTest(first_line):
+                self.setUp()
+                self.to_pull_request()
+                self.to_done()
+                record, folder = self.record(), Path(self.tmp.name).resolve()
+                for session in record['sessions']:
+                    self.cfg['team'][session['role']]['workdir'] = str(folder / session['role'])
+                    if session['role'] in (TeamRole.DEVELOPER_HARD, TeamRole.REVIEWER):
+                        session['provider'] = 'codex'
+                write_record(self.cfg, record)
+                write_codex_file(self.cfg, 's1', folder / TeamRole.REVIEWER, *[record['sessions'][0]['start']] * 2)
+                Path(self.cfg['conversation_folders']['codex'], '2026/01/02/rollout-x-s2.jsonl').write_bytes(first_line)
+                self.close()
+                found = {session['role']: session['session_id'] for session in self.record()['sessions']}
+                self.assertEqual(found[TeamRole.REVIEWER], 's1')
+                stats = json.loads(self.st('stats', '--json'))
+                self.assertEqual(stats['tool_calls'][TeamRole.DEVELOPER_HARD], tool_calls)
 
     def test_a_story_that_a_person_takes_or_stops_just_before_the_request_stays_closed_as_merged(self):
         for change in (lambda: self.give(S, DANA), lambda: self.move(S, 'Refinement')):

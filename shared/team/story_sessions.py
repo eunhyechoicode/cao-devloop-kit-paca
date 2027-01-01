@@ -16,9 +16,9 @@ from shared.clock import time_text_with_milliseconds, utcnow
 from shared.story.records import not_recorded, open_stories, records_locked, write_record
 from shared.story.timing import roles_with_work
 from shared.team.clearing_state import ClearingState, read_clearing_file
-from shared.team.conversation_files import read_conversations
+from shared.team.conversation_files import raise_for_unreadable_first_line, read_conversations
 from shared.team.record import read_team
-from shared.team.roles import OLD_NAMES, ROLE_ORDER
+from shared.team.roles import ROLE_ORDER
 
 NO_FILE_FITS = 'no conversation file fits'      # the one reason with which used_nothing() can be true
 
@@ -87,20 +87,15 @@ def used_nothing(cfg, data, session):
         return False
     if shares_its_folder(cfg, data['sessions'], session):
         return False
-    return not {role_of(session), None} & roles_with_work(data['history'], session['start'], session['end'])
+    return not {session['role'], None} & roles_with_work(data['history'], session['start'], session['end'])
 
 
 def shares_its_folder(cfg, sessions, session):
     """Does another role with the same provider work in the folder of this one? Then the other may have got its
     conversation."""
-    folder_of = lambda entry: os.path.realpath(cfg['team'][role_of(entry)]['workdir'])
-    return any(role_of(other) != role_of(session) and other['provider'] == session['provider']
+    folder_of = lambda entry: os.path.realpath(cfg['team'][entry['role']]['workdir'])
+    return any(other['role'] != session['role'] and other['provider'] == session['provider']
                and folder_of(other) == folder_of(session) for other in sessions)
-
-
-def role_of(session):
-    """Its name in the settings: a record of an older kit has the old name."""
-    return OLD_NAMES.get(session['role'], session['role'])
 
 
 def read_cleared_times(cfg, story):
@@ -130,9 +125,11 @@ def find_session_id(cfg, session, taken, find_fitting):
         return not_recorded('the settings name no working folder for this role')
     try:
         fitting = find_fitting(session, read_conversations(cfg, session['provider'], workdir))
+        ids = [conversation.session_id for conversation in fitting if conversation.session_id not in taken]
+        if not ids:
+            raise_for_unreadable_first_line(cfg, session['provider'])
     except Exception as exc:  # noqa: BLE001 - the files are not the kit's; the text of the error can have a path
         return not_recorded(f'the conversation files could not be read: {type(exc).__name__}')
-    ids = [conversation.session_id for conversation in fitting if conversation.session_id not in taken]
     if not ids:
         return not_recorded(NO_FILE_FITS)
     return ids[0] if len(ids) == 1 else not_recorded('more than one conversation file fits')

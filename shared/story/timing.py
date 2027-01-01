@@ -11,7 +11,7 @@ from itertools import pairwise
 from shared.story.record_questions import is_human
 from shared.story.status import PullRequestStage, ReviewStage, StopReason, TaskStatus, Verdict
 from shared.team.clearing_state import ClearingState
-from shared.team.roles import OLD_NAMES, Lane, TeamRole
+from shared.team.roles import Lane, TeamRole
 
 STEPS = (TaskStatus.IMPLEMENTING, TaskStatus.REVIEW, TaskStatus.FILTER, TaskStatus.FIXING)
 
@@ -149,8 +149,7 @@ def roles_with_work(history, start, end):
         if end < datetime.fromisoformat(entry['at']) or datetime.fromisoformat(next_entry['at']) < start:
             continue
         if part in STEPS:
-            role = step_entry.get('role')
-            roles.add(OLD_NAMES.get(role, role))        # a record of an older kit has the old name
+            roles.add(step_entry.get('role'))
         if part in ROLE_OF_PART:
             roles.add(ROLE_OF_PART[part])
     return roles

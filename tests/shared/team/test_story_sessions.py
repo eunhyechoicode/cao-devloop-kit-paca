@@ -128,15 +128,6 @@ class UsedNothingTest(unittest.TestCase):
                 getattr(self, changed).update(changes)
                 self.assertFalse(self.used_nothing())
 
-    def test_a_record_of_an_older_kit_has_the_old_names(self):
-        self.developer['role'] = self.step['role'] = 'developer'
-        self.hard['role'] = 'developer_hard'
-        self.assertTrue(self.used_nothing())
-        self.step['role'] = 'developer_hard'
-        self.assertFalse(self.used_nothing())
-        self.step['role'], self.hard['role'] = 'developer', 'conductor'
-        self.assertFalse(self.used_nothing())
-
     def test_two_roles_with_one_provider_in_one_folder_cannot_be_told_apart(self):
         self.cfg['team'][HARD]['workdir'] = '/clones/b/../a'
         for session_id in ('s1', NONE_FITS):        # one of them got the only conversation, or none did
