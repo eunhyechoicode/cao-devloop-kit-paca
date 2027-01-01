@@ -156,7 +156,7 @@ Settings at the start
     def test_json_is_one_object_with_the_same_values_and_nothing_from_a_session(self):
         printed = self.stats({**FULL_RECORD, 'clearing': None}, '--json')
         self.assertEqual(json.loads(printed), {
-            'version': 4, 'story': S, 'total_seconds': 48 * 60,
+            'version': 5, 'story': S, 'total_seconds': 48 * 60,
             'part_seconds': {
                 'team_preparation': {'not_measured': 'there was no clearing before the Story'}, 'implementing': 240,
                 'fixing': 300, 'review': 180, 'filter': 240, 'build_and_test': 420, 'final_review': 480,
@@ -235,6 +235,33 @@ Settings at the start
                                  'repeated_calls': {
                                      'not_measured': 'Codex does not record a command that never ended'}}})
         self.assertNotIn(CONTENT, printed + '\n'.join(table))
+
+    def test_the_table_and_the_json_have_the_repeated_calls_and_the_full_test_runs_of_each_role(self):
+        record, folders = self.record_with_sessions(), self.cfg['conversation_folders']
+        self.cfg['full_test_commands'] = ['npm test']
+        ended = {'stdout': '', 'stderr': '', 'interrupted': False}
+        lines = ['npm test', 'npm test', 'ls a', 'npm test', 'ls a', 'ls a', 'make a', 'npm test']
+        write_lines(Path(folders['claude_code'], '-a', 's1.jsonl'), *(
+            entry for number, line in enumerate(lines) for entry in (
+                claude_code_tool_use(f'0{number}:10.000', f'c{number}', command=line),
+                {**claude_code_block(f'0{number}:20.000', 'user', type='tool_result', tool_use_id=f'c{number}'),
+                 'toolUseResult': ended})))
+        write_lines(Path(folders['codex'], '2026', '01', '02', 'rollout-x-s2.jsonl'),
+                    codex_command('05:00.000', 'npm test'), codex_command('05:10.000', 'npm test | tail -5'))
+        record['sessions'][0]['end'] = None
+        record['sessions'].append({**record['sessions'][0], 'role': 'devloop-reviewer', 'provider': 'codex',
+                                   'session_id': 's2'})
+        table, values = self.table(record), json.loads(self.stats(record, '--json'))['tool_calls']
+        why = 'Codex does not record a command that never ended'
+        for role, repeated, runs, without_change in (('devloop-developer', 3, 4, 2),
+                                                     ('devloop-reviewer', None, 2, None)):
+            in_table = [f'not measured ({why})' if number is None else number for number in (repeated, without_change)]
+            [line] = [line for line in table if line.startswith(f'  {role}: calls ')]
+            self.assertIn(f', repeated calls {in_table[0]}, full test runs {runs}, '
+                          f'full test runs without change {in_table[1]}, ', line)
+            in_json = [{'not_measured': why} if number is None else number for number in (repeated, without_change)]
+            self.assertEqual([values[role][name] for name in (
+                'repeated_calls', 'full_test_runs', 'full_test_runs_without_change')], [in_json[0], runs, in_json[1]])
 
     def test_a_story_that_was_closed_before_has_0_for_a_role_that_had_no_conversation_and_no_work(self):
         record = self.record_with_sessions()

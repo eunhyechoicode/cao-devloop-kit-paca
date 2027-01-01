@@ -6,7 +6,7 @@ from shared.story.records import not_recorded
 from shared.story.timing import NotMeasured, StoryPart, measure_story
 from shared.team.roles import Lane
 
-STORY_VALUES_VERSION = 4    # of the form of story_values(): a program that reads it looks here first
+STORY_VALUES_VERSION = 5    # of the form of story_values(): a program that reads it looks here first
 
 # The words of the table, in its order.
 PART_WORDS = {

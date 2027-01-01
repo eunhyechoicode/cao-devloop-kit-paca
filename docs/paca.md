@@ -221,6 +221,9 @@ the size, the settings and the team preparation.
 | estimated cost | an estimate: the model tokens of the role times your prices in `model_prices` | what you pay: it is no invoice, it is only as right as your prices, and a subscription is not billed by model tokens |
 | tool calls of each role | how many calls of a tool the role made in its sessions, for Claude Code with those of its subagents, for Codex only those that are over | how much work was done: one call can do much or nothing |
 | failed calls | those that Claude Code marks as an error. For Codex they are "not measured", as it does not mark each call that failed | that the agent made a mistake: a test that has to fail at first counts too |
+| repeated calls | how often the role called a tool again with the whole same input, and no call between the two may have changed something | that the call was needless: it can be right, for example after the program shortened its conversation. For Codex they are "not measured", as it does not record a command that never ended, which may have changed something |
+| full test runs | how many shell lines ran one of `full_test_commands`, word for word. A line counts once. One that also has another command than a listed one, one that only reads or a `cd` has none | that the tests ran to their end or passed: a run also counts when another command of the line hides its exit code, as in `npm test \| tail -5`, even if the shell could not start it |
+| full test runs without change | those of them that follow another one of the same session, and no call between the two may have changed something. For Codex they are "not measured" from two full test runs in a session on, for the same reason as the repeated calls | that the run was needless: a test that does not always end the same is a good reason to run it again |
 | executions of semble, chunkhound and agentsview | how often a shell command of the role executed the program, read from the text of the command; `devloop agentsview` counts as agentsview | that the answer helped, or the exact number: a program that another one starts and each further round of a loop are missed, and one that the line has but never reaches, as after `\|\|`, is counted |
 | settings | the kit's commit, the models, the efforts and the agent tools when the Story was opened. When `devloop team up` starts an agent during the Story with another provider, model or effort than its role had before, a line `Settings of <role> from <time> on` after them has the new values | that the kit's commit and the agent tools stayed so, or that an agent ran with what the line names: it has the values of `workplace.toml` at the start, and a profile that was not installed again still has the old ones. A start that an older kit recorded has no line |
 
@@ -229,6 +232,13 @@ its start to its end.
 Without a clearing it is the session that the agent wrote to last before the Story was opened. A session that a person
 starts by hand adds no entry to the Story. A role is "not measured", with the reason, when the record is older than these values,
 or when for one of its sessions no conversation file, or more than one, was found, or a file or its folder cannot be read.
+
+The repeated calls and both numbers of test runs say "at least": only what is known counts. What a script starts by itself
+is missed, and so is a test run that may not have been reached, as in `cd app && npm test` when the line fails. What is not
+known to only read may have changed something. A command in the background, an agent and a call of an MCP server may do so
+until the session ends, so after the first of them no repeated call and no test run without change is counted. Only for the
+test runs without change a full test run is no change itself, also in the background. A call that may ask how a command
+goes, such as one that reads its output file, is never a repeated one.
 
 A session without a conversation file counts as 0 when the kit knows that the role did nothing in it: the Story is closed,
 the files could be read and none fits, no other role with the same provider works in the same folder, and the record has no
@@ -239,10 +249,16 @@ When the record does not name the role of a step in that time, the session stays
 In one case a 0 is wrong: the Story had no clearing and the agent had not written anything yet. Then the record can name an
 older session from the agent's folder, which has nothing in the time of the Story.
 
-Two settings belong to the table. `conversation_folders` says where Claude Code and Codex keep their conversations: change it
+Three settings belong to the table. `conversation_folders` says where Claude Code and Codex keep their conversations: change it
 only when the agents run with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. `model_prices` is shipped empty: fill in, for each model
 that the team uses, its id and its five prices for a million model tokens, as the comment in `workplace.toml` shows. The
 cost of a role is "not measured" while a price of a model that it used is missing.
+
+`full_test_commands` is shipped empty: fill in the commands that are the whole test run, as `AGENTS.md` of the team's
+repository names them, such as `["npm test"]`. Each is one command with all its words. A text with a `cd`, a pipe, a
+variable, an assignment before the command or a pattern of file names without quotes never matches, and `workplace check`
+does not say so: it checks only that the setting is a list of texts that are not empty. Both numbers of test runs are "not
+measured" while the setting is empty or wrong.
 
 The close of a merged Story also writes six numbers of the table into custom fields of the Story in Paca, where a
 setting names a field for them. They prove no more there than in the table.
