@@ -82,7 +82,7 @@ def do_render(cfg):
 
 
 def do_install(cfg):
-    refuse_changed_team_name(cfg, Cao(cfg))
+    refuse_changed_team_name(cfg)
     if other_profiles(cfg):
         refuse_with_open_story(cfg)
     if not (read_team(cfg) or {}).get('roles') and (stories := open_stories(cfg)):
@@ -124,7 +124,7 @@ def agent_names_before_change(cfg):
     return names | {agent_name(record['team']['name'], role) for role in ROLE_ORDER}
 
 
-def refuse_changed_team_name(cfg, cao):
+def refuse_changed_team_name(cfg):
     earlier = agent_names_before_change(cfg)
     if not earlier:
         return
@@ -132,9 +132,10 @@ def refuse_changed_team_name(cfg, cao):
     reasons = [f"{', '.join(stories)} is not closed"] if stories else []
     try:
         # By the name: after a start that failed half-way the record has the ids of the session before.
-        running = [t['agent_profile'] for t in cao.session_terminals(session) if t.get('agent_profile') in earlier]
+        terminals = Cao(cfg).session_terminals(session)
+        running = [t['agent_profile'] for t in terminals if t.get('agent_profile') in earlier]
         reasons += [f"{session} still has {', '.join(running)}"] if running else []
-    except (CaoError, OSError) as exc:      # OSError: CAO took too long
+    except (CaoError, OSError) as exc:      # OSError: CAO took too long, or its token cannot be read
         if not stories:
             raise
         reasons.append(f'the agents in {session} could not be checked: {exc}')
@@ -146,7 +147,7 @@ def refuse_changed_team_name(cfg, cao):
 
 
 def stop_beside_other_profiles(cfg, cao):
-    refuse_changed_team_name(cfg, cao)
+    refuse_changed_team_name(cfg)
     old = other_profiles(cfg)
     # An old name in the session itself counts too: the record can lack an agent, or be of an earlier team.
     if (old and any(t['id'] in old for t in cao.session_terminals(read_team(cfg)['session']))

@@ -282,8 +282,10 @@ class InstalledProfilesTest(unittest.TestCase):
                     self.assertEqual(line, f'REFUSED team.name was changed, and {story}; the agents in cao-devloop '
                                            f'could not be checked: {said}')
                     self.assertIn("close the team's session in CAO, change team.name, run ", hint)
+            cao.side_effect = OSError('no token')
+            self.assertIn(f'{story}; the agents in cao-devloop could not be checked: no token\n', self.team('install'))
             record.write_text('{"state": "merged"}')
-            cao.return_value.session_terminals.side_effect = None
+            cao.side_effect = cao.return_value.session_terminals.side_effect = None
             lacks_one = json.loads(before) | {'team': {'name': 'devloop'}}
             del lacks_one['roles']['developer']
             file.write_text(json.dumps(lacks_one))
