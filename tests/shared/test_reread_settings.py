@@ -98,6 +98,8 @@ class SettingsReaderTest(unittest.TestCase):
             'unreadable': (unreadable, 'workplace.local.toml cannot be read: '),
             'no workplace.toml': ((lambda: (self.kit / 'workplace.toml').unlink()), 'workplace.toml cannot be read: '),
             'only the old file': (lambda: self.local.rename(self.local.with_suffix('.json')), 'configuration_error: '),
+            'a profile': (lambda: self.save({'team': {'filter': {'profile': 'zq7'}}}),
+                          'configuration_error: team.<role>.profile is from an older kit: '),
         }
         for name, (make_wrong, words) in wrong.items():
             with self.subTest(name):
@@ -115,8 +117,7 @@ class SettingsReaderTest(unittest.TestCase):
     def test_the_log_and_the_alert_name_a_wrong_setting_without_its_value(self):
         for name, value in (('mode', 'zq7'), ('watch.interval_seconds', 'zq7'),
                             ('merge_policy.approvers', ['zq-owner']), ('agent_tools.semble.roles', ['filter_hard']),
-                            ('team.filter.profile', 'devloop_filter'), ('clones.filter_hard', '/zq7'),
-                            ('paca."z q"', 1)):
+                            ('clones.filter_hard', '/zq7'), ('paca."z q"', 1)):
             with self.subTest(name):
                 self.setUp()
                 *tables, key = name.replace('"', '').split('.')

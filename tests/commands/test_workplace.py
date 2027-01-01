@@ -195,7 +195,7 @@ class ConvertTest(unittest.TestCase):
                 'effort', "  profile='zq7-b'\neffort")
             (self.kit / NEW).write_text(old)
             self.settings = {'a value': 'zq7'}
-            self.assertIn(' team.filter.profile is from an older kit: ', self.run_it('show', 1))
+            self.assertIn(' team.<role>.profile is from an older kit: ', self.run_it('show', 1))
             self.assertEqual(self.convert(), 'REMOVED team.filter.profile -> nothing in its place\n'
                              "REMOVED team.reviewer.profile -> nothing in its place; the agent's name in CAO will be "
                              f'{name}-reviewer\nKEPT the old file as {NEW}.old\n')

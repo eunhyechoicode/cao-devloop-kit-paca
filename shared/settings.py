@@ -316,12 +316,17 @@ def read_settings(kit):
     shipped, own = read_file(kit, 'workplace.toml'), {}
     if os.path.exists(local):
         own = read_file(kit, 'workplace.local.toml')
-        found = [*old_names(own), *((f'team.{agent}.profile', 'team.name') for agent in agents_with_profile(own))]
-        if found:       # not in the check: most commands of a Story do not ask it
-            raise WrongSettingsFile('configuration_error:\n' + '\n'.join(
-                f'- {old} is from an older kit: use {new}; `bin/devloop workplace convert` changes it '
-                '(workplace.local.toml)' for old, new in found) + '\nhint: the command refuses while a Story is open: '
-                'close that Story first, with the kit from before the update')
+        # Not in the check: most commands of a Story do not ask it.
+        found = list(old_names(own))
+        profiles = [('team.<role>.profile', 'team.name')] if agents_with_profile(own) else []    # one line for all
+        lines = [f'{old} is from an older kit: use {new}; `bin/devloop workplace convert` changes it '
+                 '(workplace.local.toml)' for old, new in found + profiles]
+        if profiles and not found:
+            raise WrongSettingsFile(f'configuration_error: {lines[0]}')
+        if found:
+            raise WrongSettingsFile('configuration_error:\n' + '\n'.join(f'- {line}' for line in lines)
+                                    + '\nhint: the command refuses while a Story is open: close that Story first, with '
+                                    'the kit from before the update')
     cfg = Settings(_prepared(deep_merge(shipped, own)))
     cfg.files = {'workplace.local.toml': own, 'workplace.toml': shipped}
     cfg['kit'] = kit

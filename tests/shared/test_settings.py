@@ -189,15 +189,22 @@ class SettingsCheckTest(unittest.TestCase):
                                  [line.format(f'{table}.{old}', f'{table}.{new}')])
             for text in (f'{{clones.{old}}}/zq7', f'{{team.{old}.workdir}}/zq7'):
                 self.assertEqual(said(('team', new, 'workdir'), text), [line.format(f'team.{new}.workdir: {old}', new)])
-            for profile in (f'devloop-{new}', 'zq7', 7):        # also the name that is made now
-                self.assertEqual(said(('team', new, 'profile'), profile),
-                                 [line.format(f'team.{new}.profile', 'team.name')])
             line_of_template, = self.with_value(('team', new, 'template'), f"devloop_{new.replace('-', '_')}")
             self.assertEqual(line_of_template, f'team.{new}.template is from an older kit: use nothing in its place, '
                                                'delete it (workplace.local.toml)')
         self.assertEqual(said(('agent_tools', 'semble', 'roles'), ['filter', 'filter_hard', 'zq7', 'devloop-reviewer']),
                          [line.format(f'agent_tools.semble.roles: {old}', NEW_NAMES[old])
                           for old in ('filter_hard', 'devloop-reviewer')])
+        self.assertEqual(said(['team'], {'filter_hard': {'profile': 'zq7'}, 'filter': {'profile': 'zq7'}}),
+                         [line.format('team.filter_hard', 'team.filter-hard'),
+                          line.format('team.<role>.profile', 'team.name')])
+
+    def test_only_profiles_that_are_left_stop_the_reading_with_one_line_for_all_agents(self):
+        for profiles in ({'filter': 'zq7'}, {'filter': 7}, {role: f'devloop-{role}' for role in TeamRole}):
+            with self.assertRaises(SystemExit) as end:
+                self.errors({'team': {role: {'profile': profile} for role, profile in profiles.items()}})
+            self.assertEqual(end.exception.code, 'configuration_error: team.<role>.profile is from an older kit: use '
+                             'team.name; `bin/devloop workplace convert` changes it (workplace.local.toml)')
 
     def test_a_key_that_is_missing_or_unknown_is_named_with_its_file(self):
         self.shared = re.sub('^(poll_error_limit|effort) = .*\n', '', self.shared, flags=re.M)
