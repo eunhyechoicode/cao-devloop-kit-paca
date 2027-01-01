@@ -30,9 +30,9 @@ RESTART_OF_RECEIVER = (
     'paca_receiver.name', 'paca_receiver.address', 'paca_receiver.listen_on_every_interface', 'paca_receiver.port',
     'paca_receiver.path', 'paca_receiver.cert_file', 'paca_receiver.key_file', 'paca_receiver.secret_file',
     'paca_receiver.start_secret_file')
-RESTART_OF_TEAM = [f'team.{role}.{name}' for role in (
+RESTART_OF_TEAM = ['team.name'] + [f'team.{role}.{name}' for role in (
     'conductor', 'developer', 'developer-hard', 'reviewer', 'reviewer-hard', 'filter', 'filter-hard')
-    for name in ('profile', 'provider', 'model', 'effort', 'workdir')]
+    for name in ('provider', 'model', 'effort', 'workdir')]
 
 
 def check(cfg):
@@ -98,6 +98,8 @@ class SettingsReaderTest(unittest.TestCase):
             'unreadable': (unreadable, 'workplace.local.toml cannot be read: '),
             'no workplace.toml': ((lambda: (self.kit / 'workplace.toml').unlink()), 'workplace.toml cannot be read: '),
             'only the old file': (lambda: self.local.rename(self.local.with_suffix('.json')), 'configuration_error: '),
+            'a profile': (lambda: self.save({'team': {'filter': {'profile': 'zq7'}}}),
+                          'configuration_error: team.<role>.profile is from an older kit: '),
         }
         for name, (make_wrong, words) in wrong.items():
             with self.subTest(name):
@@ -115,8 +117,7 @@ class SettingsReaderTest(unittest.TestCase):
     def test_the_log_and_the_alert_name_a_wrong_setting_without_its_value(self):
         for name, value in (('mode', 'zq7'), ('watch.interval_seconds', 'zq7'),
                             ('merge_policy.approvers', ['zq-owner']), ('agent_tools.semble.roles', ['filter_hard']),
-                            ('team.filter.profile', 'devloop_filter'), ('clones.filter_hard', '/zq7'),
-                            ('paca."z q"', 1)):
+                            ('clones.filter_hard', '/zq7'), ('paca."z q"', 1)):
             with self.subTest(name):
                 self.setUp()
                 *tables, key = name.replace('"', '').split('.')
@@ -168,15 +169,16 @@ class SettingsReaderTest(unittest.TestCase):
         self.assertEqual([name for name in EFFECTS if dotted(SETTINGS, name) is None], [])
 
     def test_a_setting_that_needs_a_restart_keeps_its_value_and_the_log_says_so_once(self):
-        changes = {'paca_receiver': {'port': 4711}, 'team': {'filter': {'effort': 'max', 'label': 'zq'}}}
+        changes = {'paca_receiver': {'port': 4711}, 'team': {'name': 'old', 'filter': {'effort': 'max', 'label': 'zq'}}}
         self.save(changes)
-        settings, lines = self.round('paca_receiver.port', 'team.filter.effort', 'team.filter.label')
-        self.assertEqual(settings, [9890, 'low', 'zq'])
+        settings, lines = self.round('paca_receiver.port', 'team.name', 'team.filter.effort', 'team.filter.label')
+        self.assertEqual(self.settings.files['workplace.local.toml']['team']['name'], 'old')    # the hand-over reads it
+        self.assertEqual(settings, [9890, 'devloop', 'low', 'zq'])
         self.assertEqual(lines, [
             'settings changed: team.filter.label',
             'paca_receiver.port: the change takes effect after a restart of devloop-paca-receiver',
-            'team.filter.effort: the change takes effect after a restart of the team (first bin/devloop team '
-            'install), devloop-paca-receiver and devloop-pr-watch'])
+            *(f'{name}: the change takes effect after a restart of the team (first bin/devloop team install), '
+              'devloop-paca-receiver and devloop-pr-watch' for name in ('team.name', 'team.filter.effort'))])
         self.save({**changes, 'paused': True})
         self.assertEqual(self.round('paused', 'paca_receiver.port'), ([True, 9890], ['settings changed: paused']))
         self.save({'team': changes['team'], 'paused': True})

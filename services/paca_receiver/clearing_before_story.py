@@ -7,18 +7,20 @@ read_board_and_hand_over() returns, and clearing_can_go_on() sees on this machin
 worth it. A clearing that failed, or that the conductor
 refused, is not tried again for this Story: the user's mark (`devloop clearing skip`) lets the Story go. When there is
 no Story to hand over the last clearing is forgotten, so one that was half-way does not go on much later. None of these
-steps is taken while an installed profile names a file of the kit that is gone (installed_profiles.py), or while the
-team runs with other profiles than the settings name. The log has a line for each session at the end; a stop right after
+steps is taken while an installed profile names a file of the kit that is gone (installed_profiles.py), while the team
+runs with other profiles than the settings name, or while an installed profile or an agent is from before the roles
+changed. The log has a line for each session at the end; a stop right after
 the last step loses these, and state/clearing.json has them still.
 """
 from enum import StrEnum
 
 from shared.cao.api import Cao, CaoError
+from shared.settings import deep_merge
 from shared.story.records import now
 from shared.team.clear_sessions import ClearingMustWait, clear_sessions, get_or_start_clearing, why_clearing_must_wait
 from shared.team.clearing_state import RUNNING_STATES, ClearingState, read_clearing_file
-from shared.team.installed_profiles import file_that_is_gone
-from shared.team.record import OTHER_PROFILES, other_profiles
+from shared.team.installed_profiles import file_that_is_gone, has_profile_with_old_role
+from shared.team.record import OLD_ROLES, OTHER_PROFILES, has_agent_with_old_role, other_profiles
 from shared.team.roles import ROLE_ORDER, agent_name
 from services.paca_receiver.conductor_messages import send_notices
 from services.paca_receiver.follow_up_claim import is_overdue
@@ -33,8 +35,16 @@ class ClearingWaitsFor(StrEnum):
 
 
 def old_profiles_problem(cfg):
-    """'' when the team runs with the settings' profiles and each file that these name is there, else what to do."""
-    return OTHER_PROFILES if other_profiles(cfg) else file_that_is_gone(cfg, ROLE_ORDER)
+    """'' when the team runs with the settings' profiles, these have the roles of today and each file that they name is
+    there, else what to do."""
+    # The receiver keeps its `team.name` until a restart, so what the files say now is compared too.
+    in_files = deep_merge(cfg.files['workplace.toml'], cfg.files['workplace.local.toml'])
+    if other_profiles(cfg) or other_profiles({**in_files, 'state_dir': cfg['state_dir']}):
+        return OTHER_PROFILES
+    # Before the files, so that the user is told once: an agent can be an old one when all installed profiles are new.
+    if has_profile_with_old_role(cfg) or has_agent_with_old_role(cfg):
+        return OLD_ROLES
+    return file_that_is_gone(cfg, ROLE_ORDER)
 
 
 def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):

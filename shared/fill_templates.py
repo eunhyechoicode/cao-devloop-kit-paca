@@ -7,7 +7,7 @@ import sys
 from shared.paca.mcp_tools import TOOLS
 from shared.settings import AGENTS_WITH_ACCOUNT, PACA_NAMES, board_on, dotted
 from shared.settings_check import require_valid
-from shared.team.roles import Job, Lane, Provider, TeamRole, lane_role
+from shared.team.roles import Job, Lane, Provider, TeamRole, agent_name, lane_role
 
 
 def effort_block(spec, indent=''):
@@ -60,7 +60,7 @@ def values_for(cfg, agent):
         'OWNER_LOGIN': cfg['owner_login'],
         'BASE_BRANCH': cfg['base_branch'],
         'ROLE': agent,
-        'PROFILE': spec['profile'],
+        'PROFILE': agent_name(cfg['team']['name'], agent),
         'PROVIDER': spec['provider'],
         'MODEL': spec['model'],
         'MODEL_LABEL': spec['label'],

@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import re
+import sys
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -19,19 +20,20 @@ from tests.helpers.github import GitHub
 from tests.helpers.paca import uid
 from tests.helpers.story import ROOT, S, StoryCase, sha
 from commands.clearing import main
-from commands.team import do_up
+from commands.team import do_status, do_up
 from shared.fill_templates import render, template_path
 from services.paca_receiver.clearing_before_story import clearing_can_go_on, take_next_clearing_step
 from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
+from services.paca_receiver.handover import hand_over_next_story  # noqa: F401 - a name in it is patched here
 from shared.cao.api import Cao as RealCao, CaoError
 from shared.clock import utcnow
-from shared.settings import load
+from shared.settings import Settings, load
 from shared.story.claims import Claims
 from shared.team.clear_sessions import (ROLE_QUESTION, ClearingMustWait, clear_sessions, get_or_start_clearing,
                                         use_up_skip_mark, why_clearing_must_wait)
 from shared.team.clearing_state import change_clearing_file, read_clearing_file
 from shared.team.installed_profiles import installed_profile
-from shared.team.record import read_team
+from shared.team.record import has_agent_with_old_role, read_team
 from shared.team.roles import ROLE_ORDER
 
 LAST = ROLE_ORDER[-1]
@@ -101,9 +103,9 @@ class Seven(Passes):
     def setUp(self):
         super().setUp()
         self.fresh()
-        team = self.cfg.get('team', {})
-        self.cfg['team'] = {role: {**team.get(role, {}), 'profile': f'the_{role}'}      # none is installed in this home
-                            for role in ROLE_ORDER} | {'name': 'devloop'}
+        self.cfg, team = Settings(self.cfg), self.cfg.get('team', {})
+        self.cfg.files = {'workplace.toml': {'team': {'name': 'devloop'}}, 'workplace.local.toml': {}}
+        self.cfg['team'] = {role: team.get(role, {}) for role in ROLE_ORDER} | {'name': 'devloop'}
         for patch in (mock.patch('time.sleep', lambda seconds: seconds and self.cao.sleeps()),
                       mock.patch.dict(os.environ, dict.fromkeys(('CAO_HOME_DIR', 'HOME'), self.cfg['state_dir']))):
             patch.start()
@@ -112,15 +114,15 @@ class Seven(Passes):
     def fresh(self):
         """Seven sessions after a Story, and no clearing yet."""
         self.cao = Sessions()
-        self.team({role: {'id': s['id'], 'profile': f'the_{role}',
+        self.team({role: {'id': s['id'], 'profile': f'devloop-{role}',       # none is installed in this home
                           'provider': 'codex' if 'reviewer' in role else 'claude_code'}
-                   for role, s in self.cao.all.items()})
+                   for role, s in self.cao.all.items()}, [s['id'] for s in self.cao.all.values()])
         with change_clearing_file(self.cfg) as data:
             data.clear()
 
-    def team(self, roles):
+    def team(self, roles, with_new_roles=()):
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
-            json.dump({'session': 'devloop', 'roles': roles}, fh)
+            json.dump({'session': 'devloop', 'roles': roles, 'terminals_with_new_roles': with_new_roles}, fh)
 
     def run_command(self, *argv):
         """What a command prints, or the one line with which it refuses."""
@@ -557,22 +559,36 @@ class BeforeAStoryTest(Seven, BoardCase):
         """Until it is installed anew, and the team runs with it, no step is taken, and the user is told once."""
         def progress():
             return read_clearing_file(self.cfg), list(self.cao.typed), self.sent()
-        before, profile = progress(), Path(self.cfg['state_dir'], 'agent-store', f'the_{LAST}.md')
+        before, profile = progress(), Path(self.cfg['state_dir'], 'agent-store', f'devloop-{LAST}.md')
         profile.parent.mkdir(exist_ok=True)
-        for problem, name, text in (
+        other_names = ('the team runs with other profiles than the settings name: close its session in CAO, then run '
+                       'bin/devloop team install and bin/devloop team up')
+        for problem, name, name_in_file, text in (
+                (other_names, 'devloop', 'old', ''),        # changed while the receiver runs, which keeps its own
                 (f'the installed profile of devloop-{LAST} names docs/gone.md, which is not in the kit: '
-                 'run bin/devloop team install', f'the_{LAST}', 'Read `KIT/docs/gone.md` now.'),
-                ('the team runs with other profiles than the settings name: close its session in CAO, then run '
-                 'bin/devloop team install and bin/devloop team up', LAST, '')):
+                 'run bin/devloop team install', 'devloop', 'devloop', 'Read `KIT/docs/gone.md` now.'),
+                (other_names, 'old', 'old', '')):
             profile.write_text(text)
-            self.cfg['team'][LAST]['profile'] = name
+            self.cfg['team']['name'] = name
+            self.cfg.files['workplace.local.toml'] = {'team': {'name': name_in_file}}
             for terminals, waits in ((['t0'], 'install'), ([], None), (['t0'], 'install')):
                 self.cao.terminals = terminals
                 self.assertEqual((self.look(), self.goes_on('install'), progress()), (waits, False, before))
             self.told(f'DEV-8 waits, and no session is cleared: {problem}.', 'the conductor is not running')
             self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
-        profile.write_text('Read `KIT/team.json` now.')
-        self.cfg['team'][LAST]['profile'] = f'the_{LAST}'
+        self.cfg['team']['name'] = 'devloop'
+        self.cfg.files['workplace.local.toml'] = {}
+        team, old_role = read_team(self.cfg), f'(role `devloop-{LAST}`). Read `KIT/docs/gone.md` now.'
+        all_seven = team['terminals_with_new_roles']
+        for text, with_new_roles in ((old_role, all_seven), (old_role, all_seven[:-1]),
+                                     (f'(role `{LAST}`)', all_seven[:-1])):     # installed anew, and the agent runs on
+            profile.write_text(text)
+            self.team(team['roles'], with_new_roles)
+            self.assertEqual((self.look(), self.goes_on('install'), progress()), ('install', False, before))
+        self.told("DEV-8 waits, and no session is cleared: the team's profiles are from before the roles changed: "
+                  'close its session in CAO, then run bin/devloop team install and bin/devloop team up.')
+        self.team(team['roles'], all_seven)
+        profile.write_text(f'(role `{LAST}`). Read `KIT/team.json` now.')
         self.assertTrue(self.goes_on('install'))
 
     def test_an_old_profile_stops_each_step(self):
@@ -588,6 +604,31 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.run_command('skip', '--by', 'dana')
         self.old_profile_stops_it()
         self.assertEqual((self.look(), self.sent(), self.cao.typed), (None, ['DEV-8'], []))
+
+    def test_an_old_agent_stops_a_pass_at_each_moment_in_which_team_status_writes_the_record(self):
+        team, looks = read_team(self.cfg), []
+        for role in ROLE_ORDER:
+            self.cfg['team'][role] = {'provider': 'codex', 'model': 'm', 'label': 'l'}
+        self.cao.session_terminals = lambda name: [{'id': agent['id'], 'agent_profile': agent['profile']}
+                                                   for agent in team['roles'].values()]
+        self.team(team['roles'], team['terminals_with_new_roles'][:-1])
+        self.run_command('skip', '--by', 'dana')
+
+        def before_each_line(frame, event, arg):        # Python does not call it for what it does itself
+            if frame.f_code.co_name in ('write_team', 'write_in_one_step'):
+                looks.append((self.look(), 'skip' in read_clearing_file(self.cfg)))
+                return before_each_line
+        self.addCleanup(sys.settrace, sys.gettrace())
+        found_just_before = mock.patch('services.paca_receiver.handover.find_conductor_terminal', return_value='t0')
+        with mock.patch('commands.team.Cao', lambda cfg: self.cao), contextlib.redirect_stdout(io.StringIO()), \
+                found_just_before:
+            sys.settrace(before_each_line)
+            do_status(self.cfg)
+            sys.settrace(None)
+        self.assertEqual((set(looks), self.sent()), ({('install', True)}, []))
+        self.told('the profiles are old')
+        with mock.patch('shared.team.record.read_team', side_effect=[team]):        # and it is read once
+            self.assertFalse(has_agent_with_old_role(self.cfg))
 
     def test_the_mark_holds_for_one_story(self):
         self.cao.before = TimeoutError()                # the question does not go out, and is not needed any more
@@ -675,7 +716,7 @@ class ShippedProfilesTest(Seven, StoryCase):
     def start(self, profile):
         """CAO starts an agent, which knows of its role what its profile says."""
         text = Path(installed_profile(profile)).read_text()
-        role = next(role for role in ROLE_ORDER if self.cfg['team'][role]['profile'] == profile)
+        role = profile.removeprefix('devloop-')
         self.cao.all[role]['role'] = re.search(r'([\w-]+)\W+of a fixed seven-agent team', text)[1]
         self.windows.append({'id': self.cao.all[role]['id'], 'agent_profile': profile})
         return self.windows[-1]
@@ -695,7 +736,7 @@ class ShippedProfilesTest(Seven, StoryCase):
             spec = self.cfg['team'][role]
             spec['workdir'] = self.dir
             text = render(self.cfg, template_path(self.cfg, role), role)
-            Path(installed_profile(spec['profile'])).write_text(text)
+            Path(installed_profile(f'devloop-{role}')).write_text(text)
         self.cao.session_terminals = lambda name: self.windows
         self.cao.patch = mock.Mock()
         self.cao.post = lambda path, params, timeout: self.start(params['agent_profile'])
@@ -703,13 +744,19 @@ class ShippedProfilesTest(Seven, StoryCase):
         def launch(command, **how):
             self.start(command[command.index('--agents') + 1])
             return mock.Mock(returncode=0)
+        self.move(S, 'Todo')
         with mock.patch('commands.team.Cao', lambda cfg: self.cao), mock.patch('subprocess.run', launch), \
                 contextlib.redirect_stdout(io.StringIO()):
+            do_up(self.cfg, False)
+            self.cao.all[LAST]['role'] = f'devloop-{LAST}'      # as if an older kit had started this one
+            record = read_team(self.cfg)
+            self.team(record['roles'], record['terminals_with_new_roles'][:-1])
+            self.assertEqual((self.look(), self.cao.messages, self.cao.typed), ('install', [], []))
+            self.windows.clear()
             do_up(self.cfg, False)
         team = read_team(self.cfg)['roles']
         self.assertEqual([team[role]['id'] for role in ROLE_ORDER], [s['id'] for s in self.cao.all.values()])
 
-        self.move(S, 'Todo')
         self.look()
         self.cao.messages[0]['status'] = 'delivered'
         number = read_clearing_file(self.cfg)['clearing']['id']

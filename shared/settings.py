@@ -18,7 +18,7 @@ from enum import StrEnum
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.statuses import BoardStatus
 from shared.paca.story_numbers import StoryNumber
-from shared.team.roles import OLD_NAMES, OLD_PROFILES, Provider, TeamRole
+from shared.team.roles import OLD_NAMES, Provider, TeamRole
 
 
 class GateMode(StrEnum):
@@ -57,10 +57,8 @@ PRICES = ('input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output')
 ANY_TEXT = Text(r'(?s:.*)', 'a text')
 NAME = Text(r'.*\S.*', 'a text that is not empty')
 TEAM_NAME = Text(r'[a-z][a-z0-9]{1,11}', '2 to 12 small letters and digits, and begin with a letter')
-# CAO makes a window's name of a profile's, a hyphen and four more characters, 64 in all.
-PROFILE = Text(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,58}', 'at most 59 letters, digits, _ and -, and not begin with -')
-# The same rule in a row of its own: what was a profile's name in an older kit may name a program.
-PROGRAM = PROFILE._replace(words=f'a name of {PROFILE.words}')
+PROGRAM = Text(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,58}',
+               'a name of at most 59 letters, digits, _ and -, and not begin with -')
 PATH = Text(r'.*', 'the path of a file')
 ABSOLUTE_PATH = Text(r'/.+', 'an absolute path')
 ABSOLUTE_PATH_OR_EMPTY = Text(r'(/.+)?', 'an absolute path, or empty')
@@ -161,7 +159,6 @@ SETTINGS = {
         'max_changed_lines': FROM_1,
     },
     'team': {'name': TEAM_NAME, **dict.fromkeys(TeamRole, {
-        'profile': PROFILE,
         'provider': Provider,
         'model': NAME,
         'label': NAME,
@@ -245,9 +242,9 @@ def new_name(word, names):
 
 
 def with_new_names(value, row=SETTINGS):
-    """These settings with the new name of each agent: as a key, in a list of roles and in a reference; and of its
-    profile. A key stays when another one of the same table has or gets the same new name, so that neither value is
-    lost; old_names() finds it then."""
+    """These settings with the new name of each agent: as a key, in a list of roles and in a reference. A key stays when
+    another one of the same table has or gets the same new name, so that neither value is lost; old_names() finds it
+    then."""
     if isinstance(value, dict) and isinstance(row, dict):
         names = [new_name(key, row) for key in value]
         return {key if names.count(new) > 1 else new: with_new_names(item, row.get(new))
@@ -256,14 +253,12 @@ def with_new_names(value, row=SETTINGS):
         return [new_name(item, row[0]) for item in value]
     if not isinstance(value, str):
         return value
-    if row == PROFILE:
-        return OLD_PROFILES.get(value, value)
     return OLD_REFERENCE.sub(lambda found: OLD_NAMES[found[0]], value)
 
 
 def old_names(value, row=SETTINGS, path=()):
-    """(where the name that an agent or its profile had in an older kit stands in these settings, what replaces it) for
-    each. Never another value."""
+    """(where the name that an agent had in an older kit stands in these settings, what replaces it) for each. Never
+    another value."""
     if isinstance(value, dict) and isinstance(row, dict):
         for key, item in value.items():
             new = new_name(key, row)
@@ -274,8 +269,16 @@ def old_names(value, row=SETTINGS, path=()):
         yield from ((f'{toml_name(path)}: {item}', new) for item in value if (new := new_name(item, row[0])) != item)
     if isinstance(value, str):
         yield from ((f'{toml_name(path)}: {old}', OLD_NAMES[old]) for old in OLD_REFERENCE.findall(value))
-        if row == PROFILE and value in OLD_PROFILES:
-            yield f'{toml_name(path)}: {value}', OLD_PROFILES[value]
+
+
+def agents_with_profile(settings):
+    """The agents that have the setting `profile` here, each as it is called here. In an older kit that was the agent's
+    name in CAO, which `team.name` and the role make now."""
+    team = settings.get('team')
+    if not isinstance(team, dict):
+        return []
+    return [agent for agent, spec in team.items()
+            if new_name(agent, TeamRole) in TeamRole and isinstance(spec, dict) and 'profile' in spec]
 
 
 NO_TOML_FILES = ('configuration_error: the settings are TOML now, and the TOML files of this release are not here\n'
@@ -313,11 +316,17 @@ def read_settings(kit):
     shipped, own = read_file(kit, 'workplace.toml'), {}
     if os.path.exists(local):
         own = read_file(kit, 'workplace.local.toml')
-        if found := list(old_names(own)):       # not in the check: most commands of a Story do not ask it
-            raise WrongSettingsFile('configuration_error:\n' + '\n'.join(
-                f'- {old} is from an older kit: use {new}; `bin/devloop workplace convert` changes it '
-                '(workplace.local.toml)' for old, new in found) + '\nhint: the command refuses while a Story is open: '
-                'close that Story first, with the kit from before the update')
+        # Not in the check: most commands of a Story do not ask it.
+        found = list(old_names(own))
+        profiles = [('team.<role>.profile', 'team.name')] if agents_with_profile(own) else []    # one line for all
+        lines = [f'{old} is from an older kit: use {new}; `bin/devloop workplace convert` changes it '
+                 '(workplace.local.toml)' for old, new in found + profiles]
+        if profiles and not found:
+            raise WrongSettingsFile(f'configuration_error: {lines[0]}')
+        if found:
+            raise WrongSettingsFile('configuration_error:\n' + '\n'.join(f'- {line}' for line in lines)
+                                    + '\nhint: the command refuses while a Story is open: close that Story first, with '
+                                    'the kit from before the update')
     cfg = Settings(_prepared(deep_merge(shipped, own)))
     cfg.files = {'workplace.local.toml': own, 'workplace.toml': shipped}
     cfg['kit'] = kit

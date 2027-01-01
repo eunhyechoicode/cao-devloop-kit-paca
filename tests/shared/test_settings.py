@@ -90,8 +90,7 @@ VALUES = (
     ('team.filter.effort', ['', 'max'], ['High', 'ultra', 1]),
     ('team.reviewer.effort', ['', 'ultra'], ['X-High']),
     ('watch.notify_command', ['', 'a\nb'], [['a']]),
-    ('team.filter.profile', ['a', '_a-B9', 59 * 'a'], ['', '-a', 'a b', 'a.b', 'a\n', 60 * 'a']),
-    ('watch.name', ['my-watch', 'devloop_filter'], ['', 'a:b']),
+    ('watch.name', ['a', '_a-B9', 59 * 'a', 'devloop_filter'], ['', '-a', 'a b', 'a.b', 'a:b', 'a\n', 60 * 'a']),
     ('paca_receiver.name', ['my-receiver', 'devloop_filter'], ['a:b']),
 )
 
@@ -190,15 +189,22 @@ class SettingsCheckTest(unittest.TestCase):
                                  [line.format(f'{table}.{old}', f'{table}.{new}')])
             for text in (f'{{clones.{old}}}/zq7', f'{{team.{old}.workdir}}/zq7'):
                 self.assertEqual(said(('team', new, 'workdir'), text), [line.format(f'team.{new}.workdir: {old}', new)])
-            old_profile = f"devloop_{new.replace('-', '_')}"
-            self.assertEqual(said(('team', new, 'profile'), old_profile),
-                             [line.format(f'team.{new}.profile: {old_profile}', f'devloop-{new}')])
-            line_of_template, = self.with_value(('team', new, 'template'), old_profile)
+            line_of_template, = self.with_value(('team', new, 'template'), f"devloop_{new.replace('-', '_')}")
             self.assertEqual(line_of_template, f'team.{new}.template is from an older kit: use nothing in its place, '
                                                'delete it (workplace.local.toml)')
         self.assertEqual(said(('agent_tools', 'semble', 'roles'), ['filter', 'filter_hard', 'zq7', 'devloop-reviewer']),
                          [line.format(f'agent_tools.semble.roles: {old}', NEW_NAMES[old])
                           for old in ('filter_hard', 'devloop-reviewer')])
+        self.assertEqual(said(['team'], {'filter_hard': {'profile': 'zq7'}, 'filter': {'profile': 'zq7'}}),
+                         [line.format('team.filter_hard', 'team.filter-hard'),
+                          line.format('team.<role>.profile', 'team.name')])
+
+    def test_only_profiles_that_are_left_stop_the_reading_with_one_line_for_all_agents(self):
+        for profiles in ({'filter': 'zq7'}, {'filter': 7}, {role: f'devloop-{role}' for role in TeamRole}):
+            with self.assertRaises(SystemExit) as end:
+                self.errors({'team': {role: {'profile': profile} for role, profile in profiles.items()}})
+            self.assertEqual(end.exception.code, 'configuration_error: team.<role>.profile is from an older kit: use '
+                             'team.name; `bin/devloop workplace convert` changes it (workplace.local.toml)')
 
     def test_a_key_that_is_missing_or_unknown_is_named_with_its_file(self):
         self.shared = re.sub('^(poll_error_limit|effort) = .*\n', '', self.shared, flags=re.M)
@@ -211,7 +217,7 @@ class SettingsCheckTest(unittest.TestCase):
         for path, known in ((('pausd',), 'repo, owner_login'), (('paca.url',), 'repo, owner_login'),
                             (('state_dir',), 'repo, owner_login'), (('paca', 'mcp', 'runer'), 'runner, package'),
                             (('clones', 'analyst'), 'conductor, developer, '),
-                            (('team', 'filter', 'efort'), 'profile, '),
+                            (('team', 'filter', 'efort'), 'provider, '),
                             (('agent_tools', 'grepper'), 'enabled, semble')):
             line, = self.with_value(path, 'x')
             self.assertEqual(line.partition(known)[0], f'{toml_name(path)} is no setting of this kit: delete it, or '

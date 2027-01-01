@@ -195,15 +195,15 @@ pr_fix_rounds = 3  # times that the build and test of the pull request may fail
 final_review_rounds = 2  # times that the conductor's acceptance review may ask for changes
 max_changed_lines = 1500  # lines added and removed; a larger pull request waits for an approver
 
-# People see each agent as <name>-<role>. The name has 2 to 12 small letters and digits and begins with a letter. No
-# person's name, address or secret belongs in it: it is seen on GitHub and in Paca. The kit renames nothing in Paca:
-# `bin/devloop check` says which name a member should have.
+# People see each agent as <name>-<role>. Its profile in CAO has that name too, and its window with four characters of
+# CAO behind it; a second kit on this machine needs another name. The name has 2 to 12 small letters and digits and
+# begins with a letter. No person's name, address or secret belongs in it: it is seen on GitHub and in Paca. The kit
+# renames nothing in Paca: `bin/devloop check` says which name a member should have.
 [team]
 name = "devloop"
 
-# The seven agents. For profile, provider, model, effort and workdir restart the team, first `bin/devloop team install`,
-# then devloop-paca-receiver and devloop-pr-watch.
-#   profile   the name of its profile in CAO; its window has the same name, with four characters of CAO behind it
+# The seven agents. For the name above, provider, model, effort and workdir restart the team, first
+# `bin/devloop team install`, then devloop-paca-receiver and devloop-pr-watch.
 #   provider  "claude_code" or "codex"
 #   model     the model's id, as the CLI takes it
 #   label     the model's name in reports and records
@@ -211,14 +211,12 @@ name = "devloop"
 #             model's default, as does no effort in either file
 #   workdir   the folder it starts in; {kit} is the kit's folder, {clones.developer} is that setting
 [team.conductor]
-profile = "devloop-conductor"
 provider = "claude_code"
 model = "claude-fable-5-2"
 label = "Claude Fable 5.2"
 workdir = "{kit}"
 
 [team.developer]
-profile = "devloop-developer"
 provider = "claude_code"
 model = "claude-opus-5-6"
 label = "Claude Opus 5.6"
@@ -226,7 +224,6 @@ effort = "medium"
 workdir = "{clones.developer}"
 
 [team.developer-hard]
-profile = "devloop-developer-hard"
 provider = "claude_code"
 model = "claude-opus-5-6"
 label = "Claude Opus 5.6"
@@ -234,7 +231,6 @@ effort = "xhigh"
 workdir = "{clones.developer-hard}"
 
 [team.reviewer]
-profile = "devloop-reviewer"
 provider = "codex"
 model = "gpt-6.3-astra"
 label = "GPT-6.3-Astra"
@@ -242,7 +238,6 @@ effort = "medium"
 workdir = "{clones.reviewer}"
 
 [team.reviewer-hard]
-profile = "devloop-reviewer-hard"
 provider = "codex"
 model = "gpt-6.3-astra"
 label = "GPT-6.3-Astra"
@@ -250,7 +245,6 @@ effort = "high"
 workdir = "{clones.reviewer-hard}"
 
 [team.filter]
-profile = "devloop-filter"
 provider = "claude_code"
 model = "claude-sonnet-5-6"
 label = "Claude Sonnet 5.6"
@@ -258,7 +252,6 @@ effort = "low"
 workdir = "{clones.filter}"
 
 [team.filter-hard]
-profile = "devloop-filter-hard"
 provider = "claude_code"
 model = "claude-opus-5-6"
 label = "Claude Opus 5.6"

@@ -41,8 +41,8 @@ EFFECTS = {
     'watch.name': Effect(EffectTime.AFTER_RESTART, PR_WATCH),
     'paca.mcp': Effect(EffectTime.AFTER_RESTART, 'the agent {conductor}, which starts the MCP server'),
     **{name: Effect(EffectTime.AFTER_RESTART, TEAM)
-       for name in ('cao.session', 'cao.group', *(f'team.{role}.{name}' for role in TeamRole for name in (
-           'profile', 'provider', 'model', 'effort', 'workdir')))},
+       for name in ('cao.session', 'cao.group', 'team.name', *(f'team.{role}.{name}' for role in TeamRole for name in (
+           'provider', 'model', 'effort', 'workdir')))},
 }
 
 # Tables for the next Story whose settings the check compares with each other: a change in one group waits as one. Each

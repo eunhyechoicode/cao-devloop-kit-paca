@@ -1,5 +1,6 @@
 """`devloop workplace convert`: the JSON file of an older kit becomes TOML, and each agent gets its new name. Each value
 here is made up."""
+import copy
 import json
 import os
 import re
@@ -21,7 +22,7 @@ from tests.helpers.chunkhound import KEY
 from tests.helpers.old_kit import WITH_DEVLOOP, WITH_UNDERSCORE, with_old_names
 
 OLD, NEW, BACKUP = 'workplace.local.json', 'workplace.local.toml', 'workplace.local.json.old'
-TEAM = 'state/team.json'
+TEAM, CLEARING = 'state/team.json', 'state/clearing.json'
 AGENTS = {'session': 'cao-devloop', 'roles': {role: {'id': f't{n}'} for n, role in enumerate(TeamRole)}}
 MADE_UP = {
     '_note': 'Grüße 😀\n"quoted" \\ back\tslash', '_about': 'v0',
@@ -31,15 +32,14 @@ MADE_UP = {
     'agent_tools': {'semble': {'roles': ['developer_hard', 'filter_hard']}, 'agentsview': {}},
     'watch': {'notify_command': "tee '~/x'  # y", 'interval_seconds': 4711},
     'merge_policy': {'approvers': []},
-    'team': {'reviewer': {'profile': 'devloop_reviewer', 'label': 'devloop_reviewer'}},
+    'team': {'reviewer': {'profile': 'zq7-own', 'label': 'devloop_reviewer'}, 'filter': {'profile': 'devloop-filter'}},
     'repo': 'acme/app', 'owner_login': '', 'paused': True,
 }
-CONVERTED = {**MADE_UP, 'team': {'reviewer': {'profile': 'devloop-reviewer', 'label': 'devloop_reviewer'}},
+CONVERTED = {**MADE_UP, 'team': {'reviewer': {'label': 'devloop_reviewer'}, 'filter': {}},
              'agent_tools': {'semble': {'roles': ['developer-hard', 'filter-hard']}, 'agentsview': {}}}
 # What a person has put into the file of an older kit, beside its example.
 OF_ONES_OWN = '''
 [team.reviewer-hard]  # as developer_hard has it
-profile = "devloop-reviewer-hard"  # not "devloop_reviewer"
 workdir = "{clones.reviewer-hard}/{team.filter.workdir}/zq7"
 
 [agent_tools.semble]
@@ -103,8 +103,11 @@ class ConvertTest(unittest.TestCase):
                          json.dumps(CONVERTED, sort_keys=True))
         self.assertEqual((after.pop(NEW)[0], after.pop(BACKUP)), (0o600, before.pop(OLD)))
         self.assertEqual(after, before)
-        self.assertEqual(said.splitlines()[0].removeprefix('CONVERTED ').split(', '),
+        converted, *removed, _ = said.splitlines()
+        self.assertEqual(converted.removeprefix('CONVERTED ').split(', '),
                          [toml_name(path) for path in by_path(CONVERTED)])
+        self.assertEqual(removed, ["REMOVED team.reviewer.profile -> nothing in its place; the agent's name in CAO "
+                                   'will be devloop-reviewer', 'REMOVED team.filter.profile -> nothing in its place'])
         self.assertIn('task_prefix = "KLMN"  # one to ten capital letters and digits\n', (self.kit / NEW).read_text())
         after = self.files()
         self.assertEqual(self.convert()[:8], 'ALREADY ')
@@ -151,15 +154,17 @@ class ConvertTest(unittest.TestCase):
 
     def test_the_agents_get_their_new_names_and_nothing_else_changes(self):
         for names, renamed, lines in (
-                (WITH_UNDERSCORE, 3 * 3 + 4, (
-                    'clones.developer_hard -> clones.developer-hard',
-                    'team.reviewer_hard.workdir: reviewer_hard -> reviewer-hard',
-                    'team.reviewer_hard.profile: devloop_reviewer_hard -> devloop-reviewer-hard',
-                    'agent_tools.semble.roles: filter_hard -> filter-hard')),
+                (WITH_UNDERSCORE, 3 * 3 + 3, (
+                    'RENAMED clones.developer_hard -> clones.developer-hard',
+                    'RENAMED team.reviewer_hard.workdir: reviewer_hard -> reviewer-hard',
+                    'RENAMED agent_tools.semble.roles: filter_hard -> filter-hard',
+                    "REMOVED team.reviewer_hard.profile -> nothing in its place; the agent's name in CAO will be "
+                    'devloop-reviewer-hard')),
                 (WITH_DEVLOOP, 3 * 7 + 5, (
-                    'clones.devloop-developer-hard -> clones.developer-hard',
-                    'team.devloop-reviewer-hard.workdir: devloop-filter -> filter',
-                    'agent_tools.semble.roles: devloop-developer -> developer'))):
+                    'RENAMED clones.devloop-developer-hard -> clones.developer-hard',
+                    'RENAMED team.devloop-reviewer-hard.workdir: devloop-filter -> filter',
+                    'RENAMED agent_tools.semble.roles: devloop-developer -> developer',
+                    'REMOVED team.devloop-reviewer-hard.profile -> nothing in its place'))):
             with self.subTest(names):
                 self.setUp()
                 self.assert_new_names(names, renamed, lines)
@@ -175,12 +180,28 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(json.loads(after.pop(TEAM)[2]), AGENTS)
         self.assertEqual(after, before)
         for line in lines:
-            self.assertIn(f'RENAMED {line}\n', said)
-        self.assertEqual((said.count('RENAMED '), said.count('\n')), (renamed, renamed + 1))
+            self.assertIn(f'{line}\n', said)
+        self.assertEqual((said.count('RENAMED '), said.count('\n')), (renamed, renamed + 2))
         after = self.files()
         self.assertEqual(self.convert()[:8], 'ALREADY ')
         self.assertEqual(self.files(), after)
         self.run_it('show', 0)
+
+    def test_a_profile_goes_and_the_name_that_an_agent_will_have_instead_is_told(self):
+        """Of the two agents only the second one had a name of its own."""
+        (self.kit / OLD).unlink()
+        for name, head in (('devloop', ''), ('acme', '[team]\nname = "acme"\n\n')):
+            new = f'{head}[team.filter]  # mine\nlabel = "zq7"\n# above\n\n[team.reviewer]\neffort = "low"\n'
+            old = new.replace('label', f'profile = "{name}-filter"  # one\nlabel').replace(
+                'effort', "  profile='zq7-b'\neffort")
+            (self.kit / NEW).write_text(old)
+            self.settings = {'a value': 'zq7'}
+            self.assertIn(' team.<role>.profile is from an older kit: ', self.run_it('show', 1))
+            self.assertEqual(self.convert(), 'REMOVED team.filter.profile -> nothing in its place\n'
+                             "REMOVED team.reviewer.profile -> nothing in its place; the agent's name in CAO will be "
+                             f'{name}-reviewer\nKEPT the old file as {NEW}.old\n')
+            self.assertEqual([(self.kit / file).read_text() for file in (NEW, f'{NEW}.old')], [new, old])
+            (self.kit / f'{NEW}.old').unlink()
 
     def test_when_the_agents_get_no_new_names(self):
         self.with_toml()
@@ -194,13 +215,66 @@ class ConvertTest(unittest.TestCase):
         for change in (lambda text: text + '[team.reviewer-hard]\nlabel = "zq7"\n',         # both names
                        lambda text: text.replace('\nfilter_hard = ', '\n"filter_hard" = '),
                        lambda text: text.replace('\nfilter_hard = ', '\nfilter-hard = 1\n"filter_hard" = '),
+                       lambda text: text.replace('\nprofile = ', '\n"profile" = '),
                        lambda text: 'team.filter_hard = { label = "zq7" }\n' + text):
             self.with_toml(change)
-            self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.filter-hard\n')
+            self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.filter-hard\n',
+                         '\nteam.reviewer_hard.profile -> nothing in its place')
         self.with_toml()
         (self.kit / TEAM).write_text('{"session": "a record that has no roles"}')
         before, _ = self.files(), self.convert(1)
         self.assertEqual(self.files(), before)
+
+    def test_the_last_clearing_gets_the_new_names_of_the_roles_and_keeps_all_else(self):
+        """From each kind of settings, also from those that an earlier conversion has brought over already."""
+        sessions = {role: {'step': 'cleared', 'at': f'zq{n}'} for n, role in enumerate(TeamRole)}
+        mark = {'by': 'devloop-filter', 'at': 'zq8'}
+        clearings = (
+            {'clearing': {'id': 'a1', 'story': 'K-1', 'state': 'cleared', 'sessions': sessions, 'cleared': '7/7'}},
+            {'clearing': {'state': 'failed', 'sessions': {'developer': sessions['developer']}, 'role': 'filter-hard',
+                          'why': 'devloop-filter-hard: Grüße'}, 'skip': mark},
+            {'clearing': {'state': 'failed', 'sessions': {}, 'role': 'developer-hard', 'why': 'zq9'}},
+            {'clearing': {'id': '-', 'state': 'skipped', 'cleared': '0/7'}}, {'skip': mark}, {})
+        for names in (WITH_DEVLOOP, WITH_UNDERSCORE):
+            for clearing_file in clearings:
+                old = copy.deepcopy(clearing_file)
+                clearing = old.get('clearing', {})
+                if 'sessions' in clearing:
+                    clearing['sessions'] = {names.get(role, role): s for role, s in clearing['sessions'].items()}
+                if 'role' in clearing:
+                    clearing['role'] = names[clearing['role']]
+                for settings in ('JSON', 'TOML', 'converted before'):
+                    with self.subTest(settings, old=old):
+                        self.setUp()
+                        if settings != 'JSON':
+                            self.with_toml(names=names)
+                        if settings == 'converted before':
+                            self.convert()
+                        (self.kit / CLEARING).write_text(json.dumps(old))
+                        before, said = self.files(), self.convert()
+                        after = self.files()
+                        self.assertEqual(json.loads(after[CLEARING][2]), clearing_file)
+                        if old == clearing_file:
+                            self.assertEqual(after[CLEARING], before[CLEARING])
+                        if settings == 'converted before':
+                            self.assertEqual(said.split()[0], 'ALREADY' if old == clearing_file else 'RENAMED')
+                            self.assertEqual({name for name in after if after[name] != before.get(name)},
+                                             set() if old == clearing_file else {CLEARING, 'state/.clearing.lock'})
+                        after = self.files()
+                        self.assertEqual((self.convert()[:8], self.files()), ('ALREADY ', after))
+
+    def test_it_refuses_while_a_clearing_runs_or_a_story_is_open_also_when_all_is_up_to_date(self):
+        record = self.kit / 'state' / 'stories' / 'K-1.json'
+        for settings in (lambda: None, self.with_toml, self.convert):
+            settings()
+            for state in ('asked', 'saved', 'clearing'):
+                (self.kit / CLEARING).write_text(json.dumps({'clearing': {
+                    'story': 'K-2', 'state': state, 'sessions': {'devloop-conductor': {}}}}))
+                self.refused('the clearing before K-2 is not over', 'hint: let that Story start and close it first')
+            (self.kit / CLEARING).unlink()
+            record.write_text('{"state": "tasks"}')
+            self.refused('K-1 is not closed')
+            record.unlink()
 
     def test_a_file_with_the_name_of_a_temporary_one_stays_as_it_is(self):
         there, before = self.kit / f'{NEW}.tmp', self.files()[OLD]

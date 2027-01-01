@@ -7,14 +7,17 @@ import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from threading import Thread
 from unittest import mock
 
-from commands.team import do_up
+from commands.team import do_install, do_status, do_up
 from shared.cao.api import CaoError
 from shared.clock import time_text_with_milliseconds, utcnow
 from shared.story.claims import Claims
-from shared.story.records import record_path
+from shared.story.records import file_locked, record_path
+from shared.team.record import read_team, team_file
 from shared.team.roles import ROLE_ORDER
+from shared.write_file import write_in_one_step
 from tests.helpers.conversations import write_claude_code_file
 from tests.helpers.story import S, StoryCase
 
@@ -29,9 +32,10 @@ class UpWithOpenStoryTest(StoryCase):
             self.cfg['team'][role]['workdir'] = str(self.folder / role)
             (self.folder / role).mkdir()
         self.running, self.began, self.writes_at_once, self.while_starting = list(ROLE_ORDER), {}, True, []
+        self.started = []       # the profiles
         self.cao = mock.Mock(post=lambda path, params, timeout: self.start(params['agent_profile']),
                              session_terminals=lambda name: [
-                                 {'id': f'id-{role}', 'agent_profile': self.cfg['team'][role]['profile']}
+                                 {'id': f'id-{role}', 'agent_profile': f"{self.cfg['team']['name']}-{role}"}
                                  for role in self.running])
         for patch in (mock.patch.dict(os.environ, HOME=self.tmp.name, CAO_HOME_DIR=self.tmp.name),
                       mock.patch('commands.team.Cao', lambda cfg: self.cao)):
@@ -42,7 +46,8 @@ class UpWithOpenStoryTest(StoryCase):
 
     def start(self, profile):
         """CAO starts this agent, whose conversation begins at once. The reviewer's start fails."""
-        role = next(role for role in ROLE_ORDER if self.cfg['team'][role]['profile'] == profile)
+        self.started.append(profile)
+        role = profile.partition('-')[2]
         if role == REVIEWER:
             raise CaoError(500, 'broken')
         self.running.append(role)
@@ -76,18 +81,112 @@ class UpWithOpenStoryTest(StoryCase):
         self.assert_new_entry(HARD, {'not_recorded': 'no conversation file fits'})
         self.assertEqual([len(self.entries(role)) for role in (CONDUCTOR, REVIEWER)], [1, 1])
 
-    def up_with_no_agent(self):
+    def up_with_no_agent(self, returncode=0):
         def launch(command, **how):
             if '--agents' not in command:       # git, when the Story is opened meanwhile
                 return mock.Mock(returncode=1)
             self.start(command[command.index('--agents') + 1])
-            return mock.Mock(returncode=0)
+            return mock.Mock(returncode=returncode, stderr='failed')
         with mock.patch('subprocess.run', launch), self.assertRaises(SystemExit):
             self.up(*ROLE_ORDER, add_missing=False)
 
     def test_the_first_agent_of_a_new_session_has_one_too(self):
         self.up_with_no_agent()
         self.assert_new_entry(CONDUCTOR, {'not_recorded': 'no conversation file fits'})
+
+    def test_cao_starts_and_finds_each_agent_by_the_name_of_the_team_and_its_role(self):
+        for name in ('devloop', 'old'):
+            self.cfg['team']['name'], self.running, self.started = name, list(ROLE_ORDER), []
+            self.up()
+            self.assertEqual({role: agent['profile'] for role, agent in read_team(self.cfg)['roles'].items()},
+                             {role: f'{name}-{role}' for role in ROLE_ORDER})
+            os.remove(team_file(self.cfg))      # the ids are the same with the next name
+            self.up_with_no_agent()
+            self.assertEqual(self.started, [f'{name}-{role}' for role in (CONDUCTOR, DEVELOPER, HARD, REVIEWER)])
+            os.remove(team_file(self.cfg))      # with the Story open, the next name would be refused
+
+    def assert_changed_name_is_refused(self, why):
+        for command in (do_install, do_status, lambda cfg: do_up(cfg, False), lambda cfg: do_up(cfg, True)):
+            with mock.patch('subprocess.run', side_effect=AssertionError('a program of this machine was started')), \
+                    self.assertRaisesRegex(SystemExit, f'REFUSED team.name was changed, and {why}\n.*close '
+                                           "the team's session in CAO, change team.name, run bin/devloop team install"):
+                command(self.cfg)
+
+    def test_a_start_that_ends_early_leaves_the_name_of_the_team_whose_agents_run(self):
+        os.remove(record_path(self.cfg, S))
+        terminals, no_terminal = self.cao.session_terminals, mock.patch('commands.team.wait_for', return_value=None)
+        for has_record in (True, False):
+            for returncode, appears, runs in ((0, contextlib.nullcontext(), (CONDUCTOR, DEVELOPER, HARD)),
+                                              (0, no_terminal, (CONDUCTOR,)), (1, no_terminal, (CONDUCTOR,))):
+                self.cfg['team']['name'], self.running = 'devloop', list(ROLE_ORDER)
+                self.cao.session_terminals = terminals
+                self.up()
+                if not has_record:
+                    os.remove(team_file(self.cfg))
+                self.cfg['team']['name'] = 'blue'
+                with appears:
+                    self.up_with_no_agent(returncode)
+                self.assertEqual(read_team(self.cfg)['roles'], {})      # none of the team before, no part of this one
+                agents = terminals('')
+                self.cao.session_terminals = lambda name: agents
+                self.cfg['team']['name'] = 'devloop'
+                self.assert_changed_name_is_refused(
+                    f"{read_team(self.cfg)['session']} still has {', '.join(f'blue-{role}' for role in runs)}")
+
+    def test_a_start_that_ends_early_with_the_same_name_keeps_the_agents_of_the_record(self):
+        self.up()
+        before = read_team(self.cfg)['roles']
+        self.up_with_no_agent(returncode=1)
+        self.assertEqual(read_team(self.cfg)['roles'], before)
+
+    def test_an_agent_that_up_starts_is_kept_at_once_as_one_with_the_role_of_today_and_no_other_is(self):
+        def with_new_roles():
+            return read_team(self.cfg).get('terminals_with_new_roles')
+        self.up()                           # all seven run already: they can be of an older kit
+        os.chmod(team_file(self.cfg), 0o600)
+        self.assertEqual(with_new_roles(), [])
+        with self.assertRaisesRegex(SystemExit, f'FAILED add {REVIEWER}'):
+            self.up(DEVELOPER, HARD, REVIEWER)
+        self.assertEqual(with_new_roles(), [f'id-{DEVELOPER}', f'id-{HARD}'])
+        self.cao.terminal.return_value = {'status': 'idle'}
+        for command in (do_status, lambda cfg: do_up(cfg, False)):
+            self.running = list(ROLE_ORDER)
+            with contextlib.redirect_stdout(io.StringIO()):
+                command(self.cfg)
+            self.assertEqual(with_new_roles(), [f'id-{DEVELOPER}', f'id-{HARD}'])
+        self.up_with_no_agent()             # a new session
+        self.assertEqual(with_new_roles(), [f'id-{role}' for role in (CONDUCTOR, DEVELOPER, HARD)])
+        self.assertEqual(os.stat(team_file(self.cfg)).st_mode & 0o777, 0o600)
+
+    def test_a_status_beside_up_takes_away_no_agent_that_up_has_just_kept(self):
+        """`up` comes just before `status` has the lock on the record, and while it writes: then `up` has to wait."""
+        self.cao.terminal.return_value = {'status': 'idle'}
+        for role, real, patch in ((DEVELOPER, file_locked, mock.patch('commands.team.file_locked')),
+                                  (HARD, write_in_one_step, mock.patch('commands.team.write_in_one_step'))):
+            self.running.remove(role)
+            up = Thread(target=do_up, args=(self.cfg, True))
+
+            def up_first(*args):
+                if not up.ident:            # only `status`, and not `up` itself
+                    up.start()
+                    up.join(0.5)
+                return real(*args)
+            with contextlib.redirect_stdout(io.StringIO()), patch as stand_in:
+                stand_in.side_effect = up_first
+                do_status(self.cfg)
+                up.join()
+            self.assertIn(f'id-{role}', read_team(self.cfg)['terminals_with_new_roles'])
+
+    def test_when_all_are_gone_the_same_team_name_starts_the_team_and_a_changed_one_is_refused(self):
+        self.running = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            do_status(self.cfg)
+        self.cfg['team']['name'] = 'old'
+        self.assert_changed_name_is_refused(f'{S} is not closed')
+        self.assertEqual(self.started, [])
+        self.cfg['team']['name'] = 'devloop'
+        self.up_with_no_agent()
+        self.assertEqual(self.started[0], f'devloop-{CONDUCTOR}')
 
     def test_an_agent_that_cao_still_starts_when_the_story_is_opened_has_only_the_entry_of_the_opening(self):
         for up, role in ((lambda: self.up(DEVELOPER), DEVELOPER), (self.up_with_no_agent, CONDUCTOR)):
