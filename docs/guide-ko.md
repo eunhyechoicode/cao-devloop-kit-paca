@@ -490,12 +490,13 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    설정이 JSON이든 TOML이든 명령은 같습니다. 모두 이미 맞으면 `ALREADY`라고 하고 아무것도 바꾸지 않습니다.
    이 명령은 `workplace.local.toml`을 새 이름으로 쓰고(`RENAMED`, JSON에서 바꿀 때는 `CONVERTED`) `profile`을 뺍니다(`REMOVED`). CAO에서 에이전트의 이름이 달라지면 새 이름도 알려 줍니다.
    `state/team.json`과 `state/clearing.json`의 이름도 바꿉니다. 화면에는 이름만 보여 줍니다.
-   예전 파일은 `workplace.local.json.old`나 `workplace.local.toml.old`로 남깁니다.
+   설정 파일을 새로 쓸 때는 예전 파일을 `workplace.local.json.old`나 `workplace.local.toml.old`로 남깁니다.
+   `state/clearing.json`에만 예전 이름이 있으면 `RENAMED the roles in state/clearing.json`이라고 하고 다른 것은 바꾸지 않습니다.
    `REFUSED`라고 하면서 손으로 고칠 것을 알려 주면, 고칠 파일을 먼저 복사해 두고, 고친 다음 다시 실행합니다.
    업데이트 전에는 문제없던 설정도 이제 거부될 수 있으니, 이어서 바로 `bin/devloop workplace check`로 확인합니다.
    그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
    이 키트가 이제 쓰지 않는 프로필이 설치되어 있으면 하나마다 `NOT_USED <name>`을 보여 줍니다. 예전 `team.name`의 프로필도 나옵니다. 지우지는 않습니다.
-   `REFUSED team.name was changed`라고 하면, 돌고 있는 에이전트의 이름이 이제 설정에서 나오는 이름과 다른 것입니다. `profile`에 직접 정한 이름을 썼을 때 그렇습니다. 3번처럼 팀의 세션을 먼저 닫고 설치합니다.
+   `REFUSED team.name was changed`라고 하면, 돌고 있는 에이전트의 이름이 이제 설정에서 나오는 이름과 다르거나(`profile`에 직접 정한 이름을 썼을 때), `state/team.json`에 예전 역할 이름이 남아 있는 것입니다. `convert`는 설정 파일을 새로 쓰지 않을 때 그 이름을 그대로 둡니다. 어느 쪽이든 3번처럼 팀의 세션을 먼저 닫고 설치합니다.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    기본 설정에서 semble은 지휘자를 포함한 일곱 에이전트 모두, AgentsView는 지휘자만 씁니다. ChunkHound도 일곱 에이전트 모두의 것이지만 꺼져 있어서 따로 켜야 합니다.
    ChunkHound의 인덱스는 키트가 만듭니다: `bin/devloop agent_tools index`. 자세한 내용은 [agent-tools.md](agent-tools.md#chunkhounds-index)에 있습니다.
@@ -539,8 +540,8 @@ JSON 파일이 `workplace.local.toml` 옆에 아직 있으면 다 끝난 것입�
 
 **프로필을 설치하거나 팀을 다시 시작하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부르거나 역할이 바뀌기 전의 것일 때, 그리고 팀이 설정과 다른 이름의 프로필로 돌고 있을 때 키트가 알아챕니다.
 그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄 가운데 하나를 보여 줍니다. 마지막 줄이면 `bin/devloop team status`도 멈춥니다.
-예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다. 팀을 다시 시작하는 것만 잊었을 때도 이 알림이 오고, 이때 `up`은 `UP_ALREADY`라고 합니다.
-`workplace convert`가 `ALREADY`라고 했다면 `state/team.json`에 에이전트의 예전 이름이 남아 있을 수 있습니다. 그러면 알림에는 `a Story waits, but the conductor is not running`이라고 나옵니다. 이때도 Story는 시작되지 않습니다.
+예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 이 줄들 가운데 하나의 내용이 적힌 알림을 받습니다. 팀을 다시 시작하는 것만 잊었을 때도 이 알림이 옵니다. `up`은 이것을 이름으로만 알아챕니다. 에이전트가 설정에서 나오는 이름으로 돌고 있으면 `UP_ALREADY`라고 합니다.
+`workplace convert`가 설정 파일을 새로 쓰지 않았다면 `state/team.json`에 에이전트의 예전 이름이 남아 있을 수 있습니다. 그러면 알림에는 `a Story waits, but the conductor is not running`이라고 나옵니다. 이때도 Story는 시작되지 않습니다.
 
 ```
 OLD_PROFILE the installed profile of <name> names <file>, which is not in the kit: run bin/devloop team install
@@ -548,7 +549,7 @@ OLD_PROFILE the team's profiles are from before the roles changed: close its ses
 OLD_SESSION the team runs with other profiles than the settings name: close its session in CAO, then run bin/devloop team install and bin/devloop team up
 ```
 
-에이전트의 이름이 예전 키트의 이름도 아니고 설정에서 나오는 이름도 아니면 `install`, `up`, `status`가 그 대신 `REFUSED team.name was changed`라고 합니다. [바꾸는 순서](#설정을-바꿀-때)를 보세요.
+에이전트의 이름이 예전 키트의 이름도 아니고 설정에서 나오는 이름도 아니거나, `state/team.json`에 그런 예전 역할 이름이 남아 있으면 `install`, `up`, `status`가 그 대신 `REFUSED team.name was changed`라고 할 수 있습니다. `up`은 설치된 프로필을 먼저 보므로 그보다 먼저 `OLD_PROFILE`이라고 할 수 있습니다. [바꾸는 순서](#설정을-바꿀-때)를 보세요.
 
 어느 경우든 팀의 세션을 먼저 닫고 2번과 3번을 합니다. 프로필만 설치해서는 안 됩니다. 돌고 있는 에이전트는 예전 내용을 그대로 씁니다.
 예전 세션은 닫았는데 새 이름의 프로필이 없다면 `bin/devloop team up`이 `FAILED launch conductor`라고 합니다. 이때는 2번을 하고 팀을 시작합니다.

@@ -342,15 +342,17 @@ only when step 2 says so.
    whether they are JSON or TOML, and it says `ALREADY` and changes nothing when all is up to date. It writes
    `workplace.local.toml` with the new names (`RENAMED`, or `CONVERTED` from JSON) and without each `profile`
    (`REMOVED`, with the name that the agent will have in CAO when it is another one), brings the names into
-   `state/team.json` and `state/clearing.json` too, and prints only names. The old file stays as
-   `workplace.local.json.old` or `workplace.local.toml.old`. When it says `REFUSED` and names what to change by hand,
-   first copy the file that you will change, then change it and run the command again.
+   `state/team.json` and `state/clearing.json` too, and prints only names. When it writes the settings, the old file
+   stays as `workplace.local.json.old` or `workplace.local.toml.old`. When only `state/clearing.json` has old names, it
+   says `RENAMED the roles in state/clearing.json` and changes nothing else. When it says `REFUSED` and names what to
+   change by hand, first copy the file that you will change, then change it and run the command again.
    Right after it run `bin/devloop workplace check`, because a setting that passed before can be refused now. A token
    file, `cao.token_env_file`, that is open to group or others is refused now too: it needs mode 0600.
    Then install the profiles again: `bin/devloop team install`. It prints `NOT_USED <name>` for each installed
    profile of this kit that it no longer uses, also of an earlier `team.name`, and deletes none. When it says
    `REFUSED team.name was changed`, the running agents have names that the settings no longer give, such as your own from
-   `profile`: close the team's session first, as in step 3, and install then. If you use the
+   `profile`, or `state/team.json` still has old names of the roles, which `convert` leaves there when it writes no
+   settings: close the team's session first, as in step 3, and install then. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
 3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` leaves a running agent as it is.
@@ -396,9 +398,10 @@ with step 2 then.
 profile names a file that is gone or is from before the roles changed, and when the team runs with other profiles than
 the settings name. Then `bin/devloop team up` starts nothing and prints one of the lines below; `bin/devloop team status`
 stops with the last one too. While the old team still runs, the clearing before a Story stops too: the user gets an
-alert with the same words after `<KEY> waits, and no session is cleared:`. This alert also comes when only the new start
-was forgotten, where `up` says `UP_ALREADY`. When `workplace convert` said `ALREADY`, `state/team.json` can still have
-the agents' old names: the alert is `a Story waits, but the conductor is not running` then, and no Story starts either.
+alert with the words of one of these lines after `<KEY> waits, and no session is cleared:`. This alert also comes when
+only the new start was forgotten. `up` notices that only by the names: it says `UP_ALREADY` when the agents run under
+the names that the settings give. When `workplace convert` wrote no settings, `state/team.json` can still have the
+agents' old names: the alert is `a Story waits, but the conductor is not running` then, and no Story starts either.
 
 ```
 OLD_PROFILE the installed profile of <name> names <file>, which is not in the kit: run bin/devloop team install
@@ -406,8 +409,10 @@ OLD_PROFILE the team's profiles are from before the roles changed: close its ses
 OLD_SESSION the team runs with other profiles than the settings name: close its session in CAO, then run bin/devloop team install and bin/devloop team up
 ```
 
-With names that are neither those of an older kit nor what the settings give, `install`, `up` and `status` say
-`REFUSED team.name was changed` instead: [how to change it](docs/paca.md#when-a-change-takes-effect).
+When the agents run under names that are neither those of an older kit nor what the settings give, or `state/team.json`
+still has old names of the roles, `install`, `up` and `status` can say `REFUSED team.name was changed` instead;
+`up` looks at the installed profiles first and can say `OLD_PROFILE` before that:
+[how to change it](docs/paca.md#when-a-change-takes-effect).
 
 In each case close the team's session first, then do the steps 2 and 3. The install alone is not enough: agents that run
 keep the old text. When the old session is closed and no profile has the new name, `bin/devloop team up` says
