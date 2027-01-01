@@ -141,6 +141,7 @@ class UpWithOpenStoryTest(StoryCase):
         def with_new_roles():
             return read_team(self.cfg).get('terminals_with_new_roles')
         self.up()                           # all seven run already: they can be of an older kit
+        os.chmod(team_file(self.cfg), 0o600)
         self.assertEqual(with_new_roles(), [])
         with self.assertRaisesRegex(SystemExit, f'FAILED add {REVIEWER}'):
             self.up(DEVELOPER, HARD, REVIEWER)
@@ -153,6 +154,7 @@ class UpWithOpenStoryTest(StoryCase):
             self.assertEqual(with_new_roles(), [f'id-{DEVELOPER}', f'id-{HARD}'])
         self.up_with_no_agent()             # a new session
         self.assertEqual(with_new_roles(), [f'id-{role}' for role in (CONDUCTOR, DEVELOPER, HARD)])
+        self.assertEqual(os.stat(team_file(self.cfg)).st_mode & 0o777, 0o600)
 
     def test_when_all_are_gone_the_same_team_name_starts_the_team_and_a_changed_one_is_refused(self):
         self.running = []

@@ -32,7 +32,7 @@ def rename_in_team_file(cfg):
     role."""
     if record := read_team(cfg):
         record['roles'] = {OLD_NAMES.get(name, name): agent for name, agent in record['roles'].items()}
-        with open(team_file(cfg), 'w') as fh:       # as save_team() does, so the file keeps its mode
+        with open(team_file(cfg), 'w') as fh:       # so it keeps its mode; the programs are stopped
             json.dump(record, fh, indent=2)
 
 

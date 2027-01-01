@@ -48,6 +48,7 @@ from shared.settings_check import require_valid
 from shared.story.records import now, open_stories, refuse_with_open_story
 from shared.cao.api import Cao, CaoError
 from shared.cao.token import cao_token
+from shared.write_file import write_in_one_step
 
 
 def session_name(cfg):
@@ -194,8 +195,10 @@ def write_team(cfg, roles, with_new_roles):
     os.makedirs(cfg['state_dir'], exist_ok=True)
     data = {'session': session_name(cfg), 'team': {'name': dotted(cfg, 'team.name')}, 'roles': roles,
             'terminals_with_new_roles': with_new_roles, 'saved_at': now()}
-    with open(team_file(cfg), 'w') as fh:
-        json.dump(data, fh, indent=2)
+    file = team_file(cfg)
+    # In one step: the receiver looks for old roles in it at any moment. A file that is there keeps its mode.
+    write_in_one_step(file, json.dumps(data, indent=2),
+                      os.stat(file).st_mode & 0o777 if os.path.exists(file) else 0o666)
     return data
 
 

@@ -41,5 +41,6 @@ def terminals_with_new_roles(cfg):
 
 def has_agent_with_old_role(cfg):
     """Is an agent in the record of which nothing says that it was started with the role of today?"""
-    agents = (read_team(cfg) or {}).get('roles') or {}
-    return any(agent['id'] not in terminals_with_new_roles(cfg) for agent in agents.values())
+    record = read_team(cfg) or {}       # once: `up` can write it between two readings
+    with_new_roles = record.get('terminals_with_new_roles', [])
+    return any(agent['id'] not in with_new_roles for agent in (record.get('roles') or {}).values())

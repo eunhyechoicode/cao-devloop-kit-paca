@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import re
+import sys
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -19,7 +20,7 @@ from tests.helpers.github import GitHub
 from tests.helpers.paca import uid
 from tests.helpers.story import ROOT, S, StoryCase, sha
 from commands.clearing import main
-from commands.team import do_up
+from commands.team import do_status, do_up
 from shared.fill_templates import render, template_path
 from services.paca_receiver.clearing_before_story import clearing_can_go_on, take_next_clearing_step
 from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
@@ -31,7 +32,7 @@ from shared.team.clear_sessions import (ROLE_QUESTION, ClearingMustWait, clear_s
                                         use_up_skip_mark, why_clearing_must_wait)
 from shared.team.clearing_state import change_clearing_file, read_clearing_file
 from shared.team.installed_profiles import installed_profile
-from shared.team.record import read_team
+from shared.team.record import has_agent_with_old_role, read_team
 from shared.team.roles import ROLE_ORDER
 
 LAST = ROLE_ORDER[-1]
@@ -602,6 +603,31 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.run_command('skip', '--by', 'dana')
         self.old_profile_stops_it()
         self.assertEqual((self.look(), self.sent(), self.cao.typed), (None, ['DEV-8'], []))
+
+    def test_an_old_agent_stops_a_pass_at_each_moment_in_which_team_status_writes_the_record(self):
+        team, looks = read_team(self.cfg), []
+        for role in ROLE_ORDER:
+            self.cfg['team'][role] = {'provider': 'codex', 'model': 'm', 'label': 'l'}
+        self.cao.session_terminals = lambda name: [{'id': agent['id'], 'agent_profile': agent['profile']}
+                                                   for agent in team['roles'].values()]
+        self.team(team['roles'], team['terminals_with_new_roles'][:-1])
+        self.run_command('skip', '--by', 'dana')
+
+        def before_each_line(frame, event, arg):        # Python does not call it for what it does itself
+            if frame.f_code.co_name in ('write_team', 'write_in_one_step'):
+                looks.append((self.look(), 'skip' in read_clearing_file(self.cfg)))
+                return before_each_line
+        self.addCleanup(sys.settrace, sys.gettrace())
+        found_just_before = mock.patch('services.paca_receiver.handover.find_conductor_terminal', return_value='t0')
+        with mock.patch('commands.team.Cao', lambda cfg: self.cao), contextlib.redirect_stdout(io.StringIO()), \
+                found_just_before:
+            sys.settrace(before_each_line)
+            do_status(self.cfg)
+            sys.settrace(None)
+        self.assertEqual((set(looks), self.sent()), ({('install', True)}, []))
+        self.told('the profiles are old')
+        with mock.patch('shared.team.record.read_team', side_effect=[team]):        # and it is read once
+            self.assertFalse(has_agent_with_old_role(self.cfg))
 
     def test_the_mark_holds_for_one_story(self):
         self.cao.before = TimeoutError()                # the question does not go out, and is not needed any more
