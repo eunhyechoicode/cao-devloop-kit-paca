@@ -304,7 +304,7 @@ class FullTestCommandsCheckTest(unittest.TestCase):
     def test_a_list_of_another_form_is_an_error(self):
         kit = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copy(ROOT / 'workplace.toml', kit)
-        for value, code in (('["npm test"]', 0), ('"npm test"', 1), ('["npm test", ""]', 1)):
+        for value, code in (('["npm test", "a\\nb"]', 0), ('"npm test"', 1), ('["npm test", ""]', 1)):
             (kit / NEW).write_text(f'full_test_commands = {value}\n')
             done = subprocess.run([sys.executable, ROOT / 'bin' / 'devloop', 'workplace', 'check'], text=True,
                                   capture_output=True, env={'DEVLOOP_KIT': str(kit), 'HOME': str(kit)})

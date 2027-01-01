@@ -39,8 +39,9 @@ from enum import StrEnum
 from operator import attrgetter
 from os.path import basename
 
-from commands.story_commands.full_test_runs import (count_full_test_runs, has_exit_code_0, only_tests_and_reads,
-                                                    read_full_test_commands, was_started, why_not_measured)
+from commands.story_commands.full_test_runs import (begins_with_full_test_run, count_full_test_runs, has_exit_code_0,
+                                                    only_tests_and_reads, read_full_test_commands, was_started,
+                                                    why_not_measured)
 from commands.story_commands.tool_call_kinds import (goes_on_after_result, may_ask_about_task,
                                                      may_have_changed_something)
 from shared.settings import TOOL_ROLES
@@ -53,8 +54,8 @@ from shared.team.story_sessions import is_matched
 # `input_digest` is the same for two calls with the same tool and input, and `over` is when the call ended. These and
 # the two questions of tool_call_kinds.py are None for Codex. `full_test_runs` is how many of them the line had.
 ToolCall = namedtuple('ToolCall', 'time executions failed input_digest may_have_changed_something may_ask_about_task '
-                                  'over full_test_runs only_tests_and_reads',
-                      defaults=(None, None, None, None, 0, False))
+                                  'over full_test_runs only_tests_and_reads begins_with_full_test_run',
+                      defaults=(None, None, None, None, 0, False, False))
 NEVER_OVER = datetime.max.replace(tzinfo=UTC)
 
 
@@ -69,6 +70,12 @@ class CodexToolCallItem(StrEnum):
     IMAGE_GENERATION = 'ImageGeneration'
     DYNAMIC_TOOL_CALL = 'DynamicToolCall'
     COLLAB_AGENT_TOOL_CALL = 'CollabAgentToolCall'
+
+
+class CodexStatusOfRunCommand(StrEnum):
+    """How a command of Codex that ran has ended. The third word of Codex, `declined`, is for one that never ran."""
+    COMPLETED = 'completed'
+    FAILED = 'failed'
 
 
 HERE_DOCUMENT = re.compile(r'''<<-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([\w.-]+))(.*)\n
@@ -138,9 +145,10 @@ def count_full_test_runs_without_change(calls, calls_in_files):
                                            and not any(lies_between(change, earlier, later) for change in changes))
     earlier, without_change = None, 0
     for call in sorted((call for call in calls if call.full_test_runs), key=attrgetter('time')):
-        if earlier and is_unchanged(earlier, call):
+        end_of_line = call._replace(time=call.over)
+        if earlier and is_unchanged(earlier, call if call.begins_with_full_test_run else end_of_line):
             without_change += 1
-        if call.full_test_runs > 1 and is_unchanged(call, call._replace(time=call.over)):     # the others of its line
+        if call.full_test_runs > 1 and is_unchanged(call, end_of_line):     # the others of its line
             without_change += call.full_test_runs - 1
         earlier = call
     return without_change
@@ -177,7 +185,8 @@ def read_claude_code_calls(paths, full_test_commands=()):
                        NEVER_OVER if call_id in goes_on else over.get(call_id, NEVER_OVER),
                        count_full_test_runs(shell_line, full_test_commands, has_exit_code_0(result))
                        if was_started(result) else 0,
-                       only_tests_and_reads(shell_line, full_test_commands))
+                       only_tests_and_reads(shell_line, full_test_commands),
+                       begins_with_full_test_run(shell_line, full_test_commands))
 
 
 def read_codex_calls(paths, full_test_commands=()):
@@ -187,8 +196,14 @@ def read_codex_calls(paths, full_test_commands=()):
         if item.get('type') in CodexToolCallItem:
             shell_line = item['command'][-1] if item['type'] == CodexToolCallItem.COMMAND_EXECUTION else ''
             yield ToolCall(datetime.fromtimestamp(payload['started_at_ms'] / 1000, UTC), count_executions(shell_line),
-                           None, full_test_runs=0 if item.get('status') not in ('completed', 'failed')   # refused
-                           else count_full_test_runs(shell_line, full_test_commands, item.get('exit_code') == 0))
+                           None, full_test_runs=count_full_test_runs(
+                               shell_line, full_test_commands, item.get('exit_code') == 0)
+                           if is_shell_line_that_ran(item) else 0)
+
+
+def is_shell_line_that_ran(item):
+    shell, *options = item.get('command', [''])[:-1] or ['']
+    return basename(shell) == 'bash' and options == ['-lc'] and item.get('status') in CodexStatusOfRunCommand
 
 
 def all_entries_in_files(paths):
