@@ -38,7 +38,7 @@ GREP_ARGUMENT = re.compile(r'''--|-[ABCEFHLPRcefhilnoqrsvwx\d]+|--(?:include|exc
                                |(?![-*?[]).*''', re.DOTALL | re.VERBOSE)
 # A line of commands with nothing but words, what stands between commands, and output that is thrown away.
 WORD = r'''(?:[\w./:=@%+,~^*?[\]-]|\\[^\n]|'[^']*'|"(?:[^"$`\\]|\\[^\n])*")++'''
-NO_OUTPUT = r'(?:2>&1|[12]?>[ \t]?/dev/null(?![^\s;|&]))'
+NO_OUTPUT = r'(?:2>&1|[12]?>[ \t]?/dev/null)'
 COMMAND = re.compile(rf'{WORD}(?:[ \t]+(?:{NO_OUTPUT}|{WORD}))*+')
 LINE_OF_COMMANDS = re.compile(rf'\s*{COMMAND.pattern}(?:[ \t]*(?:&&|\|\|?|[;\n])[ \t\n]*{COMMAND.pattern})*+[\s;]*')
 RUNS_IN_BACKGROUND = re.compile(r'(?<![&|<>])&(?![&>])')

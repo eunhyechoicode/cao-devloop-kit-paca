@@ -151,7 +151,8 @@ class ToolCallsTest(unittest.TestCase):
                 ('another input', [READ, ('Read', {**READ[1], 'limit': 5})], 0),
                 ('another tool', [READ, ('Grep', READ[1])], 0),
                 ('a reading call between', [READ, ('Bash', {'command': 'git status'}), READ], 1),
-                ('an edit between', [READ, EDIT, READ], 0), ('an edit before', [EDIT, READ, READ], 1),
+                ('an edit between', [READ, EDIT, READ], 0), ('and once more', [READ, EDIT, READ, READ], 1),
+                ('an edit before', [EDIT, READ, READ], 1),
                 ('an unknown program between', [READ, UNKNOWN_PROGRAM, READ], 0),
                 ('an unknown program twice', [UNKNOWN_PROGRAM, UNKNOWN_PROGRAM], 1),
                 ('a call of an MCP server before', [mcp_call, READ, READ], 1),
@@ -182,6 +183,8 @@ class ToolCallsTest(unittest.TestCase):
 
     def test_a_call_of_a_subagent_is_repeated_and_one_from_before_the_start_is_no_earlier_call(self):
         self.assertEqual(self.count_repeated(('11:00.000', READ), of_subagent=[('12:00.000', READ)]), 1)
+        self.assertEqual(self.count_repeated(('11:00.000', READ), ('11:30.000', EDIT, '11:31.000'),
+                                             of_subagent=[('12:00.000', READ)]), 0)
         self.assertEqual(self.count_repeated(('09:59.999', READ), ('11:00.000', READ)), 0)
         self.assertEqual(self.count_repeated(('09:59.999', READ), ('11:00.000', READ), ('12:00.000', READ)), 1)
 
