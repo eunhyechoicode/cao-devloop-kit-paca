@@ -124,7 +124,7 @@ class UpWithOpenStoryTest(StoryCase):
                 self.cfg['team']['name'] = 'blue'
                 with appears:
                     self.up_with_no_agent(returncode)
-                self.assertEqual(read_team(self.cfg)['roles'], {})      # none of the team before
+                self.assertEqual(read_team(self.cfg)['roles'], {})      # none of the team before, no part of this one
                 agents = terminals('')
                 self.cao.session_terminals = lambda name: agents
                 self.cfg['team']['name'] = 'devloop'
@@ -136,6 +136,23 @@ class UpWithOpenStoryTest(StoryCase):
         before = read_team(self.cfg)['roles']
         self.up_with_no_agent(returncode=1)
         self.assertEqual(read_team(self.cfg)['roles'], before)
+
+    def test_an_agent_that_up_starts_is_kept_at_once_as_one_with_the_role_of_today_and_no_other_is(self):
+        def with_new_roles():
+            return read_team(self.cfg).get('terminals_with_new_roles')
+        self.up()                           # all seven run already: they can be of an older kit
+        self.assertEqual(with_new_roles(), [])
+        with self.assertRaisesRegex(SystemExit, f'FAILED add {REVIEWER}'):
+            self.up(DEVELOPER, HARD, REVIEWER)
+        self.assertEqual(with_new_roles(), [f'id-{DEVELOPER}', f'id-{HARD}'])
+        self.cao.terminal.return_value = {'status': 'idle'}
+        for command in (do_status, lambda cfg: do_up(cfg, False)):
+            self.running = list(ROLE_ORDER)
+            with contextlib.redirect_stdout(io.StringIO()):
+                command(self.cfg)
+            self.assertEqual(with_new_roles(), [f'id-{DEVELOPER}', f'id-{HARD}'])
+        self.up_with_no_agent()             # a new session
+        self.assertEqual(with_new_roles(), [f'id-{role}' for role in (CONDUCTOR, DEVELOPER, HARD)])
 
     def test_when_all_are_gone_the_same_team_name_starts_the_team_and_a_changed_one_is_refused(self):
         self.running = []

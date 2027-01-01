@@ -1,5 +1,6 @@
 """`devloop workplace convert`: the JSON file of an older kit becomes TOML, and each agent gets its new name. Each value
 here is made up."""
+import copy
 import json
 import os
 import re
@@ -21,7 +22,7 @@ from tests.helpers.chunkhound import KEY
 from tests.helpers.old_kit import WITH_DEVLOOP, WITH_UNDERSCORE, with_old_names
 
 OLD, NEW, BACKUP = 'workplace.local.json', 'workplace.local.toml', 'workplace.local.json.old'
-TEAM = 'state/team.json'
+TEAM, CLEARING = 'state/team.json', 'state/clearing.json'
 AGENTS = {'session': 'cao-devloop', 'roles': {role: {'id': f't{n}'} for n, role in enumerate(TeamRole)}}
 MADE_UP = {
     '_note': 'Grüße 😀\n"quoted" \\ back\tslash', '_about': 'v0',
@@ -223,6 +224,57 @@ class ConvertTest(unittest.TestCase):
         (self.kit / TEAM).write_text('{"session": "a record that has no roles"}')
         before, _ = self.files(), self.convert(1)
         self.assertEqual(self.files(), before)
+
+    def test_the_last_clearing_gets_the_new_names_of_the_roles_and_keeps_all_else(self):
+        """From each kind of settings, also from those that an earlier conversion has brought over already."""
+        sessions = {role: {'step': 'cleared', 'at': f'zq{n}'} for n, role in enumerate(TeamRole)}
+        mark = {'by': 'devloop-filter', 'at': 'zq8'}
+        clearings = (
+            {'clearing': {'id': 'a1', 'story': 'K-1', 'state': 'cleared', 'sessions': sessions, 'cleared': '7/7'}},
+            {'clearing': {'state': 'failed', 'sessions': {'developer': sessions['developer']}, 'role': 'filter-hard',
+                          'why': 'devloop-filter-hard: Grüße'}, 'skip': mark},
+            {'clearing': {'state': 'failed', 'sessions': {}, 'role': 'developer-hard', 'why': 'zq9'}},
+            {'clearing': {'id': '-', 'state': 'skipped', 'cleared': '0/7'}}, {'skip': mark}, {})
+        for names in (WITH_DEVLOOP, WITH_UNDERSCORE):
+            for clearing_file in clearings:
+                old = copy.deepcopy(clearing_file)
+                clearing = old.get('clearing', {})
+                if 'sessions' in clearing:
+                    clearing['sessions'] = {names.get(role, role): s for role, s in clearing['sessions'].items()}
+                if 'role' in clearing:
+                    clearing['role'] = names[clearing['role']]
+                for settings in ('JSON', 'TOML', 'converted before'):
+                    with self.subTest(settings, old=old):
+                        self.setUp()
+                        if settings != 'JSON':
+                            self.with_toml(names=names)
+                        if settings == 'converted before':
+                            self.convert()
+                        (self.kit / CLEARING).write_text(json.dumps(old))
+                        before, said = self.files(), self.convert()
+                        after = self.files()
+                        self.assertEqual(json.loads(after[CLEARING][2]), clearing_file)
+                        if old == clearing_file:
+                            self.assertEqual(after[CLEARING], before[CLEARING])
+                        if settings == 'converted before':
+                            self.assertEqual(said.split()[0], 'ALREADY' if old == clearing_file else 'RENAMED')
+                            self.assertEqual({name for name in after if after[name] != before.get(name)},
+                                             set() if old == clearing_file else {CLEARING, 'state/.clearing.lock'})
+                        after = self.files()
+                        self.assertEqual((self.convert()[:8], self.files()), ('ALREADY ', after))
+
+    def test_it_refuses_while_a_clearing_runs_or_a_story_is_open_also_when_all_is_up_to_date(self):
+        record = self.kit / 'state' / 'stories' / 'K-1.json'
+        for settings in (lambda: None, self.with_toml, self.convert):
+            settings()
+            for state in ('asked', 'saved', 'clearing'):
+                (self.kit / CLEARING).write_text(json.dumps({'clearing': {
+                    'story': 'K-2', 'state': state, 'sessions': {'devloop-conductor': {}}}}))
+                self.refused('the clearing before K-2 is not over', 'hint: let that Story start and close it first')
+            (self.kit / CLEARING).unlink()
+            record.write_text('{"state": "tasks"}')
+            self.refused('K-1 is not closed')
+            record.unlink()
 
     def test_a_file_with_the_name_of_a_temporary_one_stays_as_it_is(self):
         there, before = self.kit / f'{NEW}.tmp', self.files()[OLD]

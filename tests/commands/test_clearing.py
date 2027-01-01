@@ -114,13 +114,13 @@ class Seven(Passes):
         self.cao = Sessions()
         self.team({role: {'id': s['id'], 'profile': f'devloop-{role}',       # none is installed in this home
                           'provider': 'codex' if 'reviewer' in role else 'claude_code'}
-                   for role, s in self.cao.all.items()})
+                   for role, s in self.cao.all.items()}, [s['id'] for s in self.cao.all.values()])
         with change_clearing_file(self.cfg) as data:
             data.clear()
 
-    def team(self, roles):
+    def team(self, roles, with_new_roles=()):
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
-            json.dump({'session': 'devloop', 'roles': roles}, fh)
+            json.dump({'session': 'devloop', 'roles': roles, 'terminals_with_new_roles': with_new_roles}, fh)
 
     def run_command(self, *argv):
         """What a command prints, or the one line with which it refuses."""
@@ -574,9 +574,19 @@ class BeforeAStoryTest(Seven, BoardCase):
                 self.assertEqual((self.look(), self.goes_on('install'), progress()), (waits, False, before))
             self.told(f'DEV-8 waits, and no session is cleared: {problem}.', 'the conductor is not running')
             self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
-        profile.write_text('Read `KIT/team.json` now.')
         self.cfg['team']['name'] = 'devloop'
         self.cfg.files['workplace.local.toml'] = {}
+        team, old_role = read_team(self.cfg), f'(role `devloop-{LAST}`). Read `KIT/docs/gone.md` now.'
+        all_seven = team['terminals_with_new_roles']
+        for text, with_new_roles in ((old_role, all_seven), (old_role, all_seven[:-1]),
+                                     (f'(role `{LAST}`)', all_seven[:-1])):     # installed anew, and the agent runs on
+            profile.write_text(text)
+            self.team(team['roles'], with_new_roles)
+            self.assertEqual((self.look(), self.goes_on('install'), progress()), ('install', False, before))
+        self.told("DEV-8 waits, and no session is cleared: the team's profiles are from before the roles changed: "
+                  'close its session in CAO, then run bin/devloop team install and bin/devloop team up.')
+        self.team(team['roles'], all_seven)
+        profile.write_text(f'(role `{LAST}`). Read `KIT/team.json` now.')
         self.assertTrue(self.goes_on('install'))
 
     def test_an_old_profile_stops_each_step(self):
@@ -707,13 +717,19 @@ class ShippedProfilesTest(Seven, StoryCase):
         def launch(command, **how):
             self.start(command[command.index('--agents') + 1])
             return mock.Mock(returncode=0)
+        self.move(S, 'Todo')
         with mock.patch('commands.team.Cao', lambda cfg: self.cao), mock.patch('subprocess.run', launch), \
                 contextlib.redirect_stdout(io.StringIO()):
+            do_up(self.cfg, False)
+            self.cao.all[LAST]['role'] = f'devloop-{LAST}'      # as if an older kit had started this one
+            record = read_team(self.cfg)
+            self.team(record['roles'], record['terminals_with_new_roles'][:-1])
+            self.assertEqual((self.look(), self.cao.messages, self.cao.typed), ('install', [], []))
+            self.windows.clear()
             do_up(self.cfg, False)
         team = read_team(self.cfg)['roles']
         self.assertEqual([team[role]['id'] for role in ROLE_ORDER], [s['id'] for s in self.cao.all.values()])
 
-        self.move(S, 'Todo')
         self.look()
         self.cao.messages[0]['status'] = 'delivered'
         number = read_clearing_file(self.cfg)['clearing']['id']

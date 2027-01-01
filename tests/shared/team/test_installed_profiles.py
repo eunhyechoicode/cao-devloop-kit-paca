@@ -156,6 +156,23 @@ class InstalledProfilesTest(unittest.TestCase):
                 main()
             self.assertTrue(out.getvalue().startswith('UP_ALREADY '))
 
+    def test_team_up_starts_nothing_with_a_profile_from_before_the_roles_changed(self):
+        self.install(False)
+        self.calls.unlink()
+        for role in ROLE_ORDER:
+            profile = self.store / f'devloop-{role}.md'
+            fresh = profile.read_text()
+            for old in (f'devloop-{role}', *([role.replace('-', '_')] if '-' in role else [])):
+                profile.write_text(fresh.replace(f'(role `{role}`)', f'(role `{old}`)'))
+                with mock.patch('commands.team.Cao') as cao:
+                    for more in ([], ['--add-missing']):
+                        self.assertEqual(self.team('up', *more), "OLD_PROFILE the team's profiles are from before the "
+                                         'roles changed: close its session in CAO, then run bin/devloop team install '
+                                         'and bin/devloop team up')
+                self.assertEqual((cao.mock_calls, self.calls.exists(), (self.kit / 'state').exists()),
+                                 ([], False, False))
+            profile.write_text(fresh)
+
     def test_beside_agents_with_other_profiles_nothing_is_started_and_the_record_stays(self):
         self.install(False)
         file, old = self.kit / 'state' / 'team.json', self.record(old_profile)

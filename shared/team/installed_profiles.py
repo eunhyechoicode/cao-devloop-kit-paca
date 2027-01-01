@@ -1,11 +1,12 @@
 """Whether an installed profile names a file of the kit that is gone, as one does that was installed before an update of
-the kit moved the file: an agent that starts with it finds no playbook or no tools. And whether a profile is one of
-this kit. Read only. Library only."""
+the kit moved the file: an agent that starts with it finds no playbook or no tools. Whether one gives its agent a role
+of an older kit. And whether a profile is one of this kit. Read only. Library only."""
 import os
 import re
+from contextlib import suppress
 from pathlib import Path
 
-from shared.team.roles import ROLE_ORDER, agent_name
+from shared.team.roles import OLD_NAMES, ROLE_ORDER, agent_name
 
 END = r'''\s`"',;:|()\]>}#'''       # what ends a path in Markdown and in the lines of an MCP server
 # What the kit writes while it runs, and what is no file: a placeholder, a glob, a folder.
@@ -33,6 +34,17 @@ def profiles_not_used(cfg):
     used = [agent_name(cfg['team']['name'], role) for role in ROLE_ORDER]
     installed = sorted(file.stem for file in Path(installed_profile('x')).parent.glob('*.md'))
     return [name for name in installed if name not in used and is_installed_for(name, cfg['kit'])]
+
+
+def has_profile_with_old_role(cfg):
+    """Does one of the seven installed profiles give its agent an old name as its role, where the templates have it?"""
+    for role in ROLE_ORDER:
+        with (suppress(FileNotFoundError),
+              open(installed_profile(agent_name(cfg['team']['name'], role)), encoding='utf-8') as fh):
+            text = fh.read()
+            if any(f'(role `{name}`)' in text for name in OLD_NAMES):
+                return True
+    return False
 
 
 def files_named(text, kit):

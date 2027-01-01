@@ -14,8 +14,9 @@ conductor, and a developer, a reviewer and a filter for each of the two lanes (n
 This kit never deletes, replaces or re-creates an agent on its own. `up` refuses to touch a
 session that is partly there unless you pass --add-missing, and nothing else in the kit creates
 terminals: no assign, no handoff, no workflows, no flows. It also stops, before anything else, when an
-installed profile names a file of the kit that is gone: `install` puts that right. Before it starts an agent it makes
-ChunkHound's index in the clones, as `devloop agent_tools index` does, when ChunkHound is switched on.
+installed profile names a file of the kit that is gone or is from before the roles changed: `install` puts that right.
+Before it starts an agent it makes ChunkHound's index in the clones, as `devloop agent_tools index` does, when
+ChunkHound is switched on.
 
 While agents run that were started with other profiles than the settings name now, `up` and `status` stop and
 change nothing: `up` would start a second team beside them, and `status` would lose them from state/team.json.
@@ -35,8 +36,10 @@ from shared.chunkhound.index_clones import index_clones, roles_with_chunkhound
 from shared.clock import utcnow
 from shared.connections import ADD_TIMEOUT_SECONDS, LAUNCH_CHECK_EVERY_SECONDS, LAUNCH_TIMEOUT_SECONDS
 from shared.old_pr_watch import old_pr_watch
-from shared.team.installed_profiles import file_that_is_gone, installed_profile, is_installed_for, profiles_not_used
-from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_file
+from shared.team.installed_profiles import (file_that_is_gone, has_profile_with_old_role, installed_profile,
+                                            is_installed_for, profiles_not_used)
+from shared.team.record import (OLD_ROLES, OTHER_PROFILES, other_profiles, read_team, team_file,
+                                terminals_with_new_roles)
 from shared.team.roles import OLD_PROFILES, ROLE_ORDER, agent_name
 from shared.team.story_sessions import add_session_to_open_story, keys_of_open_stories
 from shared.fill_templates import render, template_path
@@ -171,18 +174,26 @@ def save_team(cfg, cao):
         if found:
             roles[role] = {'id': found[0]['id'], 'profile': name, 'provider': spec['provider'],
                            'model': spec['model'], 'label': spec['label'], 'effort': spec.get('effort') or ''}
-    return write_team(cfg, roles)
+    return write_team(cfg, roles, terminals_with_new_roles(cfg))
 
 
 def save_team_name_before_start(cfg):
     """However the start ends, the record says whose agents can run in the session, also when CAO shows one only later.
     The agents of the record stay in it, unless they are of an earlier `team.name`."""
-    write_team(cfg, {} if agent_names_before_change(cfg) else (read_team(cfg) or {}).get('roles') or {})
+    write_team(cfg, {} if agent_names_before_change(cfg) else (read_team(cfg) or {}).get('roles') or {},
+               terminals_with_new_roles(cfg))
 
 
-def write_team(cfg, roles):
+def save_terminals_with_new_roles(cfg, terminals):
+    """As soon as an agent runs, also when the next start fails. `roles` stays as it is until all seven run: with the
+    new conductor in it the receiver could hand a Story over before the others are there."""
+    write_team(cfg, read_team(cfg)['roles'], terminals)
+
+
+def write_team(cfg, roles, with_new_roles):
     os.makedirs(cfg['state_dir'], exist_ok=True)
-    data = {'session': session_name(cfg), 'team': {'name': dotted(cfg, 'team.name')}, 'roles': roles, 'saved_at': now()}
+    data = {'session': session_name(cfg), 'team': {'name': dotted(cfg, 'team.name')}, 'roles': roles,
+            'terminals_with_new_roles': with_new_roles, 'saved_at': now()}
     with open(team_file(cfg), 'w') as fh:
         json.dump(data, fh, indent=2)
     return data
@@ -209,7 +220,7 @@ def wait_for(cfg, cao, profile, seconds=LAUNCH_TIMEOUT_SECONDS):
 def running_and_missing(cfg, add_missing):
     """(CAO, the agents of the session by their profiles, the roles to start). Ends the command when something refuses
     the start."""
-    problem = file_that_is_gone(cfg, ROLE_ORDER)
+    problem = OLD_ROLES if has_profile_with_old_role(cfg) else file_that_is_gone(cfg, ROLE_ORDER)
     if problem:
         sys.exit(f'OLD_PROFILE {problem}')
     cao = Cao(cfg)
@@ -256,6 +267,7 @@ def do_up(cfg, add_missing):
         term = wait_for(cfg, cao, name)
         if not term:
             sys.exit(f'FAILED launch {first}: terminal did not appear in {sess}')
+        save_terminals_with_new_roles(cfg, [term['id']])        # the session is new: no other agent is in it
         set_group(cfg, cao, term['id'])
         print(f"LAUNCHED {first} {term['id']} ({spec['label']})")
     for role in missing:
@@ -267,6 +279,7 @@ def do_up(cfg, add_missing):
                             timeout=ADD_TIMEOUT_SECONDS)
         except CaoError as exc:
             sys.exit(f'FAILED add {role}: {exc}')
+        save_terminals_with_new_roles(cfg, [*terminals_with_new_roles(cfg), term['id']])
         add_session_to_open_story(cfg, role, start, open_before)
         set_group(cfg, cao, term['id'])
         print(f"ADDED {role} {term['id']} ({spec['label']})")
