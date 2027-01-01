@@ -177,8 +177,6 @@ class InstalledProfilesTest(unittest.TestCase):
             cao.return_value.session_terminals.return_value = [         # that session is closed, a new one is there
                 {'id': f'new{n}', 'agent_profile': new_profile(role)} for n, role in enumerate(ROLE_ORDER)]
             self.assertTrue(self.team('up').startswith('UP_ALREADY '))
-            (self.kit / 'workplace.local.toml').write_text('[paca]\nenabled = false\n[team]\nname = "old"\n')
-            self.assertIn('OLD_SESSION', self.team('up'))               # that one has the name from before
         now = json.loads(file.read_text())['roles']
         self.assertEqual({agent['profile'] for agent in now.values()}, set(map(new_profile, ROLE_ORDER)))
 
@@ -194,16 +192,22 @@ class InstalledProfilesTest(unittest.TestCase):
                 cao.return_value.session_terminals.side_effect = lambda asked: there.get(asked, [])
                 self.assertEqual(self.team('status')[:len(said)], said)
 
-    def test_an_install_names_the_old_profiles_of_this_kit_and_deletes_none(self):
+    def test_an_install_names_the_profiles_of_this_kit_that_it_no_longer_uses_and_deletes_none(self):
         self.assertNotIn('NOT_USED', self.install(False))
         (self.kit.parent / 'link').symlink_to(self.kit)
         for name, kit in (('devloop_filter', self.kit), ('devloop_filter_hard', self.kit.parent / 'link'),
-                          ('devloop_developer', self.kit.parent / 'another kit'), ('my_own', self.kit)):
+                          ('devloop_developer', self.kit.parent / 'another kit'),
+                          ('acme-filter', self.kit.parent / 'another kit')):
             (self.store / f'{name}.md').write_text(f'Kit:\n`{kit}` (`KIT`).')
         *_, first, second, hint = self.install(False).splitlines()
         self.assertEqual([first, second], ['NOT_USED devloop_filter', 'NOT_USED devloop_filter_hard'])
         self.assertIn('nothing was deleted', hint)
         self.assertEqual(len(list(self.store.iterdir())), 7 + 4)
+        said = self.install(False, 'old').splitlines()
+        self.assertEqual([line for line in said if line.startswith('NOT_USED')],
+                         [f'NOT_USED {name}' for name in sorted([*map(new_profile, ROLE_ORDER), 'devloop_filter',
+                                                                 'devloop_filter_hard'])])
+        self.assertEqual(len(list(self.store.iterdir())), 7 + 7 + 4)
 
     def test_a_profile_of_another_kit_is_not_replaced(self):
         other = self.store / 'devloop-filter.md'
@@ -244,6 +248,32 @@ class InstalledProfilesTest(unittest.TestCase):
             cao.return_value.terminal.return_value = {'status': 'idle'}
             self.team('status')
         self.assertIn('INSTALL ', self.team('install'))
+
+    def test_a_changed_team_name_is_refused_while_a_story_is_open_or_the_team_runs(self):
+        self.install(False)
+        file, agents, story = self.kit / 'state' / 'team.json', self.record(new_profile), 'K-1 is not closed'
+        before, record = file.read_bytes(), self.kit / 'state' / 'stories' / 'K-1.json'
+        (self.kit / 'workplace.local.toml').write_text('[paca]\nenabled = false\n[team]\nname = "old"\n')
+        self.calls.unlink()
+        two, run = agents[1:3], 'cao-devloop still has devloop-developer, devloop-developer-hard'
+        with mock.patch('commands.team.Cao') as cao:
+            for state, running, why in (('tasks', [], story), ('merged', two, run), ('tasks', two, f'{story}; {run}')):
+                record.write_text(json.dumps({'state': state}))
+                cao.return_value.session_terminals.return_value = running
+                for argv in (['install'], ['up'], ['up', '--add-missing'], ['status']):
+                    line, hint = self.team(*argv).split('\n')
+                    self.assertEqual(line, f'REFUSED team.name was changed, and {why}')
+                    self.assertRegex(hint, "close the team's session in CAO, change team.name, run bin/devloop team "
+                                           'install, run bin/devloop team up$')
+            self.assertEqual((file.read_bytes(), self.calls.exists(), {call[0] for call in cao.mock_calls}),
+                             (before, False, {'', '().session_terminals'}))
+            record.write_text('{"state": "merged"}')
+            there = {'cao-devloop': []}
+            cao.return_value.session_terminals.side_effect = lambda session: there[session]
+            self.assertIn('INSTALL old-filter.md rc=0', self.team('install'))
+            there['cao-devloop'] = [{'id': f'new{n}', 'agent_profile': f'old-{role}'}
+                                    for n, role in enumerate(ROLE_ORDER)]
+            self.assertTrue(self.team('up').startswith('UP_ALREADY '))
 
 
 if __name__ == '__main__':

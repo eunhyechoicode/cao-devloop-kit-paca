@@ -172,6 +172,7 @@ class SettingsReaderTest(unittest.TestCase):
         changes = {'paca_receiver': {'port': 4711}, 'team': {'name': 'old', 'filter': {'effort': 'max', 'label': 'zq'}}}
         self.save(changes)
         settings, lines = self.round('paca_receiver.port', 'team.name', 'team.filter.effort', 'team.filter.label')
+        self.assertEqual(self.settings.files['workplace.local.toml']['team']['name'], 'old')    # the hand-over reads it
         self.assertEqual(settings, [9890, 'devloop', 'low', 'zq'])
         self.assertEqual(lines, [
             'settings changed: team.filter.label',

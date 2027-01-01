@@ -25,7 +25,7 @@ from services.paca_receiver.clearing_before_story import clearing_can_go_on, tak
 from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
 from shared.cao.api import Cao as RealCao, CaoError
 from shared.clock import utcnow
-from shared.settings import load
+from shared.settings import Settings, load
 from shared.story.claims import Claims
 from shared.team.clear_sessions import (ROLE_QUESTION, ClearingMustWait, clear_sessions, get_or_start_clearing,
                                         use_up_skip_mark, why_clearing_must_wait)
@@ -101,7 +101,8 @@ class Seven(Passes):
     def setUp(self):
         super().setUp()
         self.fresh()
-        team = self.cfg.get('team', {})
+        self.cfg, team = Settings(self.cfg), self.cfg.get('team', {})
+        self.cfg.files = {'workplace.toml': {'team': {'name': 'devloop'}}, 'workplace.local.toml': {}}
         self.cfg['team'] = {role: team.get(role, {}) for role in ROLE_ORDER} | {'name': 'devloop'}
         for patch in (mock.patch('time.sleep', lambda seconds: seconds and self.cao.sleeps()),
                       mock.patch.dict(os.environ, dict.fromkeys(('CAO_HOME_DIR', 'HOME'), self.cfg['state_dir']))):
@@ -558,13 +559,16 @@ class BeforeAStoryTest(Seven, BoardCase):
             return read_clearing_file(self.cfg), list(self.cao.typed), self.sent()
         before, profile = progress(), Path(self.cfg['state_dir'], 'agent-store', f'devloop-{LAST}.md')
         profile.parent.mkdir(exist_ok=True)
-        for problem, name, text in (
+        other_names = ('the team runs with other profiles than the settings name: close its session in CAO, then run '
+                       'bin/devloop team install and bin/devloop team up')
+        for problem, name, name_in_file, text in (
+                (other_names, 'devloop', 'old', ''),        # changed while the receiver runs, which keeps its own
                 (f'the installed profile of devloop-{LAST} names docs/gone.md, which is not in the kit: '
-                 'run bin/devloop team install', 'devloop', 'Read `KIT/docs/gone.md` now.'),
-                ('the team runs with other profiles than the settings name: close its session in CAO, then run '
-                 'bin/devloop team install and bin/devloop team up', 'old', '')):
+                 'run bin/devloop team install', 'devloop', 'devloop', 'Read `KIT/docs/gone.md` now.'),
+                (other_names, 'old', 'old', '')):
             profile.write_text(text)
             self.cfg['team']['name'] = name
+            self.cfg.files['workplace.local.toml'] = {'team': {'name': name_in_file}}
             for terminals, waits in ((['t0'], 'install'), ([], None), (['t0'], 'install')):
                 self.cao.terminals = terminals
                 self.assertEqual((self.look(), self.goes_on('install'), progress()), (waits, False, before))
@@ -572,6 +576,7 @@ class BeforeAStoryTest(Seven, BoardCase):
             self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
         profile.write_text('Read `KIT/team.json` now.')
         self.cfg['team']['name'] = 'devloop'
+        self.cfg.files['workplace.local.toml'] = {}
         self.assertTrue(self.goes_on('install'))
 
     def test_an_old_profile_stops_each_step(self):

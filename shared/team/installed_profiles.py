@@ -3,8 +3,9 @@ the kit moved the file: an agent that starts with it finds no playbook or no too
 this kit. Read only. Library only."""
 import os
 import re
+from pathlib import Path
 
-from shared.team.roles import agent_name
+from shared.team.roles import ROLE_ORDER, agent_name
 
 END = r'''\s`"',;:|()\]>}#'''       # what ends a path in Markdown and in the lines of an MCP server
 # What the kit writes while it runs, and what is no file: a placeholder, a glob, a folder.
@@ -25,6 +26,13 @@ def is_installed_for(name, kit):
     except FileNotFoundError:
         return False
     return any(os.path.realpath(path) == os.path.realpath(kit) for path in re.findall('`(/[^`]+)`', text))
+
+
+def profiles_not_used(cfg):
+    """The names of the installed profiles of this kit that none of the seven agents has now."""
+    used = [agent_name(cfg['team']['name'], role) for role in ROLE_ORDER]
+    installed = sorted(file.stem for file in Path(installed_profile('x')).parent.glob('*.md'))
+    return [name for name in installed if name not in used and is_installed_for(name, cfg['kit'])]
 
 
 def files_named(text, kit):

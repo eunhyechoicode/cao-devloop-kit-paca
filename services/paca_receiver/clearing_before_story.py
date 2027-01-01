@@ -14,6 +14,7 @@ the last step loses these, and state/clearing.json has them still.
 from enum import StrEnum
 
 from shared.cao.api import Cao, CaoError
+from shared.settings import deep_merge
 from shared.story.records import now
 from shared.team.clear_sessions import ClearingMustWait, clear_sessions, get_or_start_clearing, why_clearing_must_wait
 from shared.team.clearing_state import RUNNING_STATES, ClearingState, read_clearing_file
@@ -34,7 +35,11 @@ class ClearingWaitsFor(StrEnum):
 
 def old_profiles_problem(cfg):
     """'' when the team runs with the settings' profiles and each file that these name is there, else what to do."""
-    return OTHER_PROFILES if other_profiles(cfg) else file_that_is_gone(cfg, ROLE_ORDER)
+    # The receiver keeps its `team.name` until a restart, so what the files say now is compared too.
+    in_files = deep_merge(cfg.files['workplace.toml'], cfg.files['workplace.local.toml'])
+    if other_profiles(cfg) or other_profiles({**in_files, 'state_dir': cfg['state_dir']}):
+        return OTHER_PROFILES
+    return file_that_is_gone(cfg, ROLE_ORDER)
 
 
 def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):

@@ -20,6 +20,7 @@ ChunkHound's index in the clones, as `devloop agent_tools index` does, when Chun
 While agents run that were started with other profiles than the settings name now, `up` and `status` stop and
 change nothing: `up` would start a second team beside them, and `status` would lose them from state/team.json.
 `install` refuses then while a Story is open, and also when state/team.json names no agent.
+When it is `team.name` that was changed, all three refuse while a Story is open or an agent with the earlier name runs.
 """
 import argparse
 import json
@@ -34,7 +35,7 @@ from shared.chunkhound.index_clones import index_clones, roles_with_chunkhound
 from shared.clock import utcnow
 from shared.connections import ADD_TIMEOUT_SECONDS, LAUNCH_CHECK_EVERY_SECONDS, LAUNCH_TIMEOUT_SECONDS
 from shared.old_pr_watch import old_pr_watch
-from shared.team.installed_profiles import file_that_is_gone, installed_profile, is_installed_for
+from shared.team.installed_profiles import file_that_is_gone, installed_profile, is_installed_for, profiles_not_used
 from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_file
 from shared.team.roles import OLD_PROFILES, ROLE_ORDER, agent_name
 from shared.team.story_sessions import add_session_to_open_story, keys_of_open_stories
@@ -81,6 +82,7 @@ def do_render(cfg):
 
 
 def do_install(cfg):
+    refuse_changed_team_name(cfg, Cao(cfg))
     if other_profiles(cfg):
         refuse_with_open_story(cfg)
     if not (read_team(cfg) or {}).get('roles') and (stories := open_stories(cfg)):
@@ -101,17 +103,34 @@ def do_install(cfg):
         print(f"INSTALL {os.path.basename(path)} rc={res.returncode} {tail[0][:160]}")
         if res.returncode != 0:
             sys.exit(1)
-    old = [name for name in OLD_PROFILES if is_installed_for(name, cfg['kit'])]
-    for name in old:
+    not_used = profiles_not_used(cfg)
+    for name in not_used:
         print(f'NOT_USED {name}')
-    if old:
+    if not_used:
         print('hint: this kit starts no agent with these profiles any more, and nothing was deleted. When the old '
               'session is closed and no other kit needs one, `cao profile remove <name>` removes it')
     if line := old_pr_watch(cfg):
         print(line)
 
 
+def refuse_changed_team_name(cfg, cao):
+    """The names of an older kit are an update, and no change of `team.name`."""
+    earlier = {terminal: name for terminal, name in other_profiles(cfg).items() if name not in OLD_PROFILES}
+    if not earlier:
+        return
+    stories, session = open_stories(cfg), read_team(cfg)['session']
+    running = [earlier[t['id']] for t in cao.session_terminals(session) if t['id'] in earlier]
+    reasons = ([f"{', '.join(stories)} is not closed"] if stories else []) + (
+        [f"{session} still has {', '.join(running)}"] if running else [])
+    if reasons:
+        sys.exit(f"REFUSED team.name was changed, and {'; '.join(reasons)}\n"
+                 'hint: nothing was changed. While a Story is open, put the earlier team.name back and let the Story '
+                 "end. Then, in this order: close the team's session in CAO, change team.name, run bin/devloop team "
+                 'install, run bin/devloop team up')
+
+
 def stop_beside_other_profiles(cfg, cao):
+    refuse_changed_team_name(cfg, cao)
     old = other_profiles(cfg)
     # An old name in the session itself counts too: the record can lack an agent, or be of an earlier team.
     if (old and any(t['id'] in old for t in cao.session_terminals(read_team(cfg)['session']))
