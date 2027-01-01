@@ -26,7 +26,9 @@ class ReadingLineTest(unittest.TestCase):
                 'cat <(make)', 'ls >(make)', 'cat $(make)', 'cat "$(make)"', 'cat `make`', 'cat "`make`"', 'cat $A',
                 'cat "$A"', 'cat {a,b}', '(cat a)', 'cat() { make; }; cat',
                 # git and grep
-                'git', 'git stash', 'git branch -D a', 'git -c core.pager=make rev-parse a', 'git -C a rev-parse b',
+                'git', 'git stash', 'git branch -D a', 'git -c core.pager=make rev-parse HEAD',
+                'git -C a rev-parse HEAD', 'git rev-parse --help', 'git rev-parse :a', 'git rev-parse --verify :a',
+                'git rev-parse *',
                 'git status --short', 'git log --oneline -5', 'git show HEAD:a', 'git diff --stat', 'git blame a',
                 'git ls-files', 'grep --filter=make a b', 'grep --pager=make a b', 'grep --save-config a', 'grep -Q a',
                 'grep a *'):

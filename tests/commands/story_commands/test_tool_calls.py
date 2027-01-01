@@ -157,6 +157,7 @@ class ToolCallsTest(unittest.TestCase):
                 ('a git command that may write between', [READ, ('Bash', {'command': 'git diff'}), READ], 0),
                 ('an edit between', [READ, EDIT, READ], 0), ('and once more', [READ, EDIT, READ, READ], 1),
                 ('an edit before', [EDIT, READ, READ], 1),
+                ('a request to an address between', [READ, ('WebFetch', {'url': CONTENT, 'prompt': 'a'}), READ], 0),
                 ('an unknown program between', [READ, UNKNOWN_PROGRAM, READ], 0),
                 ('an unknown program twice', [UNKNOWN_PROGRAM, UNKNOWN_PROGRAM], 1),
                 ('a call of an MCP server before', [mcp_call, READ, READ], 1),

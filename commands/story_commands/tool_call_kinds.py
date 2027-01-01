@@ -12,7 +12,9 @@ Seen in Claude Code 2.1.358 and its documentation:
                 one from before a `/clear`, which is in no file of the session.
   grep          is a function that starts ugrep, which has options that start a program or write a file.
   git           writes its index in `git diff` and `git status`, and starts programs that its configuration names in
-                these and in `log`, `show`, `blame` and `ls-files`. The line shows none of this.
+                these and in `log`, `show`, `blame` and `ls-files`. The line shows none of this. `rev-parse` starts one
+                too, for `--help` or a name with a `:`.
+  WebFetch      sends a request to any address, which can change something there.
 
 What a program leaves running without a `&` in the line, such as `tmux new -d`, is not seen.
 """
@@ -28,11 +30,12 @@ class ToolCallKind(StrEnum):
     ONLY_WAITS = 'only_waits'
 
 
-READING_TOOLS = frozenset(('Glob', 'Grep', 'Read', 'ToolSearch', 'WebFetch', 'WebSearch'))
+READING_TOOLS = frozenset(('Glob', 'Grep', 'Read', 'ToolSearch', 'WebSearch'))
 TOOLS_OVER_WITH_THEIR_RESULT = READING_TOOLS | {'Edit', 'NotebookEdit', 'Write'}
 # None of these has an option that writes or starts a program.
 READING_PROGRAMS = frozenset(('cat', 'echo', 'head', 'ls', 'pwd', 'tail', 'wc'))
-READING_GIT_SUBCOMMANDS = frozenset(('rev-parse',))
+# The only arguments with which `git rev-parse` is known to read.
+GIT_REV_PARSE_ARGUMENTS = frozenset(('HEAD', '--abbrev-ref', '--short', '--show-toplevel', '--verify'))
 # An argument of grep: one of these options, or no option. A file name in place of a * can be an option.
 GREP_ARGUMENT = re.compile(r'''--|-[ABCEFHLPRcefhilnoqrsvwx\d]+|--(?:include|exclude|exclude-dir)=.*
                                |(?![-*?[]).*''', re.DOTALL | re.VERBOSE)
@@ -81,7 +84,7 @@ def is_reading_line(shell_line):
 
 def is_reading_command(program, *arguments):
     if program == 'git':
-        return bool(arguments) and arguments[0] in READING_GIT_SUBCOMMANDS
+        return arguments[:1] == ('rev-parse',) and GIT_REV_PARSE_ARGUMENTS.issuperset(arguments[1:])
     if program == 'grep':
         return all(map(GREP_ARGUMENT.fullmatch, arguments))
     return program in READING_PROGRAMS
