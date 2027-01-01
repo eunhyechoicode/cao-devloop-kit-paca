@@ -1,10 +1,12 @@
-"""Which commands of a shell line were a full test run: one of `full_test_commands` in the settings, word for word.
-Library only.
+"""Did a shell line have a full test run: one of `full_test_commands` in the settings, word for word. Library only.
 
 Only a line of the plain form below has a run, and only when each of its commands is a listed one, only reads or is a
 `cd`: any other one could be a word of the shell that keeps the rest from running. Only a listed text that is one
 command of this form can match. What stands behind a `&&` or a `||` may not run, and a line can be stopped halfway. What
 is not known to have run is none, so the number can be too low.
+
+A line counts once, however many of its commands are a listed one: a listed one such as `. ./check.sh` can end the shell
+with success, and nothing shows then that the next one never started. At least one of them ran all the same.
 """
 import re
 import shlex
@@ -22,6 +24,11 @@ PLAIN_LINE = re.compile(rf'[ \t\n]*{PLAIN_COMMAND.pattern}(?:[ \t]*(?:&&|\|\|?|[
 WORD_OR_NO_OUTPUT = re.compile(rf'{NO_OUTPUT}|{PLAIN_WORD}')
 # A word that means the same with and without its quotes. The quotes of any other one stay when two words are compared.
 WORD_THAT_NEEDS_NO_QUOTES = re.compile(r"""[\w./:@%+, '"-]+""")
+# A word that is no pattern of file names. With one that no file fits zsh does not start the command.
+WORD_WITHOUT_PATTERN = re.compile(r"""(?!=)(?:[\w./:=@%+,-]|'[^']*'|"[^"]*")+""")
+ERROR_WITH_EXIT_CODE = re.compile(r'Error: Exit code (\d+)(?!\S)')
+# 126 and 127 say that a command was not started, the higher ones that a signal ended it.
+HIGHEST_EXIT_CODE_OF_A_PROGRAM = 125
 
 
 def why_not_measured(cfg):
@@ -32,10 +39,11 @@ def why_not_measured(cfg):
 
 
 def read_full_test_commands(cfg):
-    """The words of each of them. A text that is not one command of the plain form is left out."""
+    """The words of each of them. A text that is not one command of the plain form, or has a pattern, is left out."""
     if why_not_measured(cfg):
         return []
-    return [words_to_compare(*found) for text in cfg['full_test_commands'] if len(found := plain_commands(text)) == 1]
+    return [words_to_compare(*found) for text in cfg['full_test_commands'] if len(found := plain_commands(text)) == 1
+            and all(map(WORD_WITHOUT_PATTERN.fullmatch, words_of_command(*found)))]
 
 
 def plain_commands(shell_line):
@@ -43,17 +51,21 @@ def plain_commands(shell_line):
     return PLAIN_COMMAND.findall(shell_line) if PLAIN_LINE.fullmatch(shell_line) else []
 
 
-def words_to_compare(command):
+def words_of_command(command):
     """Without the output that is thrown away, which is no word."""
-    words = [word for word in WORD_OR_NO_OUTPUT.findall(command) if not re.fullmatch(NO_OUTPUT, word)]
-    return [''.join(shlex.split(word)) if WORD_THAT_NEEDS_NO_QUOTES.fullmatch(word) else word for word in words]
+    return [word for word in WORD_OR_NO_OUTPUT.findall(command) if not re.fullmatch(NO_OUTPUT, word)]
 
 
-def count_full_test_runs(shell_line, full_test_commands, has_succeeded):
+def words_to_compare(command):
+    return [''.join(shlex.split(word)) if WORD_THAT_NEEDS_NO_QUOTES.fullmatch(word) else word
+            for word in words_of_command(command)]
+
+
+def has_full_test_run(shell_line, full_test_commands, has_succeeded):
     """Of a line that was started. `has_succeeded` is whether it ended with the exit code 0."""
     if not all(is_known_command(command, full_test_commands) for command in plain_commands(shell_line)):
-        return 0
-    return sum(words_to_compare(command) in full_test_commands
+        return False
+    return any(words_to_compare(command) in full_test_commands
                for command in commands_that_ran(shell_line, has_succeeded))
 
 
@@ -100,7 +112,12 @@ def was_started(result):
     the background. One that was refused has another text."""
     if isinstance(result, dict):
         return 'stdout' in result and (KEYS_OF_ENDED_COMMAND | {'backgroundTaskId'}).issuperset(result)
-    return is_result_of_ended_command(result)
+    found = isinstance(result, str) and ERROR_WITH_EXIT_CODE.match(result)
+    return bool(found) and is_exit_code_of_program(int(found[1]))
+
+
+def is_exit_code_of_program(exit_code):
+    return isinstance(exit_code, int) and 0 <= exit_code <= HIGHEST_EXIT_CODE_OF_A_PROGRAM
 
 
 def has_exit_code_0(result):

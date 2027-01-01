@@ -18,8 +18,8 @@ NO_REPEATED_CALLS_OF_CODEX = not_recorded('Codex does not record a command that 
 READ = ('Read', {'file_path': CONTENT})
 EDIT = ('Edit', {'file_path': CONTENT, 'old_string': 'a', 'new_string': 'b'})
 UNKNOWN_PROGRAM = ('Bash', {'command': f'make "{CONTENT}"'})
-FULL_TEST, LISTED = 'npm run test', ['npm  run test 2>&1', "make 'check all'", 'a && b', 'pytest x/*', 'A=1 npm t',
-                                     'A=1', 'npm ci;;', 'npm i\r', 'a\nb', '-m npm']
+FULL_TEST, LISTED = 'npm run test', ['npm  run test 2>&1', "make 'check all'", 'a && b', 'pytest x/*', "pytest 'y/*'",
+                                     'A=1 npm t', 'A=1', 'npm ci;;', 'npm i\r', 'a\nb', '-m npm', '. ./check.sh']
 NO_TEST_RUNS = dict.fromkeys(('full_test_runs', 'full_test_runs_without_change'),
                              not_recorded('full_test_commands in the settings is empty'))
 ENDED = {'stdout': 'made-up result', 'stderr': '', 'interrupted': False, 'isImage': False, 'noOutputExpected': False}
@@ -281,8 +281,8 @@ class ToolCallsTest(unittest.TestCase):
                 ('another listed one', [run, bash('make "check all" | tail -5'), run], (3, 2)),
                 ('with a change in its line', [run, changing, run], (2, 0)),
                 ('with a cd in its line', [run, bash(f'cd a && {FULL_TEST}'), run], (3, 0)),
-                ('two in a line', [bash(f'{FULL_TEST}; {FULL_TEST} | tail -5'), run], (3, 2)),
-                ('two in a line with a cd', [bash(f'{FULL_TEST}; cd a; {FULL_TEST}')], (2, 0)),
+                ('two in a line', [bash(f'{FULL_TEST}; {FULL_TEST} | tail -5'), run], (2, 1)),
+                ('two in a line with a cd', [bash(f'{FULL_TEST}; cd a; {FULL_TEST}')], (1, 0)),
                 ('two in a line with a change', [bash(f'{FULL_TEST}; make a; {FULL_TEST}')], (0, 0))):
             with self.subTest(name):
                 self.assertEqual(self.count_test_runs(*((f'11:{number}0.000', call, f'11:{number}5.000')
@@ -290,14 +290,11 @@ class ToolCallsTest(unittest.TestCase):
 
     def test_a_change_at_the_same_time_or_with_no_known_end_lies_between_two_full_test_runs(self):
         runs = [(time, bash(FULL_TEST), time) for time in ('11:00.000', '12:00.000')]
-        twice = ('11:00.000', bash(f'{FULL_TEST}; {FULL_TEST}'), '12:00.000')
         for made, over, without_change in (
                 ('10:10.000', '10:59.999', 1), ('10:10.000', None, 0), ('11:00.000', '11:00.000', 0),
                 ('11:30.000', '11:31.000', 0), ('12:00.000', '12:00.001', 0), ('12:00.001', None, 1)):
             with self.subTest(made=made, over=over):
-                for calls in (runs, [twice]):
-                    self.assertEqual(self.count_test_runs(*calls, of_subagent=[(made, EDIT, over)]),
-                                     (2, without_change))
+                self.assertEqual(self.count_test_runs(*runs, of_subagent=[(made, EDIT, over)]), (2, without_change))
 
     def test_a_command_is_a_full_test_run_when_its_words_are_those_of_a_listed_one_and_it_is_known_to_have_run(self):
         failed, interrupted = 'Error: Exit code 1\nmade up', {**ENDED, 'interrupted': True}
@@ -305,11 +302,14 @@ class ToolCallsTest(unittest.TestCase):
         for line, of_ended, of_failed in (
                 (FULL_TEST, 1, 1), (f'{FULL_TEST} > /dev/null 2>&1', 1, 1), ('npm "run"  test | grep a', 1, 1),
                 (f'cd a && {FULL_TEST}', 1, 0), (f'cd "a b"\n{FULL_TEST};', 1, 0), (f'{FULL_TEST} && ls', 1, 1),
-                (f'cd a && {FULL_TEST}; ls', 0, 0), (f'{FULL_TEST} || {FULL_TEST}', 1, 1), ('pytest x/*', 1, 1),
+                (f'cd a && {FULL_TEST}; ls', 0, 0), (f'{FULL_TEST} || {FULL_TEST}', 1, 1), ("pytest 'y/*'", 1, 1),
+                # the first one can end the shell with success, so that the second one never starts
+                *((f'. ./check.sh{sign}. ./check.sh', 1, 1) for sign in ('; ', ' && ', '\n')),
                 *((other, 0, 0) for other in (
                     f'{FULL_TEST} a', f'/x/{FULL_TEST}', f'A=1 {FULL_TEST}', 'npm run', "npm 'run test'", 'a && b',
                     f"{FULL_TEST} '2>&1'", f'{FULL_TEST} > a', f'{FULL_TEST} &', f'({FULL_TEST})', f'{FULL_TEST} $A',
-                    f'echo {FULL_TEST}', f'echo "{FULL_TEST}"', f'ls || {FULL_TEST}', "pytest 'x/*'",
+                    f'echo {FULL_TEST}', f'echo "{FULL_TEST}"', f'ls || {FULL_TEST}',
+                    "pytest 'x/*'", 'pytest x/*', 'pytest y/*',     # zsh starts none when no file fits
                     f'if ls\nthen\n{FULL_TEST}\nfi', f'exit 0; {FULL_TEST}', f'A=1 exit; {FULL_TEST}',
                     f'cat <<EOF\n{FULL_TEST}\nEOF', f'{FULL_TEST};;', f'{FULL_TEST}; ;', f'{FULL_TEST}\n;',
                     f'{FULL_TEST}; [[ x', f'{FULL_TEST} | [[ a -eq ]]', f'A=1 >/dev/null exit 0; {FULL_TEST}',
@@ -324,11 +324,13 @@ class ToolCallsTest(unittest.TestCase):
                 for result, runs in ((ENDED, of_ended), (failed, of_failed), (interrupted, of_failed),
                                      (no_match, of_failed), ({**ENDED, 'backgroundTaskId': 'b1'}, of_failed),
                                      ({**ENDED, 'a new key': 1}, 0),
-                                     ('Error: refused', 0), (None, 0)):
+                                     ('Error: refused', 0), (None, 0),
+                                     ('Error: Exit code 127\nmade up', 0), ('Error: Exit code 126', 0)):
                     self.assertEqual(self.count_test_runs(('11:00.000', bash(line), '11:01.000', result))[0], runs,
                                      result)
                 self.assertEqual(self.count_test_runs(('11:00.000', bash(line)))[0], 0)     # it has no result
-                for ending, runs in ((('completed', 0), of_ended), (('failed', 1), of_failed), (('declined', -1), 0)):
+                for ending, runs in ((('completed', 0), of_ended), (('failed', 1), of_failed), (('declined', -1), 0),
+                                     (('failed', 127), 0), (('failed', None), 0)):
                     self.assertEqual(self.count_test_runs_of_codex(codex_command('11:00.000', line, *ending)),
                                      (runs, 0), ending)
         for command in (['/bin/python3', '-lc', FULL_TEST], ['/bin/bash', 'a.sh', FULL_TEST], [FULL_TEST]):

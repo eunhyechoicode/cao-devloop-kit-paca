@@ -39,9 +39,9 @@ from enum import StrEnum
 from operator import attrgetter
 from os.path import basename
 
-from commands.story_commands.full_test_runs import (begins_with_full_test_run, count_full_test_runs, has_exit_code_0,
-                                                    only_tests_and_reads, read_full_test_commands, was_started,
-                                                    why_not_measured)
+from commands.story_commands.full_test_runs import (begins_with_full_test_run, has_exit_code_0, has_full_test_run,
+                                                    is_exit_code_of_program, only_tests_and_reads,
+                                                    read_full_test_commands, was_started, why_not_measured)
 from commands.story_commands.tool_call_kinds import (goes_on_after_result, may_ask_about_task,
                                                      may_have_changed_something)
 from shared.settings import TOOL_ROLES
@@ -52,10 +52,10 @@ from shared.team.story_sessions import is_matched
 
 # `executions` has how often it executed each program of TOOL_ROLES; `failed` is None where the tool does not say it.
 # `input_digest` is the same for two calls with the same tool and input, and `over` is when the call ended. These and
-# the two questions of tool_call_kinds.py are None for Codex. `full_test_runs` is how many of them the line had.
+# the two questions of tool_call_kinds.py are None for Codex.
 ToolCall = namedtuple('ToolCall', 'time executions failed input_digest may_have_changed_something may_ask_about_task '
-                                  'over full_test_runs only_tests_and_reads begins_with_full_test_run',
-                      defaults=(None, None, None, None, 0, False, False))
+                                  'over has_full_test_run only_tests_and_reads begins_with_full_test_run',
+                      defaults=(None, None, None, None, False, False, False))
 NEVER_OVER = datetime.max.replace(tzinfo=UTC)
 
 
@@ -110,7 +110,7 @@ def count_tool_calls(cfg, session):
 def add_up_calls(cfg, calls=(), calls_in_files=(), is_codex=False):
     """{'calls', 'failed_calls', 'repeated_calls', 'full_test_runs', 'full_test_runs_without_change',
     '<program>_executions': their number}"""
-    full_test_runs = sum(call.full_test_runs for call in calls)
+    full_test_runs = sum(call.has_full_test_run for call in calls)
     executions = sum((call.executions for call in calls), Counter())
     return {'calls': len(calls),
             'failed_calls': not_recorded('Codex does not mark each call that failed') if is_codex
@@ -146,11 +146,9 @@ def count_full_test_runs_without_change(calls, calls_in_files):
         earlier.only_tests_and_reads and later.only_tests_and_reads
         and not any(lies_between(change, earlier, later._replace(time=time)) for change in changes))
     earlier, without_change = None, 0
-    for call in sorted((call for call in calls if call.full_test_runs), key=attrgetter('time')):
+    for call in sorted((call for call in calls if call.has_full_test_run), key=attrgetter('time')):
         if earlier and is_unchanged_until(max(latest_start(earlier), latest_start(call)), earlier, call):
             without_change += 1
-        if call.full_test_runs > 1 and is_unchanged_until(call.over, call, call):     # the others of its line
-            without_change += call.full_test_runs - 1
         earlier = call
     return without_change
 
@@ -184,8 +182,8 @@ def read_claude_code_calls(paths, full_test_commands=()):
                        call_id in goes_on or may_have_changed_something(tool, tool_input),
                        may_ask_about_task(tool, tool_input),
                        NEVER_OVER if call_id in goes_on else over.get(call_id, NEVER_OVER),
-                       count_full_test_runs(shell_line, full_test_commands, has_exit_code_0(result))
-                       if was_started(result) else 0,
+                       was_started(result)
+                       and has_full_test_run(shell_line, full_test_commands, has_exit_code_0(result)),
                        only_tests_and_reads(shell_line, full_test_commands),
                        begins_with_full_test_run(shell_line, full_test_commands))
 
@@ -197,14 +195,14 @@ def read_codex_calls(paths, full_test_commands=()):
         if item.get('type') in CodexToolCallItem:
             shell_line = item['command'][-1] if item['type'] == CodexToolCallItem.COMMAND_EXECUTION else ''
             yield ToolCall(datetime.fromtimestamp(payload['started_at_ms'] / 1000, UTC), count_executions(shell_line),
-                           None, full_test_runs=count_full_test_runs(
-                               shell_line, full_test_commands, item.get('exit_code') == 0)
-                           if is_shell_line_that_ran(item) else 0)
+                           None, has_full_test_run=is_shell_line_that_ran(item)
+                           and has_full_test_run(shell_line, full_test_commands, item['exit_code'] == 0))
 
 
 def is_shell_line_that_ran(item):
     shell, *options = item.get('command', [''])[:-1] or ['']
-    return basename(shell) == 'bash' and options == ['-lc'] and item.get('status') in CodexStatusOfRunCommand
+    return (basename(shell) == 'bash' and options == ['-lc'] and item.get('status') in CodexStatusOfRunCommand
+            and is_exit_code_of_program(item.get('exit_code')))
 
 
 def all_entries_in_files(paths):
