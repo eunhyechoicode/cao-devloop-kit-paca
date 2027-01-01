@@ -13,11 +13,17 @@
                                      --ref: look at that commit instead of the files checked out
   devloop agent_tools show --role ROLE
                                      what one role is told right now
+  devloop agent_tools index [--force-reindex]
+                                     make ChunkHound's index in each clone whose role has ChunkHound, or
+                                     bring it up to date. One line for each clone; a fault in one stops
+                                     nothing. --force-reindex starts each index over, which costs money:
+                                     only that fills the gaps of an index that has some
 
 Settings: `agent_tools` in workplace.toml (docs/agent-tools.md). Which role gets which tool decides
 the file: the developers, the reviewers and the filters work in a clone and read the repository's
 AGENTS.md, the conductor works in the kit folder. Nothing here installs or updates a tool, and the only search is the
-small look that `check` makes to see whether AgentsView answers.
+small look that `check` makes to see whether AgentsView answers. `setup/clones.sh` and `devloop
+team up` do the same as `index`.
 """
 import argparse
 import os
@@ -28,11 +34,14 @@ import subprocess
 import sys
 
 from shared.agentsview.look import LookFailed, look_into_agentsview
+from shared.chunkhound.ignore_in_clone import LEFT_BY_CHUNKHOUND
+from shared.chunkhound.index_clones import index_clones
 from shared.connections import TOOL_TIMEOUT_SECONDS
 from shared.leaks import scan_text
 from shared.settings import CLONE_ROLES, agent_tools_on, board_on, load
 from shared.settings_check import require_valid
 from shared.team.roles import Job, Lane, Provider, TeamRole, lane_role
+from shared.team.tools_of_roles import tools_for
 
 START = '<!-- devloop-tools:start'
 END = '<!-- devloop-tools:end -->'
@@ -59,6 +68,15 @@ WRITTEN_BY_SETUP = """Written by cao-devloop-kit (`bin/devloop agent_tools setup
 
 """
 
+# In both texts about ChunkHound. Without numbers: the programs change their limits.
+WAIT_FOR_RESEARCH = """
+`research` can take two minutes or more, which is longer than a shell call waits by itself. Start it once and wait:
+
+- Claude Code: give the call of the Bash tool the longest `timeout` that the tool allows.
+- Codex: `exec_command` returns a `session_id` while the command still runs. Call `write_stdin` with that id and
+  empty `chars`, again and again, until it reports an exit code.
+"""
+
 TEXT = {
     'semble': """### semble: is there something like this already?{who}
 
@@ -83,15 +101,20 @@ chunkhound research --path-filter SOURCE/ "How does a job get from waiting to do
 chunkhound search "points limit" . --commit-range origin/{base}..HEAD   # only what this branch changed
 ```
 
-One question, when the task has a `MAP` line, or when the parts it joins are too much to read in a few
-minutes; never for a single lookup, and not in a small repository: there semble and reading are faster.
+semble comes first. Then one question, never for a single lookup, and not in a small repository: there semble
+and reading are faster.
+
+- A developer: when the task has a `MAP` line, or when the parts it joins are too much to read in a few minutes.
+- A reviewer or a filter: when you cannot see from the change which other parts depend on it. Ask about the
+  code, never about how the change came about.
+
 `SOURCE/` is the folder that holds the code: without it, old documents and task records push the code
 itself out of the answer. Then read the places it names.
 
-It takes about a minute, sends code to the model providers set on this machine and costs money. When
-`index` reports errors, the index has gaps, and "not found" proves nothing. A later run neither fills
-nor mentions them: only `chunkhound index . --force-reindex` does.
-""",
+It sends code to the model providers set on this machine and costs money. When `index` reports errors, the
+index has gaps, and "not found" proves nothing. A later run neither fills nor mentions them: only
+`chunkhound index . --force-reindex` does.
+""" + WAIT_FOR_RESEARCH,
     'agentsview': """## Looking up what a teammate did: AgentsView
 
 {written_by_setup}AgentsView keeps every agent session of this machine. Use it when a teammate stops or stalls, and when
@@ -138,6 +161,28 @@ For an exact name, or for every place a string occurs, `rg` or `grep` is still t
 returns is a hint: read the file before you name it. If the command is missing or fails, go on without
 it; do not install or repair it.
 """,
+    'chunkhound': """## Before you split a Story or write an approach: ChunkHound
+
+{written_by_setup}ChunkHound answers how several parts work together. Ask it before you split a Story or write an
+approach, when you have to know that and reading the parts takes too long. semble comes first. Then one question,
+never for a single lookup, and not in a small repository: there semble and reading are faster.
+
+It reads your clone as it is checked out, so put the clone on the right commit first, with the `fetch` and the
+`checkout` that your playbook names for the approach: `origin/<BRANCH>`, or `origin/{base}` before the first push.
+
+```sh
+chunkhound index {clone}    # first: bring the index up to date
+chunkhound research --path-filter SOURCE/ "How does a job get from waiting to done?" {clone}
+```
+
+`SOURCE/` is the folder in the clone that holds the code: without it, old documents and task records push the
+code itself out of the answer. What it returns is a hint: read the places it names before you name them. If the
+command is missing or fails, go on without it; do not install or repair it.
+
+It sends code to the model providers set on this machine and costs money. When `index` reports errors, the
+index has gaps, and "not found" proves nothing. A later run neither fills nor mentions them: only
+`chunkhound index {clone} --force-reindex` does.
+""" + WAIT_FOR_RESEARCH,
 }
 
 # What the texts above rely on. `check` compares it with the installed version's own help.
@@ -148,20 +193,7 @@ USES = {
                    ('session', 'messages'): ['--around', '--before', '--after']},
 }
 # What a tool leaves in the working tree; every agent needs `git status` to stay empty.
-LEAVES = {'chunkhound': ['.chunkhound/', '.chunkhound.json']}
-
-
-def tools_for(cfg, roles):
-    """[(tool, the roles among `roles` that have it)], in a fixed order."""
-    out = []
-    for tool in TEXT:
-        spec = (cfg.get('agent_tools') or {}).get(tool) or {}
-        have = [r for r in roles if r in (spec.get('roles') or [])]
-        if tool == 'semble' and not cfg['clones'][TeamRole.CONDUCTOR]:
-            have = [r for r in have if r != TeamRole.CONDUCTOR]     # it has no folder to search in
-        if agent_tools_on(cfg) and spec.get('enabled') and have:
-            out.append((tool, have))
-    return out
+LEAVES = {'chunkhound': LEFT_BY_CHUNKHOUND}
 
 
 def who(have):
@@ -382,11 +414,14 @@ def main():
     c.add_argument('--into')
     c.add_argument('--ref')
     sub.add_parser('show').add_argument('--role', required=True, choices=sorted(role.value for role in TeamRole))
+    sub.add_parser('index').add_argument('--force-reindex', action='store_true')
     args = ap.parse_args()
     cfg = load()
     require_valid(cfg, board_on(cfg))
     if args.cmd == 'setup':
         sys.exit(do_setup(cfg))
+    if args.cmd == 'index':
+        return index_clones(cfg, args.force_reindex)
     if args.cmd == 'write':
         do_write(cfg, os.path.abspath(args.into))
     elif args.cmd == 'show':

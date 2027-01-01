@@ -2,6 +2,7 @@ import contextlib
 import copy
 import io
 import os
+import re
 import shlex
 import subprocess
 import tempfile
@@ -14,10 +15,12 @@ from commands.agent_tools import (CONDUCTOR_TEXT, END, START, TEXT, USES, do_set
                                   main, read, section)
 from shared.agentsview.permitted_looks import is_permitted_look
 from shared.leaks import scan_text
-from shared.settings import CLONE_ROLES, load
+from shared.settings import CLONE_ROLES, TOOL_ROLES, load
 from shared.settings_check import check_settings, errors_and_empty
 from shared.team.roles import TeamRole
+from shared.team.tools_of_roles import CONDUCTOR_NEEDS_CLONE_FOR
 from tests.helpers.agentsview import AgentsViewCase
+from tests.helpers.chunkhound import KEY, ChunkHoundCase
 
 VERSIONS = {'semble': '0.9.1', 'chunkhound': '6.2.0', 'agentsview': '0.51.0'}
 HAND = '# Rules\n\n- Run `npm test`.\n'
@@ -71,6 +74,8 @@ class AgentToolsTest(unittest.TestCase):
         self.assertFalse(shipped['enabled'])
         self.assertFalse(shipped['chunkhound']['enabled'])
         self.assertEqual(shipped['semble']['roles'], list(TeamRole))
+        self.assertEqual(shipped['chunkhound']['roles'], list(TeamRole))
+        self.assertEqual(len(shipped['chunkhound']['roles']), 7)
 
     def test_write_keeps_what_people_wrote_and_is_repeatable(self):
         self.put('AGENTS.md', HAND)
@@ -109,11 +114,18 @@ class AgentToolsTest(unittest.TestCase):
         self.setup_machine()
         shared, own = self.get('AGENTS.md'), self.get('CLAUDE.local.md', self.kit)
         self.assertIn('semble search', shared)
-        self.assertIn('work together? (the developer)', shared)
+        self.assertIn('work together?\n', shared)
         self.assertNotIn('agentsview', shared.lower())
         self.assertIn('bin/devloop agentsview session search', own)
         self.assertIn('semble search', own)
-        self.assertNotIn('chunkhound', own.lower())
+        self.assertIn('chunkhound research', own)
+
+    def test_the_heading_names_the_roles_when_only_some_have_chunkhound(self):
+        for roles, heading in ((['devloop-developer', 'devloop-developer-hard'], 'work together? (the developer)\n'),
+                               (['devloop-conductor', 'devloop-reviewer', 'devloop-filter'],
+                                'work together? (the reviewer, the filter)\n')):
+            self.cfg['agent_tools']['chunkhound']['roles'] = roles
+            self.assertIn(heading, section(self.cfg, list(CLONE_ROLES), {}))
 
     def conductor_section(self):
         return section(self.cfg, [TeamRole.CONDUCTOR], {})
@@ -127,6 +139,35 @@ class AgentToolsTest(unittest.TestCase):
                 ['semble', 'search', 'retry a failed job', clone, '--max-snippet-lines', '10'],
                 ['semble', 'find-related', 'FILE', 'LINE', clone]])
 
+    def test_the_conductor_asks_chunkhound_about_its_clone_also_when_the_path_has_a_space(self):
+        for clone in ('/clones/conductor', '/my clones/conductor'):
+            self.cfg['clones']['devloop-conductor'] = clone
+            commands = [shlex.split(line, comments=True) for line in self.conductor_section().splitlines()
+                        if line.startswith('chunkhound ')]
+            self.assertEqual(commands, [
+                ['chunkhound', 'index', clone],
+                ['chunkhound', 'research', '--path-filter', 'SOURCE/', 'How does a job get from waiting to done?',
+                 clone]])
+
+    def test_the_conductor_is_told_when_it_asks_chunkhound(self):
+        self.cfg['base_branch'] = 'trunk'
+        self.cfg['agent_tools']['semble']['enabled'] = False
+        text = ' '.join(self.conductor_section().split())
+        for said in ('before you split a Story or write an approach, when you have to know that and reading the parts '
+                     'takes too long', 'semble comes first', 'one question, never for a single lookup',
+                     'not in a small repository', 'put the clone on the right commit first',
+                     '`origin/<BRANCH>`, or `origin/trunk` before the first push'):
+            self.assertIn(said, text)
+        self.assertNotIn('A reviewer or a filter', text)
+        self.assertNotRegex(text, r'\{[a-z_]+\}')
+
+    def test_both_texts_say_how_each_program_waits_for_research(self):
+        for text in (self.conductor_section(), section(self.cfg, list(CLONE_ROLES), {})):
+            self.assertIn('`research` can take two minutes or more', text)
+            self.assertRegex(text, r'- Claude Code: .*`timeout`')
+            self.assertRegex(text, r'- Codex: .*`session_id`.*`write_stdin`')
+            self.assertNotIn('about a minute', text)
+
     def test_the_conductor_is_told_what_a_conductor_does_with_semble(self):
         self.cfg['base_branch'] = 'trunk'
         text = self.conductor_section()
@@ -139,8 +180,8 @@ class AgentToolsTest(unittest.TestCase):
         self.assertNotRegex(text, r'\{[a-z_]+\}')
 
     def test_the_file_of_the_conductor_says_once_who_wrote_it(self):
-        for tools in (['semble', 'agentsview'], ['semble'], ['agentsview']):
-            for tool in ('semble', 'agentsview'):
+        for tools in (['semble', 'chunkhound', 'agentsview'], ['semble'], ['chunkhound'], ['agentsview']):
+            for tool in ('semble', 'chunkhound', 'agentsview'):
                 self.cfg['agent_tools'][tool]['enabled'] = tool in tools
             self.assertEqual(self.conductor_section().count('Written by cao-devloop-kit'), 1, tools)
 
@@ -168,10 +209,12 @@ class AgentToolsTest(unittest.TestCase):
         self.assertIn('agentsview', own)
         self.assertNotIn('semble', own)
 
-    def test_a_conductor_without_a_clone_gets_no_semble(self):
+    def test_a_conductor_without_a_clone_gets_neither_semble_nor_chunkhound(self):
         self.cfg['clones']['devloop-conductor'] = ''
         self.assertNotIn('semble', self.conductor_section())
+        self.assertNotIn('chunkhound', self.conductor_section().lower())
         self.assertIn('semble search', section(self.cfg, list(CLONE_ROLES), {}))
+        self.assertIn('chunkhound research', section(self.cfg, list(CLONE_ROLES), {}))
         self.cfg['agent_tools']['agentsview']['enabled'] = False
         self.assertEqual(self.conductor_section(), '')
 
@@ -274,7 +317,14 @@ class AgentToolsTest(unittest.TestCase):
             for words in commands.values():
                 for word in (w for w in words if w.startswith('--')):
                     self.assertIn(word, TEXT[tool])
-                    self.assertIn(word, CONDUCTOR_TEXT.get(tool, TEXT[tool]))
+
+    def test_each_tool_has_its_texts(self):
+        self.assertEqual((tuple(TEXT), tuple(CONDUCTOR_TEXT)), (tuple(TOOL_ROLES), CONDUCTOR_NEEDS_CLONE_FOR))
+
+    def test_every_option_that_the_conductor_is_told_is_checked(self):
+        for tool, text in CONDUCTOR_TEXT.items():
+            checked = {word for words in USES[tool].values() for word in words}
+            self.assertLessEqual(set(re.findall(r'--[a-z][a-z-]+', text)), checked)
 
     def test_the_section_is_short_and_fit_to_publish(self):
         text = section(self.cfg, list(CLONE_ROLES), VERSIONS)
@@ -293,7 +343,12 @@ class AgentToolsTest(unittest.TestCase):
         semble, chunkhound = text.split('### ')[1:]
         self.assertIn('Writing code:', semble)
         self.assertIn('Reviewing:', semble)
-        self.assertIn('`MAP`', chunkhound)   # the conductor's line in a TASK message
+        self.assertIn('- A developer: when the task has a `MAP` line', chunkhound)   # of the conductor's TASK message
+        told = ' '.join(chunkhound.split())
+        for said in ('- A reviewer or a filter: when you cannot see from the change which other parts depend on it. '
+                     'Ask about the code, never about how the change came about.', 'semble comes first',
+                     'one question, never for a single lookup', 'not in a small repository'):
+            self.assertIn(said, told)
 
     def test_research_looks_at_the_source_and_not_at_old_records(self):
         text = section(self.cfg, list(CLONE_ROLES), VERSIONS)
@@ -331,7 +386,7 @@ class AgentToolsTest(unittest.TestCase):
         self.assertEqual(errors_and_empty(self.cfg, 'agent_tools')[0], [])
         bad = copy.deepcopy(self.cfg)
         bad['agent_tools']['agentsview']['roles'] = ['devloop-conductor', 'devloop-filter']
-        bad['agent_tools']['chunkhound']['roles'] = ['devloop-conductor']
+        bad['agent_tools']['chunkhound']['roles'] = ['analyst']
         bad['agent_tools']['grepper'] = {'enabled': True}
         for on in (True, False):        # also while the tools are off
             bad['agent_tools']['enabled'] = on
@@ -363,6 +418,27 @@ class CheckOfAgentsViewTest(AgentsViewCase):
         self.installed = ''
         self.assertEqual([line.split(':')[0] for line in findings(self.cfg)], ['MISSING agentsview'])
         self.assertEqual(self.given_to_agentsview(), [])
+
+
+class IndexCommandTest(ChunkHoundCase):
+    def run_command(self, *args):
+        with mock.patch('sys.argv', ['devloop agent_tools', 'index', *args]), \
+                mock.patch('commands.agent_tools.load', return_value=self.cfg), \
+                mock.patch('commands.agent_tools.require_valid'), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+            main()      # an exit status other than 0 would be a SystemExit
+        return out.getvalue()
+
+    def test_index_makes_the_index_and_goes_on_after_a_fault(self):
+        clone = self.make_clone('one')
+        self.has_chunkhound(DEVELOPER=clone)
+        self.assertEqual(self.run_command(), f'INDEXED {clone}\n')
+        self.other_chunkhound(status=1)
+        printed = self.run_command('--force-reindex')
+        self.assertRegex(printed, rf'^INDEX_HAS_GAPS {clone}: [^\n]+\n$')
+        self.assertNotIn(KEY, printed)
+        self.assertEqual([arguments for _, arguments, _ in self.given_to_chunkhound()],
+                         [['index', '.'], ['index', '.', '--force-reindex']])
 
 
 if __name__ == '__main__':

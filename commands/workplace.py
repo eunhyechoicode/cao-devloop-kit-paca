@@ -5,7 +5,8 @@
   devloop workplace get <dotted.key>     print one value (JSON for objects)
   devloop workplace link <KEY>           print the address that opens a Story, draft or task in Paca
   devloop workplace check                report settings that are wrong, unfinished or from an
-                                         older kit; exit 1 on any ERROR
+                                         older kit, and warn when ChunkHound is switched on without an
+                                         embedding provider; exit 1 on any ERROR
   devloop workplace render <tmpl> <out> --role <role>
                                          fill the blanks of a profile template, such as {{MODEL}}, for
                                          one team role
@@ -25,12 +26,13 @@ import json
 import os
 import sys
 
+from commands.workplace_checks.embedding_provider import embedding_provider_warnings
 from shared.cao.token import read_token_file
 from shared.fill_templates import render, write_policies
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.links import task_link
 from shared.settings import board_on, dotted, load, public_view
-from shared.settings_check import check_settings, old_file_warnings, require_valid
+from shared.settings_check import check_settings, errors_and_empty, old_file_warnings, require_valid
 
 
 def do_show(cfg):
@@ -53,6 +55,8 @@ def do_check(cfg):
     errors, warnings = check_settings(cfg, board_on(cfg))
     errors += token_file_errors(cfg)
     warnings += old_file_warnings(cfg)
+    if not errors_and_empty(cfg, 'agent_tools', 'clones')[0]:   # an error there leaves open which role has ChunkHound
+        warnings += embedding_provider_warnings(cfg)
     for line in errors:
         print(f'ERROR {line}')
     for line in warnings:

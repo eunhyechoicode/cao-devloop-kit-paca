@@ -478,7 +478,8 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
    이 키트의 예전 프로필이 예전 이름으로 남아 있으면 하나마다 `NOT_USED <name>`을 보여 줍니다. 지우지는 않습니다.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
-   기본 설정에서 semble은 지휘자를 포함한 일곱 에이전트 모두, AgentsView는 지휘자만, 따로 켜야 하는 ChunkHound는 개발자만 씁니다.
+   기본 설정에서 semble은 지휘자를 포함한 일곱 에이전트 모두, AgentsView는 지휘자만 씁니다. ChunkHound도 일곱 에이전트 모두의 것이지만 꺼져 있어서 따로 켜야 합니다.
+   ChunkHound의 인덱스는 키트가 만듭니다: `bin/devloop agent_tools index`. 자세한 내용은 [agent-tools.md](agent-tools.md#chunkhounds-index)에 있습니다.
    이번 업데이트에서는 `setup`을 꼭 한 번 실행해야 합니다. 지휘자는 이제 `bin/devloop agentsview`로만 다른 에이전트의 세션을 찾아보는데, 예전 안내문에는 `agentsview`를 직접 부르라고 적혀 있습니다.
    이 명령은 AgentsView 0.53.0에 맞춰 만들었습니다. 찾아보기 전에 매번 세션을 새로 읽어 들이고, 이 컴퓨터 안에서만 접속되는 서버를 씁니다. 명령이 시작한 서버는 한동안 쓰지 않으면 AgentsView의 설정에 따라 저절로 끝납니다.
    컨테이너에서 0.53.0으로 `agentsview source sync`와 127.0.0.1 서버를 통한 검색이 되는 것까지는 보았습니다. 명령 자체는 0.53.0의 문서와 소스를 보고 만들었고, 진짜 AgentsView가 아니라 대역 프로그램으로 테스트합니다.

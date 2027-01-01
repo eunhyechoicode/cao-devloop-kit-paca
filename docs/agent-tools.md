@@ -3,7 +3,7 @@
 An agent uses a tool only when the instruction file it reads says that the tool is there, what it is
 for and how to call it. `commands/agent_tools.py` writes that text from the kit's settings, puts it where
 each role reads it, and says when it is out of date. It never installs or updates a tool. Of the tools' work it starts
-only one small look into AgentsView, in `check`, to see whether that works.
+only one small look into AgentsView, in `check`, to see whether that works, and [ChunkHound's index](#chunkhounds-index).
 
 ## Who gets what
 
@@ -12,11 +12,10 @@ Which step asks for which tool, and what that brought: [team-balance.md](team-ba
 | Tool | For | Roles by default | Why not the others |
 |---|---|---|---|
 | [semble](https://github.com/MinishLab/semble) | is there something like this already? Runs locally, needs no key | every role; the conductor searches in its clone, `clones.devloop-conductor` | nobody is left out |
-| [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | the developers, **off** until switched on | it costs money and time; a review reads one commit range; its index writes into the clone, which the conductor only reads |
+| [ChunkHound](https://github.com/chunkhound/chunkhound) | how do these parts work together? Needs an embedding and a model provider | every role, **off** until switched on, as it costs money and time; the conductor asks about its clone, `clones.devloop-conductor` | nobody is left out |
 | [AgentsView](https://github.com/kenn-io/agentsview) | looking up what a teammate did in its session | conductor only | a reviewer must not know how the code came about, and a repository must not say where sessions are kept |
 
-`bin/devloop workplace check` refuses other combinations (ChunkHound for the conductor, AgentsView for a
-role that works in a clone).
+`bin/devloop workplace check` refuses other combinations (AgentsView for a role that works in a clone).
 
 The Analyst is none of the seven roles, and nothing on this page sets semble up for it. The kit's settings for its
 folder deny it the shell, so it gets semble another way: over ACP with Claude Code it has one tool, `search_code`, which
@@ -29,11 +28,12 @@ runs semble on its clone and only reads ([paca-analyst.md](paca-analyst.md#searc
 | `AGENTS.md` in the repository: a section between `<!-- devloop-tools:start ... -->` and `<!-- devloop-tools:end -->` | Codex directly, Claude Code through `CLAUDE.md`, and people's own agents | yes, through a pull request |
 | `CLAUDE.md` in the repository: the line `@AGENTS.md` | Claude Code | yes |
 | `.gitignore` in the repository: `.chunkhound/`, `.chunkhound.json` (with ChunkHound only) | git; every agent needs a clean working tree | yes |
+| the exclude file of each clone with ChunkHound, `.git/info/exclude`: the same two lines, written before its index is made | git, in that clone alone | no |
 | `CLAUDE.local.md` in the kit folder (`AGENTS.override.md` when the conductor runs on Codex) | the conductor | no |
 
-The conductor's file has a semble text of its own, for the moment before an approach. Its commands name
-`clones.devloop-conductor`, as the conductor works in the kit folder; while that setting is empty, the conductor has
-no semble.
+The conductor's file has texts of its own for semble, for the moment before an approach, and for ChunkHound, before a
+split or an approach. Their commands name `clones.devloop-conductor`, as the conductor works in the kit folder; while
+that setting is empty, the conductor has neither.
 
 Everything outside the markers belongs to people and is never touched. The start marker also holds the
 tool versions the text was written for.
@@ -44,9 +44,9 @@ are and no terminal has to be replaced.
 ## Set up
 
 1. Install the tools on the machine that runs the agents, on the `PATH` the agents have. semble
-   downloads its model (from Hugging Face) on the first search. ChunkHound takes its keys from the
-   environment; never put them into `.chunkhound.json`.
-2. Switch them on in `workplace.local.toml`:
+   downloads its model (from Hugging Face) on the first search. For ChunkHound set up
+   [a provider](#a-provider-for-chunkhound) too, before you switch it on.
+2. Switch them on in `workplace.local.toml`; for ChunkHound write `true`:
    ```toml
    [agent_tools]
    enabled = true
@@ -56,10 +56,12 @@ are and no terminal has to be replaced.
    ```
    A list in `workplace.local.toml` replaces the shipped one. An installation that names its own
    `agent_tools.semble.roles` there adds `"devloop-conductor"` to it; without that the conductor has no semble.
-3. The conductor's file, and a look at what is installed:
+   One that names its own `agent_tools.chunkhound.roles` adds each role that is to have ChunkHound.
+3. The conductor's file, and a look at what is installed; with ChunkHound also its index:
    ```sh
    bin/devloop workplace check
    bin/devloop agent_tools setup
+   bin/devloop agent_tools index
    ```
 4. The repository, as a pull request of its own or as the first task of a Story:
    ```sh
@@ -67,15 +69,72 @@ are and no terminal has to be replaced.
    bin/devloop agent_tools check --into <clone>      # OK
    ```
 
-Switch ChunkHound on last, after the **first** `chunkhound index .` in a clone ended with
-`Errors: 0 files`. A file whose embedding failed counts as indexed all the same (seen with 6.2.0), so a
-second run reports no error and leaves the gap; `chunkhound index . --force-reindex` starts over. With a
-provider account that has no payment method, the request limit can be so low that even a small
-repository is indexed only in part: in a trial, 100 of 268 pieces.
+### A provider for ChunkHound
 
-Without an embedding provider (a trial with ChunkHound 7.0.0 and CAO 2.8.0) each working tree needs
-`chunkhound index --no-embeddings .` first, and then only ChunkHound's search with regular expressions works. So the
-commands in the kit's ChunkHound text need a provider.
+The index needs an embedding provider, and `research` also a model that writes the answer. Without the first (a trial
+with ChunkHound 7.0.0 and CAO 2.8.0) only ChunkHound's search with regular expressions works, on an index made with
+`--no-embeddings`, and the commands in the kit's text do not. With Voyage, in the environment that the agents have and in
+the shell where you run the kit's commands:
+
+```sh
+export CHUNKHOUND_EMBEDDING__PROVIDER=voyageai
+export CHUNKHOUND_EMBEDDING__MODEL=voyage-code-4
+export CHUNKHOUND_EMBEDDING__RERANK_FORMAT=voyage    # without it reranking failed with HTTP 400
+export CHUNKHOUND_LLM_PROVIDER=claude-code-cli       # for research: it uses Claude Code and needs no key of its own
+```
+
+The key goes into `VOYAGE_API_KEY` or `CHUNKHOUND_EMBEDDING__API_KEY`, in the environment too and never into
+`.chunkhound.json`. Another provider may need `CHUNKHOUND_EMBEDDING__BASE_URL`. By its source, ChunkHound 7.0.0 reads
+these places, and a later one wins: the environment, its global settings file (such as
+`~/.config/chunkhound/chunkhound.json`), `.chunkhound.json` in the clone, the file that `CHUNKHOUND_CONFIG_FILE` names.
+
+While ChunkHound is switched on, `bin/devloop workplace check` warns when
+
+- no provider is named, also when there is a key or an address, with which ChunkHound would take `openai`;
+- the provider has neither a key nor an address;
+- the provider is `voyageai` and its format for reranking is not `voyage`;
+- a settings file of ChunkHound cannot be read.
+
+It asks no provider whether a key is right, and sees the environment of its own shell, which the agents may not have.
+
+## ChunkHound's index
+
+Nobody makes the first index by hand. `bin/devloop agent_tools index` makes it in each clone whose role has ChunkHound, or
+brings it up to date. `setup/clones.sh` does the same at its end, and `bin/devloop team up` before it starts an agent. An
+agent brings it up to date again before it asks. The command prints one line for each clone, and a fault stops nothing:
+
+| Line | Meaning |
+|---|---|
+| `INDEXED <clone>` | the run ended well, and no earlier one left gaps |
+| `NOT_INDEXED ...` | ChunkHound was not started, and the line says why: it is not installed, the path of the clone is empty, git would still show what it leaves, or another command of the kit makes this index now |
+| `INDEX_HAS_GAPS <clone>: ...` | this run or an earlier one did not end well: files had errors, ChunkHound failed, or it took longer than `CHUNKHOUND_INDEX_TIMEOUT_SECONDS` in `shared/connections.py` |
+
+**Git.** The kit writes `.chunkhound/` and `.chunkhound.json` into the clone's own exclude file and commits nothing. Where git
+would still show one of them, as in a repository that commits `.chunkhound.json`, it makes no index.
+
+**Gaps.** What is missing in the index is not found, and ChunkHound takes a file whose embedding failed for indexed: a later
+run neither fills the gap nor tells of it. So the kit keeps a mark and repeats the line until
+`bin/devloop agent_tools index --force-reindex` ends without a fault. That starts the index of every clone over and costs
+money, so the kit never does it by itself. An agent's own `chunkhound index . --force-reindex` fills the gaps too, but does
+not take the mark away. Nor does a clone that is deleted and made again in the same place. An account without a payment
+method can have so low a request limit that even a small repository gets gaps: in a trial, 100 of 268 pieces were indexed.
+
+**What the kit does not see.** The file errors of an agent's own `chunkhound index .`, and files that ChunkHound 7.0.0
+skipped for its own time limit: it names them on a line `Timeout: N files` and still says `Errors: 0 files`.
+
+**Two writers.** By the source of 7.0.0 the index is a DuckDB file under `.chunkhound/db/` with an exclusive lock. A second
+`chunkhound index` does not wait: it ends with exit status 1. Two commands of the kit keep apart by a lock of the kit's, which
+an agent's own call does not know. When a command of the kit is killed, its ChunkHound goes on without the time limit
+and holds that lock until it ends.
+
+**What leaves the machine.** Code is sent to the embedding provider, and for `research` to the provider of the model. Both can
+cost money, and [the numbers of a Story](team-balance.md#what-the-numbers-mean) do not have that cost.
+
+**How far it was tried.** In another team's container, with ChunkHound 7.0.0, a real Voyage key, `voyage-code-4` and
+`claude-code-cli`: the index of a clone with 296 files took 32 seconds with 0 errors, and the search by meaning and the one
+in a commit range worked. `research` worked and took 99 seconds; a limit of 110 seconds had cut off the first try. Not tried: an agent that uses
+ChunkHound by itself in a Story, `codex-cli` for `research`, the two ways in which the text has an agent wait for
+`research`, and the kit's own index command with the real ChunkHound: its tests use a stand-in.
 
 ## A look into AgentsView
 

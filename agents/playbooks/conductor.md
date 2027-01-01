@@ -64,10 +64,10 @@ Each job looks first at one question. It is a focus, not a fence: whoever sees a
 
 | Who | Question | Search tool, when it is switched on |
 |---|---|---|
-| you | Is this the right work, in the right pieces, built the right way, and may it go on? | semble before an approach: what is there already, and which other places the change has to reach; AgentsView, with `KIT/bin/devloop agentsview`: what did a teammate try? |
-| a developer | Does it work, and what proves it? | semble before writing something new; ChunkHound for a `MAP <question>` |
-| a reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? `devloop-reviewer-hard` also: does the pull request hold together as a whole? | semble: a second copy, a place left out, who else depends on what changed |
-| a filter | Which of the review's blockers hold? | semble: the place a blocker names |
+| you | Is this the right work, in the right pieces, built the right way, and may it go on? | semble before an approach: what is there already, and which other places the change has to reach; ChunkHound before a split or an approach, when you have to know how several parts work together and reading them takes too long; AgentsView, with `KIT/bin/devloop agentsview`: what did a teammate try? |
+| a developer | Does it work, and what proves it? | semble before writing something new; ChunkHound for a `MAP <question>`, or for parts that are too much to read in a few minutes |
+| a reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? `devloop-reviewer-hard` also: does the pull request hold together as a whole? | semble: a second copy, a place left out, who else depends on what changed; ChunkHound when the change does not show which other parts depend on it |
+| a filter | Which of the review's blockers hold? | semble: the place a blocker names; ChunkHound when a reviewer would |
 
 **Lanes.** A task runs in one lane, and its developer, reviewer and filter are that lane's:
 
@@ -302,7 +302,8 @@ never decide whether or when.
    - **Spread out**: it joins parts of the code that are too much to read in a few minutes (as a
      rule, over 2,000 lines together). Add `MAP <question>` to its `TASK` message: one question about how
      those parts work together, which the developer answers for themselves before writing. In a small
-     repository nobody needs it.
+     repository nobody needs it. With ChunkHound switched on, ask it yourself when you
+     need such an answer to split.
 
    **The lane.** A task is **hard** when it is risky or spread out, when it touches security (who may
    do what, secrets, input from outside), or when a mistake in it loses or doubles data. Every other

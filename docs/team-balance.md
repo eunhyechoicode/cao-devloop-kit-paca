@@ -9,11 +9,14 @@ tune it. The rules themselves are in [`agents/playbooks/`](../agents/playbooks).
 | Job | Looks first at | Search tool | When |
 |---|---|---|---|
 | conductor | Is this the right work, in the right pieces, built the right way, and may it go on? | semble | before an approach: what is there already, and which other places the change has to reach |
+| | | ChunkHound | before a split or an approach, when it has to know how several parts work together and reading them takes too long |
 | | | AgentsView | a teammate stalls, or a task fails its second round; with [`bin/devloop agentsview`](agent-tools.md#a-look-into-agentsview) |
 | developer | Does it work, and what proves it? | semble | before writing a new function or check |
-| | | ChunkHound | a `MAP` question, only where the code is too much to read |
+| | | ChunkHound | a `MAP` question, or parts that are too much to read in a few minutes |
 | reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? | semble | for each function or check the change adds; who else depends on what changed |
+| | | ChunkHound | when the change does not show which other parts depend on it |
 | filter | Which of the review's blockers hold? | semble | the place a blocker names |
+| | | ChunkHound | when the reviewer would |
 
 It is a focus, not a fence: whoever sees a blocker reports it.
 
@@ -113,7 +116,7 @@ the size, the settings and the team preparation.
 | estimated cost | an estimate: the model tokens of the role times your prices in `model_prices` | what you pay: it is no invoice, it is only as right as your prices, and a subscription is not billed by model tokens |
 | tool calls of each role | how many calls of a tool the role made in its sessions, for Claude Code with those of its subagents, for Codex only those that are over | how much work was done: one call can do much or nothing |
 | failed calls | those that Claude Code marks as an error. For Codex they are "not measured", as it does not mark each call that failed | that the agent made a mistake: a test that has to fail at first counts too |
-| executions of semble, chunkhound and agentsview | how often a shell command of the role executed the program, read from the text of the command; `devloop agentsview` counts as agentsview | that the answer helped, or the exact number: a program that another one starts and each further round of a loop are missed, and one that the line has but never reaches, as after `\|\|`, is counted |
+| executions of semble, chunkhound and agentsview | how often a shell command of the role executed the program, read from the text of the command; `devloop agentsview` counts as agentsview | that the answer helped, or the exact number: a program that another one starts and each further round of a loop are missed, and one that the line has but never reaches, as after `\|\|`, is counted. What ChunkHound's calls to its providers cost is in no number here |
 | settings | the kit's commit, the models, the efforts and the agent tools when the Story was opened. When `devloop team up` starts an agent during the Story with another provider, model or effort than its role had before, a line `Settings of <role> from <time> on` after them has the new values | that the kit's commit and the agent tools stayed so, or that an agent ran with what the line names: it has the values of `workplace.toml` at the start, and a profile that was not installed again still has the old ones. A start that an older kit recorded has no line |
 
 The model tokens and the tool calls are those of the sessions that the kit cleared or started for the Story, each from

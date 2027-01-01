@@ -171,7 +171,10 @@ roles = [  # every role; the conductor searches in clones.devloop-conductor and 
 
 [agent_tools.chunkhound]
 enabled = false
-roles = ["devloop-developer", "devloop-developer-hard"]  # not the conductor
+roles = [  # every role; the conductor searches in clones.devloop-conductor and has no ChunkHound while that is empty
+  "devloop-conductor", "devloop-developer", "devloop-developer-hard", "devloop-reviewer", "devloop-reviewer-hard",
+  "devloop-filter", "devloop-filter-hard",
+]
 
 [agent_tools.agentsview]
 enabled = true
