@@ -1,5 +1,6 @@
-"""How many tool calls a session of Claude Code or Codex made, and how often it executed each program of TOOL_ROLES,
-from its conversation files. Only the counts are given back, never a text. Library only.
+"""How many tool calls a session of Claude Code or Codex made, how many of them repeated an earlier one, and how often
+it executed each program of TOOL_ROLES, from its conversation files. Only the counts are given back, never a text.
+Library only.
 
 Seen in Claude Code 2.1 and Codex 0.180:
 
@@ -19,14 +20,23 @@ is an execution of agentsview; no other command of devloop counts. The count mis
 each further round of a loop. It also counts a command that the line has but never reaches, as after `||`, and takes a
 name for a program where it begins a pattern of `case`, where it follows a `$(...)` without quotes, and after a sign
 such as `;` in the inner quotes of "$(... "...")".
+
+A call is repeated when it has the same tool and the same whole input as an earlier one of the session, and no call that
+may have changed something lies between the two. It is at least so many: what is not known to only read may have changed
+something (tool_call_kinds.py), and a call with no known end does so until the session ends. An agent is such a call, so
+none is counted after the first agent. For Codex it is not measured: a command that never ended is in no item, so its
+files cannot show that nothing changed.
 """
+import hashlib
 import json
 import re
 from collections import Counter, namedtuple
 from datetime import UTC, datetime
 from enum import StrEnum
+from operator import attrgetter
 from os.path import basename
 
+from commands.story_commands.tool_call_kinds import ToolCallKind, goes_on_after_result, kind_of_call
 from shared.settings import TOOL_ROLES
 from shared.story.records import not_recorded
 from shared.team.conversation_files import entries_of, files_of_session
@@ -34,7 +44,10 @@ from shared.team.roles import Provider
 from shared.team.story_sessions import is_matched
 
 # `executions` has how often it executed each program of TOOL_ROLES; `failed` is None where the tool does not say it.
-ToolCall = namedtuple('ToolCall', 'time executions failed')
+# `input_digest` is the same for two calls with the same tool and input, and `over` is when the call ended. These and
+# the `kind` are None for Codex.
+ToolCall = namedtuple('ToolCall', 'time executions failed input_digest kind over', defaults=(None, None, None))
+NEVER_OVER = datetime.max.replace(tzinfo=UTC)
 
 
 class CodexToolCallItem(StrEnum):
@@ -61,12 +74,13 @@ FIRST_WORD = re.compile(r'''(?:^|[;&|()`\n])\s*
                             (?:(?:[^\s;&|()`]*/)?devloop[ \t]+(?=agentsview(?:[\s;&|()`]|$)))?   # a look
                             ([^\s;&|()`]+)''', re.VERBOSE)
 # What count_tool_calls() gives for a session without a call.
-NO_TOOL_CALLS = {'calls': 0, 'failed_calls': 0, **{f'{program}_executions': 0 for program in TOOL_ROLES}}
+NO_TOOL_CALLS = {'calls': 0, 'failed_calls': 0, 'repeated_calls': 0,
+                 **{f'{program}_executions': 0 for program in TOOL_ROLES}}
 
 
 def count_tool_calls(cfg, session):
-    """{'calls', 'failed_calls', '<program>_executions': their number} of an entry of the record's `sessions`, from its
-    start to before its end, or else not_recorded() with the reason."""
+    """{'calls', 'failed_calls', 'repeated_calls', '<program>_executions': their number} of an entry of the record's
+    `sessions`, from its start to before its end, or else not_recorded() with the reason."""
     if not is_matched(session):
         return session['session_id']
     paths = files_of_session(cfg, session['provider'], session['session_id'])
@@ -75,25 +89,58 @@ def count_tool_calls(cfg, session):
     is_codex = session['provider'] == Provider.CODEX
     read_calls = read_codex_calls if is_codex else read_claude_code_calls
     start, end = (time and datetime.fromisoformat(time) for time in (session['start'], session['end']))
-    calls = [call for call in read_calls(paths) if start <= call.time and (not end or call.time < end)]
+    calls_in_files = list(read_calls(paths))
+    calls = [call for call in calls_in_files if start <= call.time and (not end or call.time < end)]
     executions = sum((call.executions for call in calls), Counter())
     return {'calls': len(calls),
             'failed_calls': not_recorded('Codex does not mark each call that failed') if is_codex
             else sum(call.failed for call in calls),
+            'repeated_calls': not_recorded('Codex does not record a command that never ended') if is_codex and calls
+            else count_repeated_calls(calls, calls_in_files),
             **{f'{program}_executions': executions[program] for program in TOOL_ROLES}}
 
 
+def count_repeated_calls(calls, calls_in_files):
+    """Of `calls`, those of the session's time. What lies between two of them can be from before its start."""
+    changes = [call for call in calls_in_files if call.kind == ToolCallKind.MAY_HAVE_CHANGED_SOMETHING]
+    last_with_input, repeated = {}, 0
+    for call in sorted(calls, key=attrgetter('time')):
+        if call.kind == ToolCallKind.ONLY_WAITS:
+            continue
+        earlier = last_with_input.get(call.input_digest)
+        if earlier and not any(lies_between(change, earlier, call) for change in changes):
+            repeated += 1
+        last_with_input[call.input_digest] = call
+    return repeated
+
+
+def lies_between(change, earlier, later):
+    """Also at the time of one of the two, as calls with the same time are in no known order. The earlier one itself
+    does while it still runs: Claude Code can refuse to start the same command again until then."""
+    if change is earlier:
+        return change.over >= later.time
+    return change is not later and change.time <= later.time and change.over >= earlier.time
+
+
 def read_claude_code_calls(paths):
-    calls, failed = {}, set()
+    calls, failed, over, goes_on = {}, set(), {}, set()
     for entry in all_entries_in_files(paths):
         content = entry['message']['content'] if entry.get('type') in ('assistant', 'user') else ()
         for block in content if isinstance(content, list) else ():
             if block['type'] == 'tool_use':
-                shell_line = block['input'].get('command', '') if block['name'] == 'Bash' else ''
-                calls[block['id']] = datetime.fromisoformat(entry['timestamp']), count_executions(shell_line)
+                calls[block['id']] = datetime.fromisoformat(entry['timestamp']), block['name'], block['input']
             if block['type'] == 'tool_result' and block.get('is_error'):
                 failed.add(block['tool_use_id'])
-    return [ToolCall(*call, call_id in failed) for call_id, call in calls.items()]
+            if block['type'] == 'tool_result' and block['tool_use_id'] in calls:
+                over[block['tool_use_id']] = datetime.fromisoformat(entry['timestamp'])
+                if goes_on_after_result(*calls[block['tool_use_id']][1:], entry, block):
+                    goes_on.add(block['tool_use_id'])
+    for call_id, (time, tool, tool_input) in calls.items():
+        shell_line = tool_input.get('command', '') if tool == 'Bash' else ''
+        input_digest = hashlib.sha256(json.dumps([tool, tool_input], sort_keys=True).encode()).digest()
+        kind = ToolCallKind.MAY_HAVE_CHANGED_SOMETHING if call_id in goes_on else kind_of_call(tool, tool_input)
+        yield ToolCall(time, count_executions(shell_line), call_id in failed, input_digest, kind,
+                       NEVER_OVER if call_id in goes_on else over.get(call_id, NEVER_OVER))
 
 
 def read_codex_calls(paths):

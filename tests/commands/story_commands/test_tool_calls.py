@@ -14,10 +14,22 @@ from tests.helpers.conversations import (CONTENT, claude_code_block, claude_code
                                          write_lines)
 
 START, END = '2026-01-02T03:10:00.000Z', '2026-01-02T03:20:00.000Z'
+NO_REPEATED_CALLS_OF_CODEX = not_recorded('Codex does not record a command that never ended')
+READ = ('Read', {'file_path': CONTENT})
+EDIT = ('Edit', {'file_path': CONTENT, 'old_string': 'a', 'new_string': 'b'})
+UNKNOWN_PROGRAM = ('Bash', {'command': f'make "{CONTENT}"'})
 
 
 def tool_result(time, call_id, **is_error):
     return claude_code_block(time, 'user', type='tool_result', tool_use_id=call_id, content=CONTENT, **is_error)
+
+
+def claude_code_call(time, call_id, call, over=None, result='made-up result'):
+    """The entry of the call, and the one of its result when it was over."""
+    tool, tool_input = call
+    yield claude_code_block(time, 'assistant', type='tool_use', id=call_id, name=tool, input=tool_input)
+    if over:
+        yield {**tool_result(over, call_id, text=result), 'toolUseResult': result}
 
 
 def codex_call(payload_type, **fields):
@@ -74,10 +86,10 @@ class ToolCallsTest(unittest.TestCase):
 
     def test_claude_code_counts_the_calls_from_the_start_to_before_the_end_and_which_of_them_failed(self):
         self.assertEqual(self.count('claude_code', 's1'), {
-            'calls': 5, 'failed_calls': 2, 'semble_executions': 3, 'chunkhound_executions': 1,
+            'calls': 5, 'failed_calls': 2, 'repeated_calls': 0, 'semble_executions': 3, 'chunkhound_executions': 1,
             'agentsview_executions': 0})
         self.assertEqual(self.count('claude_code', 's1', end=None), {
-            'calls': 6, 'failed_calls': 3, 'semble_executions': 3, 'chunkhound_executions': 1,
+            'calls': 6, 'failed_calls': 3, 'repeated_calls': 0, 'semble_executions': 3, 'chunkhound_executions': 1,
             'agentsview_executions': 2})
 
     def test_a_session_without_a_call_has_each_count_as_0(self):
@@ -86,8 +98,8 @@ class ToolCallsTest(unittest.TestCase):
     def test_codex_counts_a_call_when_it_was_made_and_none_that_only_waits(self):
         no_mark = not_recorded('Codex does not mark each call that failed')
         self.assertEqual(self.count('codex', 's2'), {
-            'calls': 6, 'failed_calls': no_mark, 'semble_executions': 1, 'chunkhound_executions': 2,
-            'agentsview_executions': 2})
+            'calls': 6, 'failed_calls': no_mark, 'repeated_calls': NO_REPEATED_CALLS_OF_CODEX, 'semble_executions': 1,
+            'chunkhound_executions': 2, 'agentsview_executions': 2})
         self.assertEqual(self.count('codex', 's2', end=None)['calls'], 7)
 
     def test_a_session_that_was_not_matched_or_has_no_file_is_not_measured(self):
@@ -117,6 +129,75 @@ class ToolCallsTest(unittest.TestCase):
                 path.write_bytes(broken + lines)
                 self.assertEqual(tool_calls_by_role({'conversation_folders': self.folders}, {'sessions': [session]}), {
                     'x': not_recorded(f'a conversation file could not be read: {error}')})
+
+    def count_repeated(self, *calls, of_subagent=()):
+        """`calls` and `of_subagent` are the arguments of claude_code_call() without the id."""
+        folder = Path(self.folders['claude_code'], '-work-clone')
+        for path, name, made in ((folder / 's4.jsonl', 'c', calls),
+                                 (folder / 's4' / 'subagents' / 'agent-1.jsonl', 'a', of_subagent)):
+            write_lines(path, *(entry for number, (time, *call) in enumerate(made)
+                                for entry in claude_code_call(time, f'{name}{number}', *call)))
+        counted = self.count('claude_code', 's4')
+        self.assertNotIn(CONTENT, str(counted))
+        return counted['repeated_calls']
+
+    def test_a_call_is_repeated_when_nothing_may_have_changed_since_the_same_call(self):
+        in_background, moved = {'backgroundTaskId': 'b1'}, 'The call was moved to the background as task t1.'
+        mcp_call, detached = ('mcp__x__send', {'to': CONTENT}), ('Bash', {'command': f'serve {CONTENT} & echo on'})
+        output_file = ('Read', {'file_path': '/tmp/x/s0/tasks/b1.output'})
+        wait, wait_and_more = ('Bash', {'command': 'wait b1'}), ('Bash', {'command': 'wait b1; make a'})
+        for name, calls, repeated in (
+                ('the same twice', [READ, READ], 1), ('three times', [READ, READ, READ], 2),
+                ('another input', [READ, ('Read', {**READ[1], 'limit': 5})], 0),
+                ('another tool', [READ, ('Grep', READ[1])], 0),
+                ('a reading call between', [READ, ('Bash', {'command': 'git status'}), READ], 1),
+                ('an edit between', [READ, EDIT, READ], 0), ('an edit before', [EDIT, READ, READ], 1),
+                ('an unknown program between', [READ, UNKNOWN_PROGRAM, READ], 0),
+                ('an unknown program twice', [UNKNOWN_PROGRAM, UNKNOWN_PROGRAM], 1),
+                ('a call of an MCP server before', [mcp_call, READ, READ], 1),
+                ('one that was moved to the background', [(*mcp_call, moved), READ, READ], 0),
+                ('a command in the background before', [(*UNKNOWN_PROGRAM, in_background), READ, READ], 0),
+                ('a reading command in the background',
+                 [('Bash', {'command': 'tail -f a'}, in_background), READ, READ], 0),
+                ('a command in the background twice', [(*UNKNOWN_PROGRAM, in_background)] * 2, 0),
+                ('a line with a command in the background', [detached, READ, READ], 0),
+                ('an agent before', [('Agent', {'prompt': CONTENT}), READ, READ], 0),
+                ('asked again, of a command from before a /clear', [output_file, output_file, wait, wait], 0),
+                ('asked between', [READ, output_file, wait, READ], 1),
+                ('a line that waits and does something else', [wait_and_more, wait_and_more], 1)):
+            with self.subTest(name):
+                self.assertEqual(self.count_repeated(*(
+                    (f'11:{number}0.000', (tool, tool_input), f'11:{number}5.000', *result)
+                    for number, (tool, tool_input, *result) in enumerate(calls))), repeated)
+
+    def test_a_change_lies_between_two_calls_when_it_was_not_over_before_the_first_or_was_made_by_the_second(self):
+        for made, over, repeated in (
+                ('10:10.000', '10:59.999', 1), ('10:10.000', '11:00.000', 0), ('10:10.000', None, 0),
+                ('11:00.000', '11:00.000', 0), ('12:00.000', '12:00.001', 0), ('12:00.001', '12:00.002', 1),
+                ('09:10.000', '09:20.000', 1), ('09:10.000', '11:30.000', 0), ('09:10.000', None, 0)):
+            with self.subTest(made=made, over=over):
+                reads = [(time, READ, time) for time in ('11:00.000', '12:00.000')]
+                self.assertEqual(self.count_repeated((made, EDIT, over), *reads), repeated)
+                self.assertEqual(self.count_repeated(*reads, of_subagent=[(made, EDIT, over)]), repeated)
+
+    def test_a_call_of_a_subagent_is_repeated_and_one_from_before_the_start_is_no_earlier_call(self):
+        self.assertEqual(self.count_repeated(('11:00.000', READ), of_subagent=[('12:00.000', READ)]), 1)
+        self.assertEqual(self.count_repeated(('09:59.999', READ), ('11:00.000', READ)), 0)
+        self.assertEqual(self.count_repeated(('09:59.999', READ), ('11:00.000', READ), ('12:00.000', READ)), 1)
+
+    def test_the_repeated_calls_of_codex_are_not_measured_when_it_made_a_call(self):
+        line = f'cat "{CONTENT}"'
+        waits = codex_call('custom_tool_call', name='exec', input='tools.write_stdin({chars:""})')
+        again = codex_command('13:00.000', line)
+        for name, between in (('the same twice', []), ('a reading call', [codex_command('12:00.000', 'ls')]),
+                              ('an edit', [codex_item('12:00.000', 'FileChange')]), ('asked again', [waits, waits]),
+                              ('an unknown program', [codex_command('12:00.000', 'make')])):
+            for first_at in ('11:00.000', '09:00.000'):
+                with self.subTest(name, first_at=first_at):
+                    write_lines(Path(self.folders['codex'], '2026', '01', '02', 'rollout-x-s4.jsonl'),
+                                codex_command(first_at, line), *between, again)
+                    self.assertEqual(self.count('codex', 's4')['repeated_calls'], NO_REPEATED_CALLS_OF_CODEX)
+        self.assertEqual(self.count('codex', 's4', end=START)['repeated_calls'], 0)
 
     def test_a_program_is_executed_when_a_command_of_the_line_begins_with_it(self):
         for line, times in (
