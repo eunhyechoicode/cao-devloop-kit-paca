@@ -292,6 +292,7 @@ Settings at the start
             older = json.loads(record_with_old_names(json.dumps(record), names))
             self.assertNotEqual(older, record)
             self.assertEqual((self.table(older), self.stats(older, '--json')), (table, values))
+            self.assertEqual(json.loads(self.run_cli('stats', '--all', '--json')), [json.loads(values)])
         self.cfg['team']['name'] = 'acme'
         self.assertEqual(self.table(record), [line.replace('devloop-', 'acme-') for line in table])
         self.assertEqual(self.stats(record, '--json'), values)
