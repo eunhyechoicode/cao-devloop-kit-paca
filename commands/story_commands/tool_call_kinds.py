@@ -1,15 +1,17 @@
-"""May a tool call of Claude Code have changed something, and was it over with its result? What is not known to read may
-have changed something, and what is not known to be over goes on. Library only.
+"""May a tool call of Claude Code have changed something, was it over with its result, and may it ask how a command
+goes? Each question names what is known. What is not known may have changed something, goes on, and may ask. Library
+only.
 
 Seen in Claude Code 2.1.358 and its documentation:
 
-  Background    The result of a shell command that runs in the background, from its start or since its timeout, has a
-                `backgroundTaskId` in the `toolUseResult` of its entry. A call of an MCP server that takes long moves
-                there too, and only the text of its result says so. An agent, a monitor or a skill can go on as well.
-  Waiting       To ask how a command in the background goes, Claude Code reads its output file, <folder of the
-                session>/tasks/<task id>.output, with Read or with `cat` or `tail` in Bash, or calls Bash with
-                `wait <task id>`, which the result of a command that was moved at its timeout offers. The command can be
-                one from before a `/clear`, which is in no file of the session.
+  Background    The `toolUseResult` in the entry of a shell command that ended has only the KEYS_OF_ENDED_COMMAND, or is
+                a text with the exit code. In the background, from its start or since its timeout, it has a
+                `backgroundTaskId` too. A call of an MCP server that takes long moves to the background, and nothing in
+                the result of another one shows that it ended. An agent, a monitor or a skill can go on as well.
+  Waiting       To ask how a command in the background goes, Claude Code reads its output file, /tmp/<folders of the
+                session>/tasks/<task id>.output, with Read or in Bash, or calls Bash with `wait <task id>`, which the
+                result of a command that was moved at its timeout offers. The command can be one from before a `/clear`,
+                which is in no file of the session.
   grep          is a function that starts ugrep, which has options that start a program or write a file.
   git           writes its index in `git diff` and `git status`, and starts programs that its configuration names in
                 these and in `log`, `show`, `blame` and `ls-files`. The line shows none of this. `rev-parse` starts one
@@ -21,14 +23,6 @@ What a program leaves running without a `&` in the line, such as `tmux new -d`, 
 import json
 import re
 import shlex
-from enum import StrEnum
-
-
-class ToolCallKind(StrEnum):
-    READS = 'reads'
-    MAY_HAVE_CHANGED_SOMETHING = 'may_have_changed_something'
-    ONLY_WAITS = 'only_waits'
-
 
 READING_TOOLS = frozenset(('Glob', 'Grep', 'Read', 'ToolSearch', 'WebSearch'))
 TOOLS_OVER_WITH_THEIR_RESULT = READING_TOOLS | {'Edit', 'NotebookEdit', 'Write'}
@@ -44,42 +38,46 @@ WORD = r'''(?:[\w./:=@%+,~^*?[\]-]|\\[^\n]|'[^']*'|"(?:[^"$`\\]|\\[^\n])*")++'''
 NO_OUTPUT = r'(?:2>&1|[12]?>[ \t]?/dev/null)'
 COMMAND = re.compile(rf'{WORD}(?:[ \t]+(?:{NO_OUTPUT}|{WORD}))*+')
 LINE_OF_COMMANDS = re.compile(rf'\s*{COMMAND.pattern}(?:[ \t]*(?:&&|\|\|?|[;\n])[ \t\n]*{COMMAND.pattern})*+[\s;]*')
-RUNS_IN_BACKGROUND = re.compile(r'(?<![&|<>])&(?![&>])')
 WAIT_FOR_TASK = re.compile(r'\s*wait [\w-]+\s*')
-OUTPUT_FILE_OF_TASK = re.compile(r'/tasks/[^/]+\.output$')
-# An argument of cat or tail that is no file: an option, its number, or output that is thrown away.
-NO_FILE = re.compile(r'-.*|\+?\d\w*|2>&1|[12]?>|(?:[12]?>)?/dev/null')
+KEYS_OF_ENDED_COMMAND = frozenset((
+    'stdout', 'stderr', 'interrupted', 'isImage', 'noOutputExpected', 'bashEditDiff', 'gitOperation', 'exitMeaning',
+    'returnCodeInterpretation', 'persistedOutputPath', 'persistedOutputSize'))
+# The signs with a `&` that start no job in the background, and what starts one in the syntax of the shell.
+SIGN_WITHOUT_JOB = re.compile(r'(?<!\S)(?:&&|2>&1)(?!&)')
+SIGN_OF_JOB = re.compile(r'&|\bcoproc\b|[<>]\(')
+# The output file of a task, its folder, and the folder in which all of them are.
+OUTPUT_OF_TASK = re.compile(r'\.output|\btasks\b(?!\.)|/tmp\b')
+WAIT_OR_FILE_PATTERN = re.compile(r'\b(?:wait|sleep)\b|[*?[]')
 
 
-def kind_of_call(tool, tool_input):
-    if only_waits(tool, tool_input):
-        return ToolCallKind.ONLY_WAITS
-    if tool in READING_TOOLS or (tool == 'Bash' and is_reading_line(tool_input.get('command', ''))):
-        return ToolCallKind.READS
-    return ToolCallKind.MAY_HAVE_CHANGED_SOMETHING
+def may_have_changed_something(tool, tool_input):
+    if tool == 'Bash':
+        shell_line = tool_input.get('command', '')
+        return not WAIT_FOR_TASK.fullmatch(shell_line) and not is_reading_line(shell_line)
+    return tool not in READING_TOOLS
 
 
-def only_waits(tool, tool_input):
-    if tool == 'Read':
-        path = tool_input.get('file_path')      # in a call that failed it can be something else than a text
-        return isinstance(path, str) and bool(OUTPUT_FILE_OF_TASK.search(path))
-    shell_line = tool_input.get('command', '') if tool == 'Bash' else ''
-    return bool(WAIT_FOR_TASK.fullmatch(shell_line)) or only_shows_output_file(shell_line)
-
-
-def only_shows_output_file(shell_line):
-    """Whether the line is one `cat` or `tail` of the output file of a task, and nothing else."""
-    command = shell_line.strip(' \t\n;')
-    if not COMMAND.fullmatch(command):
+def may_ask_about_task(tool, tool_input):
+    """Also a shell line that does something else too, or that is not known as a whole."""
+    if OUTPUT_OF_TASK.search(json.dumps(tool_input)):
+        return True
+    if tool != 'Bash':
         return False
-    program, *arguments = shlex.split(command)
-    files = [argument for argument in arguments if not NO_FILE.fullmatch(argument)]
-    return program in ('cat', 'tail') and bool(files) and all(map(OUTPUT_FILE_OF_TASK.search, files))
+    commands = split_into_commands(tool_input.get('command', ''))
+    words = ' '.join(word for command in commands for word in command)
+    return not commands or bool(OUTPUT_OF_TASK.search(words) or WAIT_OR_FILE_PATTERN.search(words))
+
+
+def split_into_commands(shell_line):
+    """The words of each command, without their quotes. None are given when the line is not known as a whole."""
+    if not LINE_OF_COMMANDS.fullmatch(shell_line):
+        return []
+    return [shlex.split(command) for command in COMMAND.findall(shell_line)]
 
 
 def is_reading_line(shell_line):
-    return bool(LINE_OF_COMMANDS.fullmatch(shell_line)) and all(
-        is_reading_command(*shlex.split(command)) for command in COMMAND.findall(shell_line))
+    commands = split_into_commands(shell_line)
+    return bool(commands) and all(is_reading_command(*command) for command in commands)
 
 
 def is_reading_command(program, *arguments):
@@ -90,12 +88,19 @@ def is_reading_command(program, *arguments):
     return program in READING_PROGRAMS
 
 
-def goes_on_after_result(tool, tool_input, entry, tool_result):
-    """`entry` is the one with this `tool_result` block."""
+def goes_on_after_result(tool, tool_input, result):
+    """`result` is the `toolUseResult` of the entry, None when it has none."""
     if tool == 'Bash':
-        result = entry.get('toolUseResult')
-        return result is None or 'backgroundTaskId' in result or bool(
-            RUNS_IN_BACKGROUND.search(tool_input.get('command', '')))
-    if tool.startswith('mcp__'):
-        return 'background' in json.dumps(tool_result)
+        return not is_result_of_ended_command(result) or starts_job(tool_input.get('command', ''))
     return tool not in TOOLS_OVER_WITH_THEIR_RESULT
+
+
+def is_result_of_ended_command(result):
+    if isinstance(result, dict):
+        return 'stdout' in result and not result.get('interrupted') and KEYS_OF_ENDED_COMMAND.issuperset(result)
+    return isinstance(result, str) and result.startswith('Error: Exit code ')
+
+
+def starts_job(shell_line):
+    """Whether the line can leave a job in the background. A line that goes on after a `\\` is one for the shell."""
+    return bool(SIGN_OF_JOB.search(SIGN_WITHOUT_JOB.sub(' ', shell_line.replace('\\\n', ''))))

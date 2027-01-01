@@ -18,18 +18,23 @@ NO_REPEATED_CALLS_OF_CODEX = not_recorded('Codex does not record a command that 
 READ = ('Read', {'file_path': CONTENT})
 EDIT = ('Edit', {'file_path': CONTENT, 'old_string': 'a', 'new_string': 'b'})
 UNKNOWN_PROGRAM = ('Bash', {'command': f'make "{CONTENT}"'})
+ENDED = {'stdout': 'made-up result', 'stderr': '', 'interrupted': False, 'isImage': False, 'noOutputExpected': False}
 
 
 def tool_result(time, call_id, **is_error):
     return claude_code_block(time, 'user', type='tool_result', tool_use_id=call_id, content=CONTENT, **is_error)
 
 
-def claude_code_call(time, call_id, call, over=None, result='made-up result'):
-    """The entry of the call, and the one of its result when it was over."""
+def bash(command):
+    return 'Bash', {'command': command}
+
+
+def claude_code_call(time, call_id, call, over=None, result=ENDED):
+    """The entry of the call, and the one of its result when there is one."""
     tool, tool_input = call
     yield claude_code_block(time, 'assistant', type='tool_use', id=call_id, name=tool, input=tool_input)
     if over:
-        yield {**tool_result(over, call_id, text=result), 'toolUseResult': result}
+        yield {**tool_result(over, call_id), 'toolUseResult': result}
 
 
 def codex_call(payload_type, **fields):
@@ -141,43 +146,70 @@ class ToolCallsTest(unittest.TestCase):
         self.assertNotIn(CONTENT, str(counted))
         return counted['repeated_calls']
 
+    def count_repeated_in_turn(self, *calls):
+        """Each of the calls has its result before the next one is made."""
+        return self.count_repeated(*((f'11:{number}0.000', call, f'11:{number}5.000')
+                                     for number, call in enumerate(calls)))
+
     def test_a_call_is_repeated_when_nothing_may_have_changed_since_the_same_call(self):
-        in_background, moved = {'backgroundTaskId': 'b1'}, 'The call was moved to the background as task t1.'
-        mcp_call, detached = ('mcp__x__send', {'to': CONTENT}), ('Bash', {'command': f'serve {CONTENT} & echo on'})
-        output_file = ('Read', {'file_path': '/tmp/x/s0/tasks/b1.output'})
-        wait, wait_and_more = ('Bash', {'command': 'wait b1'}), ('Bash', {'command': 'wait b1; make a'})
-        cat, tail, cat_and_more, cat_two = (('Bash', {'command': line}) for line in (
-            'cat /tmp/x/s0/tasks/b1.output', 'tail -n 5 "/tmp/x/s0/tasks/b1.output" 2> /dev/null',
-            'cat /tmp/x/s0/tasks/b1.output; cat a', 'cat a /tmp/x/s0/tasks/b1.output'))
+        output_file = '/x/s0/tasks/b1.output'
         for name, calls, repeated in (
                 ('the same twice', [READ, READ], 1), ('three times', [READ, READ, READ], 2),
                 ('another input', [READ, ('Read', {**READ[1], 'limit': 5})], 0),
                 ('another tool', [READ, ('Grep', READ[1])], 0),
-                ('a reading call between', [READ, ('Bash', {'command': 'git rev-parse HEAD'}), READ], 1),
-                ('a git command that may write between', [READ, ('Bash', {'command': 'git diff'}), READ], 0),
+                ('a reading call between', [READ, bash('git rev-parse HEAD'), READ], 1),
+                ('a git command that may write between', [READ, bash('git diff'), READ], 0),
                 ('an edit between', [READ, EDIT, READ], 0), ('and once more', [READ, EDIT, READ, READ], 1),
                 ('an edit before', [EDIT, READ, READ], 1),
                 ('a request to an address between', [READ, ('WebFetch', {'url': CONTENT, 'prompt': 'a'}), READ], 0),
                 ('an unknown program between', [READ, UNKNOWN_PROGRAM, READ], 0),
                 ('an unknown program twice', [UNKNOWN_PROGRAM, UNKNOWN_PROGRAM], 1),
-                ('a call of an MCP server before', [mcp_call, READ, READ], 1),
-                ('one that was moved to the background', [(*mcp_call, moved), READ, READ], 0),
-                ('a command in the background before', [(*UNKNOWN_PROGRAM, in_background), READ, READ], 0),
-                ('a reading command in the background',
-                 [('Bash', {'command': 'tail -f a'}, in_background), READ, READ], 0),
-                ('a command in the background twice', [(*UNKNOWN_PROGRAM, in_background)] * 2, 0),
-                ('a line with a command in the background', [detached, READ, READ], 0),
-                ('an agent before', [('Agent', {'prompt': CONTENT}), READ, READ], 0),
-                ('asked again, of a command from before a /clear', [output_file, output_file, wait, wait], 0),
-                ('asked again with cat or tail, of a command from before a /clear', [cat, cat, tail, tail], 0),
-                ('asked between', [READ, output_file, wait, tail, READ], 1),
-                ('a line that shows the output file and another', [cat_and_more] * 2 + [cat_two] * 2, 2),
-                ('a here-document with one quote in it', [('Bash', {'command': "cat <<EOF\ndon't\nEOF"})] * 2, 1),
-                ('a line that waits and does something else', [wait_and_more, wait_and_more], 1)):
+                ('a run of the tests twice', [bash('python3 -m unittest 2>&1 | tail -5')] * 2, 1),
+                ('a git command twice', [bash('git diff --stat')] * 2, 1),
+                ('a file with the name of the folder twice', [('Read', {'file_path': '/x/tasks.py'})] * 2, 1),
+                ('asked between', [READ, ('Read', {'file_path': output_file}), bash(f'cat {output_file}'),
+                                   bash('wait b1'), READ], 1),
+                ('asked and something else between', [READ, bash(f'cat {output_file}; make a'), READ], 0),
+                ('waited and something else between', [READ, bash('wait b1; make a'), READ], 0)):
             with self.subTest(name):
-                self.assertEqual(self.count_repeated(*(
-                    (f'11:{number}0.000', (tool, tool_input), f'11:{number}5.000', *result)
-                    for number, (tool, tool_input, *result) in enumerate(calls))), repeated)
+                self.assertEqual(self.count_repeated_in_turn(*calls), repeated)
+
+    def test_a_call_that_may_ask_how_a_command_goes_is_not_counted(self):
+        """The command can be from before a /clear, so that no call of the session shows it."""
+        for call in (
+                ('Read', {'file_path': '/tmp/x/s0/tasks/b1.output'}), ('Read', {'file_path': '/x/tasks//b1.output'}),
+                ('Read', {'file_path': 'b1.output'}), ('Grep', {'pattern': 'a', 'path': '/x/s0/tasks'}),
+                ('Grep', {'pattern': 'a', 'path': '/tmp/x'}), bash('cat /tmp/x/s0/tasks/b1.output'),
+                bash('tail -n 5 "/tmp/x/s0/tasks/b1.output" 2> /dev/null'), bash('cat /x/tasks//b1.output'),
+                bash('cat /x/s0/tasks/b1.output | tail -5'), bash('tail b1.output'), bash('tail b1.out"put"'),
+                bash('ls -l /x/s0/"tas"ks'), bash('ls -l "/t"mp/x'), bash('cat /x/s0/b1*'), bash('cat /x/s0/b?'),
+                bash('cat /x/s0/b[1]'), bash('wait b1'), bash('wait b1;'), bash('wait  "b1" b2'), bash('sleep 5'),
+                # a line that is not known as a whole
+                bash('cat < a'), bash('F=a; cat $F'), bash("cat <<EOF\ndon't\nEOF"),
+                # one that does something else too
+                bash('cat /x/s0/tasks/b1.output; cat a'), bash('cat a b1.output'), bash('wait b1; make a')):
+            with self.subTest(call):
+                self.assertEqual(self.count_repeated_in_turn(call, call), 0)
+
+    def test_a_call_lies_between_all_later_ones_when_it_is_not_known_to_be_over(self):
+        in_background, unknown = {**ENDED, 'backgroundTaskId': 'b1'}, {**ENDED, 'a new key': 1}
+        for call, result, repeated in (
+                (UNKNOWN_PROGRAM, ENDED, 1), (UNKNOWN_PROGRAM, {**ENDED, 'gitOperation': {}}, 1),
+                (UNKNOWN_PROGRAM, 'Error: Exit code 1\nmade up', 1), (bash('cd a && make 2>&1 | tail -5'), ENDED, 1),
+                (UNKNOWN_PROGRAM, in_background, 0), (bash('tail -f a'), in_background, 0),
+                (UNKNOWN_PROGRAM, unknown, 0), (UNKNOWN_PROGRAM, {}, 0), (UNKNOWN_PROGRAM, None, 0),
+                (UNKNOWN_PROGRAM, {**ENDED, 'interrupted': True}, 0), (UNKNOWN_PROGRAM, 'Error: made up', 0),
+                (('mcp__x__send', {'to': CONTENT}), 'made up', 0), (('Agent', {'prompt': CONTENT}), ENDED, 0),
+                *((bash(line), ENDED, 0) for line in (
+                    'job & echo on', 'job \\|&', 'job \\<&', 'job \\>&', 'job \\&&', 'job 2\\>&1', 'job 2>&1&',
+                    "sh -c 'job &'", 'coproc job', 'cop\\\nroc job', 'echo a > >(job)', 'true <(job)',
+                    'true <\\\n(job)'))):
+            for made, over in (('10:10.000', '10:20.000'), ('09:10.000', '09:20.000')):     # also before the start
+                with self.subTest(call, result=result, made=made):
+                    self.assertEqual(self.count_repeated((made, call, over, result), ('11:00.000', READ, '11:01.000'),
+                                                         ('12:00.000', READ, '12:01.000')), repeated)
+        self.assertEqual(self.count_repeated(('11:00.000', UNKNOWN_PROGRAM, '11:01.000', in_background),
+                                             ('12:00.000', UNKNOWN_PROGRAM, '12:01.000', in_background)), 0)
 
     def test_a_change_lies_between_two_calls_when_it_was_not_over_before_the_first_or_was_made_by_the_second(self):
         for made, over, repeated in (

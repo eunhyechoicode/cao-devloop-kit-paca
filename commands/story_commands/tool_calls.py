@@ -23,9 +23,9 @@ such as `;` in the inner quotes of "$(... "...")".
 
 A call is repeated when it has the same tool and the same whole input as an earlier one of the session, and no call that
 may have changed something lies between the two. It is at least so many: what is not known to only read may have changed
-something (tool_call_kinds.py), and a call with no known end does so until the session ends. An agent is such a call, so
-none is counted after the first agent. For Codex it is not measured: a command that never ended is in no item, so its
-files cannot show that nothing changed.
+something (tool_call_kinds.py), and a call with no known end does so until the session ends. An agent and a call of an
+MCP server are such calls, so none is counted after the first of them. Nor is one that may ask how a command goes. For
+Codex it is not measured: a command that never ended is in no item, so its files cannot show that nothing changed.
 """
 import hashlib
 import json
@@ -36,7 +36,8 @@ from enum import StrEnum
 from operator import attrgetter
 from os.path import basename
 
-from commands.story_commands.tool_call_kinds import ToolCallKind, goes_on_after_result, kind_of_call
+from commands.story_commands.tool_call_kinds import (goes_on_after_result, may_ask_about_task,
+                                                     may_have_changed_something)
 from shared.settings import TOOL_ROLES
 from shared.story.records import not_recorded
 from shared.team.conversation_files import entries_of, files_of_session
@@ -45,8 +46,9 @@ from shared.team.story_sessions import is_matched
 
 # `executions` has how often it executed each program of TOOL_ROLES; `failed` is None where the tool does not say it.
 # `input_digest` is the same for two calls with the same tool and input, and `over` is when the call ended. These and
-# the `kind` are None for Codex.
-ToolCall = namedtuple('ToolCall', 'time executions failed input_digest kind over', defaults=(None, None, None))
+# the two questions of tool_call_kinds.py are None for Codex.
+ToolCall = namedtuple('ToolCall', 'time executions failed input_digest may_have_changed_something may_ask_about_task '
+                                  'over', defaults=(None, None, None, None))
 NEVER_OVER = datetime.max.replace(tzinfo=UTC)
 
 
@@ -102,10 +104,10 @@ def count_tool_calls(cfg, session):
 
 def count_repeated_calls(calls, calls_in_files):
     """Of `calls`, those of the session's time. What lies between two of them can be from before its start."""
-    changes = [call for call in calls_in_files if call.kind == ToolCallKind.MAY_HAVE_CHANGED_SOMETHING]
+    changes = [call for call in calls_in_files if call.may_have_changed_something]
     last_with_input, repeated = {}, 0
     for call in sorted(calls, key=attrgetter('time')):
-        if call.kind == ToolCallKind.ONLY_WAITS:
+        if call.may_ask_about_task:
             continue
         earlier = last_with_input.get(call.input_digest)
         if earlier and not any(lies_between(change, earlier, call) for change in changes):
@@ -133,13 +135,14 @@ def read_claude_code_calls(paths):
                 failed.add(block['tool_use_id'])
             if block['type'] == 'tool_result' and block['tool_use_id'] in calls:
                 over[block['tool_use_id']] = datetime.fromisoformat(entry['timestamp'])
-                if goes_on_after_result(*calls[block['tool_use_id']][1:], entry, block):
+                if goes_on_after_result(*calls[block['tool_use_id']][1:], entry.get('toolUseResult')):
                     goes_on.add(block['tool_use_id'])
     for call_id, (time, tool, tool_input) in calls.items():
         shell_line = tool_input.get('command', '') if tool == 'Bash' else ''
-        input_digest = hashlib.sha256(json.dumps([tool, tool_input], sort_keys=True).encode()).digest()
-        kind = ToolCallKind.MAY_HAVE_CHANGED_SOMETHING if call_id in goes_on else kind_of_call(tool, tool_input)
-        yield ToolCall(time, count_executions(shell_line), call_id in failed, input_digest, kind,
+        yield ToolCall(time, count_executions(shell_line), call_id in failed,
+                       hashlib.sha256(json.dumps([tool, tool_input], sort_keys=True).encode()).digest(),
+                       call_id in goes_on or may_have_changed_something(tool, tool_input),
+                       may_ask_about_task(tool, tool_input),
                        NEVER_OVER if call_id in goes_on else over.get(call_id, NEVER_OVER))
 
 
