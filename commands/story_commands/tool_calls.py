@@ -13,7 +13,8 @@ Seen in Claude Code 2.1 and Codex 0.180:
                 command that never ended. Commands and MCP calls say that they failed, a web search does not.
 
 A program is executed when it is the first word of a command of the line or of a "$(...)" in it, with or without quotes
-and its folder, after assignments and words such as `do` or `!`. The count misses one that another program starts
+and its folder, after assignments and words such as `do` or `!`. `devloop agentsview`, the kit's own command for a look,
+is an execution of agentsview; no other command of devloop counts. The count misses one that another program starts
 (`timeout 60 semble`), one in a here-document or in backticks in double quotes, one whose quoted path has a space, and
 each further round of a loop. It also counts a command that the line has but never reaches, as after `||`, and takes a
 name for a program where it begins a pattern of `case`, where it follows a `$(...)` without quotes, and after a sign
@@ -57,6 +58,7 @@ SUBSTITUTED_COMMAND = re.compile(r'(?<=[^\\]\$\()[^()]*')
 ARRAY = re.compile(r'=\([^()]*')
 FIRST_WORD = re.compile(r'''(?:^|[;&|()`\n])\s*
                             (?:(?:\w+=[^\s;&|()`]*|if|then|elif|else|while|until|do|time|!|\{)\s+)*
+                            (?:(?:[^\s;&|()`]*/)?devloop[ \t]+(?=agentsview(?:[\s;&|()`]|$)))?   # a look
                             ([^\s;&|()`]+)''', re.VERBOSE)
 # What count_tool_calls() gives for a session without a call.
 NO_TOOL_CALLS = {'calls': 0, 'failed_calls': 0, **{f'{program}_executions': 0 for program in TOOL_ROLES}}

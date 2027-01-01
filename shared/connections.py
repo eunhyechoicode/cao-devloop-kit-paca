@@ -54,6 +54,11 @@ ALERT_WEBHOOK_TIMEOUT_SECONDS = 15
 ALERT_COMMAND_TIMEOUT_SECONDS = 30  # longer than the webhook's: a command may itself call a service
 LOST_ALERT_RETRY_SECONDS = 300      # between two tries of the alert of wrong settings, while no channel takes it
 TOOL_TIMEOUT_SECONDS = 60           # for a search tool's --version, and for its --help
+# For one look into AgentsView, its sync and its read together. Shorter than the 120 s after which Claude Code cuts a
+# command off, unless its agent names another time: so the conductor gets the sentence that says what went wrong.
+AGENTSVIEW_LOOK_TIMEOUT_SECONDS = 100
+# After so long without a request a server that a look started ends by itself: longer than from the sync to the read.
+AGENTSVIEW_SERVER_IDLE_SECONDS = 60
 KIT_COMMIT_TIMEOUT_SECONDS = 10     # for git, which is asked for the kit's commit
 
 
@@ -328,6 +333,16 @@ CONNECTIONS = (
         time_limit=f'{TOOL_TIMEOUT_SECONDS} s for its version, and for each help text',
         on_failure='its version counts as unknown, and its help text as empty',
         files=('commands/agent_tools.py',)),
+    Connection(
+        opened_by='devloop agentsview', to='AgentsView, a program on this machine', way=ConnectionWay.API_CALL,
+        started_by="the conductor, who looks up a teammate's session",
+        how_often='when it is needed; each look first has the sessions read in',
+        settings=(),
+        time_limit=f'{AGENTSVIEW_LOOK_TIMEOUT_SECONDS} s for one look, its sync and its read together; then the '
+                   'program that the command started is ended with its process group. A server of AgentsView that the '
+                   f'look started ends by itself once it is idle for {AGENTSVIEW_SERVER_IDLE_SECONDS} s',
+        on_failure='the command says why in one sentence and ends with an error; nothing is tried again',
+        files=('commands/agentsview.py', 'shared/agentsview/look.py', 'shared/agentsview/run_agentsview.py')),
     Connection(
         opened_by='devloop story open', to='git, a program on this machine', way=ConnectionWay.API_CALL,
         started_by='a Story that is opened',
