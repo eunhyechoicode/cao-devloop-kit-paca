@@ -51,5 +51,6 @@ def codex_item(made_at, item_type, **fields):
         'type': 'item_completed', 'started_at_ms': made_at_ms, 'item': {'type': item_type, **fields}}}
 
 
-def codex_command(made_at, line):
-    return codex_item(made_at, 'CommandExecution', command=['/bin/bash', '-lc', line], status='failed', exit_code=1)
+def codex_command(made_at, line, status='failed', exit_code=1):
+    return codex_item(made_at, 'CommandExecution', command=['/bin/bash', '-lc', line], status=status,
+                      exit_code=exit_code)

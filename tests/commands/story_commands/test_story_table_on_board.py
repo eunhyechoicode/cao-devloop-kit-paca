@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from commands.story_commands.finish import do_close  # noqa: F401 - its show_pull_request is patched here
-from commands.story_commands.tool_calls import NO_TOOL_CALLS
+from commands.story_commands.tool_calls import add_up_calls
 from shared.paca.api import Paca
 from shared.story.records import write_record
 from shared.team.roles import TeamRole
@@ -115,16 +115,19 @@ class StoryTableOnBoardTest(StoryCase):
             b'\xff' + line if number in numbers else line for number, line in enumerate(lines)]
         half_written = lambda number: lambda lines: [*lines[:number], lines[number][:-9]]
         of_another_folder = lambda lines: [lines[0].replace(b'developer-hard', b'filter'), *damaged(0, 1)(lines[1:])]
+        no_tool_calls = {**add_up_calls({'full_test_commands': ['npm test']}), **dict.fromkeys(
+            ('full_test_runs', 'full_test_runs_without_change'),
+            {'not_measured': 'full_test_commands in the settings is empty'})}
         not_measured = {'not_measured': 'the conversation files could not be read: UnicodeDecodeError'}
         for name, provider, change, tool_calls in (
                 ('every line', 'claude_code', damaged(0, 1, 2), not_measured),
                 ('the only line from the time of the Story', 'claude_code', damaged(2), not_measured),
                 ('the first line of Codex', 'codex', damaged(0), not_measured),
                 ('the lines after the first of Codex', 'codex', damaged(1, 2), not_measured),
-                ('only half written yet', 'claude_code', half_written(2), NO_TOOL_CALLS),
-                ('the first line is only half written yet', 'codex', half_written(0), NO_TOOL_CALLS),
-                ('in a file of another folder', 'codex', of_another_folder, NO_TOOL_CALLS),
-                ('in a file of another form', 'codex', lambda _: [b'{"id": "s2"}\n', b'\xff\n'], NO_TOOL_CALLS)):
+                ('only half written yet', 'claude_code', half_written(2), no_tool_calls),
+                ('the first line is only half written yet', 'codex', half_written(0), no_tool_calls),
+                ('in a file of another folder', 'codex', of_another_folder, no_tool_calls),
+                ('in a file of another form', 'codex', lambda _: [b'{"id": "s2"}\n', b'\xff\n'], no_tool_calls)):
             with self.subTest(name):
                 self.setUp()
                 self.to_pull_request()

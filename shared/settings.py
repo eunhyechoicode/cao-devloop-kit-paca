@@ -78,6 +78,7 @@ SETTINGS = {
     'mode': GateMode,
     'paused': SWITCH,
     'model_prices': [{'model': NAME, **dict.fromkeys(PRICES, Number(0))}],
+    'full_test_commands': [NAME],
     'cao': {
         'api': Text(rf'(?i:{ORIGIN}(/[^\s?#]*)?)?', ADDRESS_WORDS),       # also HTTP://, and an @ in the path
         'token_env': ANY_TEXT,

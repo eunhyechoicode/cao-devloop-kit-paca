@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from commands.story_commands.tool_calls import (NO_TOOL_CALLS, count_tool_calls, executed_programs,
+from commands.story_commands.tool_calls import (add_up_calls, count_tool_calls, executed_programs,
                                                 read_claude_code_calls, read_codex_calls)
 from commands.story_commands.tool_calls_by_role import tool_calls_by_role
 from shared.settings import TOOL_ROLES
@@ -18,6 +18,9 @@ NO_REPEATED_CALLS_OF_CODEX = not_recorded('Codex does not record a command that 
 READ = ('Read', {'file_path': CONTENT})
 EDIT = ('Edit', {'file_path': CONTENT, 'old_string': 'a', 'new_string': 'b'})
 UNKNOWN_PROGRAM = ('Bash', {'command': f'make "{CONTENT}"'})
+FULL_TEST, LISTED = 'npm run test', ['npm  run test 2>&1', "make 'check all'", 'a && b', 'pytest x/*']
+NO_TEST_RUNS = dict.fromkeys(('full_test_runs', 'full_test_runs_without_change'),
+                             not_recorded('full_test_commands in the settings is empty'))
 ENDED = {'stdout': 'made-up result', 'stderr': '', 'interrupted': False, 'isImage': False, 'noOutputExpected': False}
 
 
@@ -85,26 +88,27 @@ class ToolCallsTest(unittest.TestCase):
         self.folders = {name: str(Path(folder.name, name)) for name in ('claude_code', 'codex')}
         write_sample_files(*self.folders.values())
 
-    def count(self, provider, session_id, end=END):
+    def count(self, provider, session_id, end=END, full_test_commands=()):
         session = {'role': 'developer', 'provider': provider, 'session_id': session_id, 'start': START, 'end': end}
-        return count_tool_calls({'conversation_folders': self.folders}, session)
+        return count_tool_calls({'conversation_folders': self.folders,
+                                 'full_test_commands': list(full_test_commands)}, session)
 
     def test_claude_code_counts_the_calls_from_the_start_to_before_the_end_and_which_of_them_failed(self):
         self.assertEqual(self.count('claude_code', 's1'), {
             'calls': 5, 'failed_calls': 2, 'repeated_calls': 0, 'semble_executions': 3, 'chunkhound_executions': 1,
-            'agentsview_executions': 0})
+            'agentsview_executions': 0, **NO_TEST_RUNS})
         self.assertEqual(self.count('claude_code', 's1', end=None), {
             'calls': 6, 'failed_calls': 3, 'repeated_calls': 0, 'semble_executions': 3, 'chunkhound_executions': 1,
-            'agentsview_executions': 2})
+            'agentsview_executions': 2, **NO_TEST_RUNS})
 
     def test_a_session_without_a_call_has_each_count_as_0(self):
-        self.assertEqual(self.count('claude_code', 's1', end=START), NO_TOOL_CALLS)
+        self.assertEqual(self.count('claude_code', 's1', end=START), add_up_calls({'full_test_commands': []}))
 
     def test_codex_counts_a_call_when_it_was_made_and_none_that_only_waits(self):
         no_mark = not_recorded('Codex does not mark each call that failed')
         self.assertEqual(self.count('codex', 's2'), {
             'calls': 6, 'failed_calls': no_mark, 'repeated_calls': NO_REPEATED_CALLS_OF_CODEX, 'semble_executions': 1,
-            'chunkhound_executions': 2, 'agentsview_executions': 2})
+            'chunkhound_executions': 2, 'agentsview_executions': 2, **NO_TEST_RUNS})
         self.assertEqual(self.count('codex', 's2', end=None)['calls'], 7)
 
     def test_a_session_that_was_not_matched_or_has_no_file_is_not_measured(self):
@@ -116,7 +120,8 @@ class ToolCallsTest(unittest.TestCase):
     def test_no_text_of_a_session_is_returned_or_printed(self):
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
-            counted = [self.count('claude_code', 's1'), self.count('codex', 's2')]
+            counted = [self.count('claude_code', 's1'), self.count('codex', 's2'),
+                       self.count('claude_code', 's1', full_test_commands=[CONTENT])]
             read = [*read_claude_code_calls(Path(self.folders['claude_code']).glob('*/s1.jsonl')),
                     *read_codex_calls(Path(self.folders['codex']).glob('*/*/*/*.jsonl'))]
         self.assertEqual(len(read), 14)
@@ -232,7 +237,8 @@ class ToolCallsTest(unittest.TestCase):
         write_lines(Path(self.folders['claude_code'], '-work-clone', 's5.jsonl'),
                     claude_code_tool_use('11:00.000', 'c1', 'Read', file_path=None),
                     tool_result('11:00.001', 'c1', is_error=True))
-        self.assertEqual(self.count('claude_code', 's5'), {**NO_TOOL_CALLS, 'calls': 1, 'failed_calls': 1})
+        self.assertEqual(self.count('claude_code', 's5'), {
+            **add_up_calls({'full_test_commands': []}), 'calls': 1, 'failed_calls': 1})
 
     def test_the_repeated_calls_of_codex_are_not_measured_when_it_made_a_call(self):
         line = f'cat "{CONTENT}"'
@@ -247,6 +253,92 @@ class ToolCallsTest(unittest.TestCase):
                                 codex_command(first_at, line), *between, again)
                     self.assertEqual(self.count('codex', 's4')['repeated_calls'], NO_REPEATED_CALLS_OF_CODEX)
         self.assertEqual(self.count('codex', 's4', end=START)['repeated_calls'], 0)
+
+    def count_test_runs(self, *calls, of_subagent=()):
+        """(the full test runs, those without a change)"""
+        folder = Path(self.folders['claude_code'], '-work-clone')
+        for path, name, made in ((folder / 's6.jsonl', 'c', calls),
+                                 (folder / 's6' / 'subagents' / 'agent-1.jsonl', 'a', of_subagent)):
+            write_lines(path, *(entry for number, (time, *call) in enumerate(made)
+                                for entry in claude_code_call(time, f'{name}{number}', *call)))
+        counted = self.count('claude_code', 's6', full_test_commands=LISTED)
+        return counted['full_test_runs'], counted['full_test_runs_without_change']
+
+    def count_test_runs_of_codex(self, *items):
+        write_lines(Path(self.folders['codex'], '2026', '01', '02', 'rollout-x-s6.jsonl'), *items)
+        counted = self.count('codex', 's6', full_test_commands=LISTED)
+        return counted['full_test_runs'], counted['full_test_runs_without_change']
+
+    def test_a_full_test_run_is_without_a_change_when_nothing_may_have_changed_since_the_one_before(self):
+        run, one_file, changing = bash(FULL_TEST), bash(f'{FULL_TEST} a.test'), bash(f'sed -i s/a/b/ a; {FULL_TEST}')
+        for name, calls, counted in (
+                ('after nothing', [run, run, run], (3, 2)), ('after an edit', [run, EDIT, run], (2, 0)),
+                ('and once more', [run, EDIT, run, run], (3, 1)), ('only one', [EDIT, run], (1, 0)),
+                ('after a git checkout', [run, bash('git checkout a'), run], (2, 0)),
+                ('after one test file', [run, one_file, run], (2, 0)), ('one test file', [one_file, one_file], (0, 0)),
+                ('after a read', [run, READ, bash('tail a'), run], (2, 1)),
+                ('another listed one', [run, bash('make "check all" | tail -5'), run], (3, 2)),
+                ('with a change in its line', [run, changing, run], (3, 0)),
+                ('two in a line', [bash(f'{FULL_TEST}; {FULL_TEST} | tail -5'), run], (3, 2)),
+                ('two in a line with a change', [bash(f'{FULL_TEST}; make a; {FULL_TEST}')], (2, 0))):
+            with self.subTest(name):
+                self.assertEqual(self.count_test_runs(*((f'11:{number}0.000', call, f'11:{number}5.000')
+                                                        for number, call in enumerate(calls))), counted)
+
+    def test_a_change_at_the_same_time_or_with_no_known_end_lies_between_two_full_test_runs(self):
+        runs = [(time, bash(FULL_TEST), time) for time in ('11:00.000', '12:00.000')]
+        twice = ('11:00.000', bash(f'{FULL_TEST}; {FULL_TEST}'), '12:00.000')
+        for made, over, without_change in (
+                ('10:10.000', '10:59.999', 1), ('10:10.000', None, 0), ('11:00.000', '11:00.000', 0),
+                ('11:30.000', '11:31.000', 0), ('12:00.000', '12:00.001', 0), ('12:00.001', None, 1)):
+            with self.subTest(made=made, over=over):
+                for calls in (runs, [twice]):
+                    self.assertEqual(self.count_test_runs(*calls, of_subagent=[(made, EDIT, over)]),
+                                     (2, without_change))
+
+    def test_a_command_is_a_full_test_run_when_its_words_are_those_of_a_listed_one_and_it_is_known_to_have_run(self):
+        failed, interrupted = 'Error: Exit code 1\nmade up', {**ENDED, 'interrupted': True}
+        no_match = {**ENDED, 'returnCodeInterpretation': 'No matches found'}
+        for line, of_ended, of_failed in (
+                (FULL_TEST, 1, 1), (f'{FULL_TEST} > /dev/null 2>&1', 1, 1), ('"npm" run  test | grep a', 1, 1),
+                (f'cd a && {FULL_TEST}', 1, 0), (f'make a\n{FULL_TEST};', 1, 0), (f'{FULL_TEST} && make a', 1, 1),
+                (f'cd a && {FULL_TEST}; ls', 0, 0), (f'{FULL_TEST} || {FULL_TEST}', 1, 1), ('pytest x/*', 1, 1),
+                *((other, 0, 0) for other in (
+                    f'{FULL_TEST} a', f'/x/{FULL_TEST}', f'A=1 {FULL_TEST}', 'npm run', "npm 'run test'", 'a && b',
+                    f"{FULL_TEST} '2>&1'", f'{FULL_TEST} > a', f'{FULL_TEST} &', f'({FULL_TEST})', f'{FULL_TEST} $A',
+                    f'echo {FULL_TEST}', f'echo "{FULL_TEST}"', f'ls || {FULL_TEST}', "pytest 'x/*'",
+                    f'if ls\nthen\n{FULL_TEST}\nfi', f'exit 0; {FULL_TEST}', f'A=1 exit; {FULL_TEST}',
+                    f'cat <<EOF\n{FULL_TEST}\nEOF'))):
+            with self.subTest(line):
+                for result, runs in ((ENDED, of_ended), (failed, of_failed), (interrupted, of_failed),
+                                     (no_match, of_failed), ({**ENDED, 'backgroundTaskId': 'b1'}, of_failed),
+                                     ('Error: refused', 0), (None, 0)):
+                    self.assertEqual(self.count_test_runs(('11:00.000', bash(line), '11:01.000', result))[0], runs,
+                                     result)
+                self.assertEqual(self.count_test_runs(('11:00.000', bash(line)))[0], 0)     # it has no result
+                for ending, runs in ((('completed', 0), of_ended), (('failed', 1), of_failed), (('declined', -1), 0)):
+                    self.assertEqual(self.count_test_runs_of_codex(codex_command('11:00.000', line, *ending)),
+                                     (runs, 0), ending)
+
+    def test_the_full_test_runs_without_a_change_of_codex_are_not_measured_from_two_on(self):
+        run = codex_command('11:00.000', FULL_TEST)
+        for name, between, runs in (
+                ('nothing', [], 2), ('an edit', [codex_item('12:00.000', 'FileChange')], 2),
+                ('a git checkout', [codex_command('12:00.000', 'git checkout a')], 2),
+                ('one test file', [codex_command('12:00.000', f'{FULL_TEST} a.test')], 2),
+                ('a third one', [codex_command('12:00.000', FULL_TEST)], 3)):
+            with self.subTest(name):
+                self.assertEqual(self.count_test_runs_of_codex(run, *between, codex_command('13:00.000', FULL_TEST)),
+                                 (runs, NO_REPEATED_CALLS_OF_CODEX))
+        self.assertEqual(self.count_test_runs_of_codex(codex_item('12:00.000', 'FileChange'), run), (1, 0))
+
+    def test_without_a_right_setting_the_full_test_runs_are_not_measured(self):
+        wrong = not_recorded('full_test_commands in the settings is wrong: `bin/devloop workplace check` says where')
+        for setting, why in (([], NO_TEST_RUNS['full_test_runs']), ([1], wrong)):
+            for provider, session_id in (('claude_code', 's1'), ('codex', 's2')):
+                for end in (START, END):        # without a call and with some
+                    counted = self.count(provider, session_id, end, setting)
+                    self.assertEqual((counted['full_test_runs'], counted['full_test_runs_without_change']), (why, why))
 
     def test_a_program_is_executed_when_a_command_of_the_line_begins_with_it(self):
         for line, times in (

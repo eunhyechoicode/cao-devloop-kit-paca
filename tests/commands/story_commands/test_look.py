@@ -9,6 +9,8 @@ from shared.story.records import record_path, write_record
 from tests.helpers.conversations import (CONTENT, claude_code_block, claude_code_entry, claude_code_tool_use,
                                          codex_command, write_lines)
 from tests.helpers.story import S, StoryCase
+NO_TEST_RUNS = ', '.join(f'{name} not measured (full_test_commands in the settings is empty)'
+                         for name in ('full test runs', 'full test runs without change'))
 
 
 class StatsTest(StoryCase):
@@ -215,18 +217,20 @@ Settings at the start
                                    'session_id': 's2'})
         table, printed = self.table(record), self.stats(record, '--json')
         self.assertEqual(table[table.index('Tool calls') + 1:table.index('Settings at the start')], [
-            '  devloop-developer: calls 3, failed calls 1, repeated calls 0, semble executions 2, '
-            'chunkhound executions 1, agentsview executions 0',
+            '  devloop-developer: calls 3, failed calls 1, repeated calls 0, '
+            f'{NO_TEST_RUNS}, semble executions 2, chunkhound executions 1, agentsview executions 0',
             '  devloop-filter: not measured (no conversation file fits)',
             '  devloop-reviewer: calls 1, failed calls not measured (Codex does not mark each call that failed), '
             'repeated calls not measured (Codex does not record a command that never ended), '
-            'semble executions 0, chunkhound executions 0, agentsview executions 1'])
+            f'{NO_TEST_RUNS}, semble executions 0, chunkhound executions 0, agentsview executions 1'])
+        test_runs = dict.fromkeys(('full_test_runs', 'full_test_runs_without_change'),
+                                  {'not_measured': 'full_test_commands in the settings is empty'})
         self.assertEqual(json.loads(printed)['tool_calls'], {
             'devloop-developer': {'calls': 3, 'failed_calls': 1, 'repeated_calls': 0, 'semble_executions': 2,
-                                  'chunkhound_executions': 1, 'agentsview_executions': 0},
+                                  'chunkhound_executions': 1, 'agentsview_executions': 0, **test_runs},
             'devloop-filter': {'not_measured': 'no conversation file fits'},
             'devloop-reviewer': {'calls': 1, 'semble_executions': 0, 'chunkhound_executions': 0,
-                                 'agentsview_executions': 1,
+                                 'agentsview_executions': 1, **test_runs,
                                  'failed_calls': {'not_measured': 'Codex does not mark each call that failed'},
                                  'repeated_calls': {
                                      'not_measured': 'Codex does not record a command that never ended'}}})
@@ -240,8 +244,8 @@ Settings at the start
         table = self.table(record)
         for line in ('  devloop-filter: input 0, cache writes for 5 minutes 0, cache writes for 1 hour 0, '
                      'cache reads 0, output 0', '    estimated cost: 0.00',
-                     '  devloop-filter: calls 0, failed calls 0, repeated calls 0, semble executions 0, '
-                     'chunkhound executions 0, agentsview executions 0'):
+                     '  devloop-filter: calls 0, failed calls 0, repeated calls 0, '
+                     f'{NO_TEST_RUNS}, semble executions 0, chunkhound executions 0, agentsview executions 0'):
             self.assertIn(line, table)
         record['history'] = [{**step(1, 'filter'), 'at': '2026-01-02T03:05:00Z', 'role': 'devloop-filter'}, *HISTORY]
         self.assertEqual(self.table(record).count('  devloop-filter: not measured (no conversation file fits)'), 2)

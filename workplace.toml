@@ -24,6 +24,10 @@ paused = false
 #   cache_read = 0.5
 #   output = 4
 model_prices = []
+# The commands that are the whole test run, as AGENTS.md of the team's repository names them, for the count of full test
+# runs in `bin/devloop story stats`. Each is one command with all its words, without a cd, a pipe or a variable, such as
+# ["npm test"]. Empty: the full test runs are not measured.
+full_test_commands = []
 
 # The CAO server that runs the agents. For session and group restart the team, first `bin/devloop team install`, then
 # devloop-paca-receiver and devloop-pr-watch.
