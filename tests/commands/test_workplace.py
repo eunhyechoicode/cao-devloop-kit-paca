@@ -127,6 +127,9 @@ class ConvertTest(unittest.TestCase):
             for table, *values in (('clones', '/zq7', None), ('clones', None, '/zq7'), ('team', {'label': 'zq7'}, {})):
                 self.old({table: dict(zip(both, values))})
                 self.refused(f': {table}.devloop-filter and {table}.filter\n')
+        for both in (['filter_hard', 'devloop-filter-hard'], ['devloop-filter-hard', 'filter_hard']):   # both are old
+            self.old({'team': dict(zip(both, ({'model': 'zq7'}, {'label': 'zq7'})))})
+            self.refused(*(f'team.{old} and team.filter-hard' for old in both))
         self.old({'repo': 'acme\x7fapp'})
         self.refused('unusual characters')
         self.old({'repo': 'acme/app'})

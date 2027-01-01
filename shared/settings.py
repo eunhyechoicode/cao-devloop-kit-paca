@@ -246,11 +246,12 @@ def new_name(word, names):
 
 def with_new_names(value, row=SETTINGS):
     """These settings with the new name of each agent: as a key, in a list of roles and in a reference; and of its
-    profile. A key whose new name is in the same table too stays, so that neither value is lost; old_names() finds it
-    then."""
+    profile. A key stays when another one of the same table has or gets the same new name, so that neither value is
+    lost; old_names() finds it then."""
     if isinstance(value, dict) and isinstance(row, dict):
-        return {key if (new := new_name(key, row)) in value else new: with_new_names(item, row.get(new))
-                for key, item in value.items()}
+        names = [new_name(key, row) for key in value]
+        return {key if names.count(new) > 1 else new: with_new_names(item, row.get(new))
+                for new, (key, item) in zip(names, value.items())}
     if isinstance(value, list) and isinstance(row, list):
         return [new_name(item, row[0]) for item in value]
     if not isinstance(value, str):
