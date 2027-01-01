@@ -122,6 +122,7 @@ class UsedNothingTest(unittest.TestCase):
                 ('more than one file fits', 'hard',
                  {'session_id': {'not_recorded': 'more than one conversation file fits'}}),
                 ('the files could not be read', 'hard', {'session_id': UNREADABLE}),
+                ('the settings do not name the role', 'hard', {'role': 'another'}),
                 ('the Story is open', 'developer', {'end': None})):
             with self.subTest(name):
                 self.setUp()

@@ -24,28 +24,31 @@ Conversation = namedtuple('Conversation', 'session_id began last_written')
 
 def read_conversations(cfg, provider, workdir):
     """A Conversation for each session of this provider that began in this working folder."""
-    folder, workdir = cfg['conversation_folders'][provider], os.path.realpath(workdir)
-    if provider == Provider.CODEX:
-        found = [read_codex_file(path, workdir) for path in find_codex_files(cfg)]
-    else:       # `?` for all that may have become a `-`; the `cwd` in the file decides
-        name = re.sub('[^A-Za-z0-9]', '?', workdir)
-        found = [read_claude_code_file(path, workdir) for path in find_files(folder, name, '*.jsonl')]
+    read_file = read_codex_file if provider == Provider.CODEX else read_claude_code_file
+    found = [read_file(path, os.path.realpath(workdir)) for path in find_conversation_files(cfg, provider, workdir)]
     return [conversation for conversation in found if conversation]
 
 
-def raise_for_unreadable_first_line(cfg, provider):
-    """For when no conversation fits. read_conversations() passes over a Codex file whose first line cannot be read, as
-    nothing else says where its session began: it may be the one that is missing. That is an error here, but not a line
-    that is only half written yet."""
-    for path in find_codex_files(cfg) if provider == Provider.CODEX else ():
+def raise_for_unreadable_line(cfg, provider, workdir):
+    """For when no conversation fits. read_conversations() passes over a line that it cannot read, and that line may be
+    the one that says where a session began or that it was written to. It is an error here, but not when it is only half
+    written yet, or stands in a Codex file whose first line says that the session is not of this folder."""
+    for path in find_conversation_files(cfg, provider, workdir):
         with open(path, 'rb') as fh:
-            first_line = fh.readline()
-        if first_line.endswith(b'\n'):
-            json.loads(first_line)
+            entries = (json.loads(line) for line in fh if line.endswith(b'\n'))
+            if provider == Provider.CODEX and not begins_codex_session(next(entries, {}), os.path.realpath(workdir)):
+                continue
+            for _ in entries:       # each line is read on its way
+                pass
 
 
-def find_codex_files(cfg):
-    return find_files(cfg['conversation_folders'][Provider.CODEX], '*', '*', '*', 'rollout-*.jsonl')
+def find_conversation_files(cfg, provider, workdir):
+    """Those that may have a session of this working folder. What is in the file decides."""
+    folder = cfg['conversation_folders'][provider]
+    if provider == Provider.CODEX:
+        return find_files(folder, '*', '*', '*', 'rollout-*.jsonl')
+    name = re.sub('[^A-Za-z0-9]', '?', os.path.realpath(workdir))       # `?` for all that may have become a `-`
+    return find_files(folder, name, '*.jsonl')
 
 
 def find_files(folder, pattern, *deeper_patterns):
@@ -84,13 +87,17 @@ def read_codex_file(path, workdir):
     with open(path, 'rb') as fh:
         lines = [fh.readline()]
         first = next(entries_of(lines), {})
-        if first.get('type') != 'session_meta' or first['payload'].get('cwd') != workdir:
+        if not begins_codex_session(first, workdir):
             return None
         lines += fh.readlines()
     session = first['payload']
     if not isinstance(session['id'], str) or not session['id']:
         raise ValueError('the session id is no text')
     return Conversation(session['id'], datetime.fromisoformat(session['timestamp']), first_time(reversed(lines)))
+
+
+def begins_codex_session(first_entry, workdir):
+    return first_entry.get('type') == 'session_meta' and first_entry['payload'].get('cwd') == workdir
 
 
 def entries_of(lines):

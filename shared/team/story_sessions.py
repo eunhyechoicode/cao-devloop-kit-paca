@@ -16,7 +16,7 @@ from shared.clock import time_text_with_milliseconds, utcnow
 from shared.story.records import not_recorded, open_stories, records_locked, write_record
 from shared.story.timing import roles_with_work
 from shared.team.clearing_state import ClearingState, read_clearing_file
-from shared.team.conversation_files import raise_for_unreadable_first_line, read_conversations
+from shared.team.conversation_files import raise_for_unreadable_line, read_conversations
 from shared.team.record import read_team
 from shared.team.roles import ROLE_ORDER
 
@@ -85,6 +85,8 @@ def used_nothing(cfg, data, session):
     each entry has an end then, and its conversation was looked for once more."""
     if session['session_id'] != not_recorded(NO_FILE_FITS) or not all(entry['end'] for entry in data['sessions']):
         return False
+    if session['role'] not in cfg['team']:      # the settings name no folder of it: that is not known
+        return False
     if shares_its_folder(cfg, data['sessions'], session):
         return False
     return not {session['role'], None} & roles_with_work(data['history'], session['start'], session['end'])
@@ -127,7 +129,7 @@ def find_session_id(cfg, session, taken, find_fitting):
         fitting = find_fitting(session, read_conversations(cfg, session['provider'], workdir))
         ids = [conversation.session_id for conversation in fitting if conversation.session_id not in taken]
         if not ids:
-            raise_for_unreadable_first_line(cfg, session['provider'])
+            raise_for_unreadable_line(cfg, session['provider'], workdir)
     except Exception as exc:  # noqa: BLE001 - the files are not the kit's; the text of the error can have a path
         return not_recorded(f'the conversation files could not be read: {type(exc).__name__}')
     if not ids:
