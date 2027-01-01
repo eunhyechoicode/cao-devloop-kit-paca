@@ -217,6 +217,7 @@ class ConvertTest(unittest.TestCase):
         del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
         del shared['paca_receiver']['name'], shared['watch']['name'], shared['conversation_folders']
         del shared['model_prices'], shared['paca']['custom_fields'], shared['paca']['time_logging']
+        del shared['full_test_commands']
         shared['paca']['version'] = 'v0.24.0'
         for job in ('developer', 'reviewer', 'filter'):
             shared['team'][f'{job}_hard']['template'] = f'devloop_{job}'
@@ -295,6 +296,21 @@ class TokenFileCheckTest(unittest.TestCase):
     def test_a_setting_that_is_no_text_has_only_the_error_of_its_own(self):
         code, errors = self.check(token_env_file=['x'])
         self.assertEqual((code, [line.split(' must ')[0] for line in errors]), (1, ['ERROR cao.token_env_file']))
+
+
+class FullTestCommandsCheckTest(unittest.TestCase):
+    """`devloop workplace check` checks the form of the list."""
+
+    def test_a_list_of_another_form_is_an_error(self):
+        kit = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        shutil.copy(ROOT / 'workplace.toml', kit)
+        for value, code in (('["npm test", "a\\nb"]', 0), ('"npm test"', 1), ('["npm test", ""]', 1)):
+            (kit / NEW).write_text(f'full_test_commands = {value}\n')
+            done = subprocess.run([sys.executable, ROOT / 'bin' / 'devloop', 'workplace', 'check'], text=True,
+                                  capture_output=True, env={'DEVLOOP_KIT': str(kit), 'HOME': str(kit)})
+            self.assertEqual((done.returncode, [line for line in done.stdout.splitlines() if line.startswith('ERROR')]),
+                             (code, ['ERROR full_test_commands must be a list, each of it a text that is not empty '
+                                     '(workplace.local.toml)'] * code), value)
 
 
 class EmbeddingProviderCheckTest(unittest.TestCase):

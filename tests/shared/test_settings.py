@@ -65,6 +65,7 @@ VALUES = (
     ('cao.api', ['http://127.0.0.1:65535', 'HTTP://a', 'Http://a', 'http://a/b@c', ''],
      ['127.0.0.1:9889', 'http://a:65536', 'http://b@a', 'http://b:c@a/']),
     ('cao.group', [[], ['a', 'b']], ['a', ['']]),
+    ('full_test_commands', [[], ['npm test', 'a\nb']], ['npm test', [''], ['npm test', ' \n']]),
     ('paca.url', ['https://a:65535'], ['https://a:65536', 'HTTPS://a', 'https://a/b@c']),
     ('paca.time_logging', [True, False], ['on', 1]),
     ('paca.custom_fields.estimated_cost', ['', 'story_cost_2'], ['Cost', 'story cost', 'story-cost', 1]),

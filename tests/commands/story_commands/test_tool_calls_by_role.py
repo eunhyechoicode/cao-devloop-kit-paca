@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from commands.story_commands.tool_calls import NO_TOOL_CALLS
+from commands.story_commands.tool_calls import add_up_calls
 from commands.story_commands.tool_calls_by_role import tool_calls_by_role
 from shared.story.records import not_recorded
 
@@ -28,13 +28,14 @@ class ToolCallsByRoleTest(unittest.TestCase):
             'x': not_found, 'y': not_recorded('a conversation file could not be read: OSError'), 'z': measured})
 
     def test_a_session_in_which_the_role_used_nothing_counts_as_0(self):
-        measured = {**NO_TOOL_CALLS, 'calls': 3, 'failed_calls': not_recorded('no mark')}
+        cfg = {'full_test_commands': []}
+        measured = {**add_up_calls(cfg), 'calls': 3, 'failed_calls': not_recorded('no mark')}
         sessions = [{'role': role, 'session_id': session_id}
                     for role, session_id in (('x', 'unused'), ('x', 's1'), ('y', 'unused'))]
         with mock.patch('commands.story_commands.tool_calls_by_role.count_tool_calls', return_value=measured), \
                 mock.patch('commands.story_commands.tool_calls_by_role.used_nothing',
                            lambda cfg, data, session: session['session_id'] == 'unused'):
-            self.assertEqual(tool_calls_by_role({}, {'sessions': sessions}), {'x': measured, 'y': NO_TOOL_CALLS})
+            self.assertEqual(tool_calls_by_role(cfg, {'sessions': sessions}), {'x': measured, 'y': add_up_calls(cfg)})
 
 
 if __name__ == '__main__':
