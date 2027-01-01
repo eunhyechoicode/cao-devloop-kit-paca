@@ -4,8 +4,8 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from shared.chunkhound.embedding_provider import (GLOBAL_SETTINGS_FILES, NO_KEY, NO_PROVIDER, NO_VOYAGE_FORMAT,
-                                                  OTHER_ENVIRONMENT, embedding_provider_warnings)
+from commands.workplace_checks.embedding_provider import (GLOBAL_SETTINGS_FILES, NO_KEY, NO_PROVIDER, NO_VOYAGE_FORMAT,
+                                                          OTHER_ENVIRONMENT, embedding_provider_warnings)
 from tests.helpers.chunkhound import KEY, ChunkHoundCase
 
 NEW, OLD = 'CHUNKHOUND_EMBEDDING__', 'CHUNKHOUND_EMBEDDING_'
@@ -98,6 +98,20 @@ class EmbeddingProviderTest(ChunkHoundCase):
         file.rmdir()
         self.assertEqual(self.missing(CHUNKHOUND_CONFIG_FILE='/none'),
                          ['/none cannot be read as a settings file of ChunkHound'])
+
+    def test_a_file_in_a_folder_that_may_not_be_entered_does_not_count_as_absent(self):
+        """The refusal is a stand-in, as root may enter every folder."""
+        self.put(self.home / GLOBAL_SETTINGS_FILES[-1], **OPENAI)       # nothing is missing but for the closed folder
+        stat, named = Path.stat, self.folder / 'set' / 'global.json'
+        for file, environment in ((self.home / GLOBAL_SETTINGS_FILES[0], {}), (self.one / '.chunkhound.json', {}),
+                                  (named, {'CHUNKHOUND_GLOBAL_CONFIG_FILE': str(named)})):
+            def refuse_in_its_folder(path, closed=file.parent, **how):
+                if path.parent == closed:
+                    raise PermissionError
+                return stat(path, **how)
+            with self.subTest(file), mock.patch.object(Path, 'stat', refuse_in_its_folder):
+                self.assertEqual(self.missing(**environment),
+                                 [f'{file} cannot be read as a settings file of ChunkHound'])
 
     def test_a_warning_for_several_clones_appears_once_and_names_them_only_when_they_differ(self):
         self.has_chunkhound(CONDUCTOR=self.one, DEVELOPER=self.two, REVIEWER=f'{self.two}/', FILTER='')

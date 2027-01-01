@@ -64,14 +64,26 @@ def embedding_in_environment():
 def settings_files(clone):
     """Those that count for this clone, in ChunkHound's order: a later one wins. A relative path counts from the clone,
     where ChunkHound is started."""
-    files = [file for name in GLOBAL_SETTINGS_FILES if (file := Path.home() / name).is_file()][:1]
+    files = [file for name in GLOBAL_SETTINGS_FILES if is_there_or_closed(file := Path.home() / name)][:1]
     if named := os.environ.get('CHUNKHOUND_GLOBAL_CONFIG_FILE'):
-        files = [file for file in [Path(clone, named)] if file.exists()]
-    if clone and Path(clone, '.chunkhound.json').exists():
+        files = [file for file in [Path(clone, named)] if is_there_or_closed(file)]
+    if clone and is_there_or_closed(Path(clone, '.chunkhound.json')):
         files.append(Path(clone, '.chunkhound.json'))
     if named := os.environ.get('CHUNKHOUND_CONFIG_FILE'):
         files.append(Path(clone, named))        # also when it is not there: ChunkHound refuses to start then
     return files
+
+
+def is_there_or_closed(file):
+    """Not exists(), which takes a file in a folder that may not be entered for one that is not there. To read it fails
+    then, and the warning about that names it."""
+    try:
+        file.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def embedding_in_file(file):

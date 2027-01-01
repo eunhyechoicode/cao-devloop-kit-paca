@@ -26,8 +26,8 @@ import json
 import os
 import sys
 
+from commands.workplace_checks.embedding_provider import embedding_provider_warnings
 from shared.cao.token import read_token_file
-from shared.chunkhound.embedding_provider import embedding_provider_warnings
 from shared.fill_templates import render, write_policies
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.links import task_link
