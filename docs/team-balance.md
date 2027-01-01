@@ -102,7 +102,8 @@ Stories with the table above.
 
 `bin/devloop story stats --story KEY` prints the table of one Story, and `--all` a line for each Story that was closed
 as merged, with the median and the range of their times. "Not measured" is never 0: records from before the table lack
-the size, the settings and the team preparation.
+the size, the settings and the team preparation. `--json` prints the values
+for a program instead; their `version` is 6 since DEV-451.
 
 | Number | What it is | What it does not prove |
 |---|---|---|

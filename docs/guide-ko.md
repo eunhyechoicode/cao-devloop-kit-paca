@@ -329,6 +329,7 @@ Paca에 레포가 연결되어 있을 때만 그렇습니다. 연결되어 있�
 Paca가 댓글을 확인해 주지 않으면 명령이 `NOT_SHOWN`을 출력하고 그대로 넘어갑니다. 다시 시도하는 명령은 없습니다.
 `bin/devloop story stats --story KEY`는 Story 하나의 표를 보여 줍니다. `--all`은 머지되어 닫힌 Story를 한 줄씩 보여 주고, 걸린 시간의 중앙값과 범위도 알려 줍니다.
 "not measured"는 0이 아니라 재지 못했다는 뜻입니다. 이 표가 생기기 전의 기록에는 크기, 설정, 팀 준비 시간이 없습니다.
+`--json`을 붙이면 표 대신 프로그램이 읽을 값을 출력합니다. 그 안의 `version`은 DEV-451부터 6입니다.
 
 | 숫자 | 무엇인가 | 무엇을 증명하지 않는가 |
 |---|---|---|
@@ -469,8 +470,11 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 프로필의 틀, 에이전트의 지침서(playbook), Analyst는 `agents/` 아래 폴더로, `clones.sh`와 권한 정책은 `setup/`으로 옮겨졌습니다. 예전 경로는 없어졌습니다.
 그런데 옮겨지기 전에 시작하거나 설치한 것은 예전 경로를 계속 씁니다.
 설치된 프로필은 저마다 자기 지침서를, 지휘자의 프로필은 보드 도구까지 예전 경로로 부릅니다. 돌고 있는 `devloop-pr-watch`는 머지 게이트와 `gh_app`을, 설치된 유닛은 자기 프로그램을 예전 경로로 부릅니다.
-에이전트 일곱의 역할 이름에서는 `developer-hard`처럼 팀 이름이 빠졌고, CAO에 있는 프로필과 창의 이름에는 그대로 있습니다. 설정에 예전 역할 이름이 있으면 2번을 마칠 때까지 설정을 읽는 명령은 모두 멈추고, 두 프로그램은 시작되지 않습니다.
+에이전트 일곱의 역할 이름에서는 `developer-hard`처럼 팀 이름이 빠졌고, CAO에 있는 프로필과 창의 이름에는 그대로 있습니다. 그 이름은 이제 `team.name`과 역할로 만들고, 설정 `profile`은 없어졌습니다. 설정에 예전 역할 이름이나 `profile`이 있으면 2번을 마칠 때까지 설정을 읽는 명령은 모두 멈추고, 두 프로그램은 시작되지 않습니다.
 이미 돌고 있는 프로그램은 [마지막으로 올바르게 읽은 설정](paca.md#when-a-file-is-wrong)으로 계속 돌고, 이 사실을 한 번 알립니다.
+
+**이번 업데이트에서는 `bin/devloop workplace convert`와 `bin/devloop team install`을 실행하고 팀을 새로 시작해야 합니다.** 설정과 프로필이 이미 새 이름이어도 그렇습니다.
+팀을 새로 시작할 때까지는 돌고 있는 에이전트를 예전 것으로 보고, Story를 시작하지 않습니다.
 
 그래서 Story와 Story 사이에 업데이트합니다. 앞 Story가 완전히 끝났고, 머지를 기다리는 PR이 없고, 곧 시작될 Story도 없을 때입니다.
 `state/clearing.json` 파일이 있고 그 안의 `state`가 `asked`, `saved`, `clearing` 가운데 하나이면 곧 Story가 시작됩니다. 이때는 그 Story가 끝난 뒤에 업데이트합니다.
@@ -483,13 +487,15 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    세션과 유닛 `devloop-watch`의 이름은 이제 `devloop-pr-watch`입니다. 이미 새 이름을 쓰는 키트라면 그 이름으로 멈춥니다. 새 `start.sh stop`은 예전 이름의 프로그램을 찾지 못합니다.
    예전 것이 아직 돌고 있으면 2번에서 `OLD_PROGRAM devloop-watch`로 시작하는 줄이 멈추는 방법을 알려 주고, 새 프로그램은 시작되지 않습니다.
 2. 키트 폴더를 업데이트하고, 설정을 새 키트에 맞게 바꿉니다: `bin/devloop workplace convert`.
-   설정이 JSON이든 TOML이든 명령은 같습니다. 이미 맞으면 아무것도 바꾸지 않습니다.
-   이 명령은 `workplace.local.toml`을 새 이름으로 쓰고 `state/team.json`의 이름도 바꿉니다. 화면에는 이름만 보여 줍니다.
+   설정이 JSON이든 TOML이든 명령은 같습니다. 모두 이미 맞으면 `ALREADY`라고 하고 아무것도 바꾸지 않습니다.
+   이 명령은 `workplace.local.toml`을 새 이름으로 쓰고(`RENAMED`, JSON에서 바꿀 때는 `CONVERTED`) `profile`을 뺍니다(`REMOVED`). CAO에서 에이전트의 이름이 달라지면 새 이름도 알려 줍니다.
+   `state/team.json`과 `state/clearing.json`의 이름도 바꿉니다. 화면에는 이름만 보여 줍니다.
    예전 파일은 `workplace.local.json.old`나 `workplace.local.toml.old`로 남깁니다.
    `REFUSED`라고 하면서 손으로 고칠 것을 알려 주면, 고칠 파일을 먼저 복사해 두고, 고친 다음 다시 실행합니다.
    업데이트 전에는 문제없던 설정도 이제 거부될 수 있으니, 이어서 바로 `bin/devloop workplace check`로 확인합니다.
    그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
-   이 키트의 예전 프로필이 예전 이름으로 남아 있으면 하나마다 `NOT_USED <name>`을 보여 줍니다. 지우지는 않습니다.
+   이 키트가 이제 쓰지 않는 프로필이 설치되어 있으면 하나마다 `NOT_USED <name>`을 보여 줍니다. 예전 `team.name`의 프로필도 나옵니다. 지우지는 않습니다.
+   `REFUSED team.name was changed`라고 하면, 돌고 있는 에이전트의 이름이 이제 설정에서 나오는 이름과 다른 것입니다. `profile`에 직접 정한 이름을 썼을 때 그렇습니다. 3번처럼 팀의 세션을 먼저 닫고 설치합니다.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    기본 설정에서 semble은 지휘자를 포함한 일곱 에이전트 모두, AgentsView는 지휘자만 씁니다. ChunkHound도 일곱 에이전트 모두의 것이지만 꺼져 있어서 따로 켜야 합니다.
    ChunkHound의 인덱스는 키트가 만듭니다: `bin/devloop agent_tools index`. 자세한 내용은 [agent-tools.md](agent-tools.md#chunkhounds-index)에 있습니다.
@@ -520,7 +526,7 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
 이 순서는 지금까지 파일이 옮겨진 모든 변경과 새 이름에 함께 맞습니다. 한 번만 다시 시작하면 됩니다.
 
 **끝나지 않은 Story가 아직 있으면** 키트의 코드를 업데이트하기 전 버전으로 되돌립니다. 설정은 그대로 둡니다. 2번에서 설정이 이미 바뀌었다면 `.old` 파일도 제자리로 되돌립니다. 두 프로그램을 다시 시작하고, 그 Story가 끝나면 1번부터 합니다.
-바꿔야 할 설정이 있으면 2번의 명령이 `REFUSED <KEY> is not closed`라고 알려 줍니다. 바뀌는 것이 프로필의 이름뿐이면 `team install`이 그렇게 알려 줍니다.
+이때 `workplace convert`는 바꿀 설정이 없어도 `REFUSED <KEY> is not closed`라고 합니다. 다음 Story를 위해 세션을 비우는 중이면 `REFUSED the clearing before <KEY> is not over`라고 합니다.
 바꿔야 할 설정이 있으면 2번을 마칠 때까지 설정을 읽는 명령도 모두 멈춥니다.
 그래서 그 Story의 PR에 auto-merge가 켜져 있으면 곧바로 되돌리거나 GitHub에서 auto-merge를 끕니다. 그때까지는 `devloop-pr-watch`도 `bin/devloop merge_gate --story <KEY> --disarm`도 끄지 못해서, GitHub가 머지할 수 있습니다.
 
@@ -531,19 +537,21 @@ JSON 파일이 `workplace.local.toml` 옆에 아직 있으면 다 끝난 것입�
 `devloop-paca-receiver`와 `devloop-pr-watch`도 시작되지 않으며, 알림은 오지 않습니다. 아직 돌고 있던 프로그램만 계속 돌고, [알림을 한 번](paca.md#when-a-file-is-wrong) 보냅니다.
 이때는 2번부터 이어서 합니다.
 
-**프로필을 설치하거나 팀을 다시 시작하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부를 때, 그리고 팀이 설정과 다른 이름의 프로필로 돌고 있을 때 키트가 알아챕니다.
-그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄 가운데 하나를 보여 줍니다. 둘째 줄이면 `bin/devloop team status`도 멈춥니다.
-예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다.
-`workplace convert`가 `ALREADY`라고 했다면 `state/team.json`에 에이전트의 예전 이름이 남아 있을 수 있습니다. 그러면 알림에는 `a Story waits, but the conductor is not running`이라고 나옵니다. 이때도 Story는 시작되지 않고, `bin/devloop team up`은 `OLD_SESSION` 줄을 보여 줍니다.
+**프로필을 설치하거나 팀을 다시 시작하는 것을 잊었다면** 설치된 프로필이 없어진 파일을 부르거나 역할이 바뀌기 전의 것일 때, 그리고 팀이 설정과 다른 이름의 프로필로 돌고 있을 때 키트가 알아챕니다.
+그때 `bin/devloop team up`은 아무것도 시작하지 않고 아래 줄 가운데 하나를 보여 줍니다. 마지막 줄이면 `bin/devloop team status`도 멈춥니다.
+예전 팀이 아직 돌고 있으면 Story 전에 세션을 비우는 일도 멈춥니다. `owner_login`에 적힌 사람이 `<KEY> waits, and no session is cleared:` 뒤에 같은 내용이 적힌 알림을 받습니다. 팀을 다시 시작하는 것만 잊었을 때도 이 알림이 오고, 이때 `up`은 `UP_ALREADY`라고 합니다.
+`workplace convert`가 `ALREADY`라고 했다면 `state/team.json`에 에이전트의 예전 이름이 남아 있을 수 있습니다. 그러면 알림에는 `a Story waits, but the conductor is not running`이라고 나옵니다. 이때도 Story는 시작되지 않습니다.
 
 ```
-OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install
+OLD_PROFILE the installed profile of <name> names <file>, which is not in the kit: run bin/devloop team install
+OLD_PROFILE the team's profiles are from before the roles changed: close its session in CAO, then run bin/devloop team install and bin/devloop team up
 OLD_SESSION the team runs with other profiles than the settings name: close its session in CAO, then run bin/devloop team install and bin/devloop team up
 ```
 
-이때는 팀의 세션을 먼저 닫고 2번과 3번을 합니다. 세션을 열어 둔 채 프로필만 설치하면, 예전 내용을 가진 에이전트들이 Story를 이어서 진행할 수 있습니다.
-이 검사는 설치된 파일과 프로필의 이름만 보고, 돌고 있는 에이전트가 아는 내용은 보지 못합니다.
-예전 세션은 닫았는데 새 프로필을 설치하지 않았다면 `bin/devloop team up`이 `FAILED launch conductor`라고 합니다. 이때는 2번을 하고 팀을 시작합니다.
+에이전트의 이름이 예전 키트의 이름도 아니고 설정에서 나오는 이름도 아니면 `install`, `up`, `status`가 그 대신 `REFUSED team.name was changed`라고 합니다. [바꾸는 순서](#설정을-바꿀-때)를 보세요.
+
+어느 경우든 팀의 세션을 먼저 닫고 2번과 3번을 합니다. 프로필만 설치해서는 안 됩니다. 돌고 있는 에이전트는 예전 내용을 그대로 씁니다.
+예전 세션은 닫았는데 새 이름의 프로필이 없다면 `bin/devloop team up`이 `FAILED launch conductor`라고 합니다. 이때는 2번을 하고 팀을 시작합니다.
 
 **그대로 두는 것**도 있습니다. 복사본이거나 키트의 파일 밖에 있는 것입니다.
 
@@ -562,7 +570,7 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 |---|---|
 | 각 프로그램의 다음 회차 | `paused`, `merge_policy`, `limits`, `watch.interval_seconds` |
 | 다음 Story. 열린 Story가 없으면 다음 회차 | `repo`, `base_branch`, `checks`, `doc_tasks`, 그리고 `paca`의 주소(`url`), 프로젝트, 상태와 유형의 이름, 멤버와 계정, `enabled` |
-| 다시 시작한 뒤 | `paca_receiver`의 이름, 주소, 포트, 경로, 인증서, 비밀 값 파일, `watch.name`, `paca.mcp`, `cao.session`, `cao.group`, 에이전트의 프로필, `provider`, 모델, effort, 작업 폴더 |
+| 다시 시작한 뒤 | `paca_receiver`의 이름, 주소, 포트, 경로, 인증서, 비밀 값 파일, `watch.name`, `paca.mcp`, `cao.session`, `cao.group`, `team.name`, 에이전트의 `provider`, 모델, effort, 작업 폴더 |
 
 모든 설정이 나뉜 표는 [paca.md](paca.md#when-a-change-takes-effect)에 있습니다.
 
@@ -575,6 +583,11 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
   `devloop-pr-watch`는 자기 표인 `watch`만 검사합니다.
 - 적용되었는지는 `state/devloop-paca-receiver/log.md`와 `state/devloop-pr-watch/log.md`에서 봅니다.
   `settings changed: ...`는 지금 적용되었다는 뜻입니다. `... the change waits until <KEY> is closed`는 그 Story가 끝나기를, `... the change takes effect after a restart of ...`는 다시 시작하기를 기다린다는 뜻입니다.
+
+**`team.name`을 바꿀 때**는 Story와 Story 사이에 이 순서대로 합니다: CAO에서 팀의 세션을 닫고, 설정을 바꾸고, `bin/devloop team install`, `bin/devloop team up`을 실행합니다. 그다음 두 프로그램을 다시 시작합니다.
+열린 Story가 있거나 예전 이름의 에이전트가 아직 돌고 있으면 `install`, `up`, `status`가 `REFUSED team.name was changed`라고 하면서 그 Story와 에이전트를 알려 주고, 아무것도 바꾸지 않습니다.
+돌고 있는 팀의 이름이 설정과 다른 동안에는 Story도 시작되지 않습니다. `install`은 예전 이름의 프로필마다 `NOT_USED <name>`을 보여 주고 지우지는 않습니다.
+Paca에 있는 계정의 이름은 직접 바꿉니다. 어떤 이름이어야 하는지는 `bin/devloop check`가 알려 줍니다.
 
 무엇을 어떻게 다시 시작하는지, 로그의 나머지 줄은 무슨 뜻인지는 [paca.md](paca.md#when-a-change-takes-effect)에 있습니다.
 

@@ -318,9 +318,13 @@ paths are gone.
 What was started or installed before its move still uses them: each installed profile for its playbook, the
 conductor's for its board tools too, a running devloop-pr-watch for the merge gate and for `gh_app`, and an installed
 unit for its program. The seven roles have lost the team's word, such as `developer-hard`; profiles and windows in CAO
-keep it. With an old role in your settings each command that reads them stops, and neither program starts,
-until step 2 is done. A program that runs goes on with [the last good settings](docs/paca.md#when-a-file-is-wrong) and
-says so once.
+keep it: `team.name` and the role make that name, and the setting `profile` is gone. With an old role or a `profile`
+in your settings each command that reads them stops, and neither program starts, until step 2 is done. A program that
+runs goes on with [the last good settings](docs/paca.md#when-a-file-is-wrong) and says so once.
+
+**This update needs `bin/devloop workplace convert`, `bin/devloop team install` and a new start of the team**, also when
+your settings and profiles have the new names already: the running agents count as from before until the team is
+started anew, and no Story starts until then.
 
 So update between two Stories: the last one is closed, no pull request waits for its merge, and no Story is about to
 start. One is, while `state/clearing.json` is there and its `state` is `asked`, `saved` or `clearing`: update after that
@@ -335,14 +339,18 @@ only when step 2 says so.
    `start.sh stop` does not find the old one. When it still runs, step 2 prints a line that begins with
    `OLD_PROGRAM devloop-watch` and says how to stop it, and the new one does not start.
 2. Update the kit's folder, then bring your settings over: `bin/devloop workplace convert`. It is the same command
-   whether they are JSON or TOML, and it changes nothing when they are up to date. It writes `workplace.local.toml` with
-   the new names, brings them into `state/team.json` too, and prints only names. The old file stays as
+   whether they are JSON or TOML, and it says `ALREADY` and changes nothing when all is up to date. It writes
+   `workplace.local.toml` with the new names (`RENAMED`, or `CONVERTED` from JSON) and without each `profile`
+   (`REMOVED`, with the name that the agent will have in CAO when it is another one), brings the names into
+   `state/team.json` and `state/clearing.json` too, and prints only names. The old file stays as
    `workplace.local.json.old` or `workplace.local.toml.old`. When it says `REFUSED` and names what to change by hand,
    first copy the file that you will change, then change it and run the command again.
    Right after it run `bin/devloop workplace check`, because a setting that passed before can be refused now. A token
    file, `cao.token_env_file`, that is open to group or others is refused now too: it needs mode 0600.
-   Then install the profiles again: `bin/devloop team install`. It prints `NOT_USED <name>` for each old profile of this
-   kit that is still there under its old name, and deletes none. If you use the
+   Then install the profiles again: `bin/devloop team install`. It prints `NOT_USED <name>` for each installed
+   profile of this kit that it no longer uses, also of an earlier `team.name`, and deletes none. When it says
+   `REFUSED team.name was changed`, the running agents have names that the settings no longer give, such as your own from
+   `profile`: close the team's session first, as in step 3, and install then. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
 3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` leaves a running agent as it is.
@@ -368,11 +376,11 @@ These steps are for all the moves and the new names together: one restart is eno
 
 **If a Story is still open**, put the kit's code back to the version from before the update; your settings stay as they
 are. When step 2 has changed them already, put the `.old` file back in their place too. Start the two programs again,
-let the Story end, and begin with step 1. Step 2 says `REFUSED <KEY> is not closed` when your settings have to change,
-and `team install` says so when only the names of the profiles do. In the first case every command that reads the
-settings stops until step 2 is done. So if auto-merge is on for the Story's pull request, go back at once or turn
-auto-merge off on GitHub: until then neither devloop-pr-watch nor `bin/devloop merge_gate --story <KEY> --disarm` can
-do it, and GitHub may merge it.
+let the Story end, and begin with step 1. `workplace convert` says `REFUSED <KEY> is not closed` then, also when your
+settings need no change, and `REFUSED the clearing before <KEY> is not over` while the sessions are cleared for the next
+Story. When your settings have to change, every command that reads them stops until step 2 is done. So if auto-merge is
+on for the Story's pull request, go back at once or turn auto-merge off on GitHub: until then neither devloop-pr-watch
+nor `bin/devloop merge_gate --story <KEY> --disarm` can do it, and GitHub may merge it.
 
 **If the command was cut off**, run it again. When it says `REFUSED workplace.local.toml.old is there already`, your
 settings are still the old ones and whole: move that file away and run it once more. When the JSON file is still there
@@ -385,22 +393,25 @@ One that still runs goes on with the last good settings and sends [one alert](do
 with step 2 then.
 
 **If the installation of the profiles or the new start of the team is forgotten**, the kit notices it when an installed
-profile names a file that is gone, and when the team runs with other profiles than the settings name. Then
-`bin/devloop team up` starts nothing and prints one of the lines below; `bin/devloop team status` stops with the second
-one too. While the old team still runs, the clearing before a Story stops too: the user gets an alert with the same
-words after `<KEY> waits, and no session is cleared:`. When `workplace convert` said `ALREADY`, `state/team.json` can
-still have the agents' old names: the alert is `a Story waits, but the conductor is not running` then, no Story starts
-either, and `bin/devloop team up` says `OLD_SESSION`.
+profile names a file that is gone or is from before the roles changed, and when the team runs with other profiles than
+the settings name. Then `bin/devloop team up` starts nothing and prints one of the lines below; `bin/devloop team status`
+stops with the last one too. While the old team still runs, the clearing before a Story stops too: the user gets an
+alert with the same words after `<KEY> waits, and no session is cleared:`. This alert also comes when only the new start
+was forgotten, where `up` says `UP_ALREADY`. When `workplace convert` said `ALREADY`, `state/team.json` can still have
+the agents' old names: the alert is `a Story waits, but the conductor is not running` then, and no Story starts either.
 
 ```
-OLD_PROFILE the installed profile of <role> names <file>, which is not in the kit: run bin/devloop team install
+OLD_PROFILE the installed profile of <name> names <file>, which is not in the kit: run bin/devloop team install
+OLD_PROFILE the team's profiles are from before the roles changed: close its session in CAO, then run bin/devloop team install and bin/devloop team up
 OLD_SESSION the team runs with other profiles than the settings name: close its session in CAO, then run bin/devloop team install and bin/devloop team up
 ```
 
-Close the team's session first, then do the steps 2 and 3. With the session open, the Story could go on after the
-install with agents that still have the old text: the check reads the installed files and the names of the profiles, not
-what a running agent knows. When the old session is closed and the new profiles are not installed, `bin/devloop team up`
-says `FAILED launch conductor`: do step 2 then, and start the team.
+With names that are neither those of an older kit nor what the settings give, `install`, `up` and `status` say
+`REFUSED team.name was changed` instead: [how to change it](docs/paca.md#when-a-change-takes-effect).
+
+In each case close the team's session first, then do the steps 2 and 3. The install alone is not enough: agents that run
+keep the old text. When the old session is closed and no profile has the new name, `bin/devloop team up` says
+`FAILED launch conductor`: do step 2 then, and start the team.
 
 **What stays as it is**, because it is a copy or stands outside the kit's files:
 

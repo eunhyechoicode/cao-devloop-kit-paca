@@ -207,7 +207,8 @@ When a merged Story is closed, its table comes once as a comment on the Story, o
 confirm the comment, the command prints `NOT_SHOWN` and goes on, and no command tries again.
 `bin/devloop story stats --story KEY` prints the table of one Story, and `--all` a line for each Story that was closed
 as merged, with the median and the range of their times. "Not measured" is never 0: records from before the table lack
-the size, the settings and the team preparation.
+the size, the settings and the team preparation. `--json` prints the values
+for a program instead; their `version` is 6 since DEV-451.
 
 | Number | What it is | What it does not prove |
 |---|---|---|
@@ -367,7 +368,7 @@ accounts' ids come in step 2.
    Statuses, choose **New status**: the name `Review`, the category **In Progress**. Put it between In Progress and Done
    and do not make it the default. The types Story, Task and Bug are there already.
 2. **Seven service accounts.** Administration, Service Accounts, **New service account**: one for each role. Name
-   it `devloop-<role>` with hyphens, exactly as the agent is called in `workplace.toml`: `devloop-conductor`,
+   it `<team.name>-<role>` with hyphens, by the settings in `workplace.toml`: `devloop-conductor`,
    `devloop-developer-hard` and so on. An account's id is in the address of its page and goes into `paca.accounts`.
 3. **One key**, for the conductor's account ([below](#the-keys)).
 4. **The two roles.** Do what [the page on the roles](../setup/paca_policies/README.md#put-them-into-paca) says: it fills two
@@ -404,7 +405,7 @@ The second kit needs names of its own, in its `workplace.local.toml`, before its
 | Setting | Without it |
 |---|---|
 | `cao.session` | both teams have the session `cao-devloop`, and `tmux attach -t cao-devloop` opens the other team |
-| `team.<role>.profile`, for all seven roles | `bin/devloop team install` is refused: another kit's profiles have these names |
+| `team.name` | `bin/devloop team install` is refused: another kit's profiles have these names |
 | `paca_receiver.name` and `watch.name` | the program's `start.sh` starts nothing and says `OTHER_KIT` |
 
 The session's name is `cao-` plus `cao.session`: with `cao.session = "second"` it is `tmux attach -t cao-second`.
@@ -503,7 +504,7 @@ devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.
 | **after a restart** of devloop-paca-receiver | of `paca_receiver`: `name`, `address`, `listen_on_every_interface`, `port`, `path`, `cert_file`, `key_file`, `secret_file`, `start_secret_file`; also when only what stands in one of the files is new |
 | **after a restart** of devloop-pr-watch | `watch.name` |
 | **after a restart** of the agent `devloop-conductor` | `paca.mcp` |
-| **after a restart** of the team, devloop-paca-receiver and devloop-pr-watch | `cao.session`, `cao.group`, and of each agent in `team`: `profile`, `provider`, `model`, `effort`, `workdir`. A new folder in `clones` changes the `workdir` that names it |
+| **after a restart** of the team, devloop-paca-receiver and devloop-pr-watch | `cao.session`, `cao.group`, `team.name`, and of each agent in `team`: `provider`, `model`, `effort`, `workdir`. A new folder in `clones` changes the `workdir` that names it |
 
 - **A round** of the receiver begins at most 5 seconds after the last one ended, and one that clears the sessions takes
   minutes. A webhook or a request of the Analyst's tool gets the settings that were read last. A round
@@ -524,6 +525,13 @@ before you change that. With systemd a new `name` needs more than a restart: dis
 the new name as the first lines of the `.service` file say. For the team, close its session in CAO between two Stories,
 then run `bin/devloop team install` and `bin/devloop team up`, and restart both programs. For the conductor alone, close
 it in CAO between two Stories and run `bin/devloop team up --add-missing`.
+
+**To change `team.name`**, keep this order, between two Stories: close the team's session in CAO, change the setting, run
+`bin/devloop team install`, run `bin/devloop team up`. Then restart both programs. While a Story is open, or agents with
+the earlier name still run, `install`, `up` and `status` say `REFUSED team.name was changed`, with the Story and the
+agents, and change nothing. No Story starts either while the running team has other names than the settings.
+`install` prints `NOT_USED <name>` for each profile with the earlier name and deletes none. In Paca you rename the
+accounts yourself: `bin/devloop check` says which name each should have.
 
 #### In the middle of a Story
 
