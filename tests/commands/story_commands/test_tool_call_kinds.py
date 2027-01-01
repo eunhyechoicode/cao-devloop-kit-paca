@@ -28,9 +28,9 @@ class ReadingLineTest(unittest.TestCase):
                 'cat "$A"', 'cat {a,b}', '(cat a)', 'cat() { make; }; cat',
                 # git and grep
                 'git', 'git stash', 'git branch -D a', 'git -c core.pager=make log', 'git -C a status',
-                'git diff --output=a', 'git diff "--output=a"', "git diff --out'put'=a", 'git log --ext-diff', 'git show --show-signature',
-                'git diff *', 'git grep -Omake a', 'grep --filter=make a b', 'grep --pager=make a b',
-                'grep --save-config a', 'grep -Q a', 'grep a *'):
+                'git diff --output=a', 'git diff "--output=a"', "git diff --out'put'=a", 'git log --ext-diff',
+                'git show --show-signature', 'git diff *', 'git grep -Omake a', 'grep --filter=make a b',
+                'grep --pager=make a b', 'grep --save-config a', 'grep -Q a', 'grep a *'):
             with self.subTest(line):
                 self.assertFalse(is_reading_line(line))
 
