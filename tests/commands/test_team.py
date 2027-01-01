@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from commands.team import do_up
+from commands.team import do_install, do_status, do_up
 from shared.cao.api import CaoError
 from shared.clock import time_text_with_milliseconds, utcnow
 from shared.story.claims import Claims
@@ -101,6 +101,21 @@ class UpWithOpenStoryTest(StoryCase):
             os.remove(team_file(self.cfg))      # the ids are the same with the next name
             self.up_with_no_agent()
             self.assertEqual(self.started, [f'{name}-{role}' for role in (CONDUCTOR, DEVELOPER, HARD, REVIEWER)])
+
+    def test_when_all_are_gone_the_same_team_name_starts_the_team_and_a_changed_one_is_refused(self):
+        self.running = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            do_status(self.cfg)
+        self.cfg['team']['name'] = 'old'
+        for command in (do_install, do_status, lambda cfg: do_up(cfg, False), lambda cfg: do_up(cfg, True)):
+            with mock.patch('subprocess.run', side_effect=AssertionError('a program of this machine was started')), \
+                    self.assertRaisesRegex(SystemExit, f'REFUSED team.name was changed, and {S} is not closed\n.*close '
+                                           "the team's session in CAO, change team.name, run bin/devloop team install"):
+                command(self.cfg)
+        self.assertEqual(self.started, [])
+        self.cfg['team']['name'] = 'devloop'
+        self.up_with_no_agent()
+        self.assertEqual(self.started[0], f'devloop-{CONDUCTOR}')
 
     def test_an_agent_that_cao_still_starts_when_the_story_is_opened_has_only_the_entry_of_the_opening(self):
         for up, role in ((lambda: self.up(DEVELOPER), DEVELOPER), (self.up_with_no_agent, CONDUCTOR)):

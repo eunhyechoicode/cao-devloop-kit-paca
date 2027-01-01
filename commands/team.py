@@ -113,13 +113,24 @@ def do_install(cfg):
         print(line)
 
 
+def agent_names_before_change(cfg):
+    """What the agents were called by the record, when `team.name` is another now. The names of an older kit are an
+    update, and no change of `team.name`. A record that was written before it had the team's name gives only the names
+    of its agents."""
+    record = read_team(cfg) or {}
+    names = {name for name in other_profiles(cfg).values() if name not in OLD_PROFILES}
+    if dotted(record, 'team.name') in (None, dotted(cfg, 'team.name')):
+        return names
+    return names | {agent_name(record['team']['name'], role) for role in ROLE_ORDER}
+
+
 def refuse_changed_team_name(cfg, cao):
-    """The names of an older kit are an update, and no change of `team.name`."""
-    earlier = {terminal: name for terminal, name in other_profiles(cfg).items() if name not in OLD_PROFILES}
+    earlier = agent_names_before_change(cfg)
     if not earlier:
         return
     stories, session = open_stories(cfg), read_team(cfg)['session']
-    running = [earlier[t['id']] for t in cao.session_terminals(session) if t['id'] in earlier]
+    # By the name: after a start that failed half-way the record has the ids of the session before.
+    running = [t['agent_profile'] for t in cao.session_terminals(session) if t.get('agent_profile') in earlier]
     reasons = ([f"{', '.join(stories)} is not closed"] if stories else []) + (
         [f"{session} still has {', '.join(running)}"] if running else [])
     if reasons:
@@ -155,7 +166,7 @@ def save_team(cfg, cao):
             roles[role] = {'id': found[0]['id'], 'profile': name, 'provider': spec['provider'],
                            'model': spec['model'], 'label': spec['label'], 'effort': spec.get('effort') or ''}
     os.makedirs(cfg['state_dir'], exist_ok=True)
-    data = {'session': session_name(cfg), 'roles': roles, 'saved_at': now()}
+    data = {'session': session_name(cfg), 'team': {'name': dotted(cfg, 'team.name')}, 'roles': roles, 'saved_at': now()}
     with open(team_file(cfg), 'w') as fh:
         json.dump(data, fh, indent=2)
     return data

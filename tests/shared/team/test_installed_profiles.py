@@ -257,7 +257,9 @@ class InstalledProfilesTest(unittest.TestCase):
         self.calls.unlink()
         two, run = agents[1:3], 'cao-devloop still has devloop-developer, devloop-developer-hard'
         with mock.patch('commands.team.Cao') as cao:
-            for state, running, why in (('tasks', [], story), ('merged', two, run), ('tasks', two, f'{story}; {run}')):
+            stale = [{'id': 'not in the record', 'agent_profile': 'devloop-developer'}]
+            for state, running, why in (('tasks', [], story), ('merged', two, run), ('tasks', two, f'{story}; {run}'),
+                                        ('merged', stale, 'cao-devloop still has devloop-developer')):
                 record.write_text(json.dumps({'state': state}))
                 cao.return_value.session_terminals.return_value = running
                 for argv in (['install'], ['up'], ['up', '--add-missing'], ['status']):
@@ -267,7 +269,11 @@ class InstalledProfilesTest(unittest.TestCase):
                                            'install, run bin/devloop team up$')
             self.assertEqual((file.read_bytes(), self.calls.exists(), {call[0] for call in cao.mock_calls}),
                              (before, False, {'', '().session_terminals'}))
-            record.write_text('{"state": "merged"}')
+            lacks_one = json.loads(before) | {'team': {'name': 'devloop'}}
+            del lacks_one['roles']['developer']
+            file.write_text(json.dumps(lacks_one))
+            for argv in (['install'], ['up'], ['up', '--add-missing']):
+                self.assertIn('cao-devloop still has devloop-developer\n', self.team(*argv))
             there = {'cao-devloop': []}
             cao.return_value.session_terminals.side_effect = lambda session: there[session]
             self.assertIn('INSTALL old-filter.md rc=0', self.team('install'))
