@@ -1,6 +1,6 @@
 """No file of the kit gives an agent, its profile or one of the two programs the name that it had in an older kit. And
 none has the full name of an agent, such as devloop-developer: agent_name() makes it, of `team.name` and the role. Only
-README.md and docs/ have full names, as people see them, and workplace.toml has the profiles.
+README.md and docs/ have full names, as people see them.
 
 It cannot see a name that code puts together in another way, and a file that git does not track yet."""
 import re
@@ -48,11 +48,10 @@ class OldNamesTest(unittest.TestCase):
     def test_an_old_name_stands_only_where_it_is_another_word(self):
         self.assertEqual(names_in(ROOT, OLD_NAME), {name: words for name, (_, words) in ON_PURPOSE.items()})
 
-    def test_a_full_name_stands_only_in_the_documents_and_as_a_profile(self):
+    def test_a_full_name_stands_only_in_the_documents(self):
         found = {name: names for name, names in names_in(ROOT, FULL_NAME).items()
                  if name != 'README.md' and not name.startswith('docs/')}
-        self.assertEqual(found, {'workplace.toml': [f'devloop-{role}' for role in TeamRole]})
-        self.assertEqual((ROOT / 'workplace.toml').read_text(encoding='utf-8').count('\nprofile = "devloop-'), 7)
+        self.assertEqual(found, {})
 
     def test_one_function_puts_the_teams_name_and_a_role_together(self):
         """Each use of the team's name is given to it, and it gets no other name."""

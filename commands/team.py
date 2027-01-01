@@ -36,7 +36,7 @@ from shared.connections import ADD_TIMEOUT_SECONDS, LAUNCH_CHECK_EVERY_SECONDS, 
 from shared.old_pr_watch import old_pr_watch
 from shared.team.installed_profiles import file_that_is_gone, installed_profile, is_installed_for
 from shared.team.record import OTHER_PROFILES, other_profiles, read_team, team_file
-from shared.team.roles import OLD_PROFILES, ROLE_ORDER
+from shared.team.roles import OLD_PROFILES, ROLE_ORDER, agent_name
 from shared.team.story_sessions import add_session_to_open_story, keys_of_open_stories
 from shared.fill_templates import render, template_path
 from shared.settings import board_on, dotted, load
@@ -72,8 +72,7 @@ def do_render(cfg):
     os.makedirs(out_dir, exist_ok=True)
     paths = []
     for role in ROLE_ORDER:
-        spec = cfg['team'][role]
-        out = os.path.join(out_dir, f"{spec['profile']}.md")
+        out = os.path.join(out_dir, f"{agent_name(cfg['team']['name'], role)}.md")
         with open(out, 'w') as fh:
             fh.write(render(cfg, template_path(cfg, role), role))
         paths.append(out)
@@ -88,14 +87,14 @@ def do_install(cfg):
         sys.exit(f"REFUSED {', '.join(stories)} is not closed, and state/team.json names no agent\n"
                  'hint: run bin/devloop team status first; when all seven are GONE there, bin/devloop team up. '
                  "When one of them stops, do what README.md says under 'If a Story is still open'")
-    profiles = [cfg['team'][role]['profile'] for role in ROLE_ORDER]
+    profiles = [agent_name(cfg['team']['name'], role) for role in ROLE_ORDER]
     others = [name for name in profiles
               if os.path.exists(installed_profile(name)) and not is_installed_for(name, cfg['kit'])]
     if others:
         sys.exit(f"REFUSED another kit's profiles have these names: {', '.join(others)}\n"
-                 f'hint: {installed_profile(others[0])} names the folder of its kit. Give the agents here '
-                 'profile names of their own, team.<agent>.profile in workplace.local.toml. Or, when that kit is gone '
-                 'or was moved here, remove its profiles: `cao profile remove <name>`')
+                 f'hint: {installed_profile(others[0])} names the folder of its kit. Give the team here '
+                 'another team.name in workplace.local.toml. Or, when that kit is gone or was moved here, remove its '
+                 'profiles: `cao profile remove <name>`')
     for path in do_render(cfg):
         res = subprocess.run([cao_cli(), 'install', path], capture_output=True, text=True, env=cli_env(cfg))
         tail = (res.stdout + res.stderr).strip().splitlines()[-1:] or ['']
@@ -131,10 +130,10 @@ def save_team(cfg, cao):
     by_profile = current(cfg, cao)
     roles = {}
     for role in ROLE_ORDER:
-        spec = cfg['team'][role]
-        found = by_profile.get(spec['profile']) or []
+        spec, name = cfg['team'][role], agent_name(cfg['team']['name'], role)
+        found = by_profile.get(name) or []
         if found:
-            roles[role] = {'id': found[0]['id'], 'profile': spec['profile'], 'provider': spec['provider'],
+            roles[role] = {'id': found[0]['id'], 'profile': name, 'provider': spec['provider'],
                            'model': spec['model'], 'label': spec['label'], 'effort': spec.get('effort') or ''}
     os.makedirs(cfg['state_dir'], exist_ok=True)
     data = {'session': session_name(cfg), 'roles': roles, 'saved_at': now()}
@@ -171,7 +170,7 @@ def running_and_missing(cfg, add_missing):
     stop_beside_other_profiles(cfg, cao)
     sess = session_name(cfg)
     have = current(cfg, cao)
-    missing = [r for r in ROLE_ORDER if cfg['team'][r]['profile'] not in have]
+    missing = [r for r in ROLE_ORDER if agent_name(cfg['team']['name'], r) not in have]
     if not missing:
         data = save_team(cfg, cao)
         print(f'UP_ALREADY {sess}: ' + ' '.join(f"{r}={v['id']}" for r, v in data['roles'].items()))
@@ -198,8 +197,8 @@ def do_up(cfg, add_missing):
         return
     if not have:
         first = missing.pop(0)
-        spec = cfg['team'][first]
-        cmd = [cao_cli(), 'launch', '--agents', spec['profile'], '--headless', '--auto-approve',
+        spec, name = cfg['team'][first], agent_name(cfg['team']['name'], first)
+        cmd = [cao_cli(), 'launch', '--agents', name, '--headless', '--auto-approve',
                '--session-name', sess[4:] if sess.startswith('cao-') else sess,
                '--working-directory', spec['workdir']]
         open_before, start = keys_of_open_stories(cfg), utcnow()
@@ -207,7 +206,7 @@ def do_up(cfg, add_missing):
         if res.returncode != 0:
             sys.exit(f"FAILED launch {first}: {(res.stderr or res.stdout).strip()[-400:]}")
         add_session_to_open_story(cfg, first, start, open_before)
-        term = wait_for(cfg, cao, spec['profile'])
+        term = wait_for(cfg, cao, name)
         if not term:
             sys.exit(f'FAILED launch {first}: terminal did not appear in {sess}')
         set_group(cfg, cao, term['id'])
@@ -216,7 +215,8 @@ def do_up(cfg, add_missing):
         spec, open_before, start = cfg['team'][role], keys_of_open_stories(cfg), utcnow()
         try:
             term = cao.post(f'/sessions/{sess}/terminals:operator',
-                            params={'agent_profile': spec['profile'], 'working_directory': spec['workdir']},
+                            params={'agent_profile': agent_name(cfg['team']['name'], role),
+                                    'working_directory': spec['workdir']},
                             timeout=ADD_TIMEOUT_SECONDS)
         except CaoError as exc:
             sys.exit(f'FAILED add {role}: {exc}')

@@ -14,6 +14,7 @@ from shared.cao.api import CaoError
 from shared.clock import time_text_with_milliseconds, utcnow
 from shared.story.claims import Claims
 from shared.story.records import record_path
+from shared.team.record import read_team, team_file
 from shared.team.roles import ROLE_ORDER
 from tests.helpers.conversations import write_claude_code_file
 from tests.helpers.story import S, StoryCase
@@ -29,9 +30,10 @@ class UpWithOpenStoryTest(StoryCase):
             self.cfg['team'][role]['workdir'] = str(self.folder / role)
             (self.folder / role).mkdir()
         self.running, self.began, self.writes_at_once, self.while_starting = list(ROLE_ORDER), {}, True, []
+        self.started = []       # the profiles
         self.cao = mock.Mock(post=lambda path, params, timeout: self.start(params['agent_profile']),
                              session_terminals=lambda name: [
-                                 {'id': f'id-{role}', 'agent_profile': self.cfg['team'][role]['profile']}
+                                 {'id': f'id-{role}', 'agent_profile': f"{self.cfg['team']['name']}-{role}"}
                                  for role in self.running])
         for patch in (mock.patch.dict(os.environ, HOME=self.tmp.name, CAO_HOME_DIR=self.tmp.name),
                       mock.patch('commands.team.Cao', lambda cfg: self.cao)):
@@ -42,7 +44,8 @@ class UpWithOpenStoryTest(StoryCase):
 
     def start(self, profile):
         """CAO starts this agent, whose conversation begins at once. The reviewer's start fails."""
-        role = next(role for role in ROLE_ORDER if self.cfg['team'][role]['profile'] == profile)
+        self.started.append(profile)
+        role = profile.partition('-')[2]
         if role == REVIEWER:
             raise CaoError(500, 'broken')
         self.running.append(role)
@@ -88,6 +91,16 @@ class UpWithOpenStoryTest(StoryCase):
     def test_the_first_agent_of_a_new_session_has_one_too(self):
         self.up_with_no_agent()
         self.assert_new_entry(CONDUCTOR, {'not_recorded': 'no conversation file fits'})
+
+    def test_cao_starts_and_finds_each_agent_by_the_name_of_the_team_and_its_role(self):
+        for name in ('devloop', 'old'):
+            self.cfg['team']['name'], self.running, self.started = name, list(ROLE_ORDER), []
+            self.up()
+            self.assertEqual({role: agent['profile'] for role, agent in read_team(self.cfg)['roles'].items()},
+                             {role: f'{name}-{role}' for role in ROLE_ORDER})
+            os.remove(team_file(self.cfg))      # the ids are the same with the next name
+            self.up_with_no_agent()
+            self.assertEqual(self.started, [f'{name}-{role}' for role in (CONDUCTOR, DEVELOPER, HARD, REVIEWER)])
 
     def test_an_agent_that_cao_still_starts_when_the_story_is_opened_has_only_the_entry_of_the_opening(self):
         for up, role in ((lambda: self.up(DEVELOPER), DEVELOPER), (self.up_with_no_agent, CONDUCTOR)):

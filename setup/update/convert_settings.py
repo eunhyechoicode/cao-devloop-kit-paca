@@ -1,5 +1,5 @@
-"""Brings the settings of an older kit over, for `devloop workplace convert`: from JSON to TOML, and each agent and its
-profile to the new name. Library only."""
+"""Brings the settings of an older kit over, for `devloop workplace convert`: from JSON to TOML, each agent to the new
+name, and without the setting `profile`. Library only."""
 import json
 import os
 import re
@@ -8,10 +8,11 @@ import tomllib
 
 from setup.update.toml_text import by_path, toml_text
 from shared.paca.story_numbers import StoryNumber
-from shared.settings import NO_TOML_FILES, OLD_REFERENCE, deep_merge, old_names, toml_name, with_new_names
+from shared.settings import (NO_TOML_FILES, OLD_REFERENCE, agents_with_profile, deep_merge, old_names, read_file,
+                             toml_name, with_new_names)
 from shared.story.records import refuse_with_open_story
 from shared.team.record import read_team, team_file
-from shared.team.roles import OLD_NAMES, OLD_PROFILES, Provider, TeamRole
+from shared.team.roles import OLD_NAMES, Provider, TeamRole, agent_name
 from shared.write_file import write_in_one_step
 
 NO_EFFORT = 'For a role that is to have no effort, where workplace.toml has one, write "effort": ""'
@@ -22,7 +23,7 @@ NOT_COMPARED = ('limits.hard_lane_after_fixes', 'paca_receiver.read_error_limit'
                 'model_prices', 'full_test_commands', 'paca.time_logging', 'team.name',
                 *(f'paca.custom_fields.{number}' for number in StoryNumber),
                 *(f'conversation_folders.{provider}' for provider in Provider), 'paca.version',
-                *(f'team.{role}.template' for role in TeamRole))
+                *(f'team.{role}.{name}' for role in TeamRole for name in ('template', 'profile')))
 
 
 def rename_in_team_file(cfg):
@@ -35,8 +36,7 @@ def rename_in_team_file(cfg):
 
 
 def old_name_in(line, table):
-    """The pattern that finds an old name of an agent or of its profile in this line of a TOML table, as the kit's own
-    files write it."""
+    """The pattern that finds an old name of an agent in this line of a TOML table, as the kit's own files write it."""
     old = '|'.join(OLD_NAMES)
     if line.lstrip().startswith('['):
         return rf'(?<=\[team\.)({old})(?=\])'
@@ -44,32 +44,45 @@ def old_name_in(line, table):
         return rf'(?<![\w-])({old})(?=\s*=)'
     if table.startswith('agent_tools.'):
         return rf'(?<=["\'])({old})(?=["\'])'
-    if line.split('=')[0].strip() == 'profile':
-        return rf'(?<=["\'])({'|'.join(OLD_PROFILES)})(?=["\'])'
     return OLD_REFERENCE
 
 
 def text_with_new_names(text):
-    """The text of a workplace.local.toml with the new name of each agent and of its profile, all else as it was, the
-    comments too. A name that is written in another way stays: rename_agents() notices it."""
-    lines, table, new = [], '', {**OLD_NAMES, **OLD_PROFILES}
+    """The text of a workplace.local.toml with the new name of each agent and without the lines of its `profile`, all
+    else as it was, the comments too. What is written in another way stays: rename_agents() notices it."""
+    lines, table = [], ''
+    tables_with_profile = [f'team.{agent}' for agent in agents_with_profile(tomllib.loads(text))]
     for line in text.splitlines(keepends=True):
         setting, mark, comment = line.partition('#')
         if head := re.match(r'\s*\[(.+)\]', setting):
             table = head[1]
-        lines.append(re.sub(old_name_in(setting, table), lambda found: new[found[0]], setting) + mark + comment)
+        if table in tables_with_profile and setting.split('=')[0].strip() == 'profile':
+            continue
+        lines.append(re.sub(old_name_in(setting, table), lambda found: OLD_NAMES[found[0]], setting) + mark + comment)
     return ''.join(lines)
 
 
+def remove_profiles(settings, kit):
+    """Take each `profile` out of these settings. Returns a line for each; it says which name the agent will have in CAO
+    when that is another one. The value that stood there is never in it."""
+    merged, lines = deep_merge(read_file(kit, 'workplace.toml'), settings), []
+    for agent in agents_with_profile(settings):
+        name = agent_name(merged['team']['name'], OLD_NAMES.get(agent, agent))
+        is_new = settings['team'][agent].pop('profile') != name
+        lines.append(f'team.{agent}.profile -> nothing in its place'
+                     + (f"; the agent's name in CAO will be {name}" if is_new else ''))
+    return lines
+
+
 def rename_agents(kit, cfg):
-    """Give each agent its new name in workplace.local.toml and state/team.json, and its profile in the first. It prints
-    names of keys, of agents and of profiles, never another value."""
+    """Give each agent its new name in workplace.local.toml and state/team.json, and take its `profile` out of the
+    first. It prints names of keys and of agents, never another value."""
     file = os.path.join(kit, 'workplace.local.toml')
     with open(file, newline='') as fh:
         text = fh.read()
     settings = tomllib.loads(text)
-    found = [f'{old} -> {new}' for old, new in old_names(settings)]
-    if not found:
+    renamed, removed = [f'{old} -> {new}' for old, new in old_names(settings)], remove_profiles(settings, kit)
+    if not renamed and not removed:
         print('ALREADY workplace.local.toml is there and has the names of this kit: nothing was changed')
         return
     refuse_with_open_story(cfg)
@@ -82,11 +95,12 @@ def rename_agents(kit, cfg):
         same = False
     if not same:
         sys.exit('REFUSED this command does not know how one of these is written, or it is there with both names. '
-                 'Change them by hand:\n' + '\n'.join(found))
+                 'Change them by hand:\n' + '\n'.join(renamed + removed))
     rename_in_team_file(cfg)
     os.link(file, file + '.old')            # not renamed: the settings are there at every moment
     write_in_one_step(file, text, 0o600)
-    print('\n'.join(f'RENAMED {line}' for line in found) + '\nKEPT the old file as workplace.local.toml.old')
+    print(*(f'RENAMED {line}' for line in renamed), *(f'REMOVED {line}' for line in removed),
+          'KEPT the old file as workplace.local.toml.old', sep='\n')
 
 
 def convert(kit):
@@ -111,6 +125,7 @@ def convert(kit):
             settings = json.load(fh)
     except json.JSONDecodeError as exc:
         sys.exit(f'REFUSED workplace.local.json is not JSON: line {exc.lineno}, column {exc.colno}')
+    removed = remove_profiles(settings, kit)
     settings = with_new_names(settings)
     if both := [f'{was} and {name}' for was, name in old_names(settings)]:
         sys.exit(f"REFUSED one agent is there with its old name and its new one, take one out: {', '.join(both)}")
@@ -140,4 +155,5 @@ def convert(kit):
     rename_in_team_file(cfg)
     write_in_one_step(new, text, 0o600)
     os.rename(old, backup)
-    print(f"CONVERTED {', '.join(map(toml_name, by_path(settings)))}\nKEPT the old file as workplace.local.json.old")
+    print(f"CONVERTED {', '.join(map(toml_name, by_path(settings)))}", *(f'REMOVED {line}' for line in removed),
+          'KEPT the old file as workplace.local.json.old', sep='\n')

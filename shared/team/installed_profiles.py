@@ -38,13 +38,14 @@ def file_that_is_gone(cfg, roles):
     """'' when each file that the installed profiles of these roles name is there, else one line about the first that is
     not. The text of a profile has the command and the arguments of its MCP servers too."""
     for role in roles:
+        name = agent_name(cfg['team']['name'], role)
         try:
-            with open(installed_profile(cfg['team'][role]['profile']), encoding='utf-8') as fh:
+            with open(installed_profile(name), encoding='utf-8') as fh:
                 text = fh.read()
         except FileNotFoundError:
             continue        # it is not installed, which CAO says when the agent is to start
         for path in files_named(text, cfg['kit']):
             if not os.path.exists(os.path.join(cfg['kit'], path)):
-                return (f"the installed profile of {agent_name(cfg['team']['name'], role)} names {path}, which is not "
-                        'in the kit: run bin/devloop team install')
+                return (f'the installed profile of {name} names {path}, which is not in the kit: '
+                        'run bin/devloop team install')
     return ''

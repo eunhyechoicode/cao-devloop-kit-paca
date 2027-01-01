@@ -102,8 +102,7 @@ class Seven(Passes):
         super().setUp()
         self.fresh()
         team = self.cfg.get('team', {})
-        self.cfg['team'] = {role: {**team.get(role, {}), 'profile': f'the_{role}'}      # none is installed in this home
-                            for role in ROLE_ORDER} | {'name': 'devloop'}
+        self.cfg['team'] = {role: team.get(role, {}) for role in ROLE_ORDER} | {'name': 'devloop'}
         for patch in (mock.patch('time.sleep', lambda seconds: seconds and self.cao.sleeps()),
                       mock.patch.dict(os.environ, dict.fromkeys(('CAO_HOME_DIR', 'HOME'), self.cfg['state_dir']))):
             patch.start()
@@ -112,7 +111,7 @@ class Seven(Passes):
     def fresh(self):
         """Seven sessions after a Story, and no clearing yet."""
         self.cao = Sessions()
-        self.team({role: {'id': s['id'], 'profile': f'the_{role}',
+        self.team({role: {'id': s['id'], 'profile': f'devloop-{role}',       # none is installed in this home
                           'provider': 'codex' if 'reviewer' in role else 'claude_code'}
                    for role, s in self.cao.all.items()})
         with change_clearing_file(self.cfg) as data:
@@ -557,22 +556,22 @@ class BeforeAStoryTest(Seven, BoardCase):
         """Until it is installed anew, and the team runs with it, no step is taken, and the user is told once."""
         def progress():
             return read_clearing_file(self.cfg), list(self.cao.typed), self.sent()
-        before, profile = progress(), Path(self.cfg['state_dir'], 'agent-store', f'the_{LAST}.md')
+        before, profile = progress(), Path(self.cfg['state_dir'], 'agent-store', f'devloop-{LAST}.md')
         profile.parent.mkdir(exist_ok=True)
         for problem, name, text in (
                 (f'the installed profile of devloop-{LAST} names docs/gone.md, which is not in the kit: '
-                 'run bin/devloop team install', f'the_{LAST}', 'Read `KIT/docs/gone.md` now.'),
+                 'run bin/devloop team install', 'devloop', 'Read `KIT/docs/gone.md` now.'),
                 ('the team runs with other profiles than the settings name: close its session in CAO, then run '
-                 'bin/devloop team install and bin/devloop team up', LAST, '')):
+                 'bin/devloop team install and bin/devloop team up', 'old', '')):
             profile.write_text(text)
-            self.cfg['team'][LAST]['profile'] = name
+            self.cfg['team']['name'] = name
             for terminals, waits in ((['t0'], 'install'), ([], None), (['t0'], 'install')):
                 self.cao.terminals = terminals
                 self.assertEqual((self.look(), self.goes_on('install'), progress()), (waits, False, before))
             self.told(f'DEV-8 waits, and no session is cleared: {problem}.', 'the conductor is not running')
             self.assertIn(f'DEV-8 waits: {problem}\n', self.log())
         profile.write_text('Read `KIT/team.json` now.')
-        self.cfg['team'][LAST]['profile'] = f'the_{LAST}'
+        self.cfg['team']['name'] = 'devloop'
         self.assertTrue(self.goes_on('install'))
 
     def test_an_old_profile_stops_each_step(self):
@@ -675,7 +674,7 @@ class ShippedProfilesTest(Seven, StoryCase):
     def start(self, profile):
         """CAO starts an agent, which knows of its role what its profile says."""
         text = Path(installed_profile(profile)).read_text()
-        role = next(role for role in ROLE_ORDER if self.cfg['team'][role]['profile'] == profile)
+        role = profile.removeprefix('devloop-')
         self.cao.all[role]['role'] = re.search(r'([\w-]+)\W+of a fixed seven-agent team', text)[1]
         self.windows.append({'id': self.cao.all[role]['id'], 'agent_profile': profile})
         return self.windows[-1]
@@ -695,7 +694,7 @@ class ShippedProfilesTest(Seven, StoryCase):
             spec = self.cfg['team'][role]
             spec['workdir'] = self.dir
             text = render(self.cfg, template_path(self.cfg, role), role)
-            Path(installed_profile(spec['profile'])).write_text(text)
+            Path(installed_profile(f'devloop-{role}')).write_text(text)
         self.cao.session_terminals = lambda name: self.windows
         self.cao.patch = mock.Mock()
         self.cao.post = lambda path, params, timeout: self.start(params['agent_profile'])

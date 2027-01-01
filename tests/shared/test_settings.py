@@ -90,8 +90,7 @@ VALUES = (
     ('team.filter.effort', ['', 'max'], ['High', 'ultra', 1]),
     ('team.reviewer.effort', ['', 'ultra'], ['X-High']),
     ('watch.notify_command', ['', 'a\nb'], [['a']]),
-    ('team.filter.profile', ['a', '_a-B9', 59 * 'a'], ['', '-a', 'a b', 'a.b', 'a\n', 60 * 'a']),
-    ('watch.name', ['my-watch', 'devloop_filter'], ['', 'a:b']),
+    ('watch.name', ['a', '_a-B9', 59 * 'a', 'devloop_filter'], ['', '-a', 'a b', 'a.b', 'a:b', 'a\n', 60 * 'a']),
     ('paca_receiver.name', ['my-receiver', 'devloop_filter'], ['a:b']),
 )
 
@@ -190,10 +189,10 @@ class SettingsCheckTest(unittest.TestCase):
                                  [line.format(f'{table}.{old}', f'{table}.{new}')])
             for text in (f'{{clones.{old}}}/zq7', f'{{team.{old}.workdir}}/zq7'):
                 self.assertEqual(said(('team', new, 'workdir'), text), [line.format(f'team.{new}.workdir: {old}', new)])
-            old_profile = f"devloop_{new.replace('-', '_')}"
-            self.assertEqual(said(('team', new, 'profile'), old_profile),
-                             [line.format(f'team.{new}.profile: {old_profile}', f'devloop-{new}')])
-            line_of_template, = self.with_value(('team', new, 'template'), old_profile)
+            for profile in (f'devloop-{new}', 'zq7', 7):        # also the name that is made now
+                self.assertEqual(said(('team', new, 'profile'), profile),
+                                 [line.format(f'team.{new}.profile', 'team.name')])
+            line_of_template, = self.with_value(('team', new, 'template'), f"devloop_{new.replace('-', '_')}")
             self.assertEqual(line_of_template, f'team.{new}.template is from an older kit: use nothing in its place, '
                                                'delete it (workplace.local.toml)')
         self.assertEqual(said(('agent_tools', 'semble', 'roles'), ['filter', 'filter_hard', 'zq7', 'devloop-reviewer']),
@@ -211,7 +210,7 @@ class SettingsCheckTest(unittest.TestCase):
         for path, known in ((('pausd',), 'repo, owner_login'), (('paca.url',), 'repo, owner_login'),
                             (('state_dir',), 'repo, owner_login'), (('paca', 'mcp', 'runer'), 'runner, package'),
                             (('clones', 'analyst'), 'conductor, developer, '),
-                            (('team', 'filter', 'efort'), 'profile, '),
+                            (('team', 'filter', 'efort'), 'provider, '),
                             (('agent_tools', 'grepper'), 'enabled, semble')):
             line, = self.with_value(path, 'x')
             self.assertEqual(line.partition(known)[0], f'{toml_name(path)} is no setting of this kit: delete it, or '

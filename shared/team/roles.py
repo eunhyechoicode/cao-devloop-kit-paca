@@ -32,8 +32,8 @@ ROLE_ORDER = tuple(TeamRole)
 
 
 def agent_name(team_name, role):
-    """The name that people see in Paca, on GitHub and in messages. `team_name` is `team.name` of the settings. The role
-    may be another word than the seven, such as that of the Analyst."""
+    """The name that people see in Paca, on GitHub and in messages, and that of the agent's profile in CAO. `team_name`
+    is `team.name` of the settings. The role may be another word than the seven, such as that of the Analyst."""
     return f'{team_name}-{role}'
 
 
@@ -41,8 +41,7 @@ def agent_name(team_name, role):
 # nothing else in the code knows the old names.
 OLD_NAMES = {**{role.name.lower(): role for role in TeamRole if role.name.lower() != role},
              **{agent_name('devloop', role): role for role in TeamRole}}
-# And what its profile was called: {the old name: the new one}. Only the check and the change of old settings and
-# `team install` use it.
+# And what its profile was called: {the old name: the new one}. Only `bin/devloop team` uses it.
 OLD_PROFILES = {f'devloop_{role.name.lower()}': agent_name('devloop', role) for role in TeamRole}
 
 

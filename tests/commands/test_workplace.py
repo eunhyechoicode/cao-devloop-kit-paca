@@ -31,15 +31,14 @@ MADE_UP = {
     'agent_tools': {'semble': {'roles': ['developer_hard', 'filter_hard']}, 'agentsview': {}},
     'watch': {'notify_command': "tee '~/x'  # y", 'interval_seconds': 4711},
     'merge_policy': {'approvers': []},
-    'team': {'reviewer': {'profile': 'devloop_reviewer', 'label': 'devloop_reviewer'}},
+    'team': {'reviewer': {'profile': 'zq7-own', 'label': 'devloop_reviewer'}, 'filter': {'profile': 'devloop-filter'}},
     'repo': 'acme/app', 'owner_login': '', 'paused': True,
 }
-CONVERTED = {**MADE_UP, 'team': {'reviewer': {'profile': 'devloop-reviewer', 'label': 'devloop_reviewer'}},
+CONVERTED = {**MADE_UP, 'team': {'reviewer': {'label': 'devloop_reviewer'}, 'filter': {}},
              'agent_tools': {'semble': {'roles': ['developer-hard', 'filter-hard']}, 'agentsview': {}}}
 # What a person has put into the file of an older kit, beside its example.
 OF_ONES_OWN = '''
 [team.reviewer-hard]  # as developer_hard has it
-profile = "devloop-reviewer-hard"  # not "devloop_reviewer"
 workdir = "{clones.reviewer-hard}/{team.filter.workdir}/zq7"
 
 [agent_tools.semble]
@@ -103,8 +102,11 @@ class ConvertTest(unittest.TestCase):
                          json.dumps(CONVERTED, sort_keys=True))
         self.assertEqual((after.pop(NEW)[0], after.pop(BACKUP)), (0o600, before.pop(OLD)))
         self.assertEqual(after, before)
-        self.assertEqual(said.splitlines()[0].removeprefix('CONVERTED ').split(', '),
+        converted, *removed, _ = said.splitlines()
+        self.assertEqual(converted.removeprefix('CONVERTED ').split(', '),
                          [toml_name(path) for path in by_path(CONVERTED)])
+        self.assertEqual(removed, ["REMOVED team.reviewer.profile -> nothing in its place; the agent's name in CAO "
+                                   'will be devloop-reviewer', 'REMOVED team.filter.profile -> nothing in its place'])
         self.assertIn('task_prefix = "KLMN"  # one to ten capital letters and digits\n', (self.kit / NEW).read_text())
         after = self.files()
         self.assertEqual(self.convert()[:8], 'ALREADY ')
@@ -151,15 +153,17 @@ class ConvertTest(unittest.TestCase):
 
     def test_the_agents_get_their_new_names_and_nothing_else_changes(self):
         for names, renamed, lines in (
-                (WITH_UNDERSCORE, 3 * 3 + 4, (
-                    'clones.developer_hard -> clones.developer-hard',
-                    'team.reviewer_hard.workdir: reviewer_hard -> reviewer-hard',
-                    'team.reviewer_hard.profile: devloop_reviewer_hard -> devloop-reviewer-hard',
-                    'agent_tools.semble.roles: filter_hard -> filter-hard')),
+                (WITH_UNDERSCORE, 3 * 3 + 3, (
+                    'RENAMED clones.developer_hard -> clones.developer-hard',
+                    'RENAMED team.reviewer_hard.workdir: reviewer_hard -> reviewer-hard',
+                    'RENAMED agent_tools.semble.roles: filter_hard -> filter-hard',
+                    "REMOVED team.reviewer_hard.profile -> nothing in its place; the agent's name in CAO will be "
+                    'devloop-reviewer-hard')),
                 (WITH_DEVLOOP, 3 * 7 + 5, (
-                    'clones.devloop-developer-hard -> clones.developer-hard',
-                    'team.devloop-reviewer-hard.workdir: devloop-filter -> filter',
-                    'agent_tools.semble.roles: devloop-developer -> developer'))):
+                    'RENAMED clones.devloop-developer-hard -> clones.developer-hard',
+                    'RENAMED team.devloop-reviewer-hard.workdir: devloop-filter -> filter',
+                    'RENAMED agent_tools.semble.roles: devloop-developer -> developer',
+                    'REMOVED team.devloop-reviewer-hard.profile -> nothing in its place'))):
             with self.subTest(names):
                 self.setUp()
                 self.assert_new_names(names, renamed, lines)
@@ -175,12 +179,28 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(json.loads(after.pop(TEAM)[2]), AGENTS)
         self.assertEqual(after, before)
         for line in lines:
-            self.assertIn(f'RENAMED {line}\n', said)
-        self.assertEqual((said.count('RENAMED '), said.count('\n')), (renamed, renamed + 1))
+            self.assertIn(f'{line}\n', said)
+        self.assertEqual((said.count('RENAMED '), said.count('\n')), (renamed, renamed + 2))
         after = self.files()
         self.assertEqual(self.convert()[:8], 'ALREADY ')
         self.assertEqual(self.files(), after)
         self.run_it('show', 0)
+
+    def test_a_profile_goes_and_the_name_that_an_agent_will_have_instead_is_told(self):
+        """Of the two agents only the second one had a name of its own."""
+        (self.kit / OLD).unlink()
+        for name, head in (('devloop', ''), ('acme', '[team]\nname = "acme"\n\n')):
+            new = f'{head}[team.filter]  # mine\nlabel = "zq7"\n# above\n\n[team.reviewer]\neffort = "low"\n'
+            old = new.replace('label', f'profile = "{name}-filter"  # one\nlabel').replace(
+                'effort', "  profile='zq7-b'\neffort")
+            (self.kit / NEW).write_text(old)
+            self.settings = {'a value': 'zq7'}
+            self.assertIn(' team.filter.profile is from an older kit: ', self.run_it('show', 1))
+            self.assertEqual(self.convert(), 'REMOVED team.filter.profile -> nothing in its place\n'
+                             "REMOVED team.reviewer.profile -> nothing in its place; the agent's name in CAO will be "
+                             f'{name}-reviewer\nKEPT the old file as {NEW}.old\n')
+            self.assertEqual([(self.kit / file).read_text() for file in (NEW, f'{NEW}.old')], [new, old])
+            (self.kit / f'{NEW}.old').unlink()
 
     def test_when_the_agents_get_no_new_names(self):
         self.with_toml()
@@ -194,9 +214,11 @@ class ConvertTest(unittest.TestCase):
         for change in (lambda text: text + '[team.reviewer-hard]\nlabel = "zq7"\n',         # both names
                        lambda text: text.replace('\nfilter_hard = ', '\n"filter_hard" = '),
                        lambda text: text.replace('\nfilter_hard = ', '\nfilter-hard = 1\n"filter_hard" = '),
+                       lambda text: text.replace('\nprofile = ', '\n"profile" = '),
                        lambda text: 'team.filter_hard = { label = "zq7" }\n' + text):
             self.with_toml(change)
-            self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.filter-hard\n')
+            self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.filter-hard\n',
+                         '\nteam.reviewer_hard.profile -> nothing in its place')
         self.with_toml()
         (self.kit / TEAM).write_text('{"session": "a record that has no roles"}')
         before, _ = self.files(), self.convert(1)

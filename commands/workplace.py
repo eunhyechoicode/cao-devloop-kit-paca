@@ -13,9 +13,9 @@
   devloop workplace policies             fill the policies of the kit's Paca roles with the ids of paca.accounts,
                                          into state/paca-policies (see setup/paca_policies/README.md)
   devloop workplace convert              bring the settings of an older kit over, between two Stories: write
-                                         workplace.local.toml from its workplace.local.json, or give the agents and
-                                         their profiles the new names in it, and the agents in state/team.json. The old
-                                         file stays, with .old
+                                         workplace.local.toml from its workplace.local.json, or give the agents the new
+                                         names in it and in state/team.json; the setting `profile` goes. The old file
+                                         stays, with .old
 
 load() in shared/settings.py is the one function that puts the two files together; every other script uses it.
 Values are never secrets: the CAO token and the GitHub App key are referenced by env-var name

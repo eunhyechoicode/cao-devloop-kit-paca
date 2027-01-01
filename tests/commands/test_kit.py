@@ -96,7 +96,7 @@ class WorkplaceTest(unittest.TestCase):
         for role in ROLE_ORDER:
             spec = cfg['team'][role]
             text = render(cfg, template_path(cfg, role), role)
-            self.assertIn(f"name: {spec['profile']}\n", text)
+            self.assertIn(f'name: devloop-{role}\n', text)
             self.assertIn(f"model: {spec['model']}", text)
             self.assertIn(f"provider: {spec['provider']}", text)
             self.assertNotIn('{{', text)
