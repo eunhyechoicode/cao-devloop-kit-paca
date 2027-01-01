@@ -200,7 +200,9 @@ flowchart LR
 | the conductor itself | at once / 10 min | **to you directly** | the same checks, plus "idle after a message it did not act on" |
 | devloop-pr-watch cannot reach GitHub or CAO | 5 / 2 ticks in a row | to you directly | — |
 
-A finding is sent once, then again every 30 minutes while it lasts. Wakes are written ahead to
+A finding is sent once, then again every 30 minutes while it lasts. While no Story goes on, because
+every open one is stopped or none is open, the conductor gets a line about an agent that stays the
+same only once, and once more as soon as a Story goes on. Wakes are written ahead to
 `state/devloop-pr-watch/pending.jsonl` and removed only after CAO confirms delivery.
 
 ## The merge gate

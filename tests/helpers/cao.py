@@ -7,14 +7,20 @@ class Cao:
     def __init__(self):
         self.messages, self.terminals = [], ['c1']
         self.before = self.after = self.down = None
-        self.session, self.status = 'detached', 'idle'
+        self.session, self.status, self.status_of = 'detached', 'idle', {}      # status_of: of one terminal
         self.delivery, self.meanwhile = 'queued', lambda: None
 
     def get(self, path):
         if self.down:
             raise self.down
         return {'session': {'id': path.split('/sessions/')[1], 'status': self.session},
-                'terminals': [{'id': i, 'status': self.status} for i in self.terminals]}
+                'terminals': [{'id': i, 'status': self.status_of.get(i, self.status)} for i in self.terminals]}
+
+    def session_terminals(self, session):
+        return self.get(f'/sessions/{session}')['terminals']
+
+    def terminal(self, terminal):
+        return next(found for found in self.session_terminals('s') if found['id'] == terminal)
 
     def deliver(self, terminal, sender, message):
         if self.before:
