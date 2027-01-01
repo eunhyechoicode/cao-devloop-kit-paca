@@ -64,7 +64,7 @@ Each job looks first at one question. It is a focus, not a fence: whoever sees a
 
 | Who | Question | Search tool, when it is switched on |
 |---|---|---|
-| you | Is this the right work, in the right pieces, built the right way, and may it go on? | semble before an approach: what is there already, and which other places the change has to reach; AgentsView: what did a teammate try? |
+| you | Is this the right work, in the right pieces, built the right way, and may it go on? | semble before an approach: what is there already, and which other places the change has to reach; AgentsView, with `KIT/bin/devloop agentsview`: what did a teammate try? |
 | a developer | Does it work, and what proves it? | semble before writing something new; ChunkHound for a `MAP <question>` |
 | a reviewer | Is it what the task asked for, does it fit this repository, and what breaks it? `devloop-reviewer-hard` also: does the pull request hold together as a whole? | semble: a second copy, a place left out, who else depends on what changed |
 | a filter | Which of the review's blockers hold? | semble: the place a blocker names |
@@ -588,7 +588,12 @@ every line, then do nothing else until the next message. Never answer devloop-pr
 
 Before you report a teammate to the user (`idle_no_report` twice, `processing_stall`,
 `RETRY_LIMIT`), look at what it was doing: `KIT/bin/devloop agent_tools show --role devloop-conductor` says how,
-when AgentsView is switched on. Tell the user what you saw in a sentence or two; copy nothing.
+when AgentsView is switched on. You look with `KIT/bin/devloop agentsview`, and with nothing else. Before each look it has
+the sessions read in, through a server on this machine only, which ends by AgentsView's idle limit once it is idle. It was
+written for AgentsView 0.53.0, from its documents and source, and is tested with a stand-in; only `agentsview source sync`
+and a search through a server on 127.0.0.1 were seen with the real one, in a container. So a look can fail: it then
+answers with one sentence. Go on without it, and never stop a Story for it. What it reads and what leaves the machine:
+`KIT/docs/agent-tools.md`. Tell the user what you saw in a sentence or two; copy nothing.
 
 When a line needs no action, record that you saw it: `devloop story ack --story S --note "<line>"`.
 

@@ -2,7 +2,8 @@
 
 An agent uses a tool only when the instruction file it reads says that the tool is there, what it is
 for and how to call it. `commands/agent_tools.py` writes that text from the kit's settings, puts it where
-each role reads it, and says when it is out of date. It never installs, updates or runs a tool.
+each role reads it, and says when it is out of date. It never installs or updates a tool. Of the tools' work it starts
+only one small look into AgentsView, in `check`, to see whether that works.
 
 ## Who gets what
 
@@ -76,6 +77,43 @@ Without an embedding provider (a trial with ChunkHound 7.0.0 and CAO 2.8.0) each
 `chunkhound index --no-embeddings .` first, and then only ChunkHound's search with regular expressions works. So the
 commands in the kit's ChunkHound text need a provider.
 
+## A look into AgentsView
+
+The conductor looks with one command, `bin/devloop agentsview session search`, `list`, `get` or `messages`. Any other
+subcommand or option is refused before AgentsView starts. Each look, in this order:
+
+1. reads AgentsView's own settings file, and refuses the look when it names remote hosts or has the server listen on an
+   address that other machines can reach, or when the file cannot be read;
+2. asks whether a server of AgentsView runs on this machine;
+3. has AgentsView read the sessions in (`agentsview source sync`), which starts a server on this machine when none runs;
+4. reads the answer through that server and prints AgentsView's JSON.
+
+When a step fails, the command says why in one sentence and ends with an error. A look may take
+`AGENTSVIEW_LOOK_TIMEOUT_SECONDS`, its sync and its read together. A server that it started ends by AgentsView's own idle
+limit, which the kit sets to `AGENTSVIEW_SERVER_IDLE_SECONDS`. Both stand in `shared/connections.py`.
+
+**How far it was tried.** In a container with AgentsView 0.53.0, `agentsview source sync` and a search through a server on
+127.0.0.1 were seen. The command itself was written from the documents and the source of 0.53.0, and is tested with a
+stand-in, not with the real program.
+
+**What it reads.** The kit gives AgentsView the two folders of `conversation_folders` in `workplace.toml`. The sessions of
+other programs it reads too, from the folders that it knows by default. Only `disabled_agents` in a person's own AgentsView
+settings (`~/.agentsview/config.toml`) keeps it from those; the kit never changes that file. A server that runs already
+goes on reading the folders that it was started with.
+
+**What leaves the machine.** For a look the kit switches off the check for updates and the reports on use. One thing has no
+switch: each time a server starts, and daily after that, it downloads public lists of model prices from
+`raw.githubusercontent.com` and `openrouter.ai`. By AgentsView's documents no session data goes with that, but those hosts
+see the machine's IP address. The kit does **not** check the other settings of AgentsView that can lead off this
+machine, such as a session folder in S3, Codex Cloud, or a server for embeddings. Who has switched one of those on
+decides for the looks too.
+
+**What is promised about servers, and what is not.**
+
+- A server that a person started is used and never stopped. It keeps its own settings, also for what leaves the machine.
+- One of another version, when AgentsView cannot use it as it is, is not replaced: the look is refused.
+- One of an older version that somebody starts just between steps 2 and 3 could still be replaced by AgentsView.
+
 ## Keep it up to date
 
 There are two parts, kept in two ways.
@@ -93,12 +131,14 @@ There are two parts, kept in two ways.
 | `VERSION semble 0.9.1 -> 0.10.0 in AGENTS.md` | the installed version is another one | `write` again; the next line appears too when the text no longer fits |
 | `CHANGED semble ...` | the new version dropped an option that the text uses | correct `TEXT`, `CONDUCTOR_TEXT` and `USES` in `commands/agent_tools.py`, then `write` and `setup` |
 | `MISSING semble` | not installed, or not on `PATH` | install it, or switch it off |
+| `FAILED agentsview 0.53.0: a look does not work on this machine: ...` | the sentence at its end says why; the options can all be there still | settle what the sentence names, or switch it off |
 | `NOT_IMPORTED`, `NOT_IGNORED` | `CLAUDE.md` or `.gitignore` lacks a line | `write` again |
 | `DAMAGED AGENTS.md` | a marker is missing or doubled | repair the markers by hand; the script does not guess |
 
 A line that names `CLAUDE.local.md` or `AGENTS.override.md` is settled by `setup`. Run `setup` once more after each update
 of the kit too: until then the conductor's file has the old text, without semble if it was written before the conductor
-had it.
+had it. The update that brings `bin/devloop agentsview` needs it once: the old text has the conductor call `agentsview`
+itself, without the sync and the refusals above.
 
 In the loop the conductor runs this check once per Story, before the split. What `write` settles becomes
 an ordinary Task ("Refresh the tool section of AGENTS.md") with a key, a review, the filter and
