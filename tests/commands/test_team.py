@@ -79,12 +79,12 @@ class UpWithOpenStoryTest(StoryCase):
         self.assert_new_entry(HARD, {'not_recorded': 'no conversation file fits'})
         self.assertEqual([len(self.entries(role)) for role in (CONDUCTOR, REVIEWER)], [1, 1])
 
-    def up_with_no_agent(self):
+    def up_with_no_agent(self, returncode=0):
         def launch(command, **how):
             if '--agents' not in command:       # git, when the Story is opened meanwhile
                 return mock.Mock(returncode=1)
             self.start(command[command.index('--agents') + 1])
-            return mock.Mock(returncode=0)
+            return mock.Mock(returncode=returncode, stderr='failed')
         with mock.patch('subprocess.run', launch), self.assertRaises(SystemExit):
             self.up(*ROLE_ORDER, add_missing=False)
 
@@ -101,17 +101,47 @@ class UpWithOpenStoryTest(StoryCase):
             os.remove(team_file(self.cfg))      # the ids are the same with the next name
             self.up_with_no_agent()
             self.assertEqual(self.started, [f'{name}-{role}' for role in (CONDUCTOR, DEVELOPER, HARD, REVIEWER)])
+            os.remove(team_file(self.cfg))      # with the Story open, the next name would be refused
+
+    def assert_changed_name_is_refused(self, why):
+        for command in (do_install, do_status, lambda cfg: do_up(cfg, False), lambda cfg: do_up(cfg, True)):
+            with mock.patch('subprocess.run', side_effect=AssertionError('a program of this machine was started')), \
+                    self.assertRaisesRegex(SystemExit, f'REFUSED team.name was changed, and {why}\n.*close '
+                                           "the team's session in CAO, change team.name, run bin/devloop team install"):
+                command(self.cfg)
+
+    def test_a_start_that_ends_early_leaves_the_name_of_the_team_whose_agents_run(self):
+        os.remove(record_path(self.cfg, S))
+        terminals, no_terminal = self.cao.session_terminals, mock.patch('commands.team.wait_for', return_value=None)
+        for has_record in (True, False):
+            for returncode, appears, runs in ((0, contextlib.nullcontext(), (CONDUCTOR, DEVELOPER, HARD)),
+                                              (0, no_terminal, (CONDUCTOR,)), (1, no_terminal, (CONDUCTOR,))):
+                self.cfg['team']['name'], self.running = 'devloop', list(ROLE_ORDER)
+                self.cao.session_terminals = terminals
+                self.up()
+                if not has_record:
+                    os.remove(team_file(self.cfg))
+                self.cfg['team']['name'] = 'blue'
+                with appears:
+                    self.up_with_no_agent(returncode)
+                self.assertEqual(read_team(self.cfg)['roles'], {})      # none of the team before
+                agents = terminals('')
+                self.cao.session_terminals = lambda name: agents
+                self.cfg['team']['name'] = 'devloop'
+                self.assert_changed_name_is_refused(f"cao-devloop still has {', '.join(f'blue-{r}' for r in runs)}")
+
+    def test_a_start_that_ends_early_with_the_same_name_keeps_the_agents_of_the_record(self):
+        self.up()
+        before = read_team(self.cfg)['roles']
+        self.up_with_no_agent(returncode=1)
+        self.assertEqual(read_team(self.cfg)['roles'], before)
 
     def test_when_all_are_gone_the_same_team_name_starts_the_team_and_a_changed_one_is_refused(self):
         self.running = []
         with contextlib.redirect_stdout(io.StringIO()):
             do_status(self.cfg)
         self.cfg['team']['name'] = 'old'
-        for command in (do_install, do_status, lambda cfg: do_up(cfg, False), lambda cfg: do_up(cfg, True)):
-            with mock.patch('subprocess.run', side_effect=AssertionError('a program of this machine was started')), \
-                    self.assertRaisesRegex(SystemExit, f'REFUSED team.name was changed, and {S} is not closed\n.*close '
-                                           "the team's session in CAO, change team.name, run bin/devloop team install"):
-                command(self.cfg)
+        self.assert_changed_name_is_refused(f'{S} is not closed')
         self.assertEqual(self.started, [])
         self.cfg['team']['name'] = 'devloop'
         self.up_with_no_agent()

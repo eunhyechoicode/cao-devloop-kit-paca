@@ -165,6 +165,16 @@ def save_team(cfg, cao):
         if found:
             roles[role] = {'id': found[0]['id'], 'profile': name, 'provider': spec['provider'],
                            'model': spec['model'], 'label': spec['label'], 'effort': spec.get('effort') or ''}
+    return write_team(cfg, roles)
+
+
+def save_team_name_before_start(cfg):
+    """However the start ends, the record says whose agents can run in the session, also when CAO shows one only later.
+    The agents of the record stay in it, unless they are of an earlier `team.name`."""
+    write_team(cfg, {} if agent_names_before_change(cfg) else (read_team(cfg) or {}).get('roles') or {})
+
+
+def write_team(cfg, roles):
     os.makedirs(cfg['state_dir'], exist_ok=True)
     data = {'session': session_name(cfg), 'team': {'name': dotted(cfg, 'team.name')}, 'roles': roles, 'saved_at': now()}
     with open(team_file(cfg), 'w') as fh:
@@ -225,6 +235,7 @@ def do_up(cfg, add_missing):
         cao, have, missing = running_and_missing(cfg, add_missing)      # the index can take minutes
     if not missing:
         return
+    save_team_name_before_start(cfg)
     if not have:
         first = missing.pop(0)
         spec, name = cfg['team'][first], agent_name(cfg['team']['name'], first)
