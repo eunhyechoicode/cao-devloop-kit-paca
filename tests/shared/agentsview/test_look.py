@@ -2,6 +2,7 @@
 import fcntl
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
@@ -107,9 +108,11 @@ class LookTest(AgentsViewCase):
     runs = open({runs.name!r})
     fcntl.flock(runs, fcntl.LOCK_EX)
     time.sleep({LONG})""")
+                began = time.monotonic()
                 with mock.patch('shared.agentsview.look.AGENTSVIEW_LOOK_TIMEOUT_SECONDS', 1):
                     self.assert_fails('not ready after 1 s')
                 fcntl.flock(runs, fcntl.LOCK_EX | fcntl.LOCK_NB)        # an error while the program still runs
+                self.assertLess(time.monotonic() - began, LONG / 2)     # so it did not end by itself
                 self.assertEqual(self.commands()[-1][:2], slow.split())
 
     def test_the_sync_and_the_read_have_one_time_limit_together(self):
