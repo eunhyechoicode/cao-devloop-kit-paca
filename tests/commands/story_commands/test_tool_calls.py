@@ -42,7 +42,8 @@ def write_sample_files(claude_code_folder, codex_folder):
                 tool_result('13:01.000', 'c4'),
                 claude_code_tool_use('19:59.999', 'c5', command='chunkhound index .'),
                 tool_result('20:01.000', 'c5', is_error=True),
-                claude_code_tool_use('20:00.000', 'c6', command='agentsview session list'),
+                claude_code_tool_use('20:00.000', 'c6',
+                                     command='agentsview session list; bin/devloop agentsview session get s1'),
                 tool_result('20:02.000', 'c6', is_error=True))
     write_lines(folder / 's1' / 'subagents' / 'agent-1.jsonl',
                 claude_code_tool_use('14:00.000', 'c7', command='semble search y .'))
@@ -53,6 +54,7 @@ def write_sample_files(claude_code_folder, codex_folder):
                 codex_call('custom_tool_call', name='exec', input='tools.write_stdin({chars:""})'),
                 codex_call('function_call', name='wait', arguments='{"cell_id":"1"}'),
                 codex_command('19:59.999', 'agentsview session list; chunkhound index . && chunkhound search x .'),
+                codex_command('15:00.000', 'bin/devloop agentsview session list && bin/devloop agent_tools show'),
                 codex_item('12:00.000', 'McpToolCall', arguments={'message': 'semble search x .'}),
                 codex_item('12:00.000', 'AgentMessage', content=[{'text': 'semble search x .'}]),
                 codex_item('12:00.000', 'Reasoning'), codex_item('13:00.000', 'Extension', query='semble'),
@@ -76,7 +78,7 @@ class ToolCallsTest(unittest.TestCase):
             'agentsview_executions': 0})
         self.assertEqual(self.count('claude_code', 's1', end=None), {
             'calls': 6, 'failed_calls': 3, 'semble_executions': 3, 'chunkhound_executions': 1,
-            'agentsview_executions': 1})
+            'agentsview_executions': 2})
 
     def test_a_session_without_a_call_has_each_count_as_0(self):
         self.assertEqual(self.count('claude_code', 's1', end=START), NO_TOOL_CALLS)
@@ -84,9 +86,9 @@ class ToolCallsTest(unittest.TestCase):
     def test_codex_counts_a_call_when_it_was_made_and_none_that_only_waits(self):
         no_mark = not_recorded('Codex does not mark each call that failed')
         self.assertEqual(self.count('codex', 's2'), {
-            'calls': 5, 'failed_calls': no_mark, 'semble_executions': 1, 'chunkhound_executions': 2,
-            'agentsview_executions': 1})
-        self.assertEqual(self.count('codex', 's2', end=None)['calls'], 6)
+            'calls': 6, 'failed_calls': no_mark, 'semble_executions': 1, 'chunkhound_executions': 2,
+            'agentsview_executions': 2})
+        self.assertEqual(self.count('codex', 's2', end=None)['calls'], 7)
 
     def test_a_session_that_was_not_matched_or_has_no_file_is_not_measured(self):
         self.assertEqual(self.count('codex', not_recorded('no conversation file fits')),
@@ -100,7 +102,7 @@ class ToolCallsTest(unittest.TestCase):
             counted = [self.count('claude_code', 's1'), self.count('codex', 's2')]
             read = [*read_claude_code_calls(Path(self.folders['claude_code']).glob('*/s1.jsonl')),
                     *read_codex_calls(Path(self.folders['codex']).glob('*/*/*/*.jsonl'))]
-        self.assertEqual(len(read), 13)
+        self.assertEqual(len(read), 14)
         self.assertEqual({program for call in read for program in call.executions}, set(TOOL_ROLES))
         self.assertNotIn(CONTENT, f'{counted}{read}{printed.getvalue()}')
 
@@ -133,6 +135,18 @@ class ToolCallsTest(unittest.TestCase):
                 ('echo "$(grep \'a; semble\' b)" "\\$(semble x)"', 0)):
             with self.subTest(line):
                 self.assertEqual(list(executed_programs(line)).count('semble'), times)
+
+    def test_a_look_through_devloop_is_an_execution_of_agentsview_and_no_other_command_of_devloop_is(self):
+        for line, times in (
+                ('bin/devloop agentsview session list', 1), ('devloop agentsview session list | head', 1),
+                ('cd kit && A=1 "/opt/kit/bin/devloop" agentsview session get s1', 1),
+                ('echo "$(bin/devloop agentsview session list)"', 1),
+                ('bin/devloop agentsview session list; agentsview session list', 2),
+                ('bin/devloop agent_tools show --role agentsview', 0),
+                ('bin/devloop\nls agentsview', 0), ('echo bin/devloop agentsview', 0),
+                ('other_devloop agentsview', 0)):
+            with self.subTest(line):
+                self.assertEqual(list(executed_programs(line)).count('agentsview'), times)
 
 
 if __name__ == '__main__':
