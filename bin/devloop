@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 STARTS = {      # name: (its module, what it does). The module's first folder is its group.
     'analyst': ('agents.analyst.build', "make the Analyst's file for Paca's import, or print its skill"),
     'agent_tools': ('commands.agent_tools', 'tell the agents which search tools they have'),
+    'agentsview': ('commands.agentsview', "look up a teammate's session with the program AgentsView"),
     'analyst_clone': ('commands.analyst_clone', "make the Analyst's clone of the repository, and keep it up to date"),
     'clearing': ('commands.clearing', "the clearing of the team's sessions before the next Story"),
     'connections': ('commands.connections', 'show what is connected how, and the times that are set for it'),
