@@ -19,7 +19,7 @@ READ = ('Read', {'file_path': CONTENT})
 EDIT = ('Edit', {'file_path': CONTENT, 'old_string': 'a', 'new_string': 'b'})
 UNKNOWN_PROGRAM = ('Bash', {'command': f'make "{CONTENT}"'})
 FULL_TEST, LISTED = 'npm run test', ['npm  run test 2>&1', "make 'check all'", 'a && b', 'pytest x/*', 'A=1 npm t',
-                                     'A=1', 'npm ci;;', 'npm i\r', 'a\nb']
+                                     'A=1', 'npm ci;;', 'npm i\r', 'a\nb', '-m npm']
 NO_TEST_RUNS = dict.fromkeys(('full_test_runs', 'full_test_runs_without_change'),
                              not_recorded('full_test_commands in the settings is empty'))
 ENDED = {'stdout': 'made-up result', 'stderr': '', 'interrupted': False, 'isImage': False, 'noOutputExpected': False}
@@ -279,9 +279,11 @@ class ToolCallsTest(unittest.TestCase):
                 ('after one test file', [run, one_file, run], (2, 0)), ('one test file', [one_file, one_file], (0, 0)),
                 ('after a read', [run, READ, bash('tail a'), run], (2, 1)),
                 ('another listed one', [run, bash('make "check all" | tail -5'), run], (3, 2)),
-                ('with a change in its line', [run, changing, run], (3, 0)),
+                ('with a change in its line', [run, changing, run], (2, 0)),
+                ('with a cd in its line', [run, bash(f'cd a && {FULL_TEST}'), run], (3, 0)),
                 ('two in a line', [bash(f'{FULL_TEST}; {FULL_TEST} | tail -5'), run], (3, 2)),
-                ('two in a line with a change', [bash(f'{FULL_TEST}; make a; {FULL_TEST}')], (2, 0))):
+                ('two in a line with a cd', [bash(f'{FULL_TEST}; cd a; {FULL_TEST}')], (2, 0)),
+                ('two in a line with a change', [bash(f'{FULL_TEST}; make a; {FULL_TEST}')], (0, 0))):
             with self.subTest(name):
                 self.assertEqual(self.count_test_runs(*((f'11:{number}0.000', call, f'11:{number}5.000')
                                                         for number, call in enumerate(calls))), counted)
@@ -302,7 +304,7 @@ class ToolCallsTest(unittest.TestCase):
         no_match = {**ENDED, 'returnCodeInterpretation': 'No matches found'}
         for line, of_ended, of_failed in (
                 (FULL_TEST, 1, 1), (f'{FULL_TEST} > /dev/null 2>&1', 1, 1), ('npm "run"  test | grep a', 1, 1),
-                (f'cd a && {FULL_TEST}', 1, 0), (f'make a\n{FULL_TEST};', 1, 0), (f'{FULL_TEST} && make a', 1, 1),
+                (f'cd a && {FULL_TEST}', 1, 0), (f'cd "a b"\n{FULL_TEST};', 1, 0), (f'{FULL_TEST} && ls', 1, 1),
                 (f'cd a && {FULL_TEST}; ls', 0, 0), (f'{FULL_TEST} || {FULL_TEST}', 1, 1), ('pytest x/*', 1, 1),
                 *((other, 0, 0) for other in (
                     f'{FULL_TEST} a', f'/x/{FULL_TEST}', f'A=1 {FULL_TEST}', 'npm run', "npm 'run test'", 'a && b',
@@ -313,7 +315,10 @@ class ToolCallsTest(unittest.TestCase):
                     f'{FULL_TEST}; [[ x', f'{FULL_TEST} | [[ a -eq ]]', f'A=1 >/dev/null exit 0; {FULL_TEST}',
                     f'A=1 2>&1 exit 0; {FULL_TEST}', f'{FULL_TEST} \\ ', f'{FULL_TEST}\r', f'{FULL_TEST}\xa0',
                     f'\xa0{FULL_TEST}', f'"exit" 0; {FULL_TEST}', f'hash -p /x npm; {FULL_TEST}', f'echo \\a; {FULL_TEST}',
-                    'A=1 npm t', 'A=1',
+                    f'{FULL_TEST}; in x', f'{FULL_TEST} | in', f'-m pytest | {FULL_TEST}', f'+x | {FULL_TEST}',
+                    f'make a\n{FULL_TEST};', f'{FULL_TEST} && make a', f'git checkout a && {FULL_TEST}',
+                    f'cd; {FULL_TEST}', f'cd a b; {FULL_TEST}', f'cd -P a; {FULL_TEST}', "make 'check  all'",
+                    'A=1 npm t', 'A=1', '-m npm',
                     'npm ci', 'npm ci;;', 'npm i', 'a', 'b', 'a\nb'))):
             with self.subTest(line):
                 for result, runs in ((ENDED, of_ended), (failed, of_failed), (interrupted, of_failed),
@@ -338,6 +343,11 @@ class ToolCallsTest(unittest.TestCase):
                 self.assertEqual(self.count_test_runs(
                     ('11:00.000', bash(FULL_TEST), '11:01.000'), ('12:00.000', bash(line), '12:10.000'),
                     of_subagent=[(made, EDIT, '12:11.000')]), (2, without_change))
+                # the same when the other run is made after this line, and before it ends
+                self.assertEqual(self.count_test_runs(
+                    ('12:00.000', bash(line), '12:10.000'),
+                    of_subagent=[('12:01.000', bash(FULL_TEST), '12:01.500'), (made, EDIT, '12:11.000')]),
+                    (2, without_change))
 
     def test_the_full_test_runs_without_a_change_of_codex_are_not_measured_from_two_on(self):
         run = codex_command('11:00.000', FULL_TEST)

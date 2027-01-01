@@ -141,14 +141,15 @@ def count_repeated_calls(calls, calls_in_files):
 def count_full_test_runs_without_change(calls, calls_in_files):
     """A line that may have changed something has none, and the next run is none either."""
     changes = [call for call in calls_in_files if call.may_have_changed_something and not call.only_tests_and_reads]
-    is_unchanged = lambda earlier, later: (earlier.only_tests_and_reads and later.only_tests_and_reads
-                                           and not any(lies_between(change, earlier, later) for change in changes))
+    latest_start = lambda call: call.time if call.begins_with_full_test_run else call.over
+    is_unchanged_until = lambda time, earlier, later: (
+        earlier.only_tests_and_reads and later.only_tests_and_reads
+        and not any(lies_between(change, earlier, later._replace(time=time)) for change in changes))
     earlier, without_change = None, 0
     for call in sorted((call for call in calls if call.full_test_runs), key=attrgetter('time')):
-        end_of_line = call._replace(time=call.over)
-        if earlier and is_unchanged(earlier, call if call.begins_with_full_test_run else end_of_line):
+        if earlier and is_unchanged_until(max(latest_start(earlier), latest_start(call)), earlier, call):
             without_change += 1
-        if call.full_test_runs > 1 and is_unchanged(call, end_of_line):     # the others of its line
+        if call.full_test_runs > 1 and is_unchanged_until(call.over, call, call):     # the others of its line
             without_change += call.full_test_runs - 1
         earlier = call
     return without_change

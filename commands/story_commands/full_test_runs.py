@@ -1,8 +1,9 @@
 """Which commands of a shell line were a full test run: one of `full_test_commands` in the settings, word for word.
 Library only.
 
-Only a line of the plain form below has a run, and only a listed text that is one command of this form can match. Not
-every command of a line has to run: what stands behind a `&&` or a `||` may not, and a line can be stopped halfway. What
+Only a line of the plain form below has a run, and only when each of its commands is a listed one, only reads or is a
+`cd`: any other one could be a word of the shell that keeps the rest from running. Only a listed text that is one
+command of this form can match. What stands behind a `&&` or a `||` may not run, and a line can be stopped halfway. What
 is not known to have run is none, so the number can be too low.
 """
 import re
@@ -15,18 +16,12 @@ from shared.story.records import not_recorded
 
 # Commands of a bare program name and plain or quoted words, with one sign or a new line between two of them.
 PLAIN_WORD = r"""(?:[\w./:=@%+,~^*?[\]-]|'[^']*'|"[^"$`\\]*")++"""
-PLAIN_COMMAND = re.compile(rf'([\w./+-]++)(?:[ \t]+(?:{NO_OUTPUT}|{PLAIN_WORD}))*+')
+PLAIN_COMMAND = re.compile(rf'[\w./][\w./+-]*+(?:[ \t]+(?:{NO_OUTPUT}|{PLAIN_WORD}))*+')
 PLAIN_LINE = re.compile(rf'[ \t\n]*{PLAIN_COMMAND.pattern}(?:[ \t]*(?:&&|\|\|?|[;\n])[ \t\n]*{PLAIN_COMMAND.pattern})*+'
                         r'[ \t]*;?[ \t\n]*')
 WORD_OR_NO_OUTPUT = re.compile(rf'{NO_OUTPUT}|{PLAIN_WORD}')
-# In a word with one of these the quotes can change what it means, so they stay when two words are compared.
-SIGN_WITH_A_MEANING = re.compile(r'[*?[\]~=\\]')
-# The words of bash that can decide whether the other commands of the line run, or what they are.
-WORDS_OF_CONTROL = frozenset((
-    'if', 'then', 'elif', 'else', 'fi', 'case', 'esac', 'for', 'select', 'while', 'until', 'do', 'done', 'function',
-    'time', 'coproc', '.', 'alias', 'break', 'builtin', 'command', 'continue', 'enable', 'eval', 'exec', 'exit', 'fc',
-    'fg', 'hash', 'jobs', 'kill', 'logout', 'mapfile', 'readarray', 'return', 'set', 'shopt', 'source', 'suspend',
-    'trap', 'ulimit'))
+# A word that means the same with and without its quotes. The quotes of any other one stay when two words are compared.
+WORD_THAT_NEEDS_NO_QUOTES = re.compile(r"""[\w./:@%+, '"-]+""")
 
 
 def why_not_measured(cfg):
@@ -44,23 +39,28 @@ def read_full_test_commands(cfg):
 
 
 def plain_commands(shell_line):
-    """The text of each command, or none when the line is not of the plain form or has a word of control."""
-    if not PLAIN_LINE.fullmatch(shell_line):
-        return []
-    found = list(PLAIN_COMMAND.finditer(shell_line))
-    return [] if any(command[1] in WORDS_OF_CONTROL for command in found) else [command[0] for command in found]
+    """The text of each command, or none when the line is not of the plain form."""
+    return PLAIN_COMMAND.findall(shell_line) if PLAIN_LINE.fullmatch(shell_line) else []
 
 
 def words_to_compare(command):
     """Without the output that is thrown away, which is no word."""
     words = [word for word in WORD_OR_NO_OUTPUT.findall(command) if not re.fullmatch(NO_OUTPUT, word)]
-    return [word if SIGN_WITH_A_MEANING.search(word) else ''.join(shlex.split(word)) for word in words]
+    return [''.join(shlex.split(word)) if WORD_THAT_NEEDS_NO_QUOTES.fullmatch(word) else word for word in words]
 
 
 def count_full_test_runs(shell_line, full_test_commands, has_succeeded):
     """Of a line that was started. `has_succeeded` is whether it ended with the exit code 0."""
+    if not all(is_known_command(command, full_test_commands) for command in plain_commands(shell_line)):
+        return 0
     return sum(words_to_compare(command) in full_test_commands
                for command in commands_that_ran(shell_line, has_succeeded))
+
+
+def is_known_command(command, full_test_commands):
+    words = words_to_compare(command)
+    is_cd = words[0] == 'cd' and len(words) == 2
+    return is_cd or words in full_test_commands or is_reading_command(*shlex.split(command))
 
 
 def commands_that_ran(shell_line, has_succeeded):
