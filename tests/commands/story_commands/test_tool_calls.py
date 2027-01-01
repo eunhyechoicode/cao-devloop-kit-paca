@@ -171,6 +171,7 @@ class ToolCallsTest(unittest.TestCase):
                 ('asked again with cat or tail, of a command from before a /clear', [cat, cat, tail, tail], 0),
                 ('asked between', [READ, output_file, wait, tail, READ], 1),
                 ('a line that shows the output file and another', [cat_and_more] * 2 + [cat_two] * 2, 2),
+                ('a here-document with one quote in it', [('Bash', {'command': "cat <<EOF\ndon't\nEOF"})] * 2, 1),
                 ('a line that waits and does something else', [wait_and_more, wait_and_more], 1)):
             with self.subTest(name):
                 self.assertEqual(self.count_repeated(*(
