@@ -129,10 +129,15 @@ def refuse_changed_team_name(cfg, cao):
     if not earlier:
         return
     stories, session = open_stories(cfg), read_team(cfg)['session']
-    # By the name: after a start that failed half-way the record has the ids of the session before.
-    running = [t['agent_profile'] for t in cao.session_terminals(session) if t.get('agent_profile') in earlier]
-    reasons = ([f"{', '.join(stories)} is not closed"] if stories else []) + (
-        [f"{session} still has {', '.join(running)}"] if running else [])
+    reasons = [f"{', '.join(stories)} is not closed"] if stories else []
+    try:
+        # By the name: after a start that failed half-way the record has the ids of the session before.
+        running = [t['agent_profile'] for t in cao.session_terminals(session) if t.get('agent_profile') in earlier]
+        reasons += [f"{session} still has {', '.join(running)}"] if running else []
+    except (CaoError, OSError) as exc:      # OSError: CAO took too long
+        if not stories:
+            raise
+        reasons.append(f'the agents in {session} could not be checked: {exc}')
     if reasons:
         sys.exit(f"REFUSED team.name was changed, and {'; '.join(reasons)}\n"
                  'hint: nothing was changed. While a Story is open, put the earlier team.name back and let the Story '

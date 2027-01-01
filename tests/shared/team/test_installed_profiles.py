@@ -17,6 +17,7 @@ from unittest import mock
 from shared.kit_folder import KIT_FOLDER as ROOT
 from commands.team import do_install, main
 from setup.update.toml_text import toml_text
+from shared.cao.api import CaoError
 from shared.settings import load
 from shared.team.installed_profiles import file_that_is_gone, files_named, installed_profile
 from shared.team.roles import ROLE_ORDER
@@ -269,6 +270,20 @@ class InstalledProfilesTest(unittest.TestCase):
                                            'install, run bin/devloop team up$')
             self.assertEqual((file.read_bytes(), self.calls.exists(), {call[0] for call in cao.mock_calls}),
                              (before, False, {'', '().session_terminals'}))
+            cao.return_value.session_terminals.side_effect = CaoError(0, 'refused')
+            for argv in (['install'], ['up']):
+                with self.assertRaises(CaoError):       # no Story is open: it does not go on
+                    self.team(*argv)
+            record.write_text('{"state": "tasks"}')
+            for error, said in ((CaoError(0, 'refused'), 'cao 0: refused'), (TimeoutError('timed out'), 'timed out')):
+                cao.return_value.session_terminals.side_effect = error
+                for argv in (['install'], ['up']):
+                    line, hint = self.team(*argv).split('\n')
+                    self.assertEqual(line, f'REFUSED team.name was changed, and {story}; the agents in cao-devloop '
+                                           f'could not be checked: {said}')
+                    self.assertIn("close the team's session in CAO, change team.name, run ", hint)
+            record.write_text('{"state": "merged"}')
+            cao.return_value.session_terminals.side_effect = None
             lacks_one = json.loads(before) | {'team': {'name': 'devloop'}}
             del lacks_one['roles']['developer']
             file.write_text(json.dumps(lacks_one))
