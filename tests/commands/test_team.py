@@ -128,7 +128,8 @@ class UpWithOpenStoryTest(StoryCase):
                 agents = terminals('')
                 self.cao.session_terminals = lambda name: agents
                 self.cfg['team']['name'] = 'devloop'
-                self.assert_changed_name_is_refused(f"cao-devloop still has {', '.join(f'blue-{r}' for r in runs)}")
+                self.assert_changed_name_is_refused(
+                    f"{read_team(self.cfg)['session']} still has {', '.join(f'blue-{role}' for role in runs)}")
 
     def test_a_start_that_ends_early_with_the_same_name_keeps_the_agents_of_the_record(self):
         self.up()
