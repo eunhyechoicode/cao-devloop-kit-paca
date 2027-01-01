@@ -13,6 +13,7 @@ from setup.update.toml_text import by_path, toml_text
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.settings import MAY_BE_MISSING, SETTINGS, dotted, load, toml_name
 from shared.settings_check import check_settings
+from shared.team.roles import TeamRole
 
 # A setting for which the code has a default of its own, the file, and the code's words before the default.
 DEFAULTS = (
@@ -77,7 +78,8 @@ VALUES = (
     ('checks.ci', ['x', ''], [1]),
     ('checks.final', ['x'], ['']),
     ('agent_tools.semble.roles', [[], ['devloop-filter'], ['devloop-conductor']], ['devloop-filter']),
-    ('agent_tools.chunkhound.roles', [[], ['devloop-filter']], [['devloop-conductor'], 'devloop-filter']),
+    ('agent_tools.chunkhound.roles', [[], *([role] for role in TeamRole), list(TeamRole)],
+     ['devloop-filter', ['analyst']]),
     ('limits.pr_fix_rounds', [0, 2 ** 63 - 1, 2 ** 63], [-1, 1.0, '1']),
     ('limits.max_changed_lines', [1, 2 ** 63 - 1, 2 ** 63], [0, '1500']),
     ('limits.hard_lane_after_fixes', [1], [0]),
