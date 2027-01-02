@@ -52,7 +52,9 @@ CAO는 에이전트를 띄우고 서로 메시지를 주고받게 하는 프로�
 | `devloop-reviewer-hard` | 리뷰어 | 어려운 작업의 커밋을 검토합니다. PR의 빌드와 테스트도 합니다 |
 | `devloop-filter` | 필터 | 리뷰어의 지적을 하나씩 확인해서 맞는 것만 남깁니다 |
 | `devloop-filter-hard` | 필터 | 어려운 작업에서 리뷰어의 지적을 하나씩 확인해서 맞는 것만 남깁니다 |
-| `Analyst` | Analyst | 사람과 생각을 다듬고 초안을 씁니다. 팀의 일곱 명에 들지 않으며, 없을 수도 있습니다 |
+| `devloop-analyst` | Analyst | 사람과 생각을 다듬고 초안을 씁니다. 팀의 일곱 명에 들지 않으며, 없을 수도 있습니다 |
+
+이름 앞의 `devloop`은 설정 `team.name`의 기본값입니다. Analyst의 계정도 `<team>-analyst`라는 이름을 씁니다. `bin/devloop workplace names`가 이 이름들을 보여 줍니다.
 
 어떤 작업을 이름에 `-hard`가 붙은 에이전트에게 맡길지는 지휘자가 정합니다.
 팀의 일곱 명 가운데 지휘자가 아닌 여섯은 보드를 읽지도 바꾸지도 않습니다. 보드에는 담당자(assignee)로만 나타납니다.
@@ -66,7 +68,7 @@ CAO는 에이전트를 띄우고 서로 메시지를 주고받게 하는 프로�
 - `devloop-pr-watch`는 GitHub와 에이전트를 지켜봅니다. 일이 생기면 지휘자를 깨우거나 사람에게 알림을 보냅니다.
   보드는 바꾸지 않습니다.
 
-Analyst라는 에이전트를 Paca에 따로 둘 수도 있습니다.
+Analyst 역할을 하는 에이전트를 Paca에 따로 둘 수도 있습니다.
 Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, 코드는 쓰지 않습니다([paca-analyst.md](paca-analyst.md)).
 설치한 사람이 [코드 자동 업데이트](paca-analyst.md#keep-its-code-at-the-newest-commit)를 켜 두었다면, Analyst는 메시지를 받을 때마다 최신 코드를 받아 온 뒤에 답합니다.
 업데이트하지 못했을 때는 코드가 오래되었을 수 있다는 것과 어느 커밋의 코드인지를 먼저 알려 줍니다.

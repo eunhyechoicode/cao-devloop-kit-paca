@@ -389,7 +389,7 @@ not the first one on its machine begins with [the steps for a new team](#a-new-t
 
    In the answer `id` is the member and `service_account_id` the account.
 6. **The settings** ([below](#the-settings)), then `bin/devloop workplace check`: an `ERROR` line is a wrong setting,
-   a `WARN` line one that is still empty.
+   a `WARN` line one that is still empty, or one that was set by hand to [another team's name](#a-new-team).
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `bin/devloop check` also compares the settings with the project: the statuses, the types, the members and the
    release. A `WARN` line of it names an agent whose account has another display name in Paca; it stops nothing,
