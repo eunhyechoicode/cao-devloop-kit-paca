@@ -79,9 +79,9 @@ case "${1:-start}" in
       echo "NOT_RUNNING $NAME"
       exit 0
     fi
-    echo "STOPPED $NAME"
     mkdir -p "$KIT/state/$STATE_FOLDER"
     touch "$STOPPED_BY_PERSON"
+    echo "STOPPED $NAME"     # last: when nobody reads it, it ends this script
     ;;
   *) echo "usage: $0 [start|status|stop]"; exit 2 ;;
 esac

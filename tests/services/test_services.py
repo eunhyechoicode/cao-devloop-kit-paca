@@ -219,6 +219,21 @@ class ServicesTest(unittest.TestCase):
         self.assertFalse(start_sh('start', 'FAILED'))
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_a_stop_whose_answer_nobody_reads_leaves_the_mark_too(self):
+        self.own_tmux()
+        tmux = self.kit / 'own' / 'tmux'
+        self.run_words(tmux, 'new-session', '-d', '-s', 'before', 'sleep 60')
+        for name, (folder, *_, setting, _) in PROGRAMS.items():
+            self.run_words(tmux, 'new-session', '-d', '-s', f'test-{name}', '-c', self.kit, 'sleep 60')
+            read, write = os.pipe()
+            os.close(read)
+            with open(write, 'w') as nobody_reads:
+                subprocess.run([self.kit / 'services' / name / 'start.sh', 'stop'], cwd='/', stdout=nobody_reads,
+                               env={**self.env, setting: f'test-{name}'})
+            self.assertEqual(self.sessions(), ['before'])
+            self.assertTrue((self.kit / 'state' / folder / 'stopped_by_person').exists())
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
     def test_a_crash_at_the_start_is_shown_and_its_kept_pane_removed(self):
         self.own_tmux()
         tmux = self.kit / 'own' / 'tmux'

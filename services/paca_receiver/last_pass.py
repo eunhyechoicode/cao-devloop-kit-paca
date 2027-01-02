@@ -60,8 +60,10 @@ def read_startable_story(store):
     last_pass = store.read(FILE, None)
     key, since = dotted(last_pass, 'startable_story.key'), dotted(last_pass, 'startable_story.since')
     try:
-        datetime.strptime(since, '%Y-%m-%dT%H:%M:%SZ')
+        time = datetime.strptime(since, '%Y-%m-%dT%H:%M:%SZ')
     except (TypeError, ValueError):
+        return None
+    if time_text(time) != since:    # strptime also takes a time with a missing digit
         return None
     if not isinstance(key, str) or not re.fullmatch(r'[A-Z0-9]{1,10}-[1-9][0-9]{0,8}', key):
         return None

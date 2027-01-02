@@ -375,6 +375,8 @@ class HandOverTest(Passes, BoardCase):
         self.cao.terminals = []                         # DEV-8 could start, and is not handed over
         self.look()
         since = self.assert_last_pass('DEV-8', need_person=need_person)
+        first_pages = [query for query in self.asked('/tasks') if 'cursor' not in query]
+        self.assertEqual(len(first_pages), 1)           # the waiting Stories are read once, and not again for the file
         self.look_later(1)
         self.assertLess(since, self.assert_last_pass('DEV-8', since, need_person=need_person))
         self.server.instead = (503, b'down')
@@ -438,7 +440,8 @@ class HandOverTest(Passes, BoardCase):
         self.store.write('last_pass.json', {'startable_story': {'key': key, 'since': since}})
         self.look()
         self.assert_last_pass('DEV-8', since)           # so each of these would be, if it were right
-        for startable in ({'key': key, 'since': '2026-13-31T10:00:00Z'}, {'key': key, 'since': 5}, {'key': key},
+        for startable in ({'key': key, 'since': '2026-13-31T10:00:00Z'}, {'key': key, 'since': '2026-12-31T10:00:0Z'},
+                          {'key': key, 'since': '2026-1-2T3:4:5Z'}, {'key': key, 'since': 5}, {'key': key},
                           {'key': [key], 'since': since}, [key, since], key, None):
             self.store.write('last_pass.json', {'startable_story': startable})
             self.look()
