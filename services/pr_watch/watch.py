@@ -373,7 +373,7 @@ def find_stopped_stories(look):
 
 def deliver_and_alert(look):
     cfg, store, dry_run, alerts, now = look.cfg, look.store, look.dry_run, look.alerts, look.now
-    if look.wake_lines and look.conductor_id:
+    if look.wake_lines:     # also without a conductor in the team's record: they wait then
         message = ('DEVLOOP WATCH ' + time_text(now) + '\n' + '\n'.join(look.wake_lines) +
                    '\nHandle these per agents/playbooks/conductor.md "Watch messages". This message is from '
                    'devloop-pr-watch, not an agent: do not reply to it.')

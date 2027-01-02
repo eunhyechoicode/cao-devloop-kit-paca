@@ -19,6 +19,9 @@ NO_KEY = ("ChunkHound's embedding provider has neither a key nor a base_url: a k
 NO_VOYAGE_FORMAT = ("ChunkHound's embedding provider is voyageai, but its format for reranking is not voyage: that "
                     'belongs in CHUNKHOUND_EMBEDDING__RERANK_FORMAT, or in rerank_format of a settings file of '
                     'ChunkHound')
+NO_RERANK_MODEL = ("ChunkHound's embedding provider is voyageai with an address for reranking, but without a model "
+                   'for it, and ChunkHound refuses such settings: the model belongs in '
+                   'CHUNKHOUND_EMBEDDING__RERANK_MODEL, or in rerank_model of a settings file of ChunkHound')
 OTHER_ENVIRONMENT = '; the agents may have another environment than the shell of this check'
 
 
@@ -50,7 +53,13 @@ def missing_for(clone):
         missing.append(NO_KEY)
     if is_voyage and embedding['rerank_format'] != 'voyage':
         missing.append(NO_VOYAGE_FORMAT)
+    if is_voyage and needs_rerank_model(embedding) and not str(embedding['rerank_model'] or '').strip():
+        missing.append(NO_RERANK_MODEL)
     return missing
+
+
+def needs_rerank_model(embedding):
+    return embedding['rerank_url'] and embedding['rerank_format'] in ('voyage', 'cohere')
 
 
 def embedding_in_environment():
@@ -58,7 +67,9 @@ def embedding_in_environment():
         return os.environ.get(f'CHUNKHOUND_EMBEDDING__{name}', os.environ.get(f'CHUNKHOUND_EMBEDDING_{name}'))
     return {'provider': variable('PROVIDER'), 'api_key': bool(variable('API_KEY')),
             'base_url': bool(variable('BASE_URL')),
-            'rerank_format': os.environ.get('CHUNKHOUND_EMBEDDING__RERANK_FORMAT')}
+            'rerank_format': os.environ.get('CHUNKHOUND_EMBEDDING__RERANK_FORMAT'),     # these three have no older form
+            'rerank_url': bool(os.environ.get('CHUNKHOUND_EMBEDDING__RERANK_URL')),
+            'rerank_model': os.environ.get('CHUNKHOUND_EMBEDDING__RERANK_MODEL')}
 
 
 def settings_files(clone):
@@ -97,4 +108,4 @@ def embedding_in_file(file):
 
 def without_values(table):
     """Called for each object as soon as it is read: of a key and an address only whether it is there."""
-    return table | {name: bool(table[name]) for name in ('api_key', 'base_url') if name in table}
+    return table | {name: bool(table[name]) for name in ('api_key', 'base_url', 'rerank_url') if name in table}

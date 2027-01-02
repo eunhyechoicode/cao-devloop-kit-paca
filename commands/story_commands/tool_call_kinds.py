@@ -24,6 +24,8 @@ import json
 import re
 import shlex
 
+from shared.full_test_commands import NO_OUTPUT
+
 READING_TOOLS = frozenset(('Glob', 'Grep', 'Read', 'ToolSearch', 'WebSearch'))
 TOOLS_OVER_WITH_THEIR_RESULT = READING_TOOLS | {'Edit', 'NotebookEdit', 'Write'}
 # None of these has an option that writes or starts a program.
@@ -35,7 +37,6 @@ GREP_ARGUMENT = re.compile(r'''--|-[ABCEFHLPRcefhilnoqrsvwx\d]+|--(?:include|exc
                                |(?![-*?[]).*''', re.DOTALL | re.VERBOSE)
 # A line of commands with nothing but words, what stands between commands, and output that is thrown away.
 WORD = r'''(?:[\w./:=@%+,~^*?[\]-]|\\[^\n]|'[^']*'|"(?:[^"$`\\]|\\[^\n])*")++'''
-NO_OUTPUT = r'(?:2>&1|[12]?>[ \t]?/dev/null)'
 COMMAND = re.compile(rf'{WORD}(?:[ \t]+(?:{NO_OUTPUT}|{WORD}))*+')
 LINE_OF_COMMANDS = re.compile(rf'\s*{COMMAND.pattern}(?:[ \t]*(?:&&|\|\|?|[;\n])[ \t\n]*{COMMAND.pattern})*+[\s;]*')
 WAIT_FOR_TASK = re.compile(r'\s*wait [\w-]+\s*')
@@ -51,9 +52,16 @@ OUTPUT_OF_TASK = re.compile(r'\.output|\btasks\b(?!\.)|/tmp\b')
 WAIT_OR_FILE_PATTERN = re.compile(r'\b(?:wait|sleep)\b|[*?[]')
 
 
+def shell_line_of_bash(tool_input):
+    """Empty when the `command` is missing or no text. An empty line executes nothing and is not known to only read, so
+    it may have changed something."""
+    command = tool_input.get('command')
+    return command if isinstance(command, str) else ''
+
+
 def may_have_changed_something(tool, tool_input):
     if tool == 'Bash':
-        shell_line = tool_input.get('command', '')
+        shell_line = shell_line_of_bash(tool_input)
         return not WAIT_FOR_TASK.fullmatch(shell_line) and not is_reading_line(shell_line)
     return tool not in READING_TOOLS
 
@@ -64,7 +72,7 @@ def may_ask_about_task(tool, tool_input):
         return True
     if tool != 'Bash':
         return False
-    commands = split_into_commands(tool_input.get('command', ''))
+    commands = split_into_commands(shell_line_of_bash(tool_input))
     words = ' '.join(word for command in commands for word in command)
     return not commands or bool(OUTPUT_OF_TASK.search(words) or WAIT_OR_FILE_PATTERN.search(words))
 
@@ -92,7 +100,7 @@ def is_reading_command(program, *arguments):
 def goes_on_after_result(tool, tool_input, result):
     """`result` is the `toolUseResult` of the entry, None when it has none."""
     if tool == 'Bash':
-        return not is_result_of_ended_command(result) or starts_job(tool_input.get('command', ''))
+        return not is_result_of_ended_command(result) or starts_job(shell_line_of_bash(tool_input))
     return tool not in TOOLS_OVER_WITH_THEIR_RESULT
 
 

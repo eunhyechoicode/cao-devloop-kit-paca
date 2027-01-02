@@ -312,6 +312,15 @@ class AgentToolsTest(unittest.TestCase):
             lines = findings(self.cfg, self.repo)
         self.assertTrue(any(l.startswith('CHANGED semble') and '--max-snippet-lines' in l for l in lines))
 
+    def test_check_names_the_text_of_the_conductor_only_for_a_tool_that_has_one(self):
+        with mock.patch('commands.agent_tools.help_text', return_value=''):
+            lines = findings(self.cfg, self.repo)
+        for tool, texts in (('semble', 'TEXT, CONDUCTOR_TEXT and USES'), ('agentsview', 'TEXT and USES')):
+            with self.subTest(tool):
+                changed = [line for line in lines if line.startswith(f'CHANGED {tool} ')]
+                self.assertEqual([line.split('; ')[1] for line in changed],
+                                 [f'correct {texts} in commands/agent_tools.py'] * len(USES[tool]))
+
     def test_the_texts_name_every_option_they_are_checked_for(self):
         for tool, commands in USES.items():
             for words in commands.values():

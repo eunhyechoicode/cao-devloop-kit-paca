@@ -4,15 +4,16 @@ import subprocess
 from pathlib import Path
 
 LEFT_BY_CHUNKHOUND = ['.chunkhound/', '.chunkhound.json']     # in the folder that is indexed
+NO_CLONE = 'git finds no clone there'
 
 
 def why_git_does_not_ignore(clone):
     """Puts the lines into the clone's own exclude file, and asks git whether they work: a .gitignore counts more, and
     can take the names back in. None when git ignores both, else the reason."""
-    exclude_file = output_of_git(clone, 'rev-parse', '--git-path', 'info/exclude')
+    exclude_file = path_in_git_folder(clone, 'info/exclude')
     if exclude_file is None:
-        return 'git finds no clone there'
-    add_missing_lines(Path(clone, os.fsdecode(exclude_file.removesuffix(b'\n'))))
+        return NO_CLONE
+    add_missing_lines(exclude_file)
     # Once git ignores the folder itself, no line can take in what is inside. Git is asked about that, so it has to be
     # there; while it is empty git does not show it.
     Path(clone, '.chunkhound').mkdir(exist_ok=True)
@@ -21,6 +22,13 @@ def why_git_does_not_ignore(clone):
     if ignored.decode().splitlines() != names:
         return 'git would not ignore what ChunkHound leaves there'
     return None
+
+
+def path_in_git_folder(clone, name):
+    """Where the clone has this file of git. None when git finds no clone there. A linked worktree has its own, but for
+    what git keeps once for all of them, such as info/exclude."""
+    path = output_of_git(clone, 'rev-parse', '--git-path', name)
+    return None if path is None else Path(clone, os.fsdecode(path.removesuffix(b'\n')))
 
 
 def output_of_git(clone, *args):

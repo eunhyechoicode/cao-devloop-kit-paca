@@ -12,6 +12,7 @@ Seen in Claude Code 2.1 and Codex 0.180:
                 small program that can make several calls or none, or run a function that an earlier one stored, and
                 `wait`, or a `write_stdin` inside `exec`, only waits. Neither of these two gets an item, nor does a
                 command that never ended. Commands and MCP calls say that they failed, a web search does not.
+                What a command wrote is in its `aggregated_output`.
 
 A program is executed when it is the first word of a command of the line or of a "$(...)" in it, with or without quotes
 and its folder, after assignments and words such as `do` or `!`. `devloop agentsview`, the kit's own command for a look,
@@ -40,10 +41,10 @@ from operator import attrgetter
 from os.path import basename
 
 from commands.story_commands.full_test_runs import (begins_with_full_test_run, has_exit_code_0, has_full_test_run,
-                                                    is_exit_code_of_program, only_tests_and_reads,
+                                                    is_exit_code_of_program, only_tests_and_reads, output_of,
                                                     read_full_test_commands, was_started, why_not_measured)
 from commands.story_commands.tool_call_kinds import (goes_on_after_result, may_ask_about_task,
-                                                     may_have_changed_something)
+                                                     may_have_changed_something, shell_line_of_bash)
 from shared.settings import TOOL_ROLES
 from shared.story.records import not_recorded
 from shared.team.conversation_files import entries_of, files_of_session
@@ -176,14 +177,15 @@ def read_claude_code_calls(paths, full_test_commands=()):
                 if goes_on_after_result(*calls[block['tool_use_id']][1:], entry.get('toolUseResult')):
                     goes_on.add(block['tool_use_id'])
     for call_id, (time, tool, tool_input) in calls.items():
-        shell_line, result = tool_input.get('command', '') if tool == 'Bash' else '', results.get(call_id)
+        shell_line, result = shell_line_of_bash(tool_input) if tool == 'Bash' else '', results.get(call_id)
         yield ToolCall(time, count_executions(shell_line), call_id in failed,
                        hashlib.sha256(json.dumps([tool, tool_input], sort_keys=True).encode()).digest(),
                        call_id in goes_on or may_have_changed_something(tool, tool_input),
                        may_ask_about_task(tool, tool_input),
                        NEVER_OVER if call_id in goes_on else over.get(call_id, NEVER_OVER),
                        was_started(result)
-                       and has_full_test_run(shell_line, full_test_commands, has_exit_code_0(result)),
+                       and has_full_test_run(shell_line, full_test_commands, has_exit_code_0(result),
+                                             output_of(result)),
                        only_tests_and_reads(shell_line, full_test_commands),
                        begins_with_full_test_run(shell_line, full_test_commands))
 
@@ -196,7 +198,8 @@ def read_codex_calls(paths, full_test_commands=()):
             shell_line = item['command'][-1] if item['type'] == CodexToolCallItem.COMMAND_EXECUTION else ''
             yield ToolCall(datetime.fromtimestamp(payload['started_at_ms'] / 1000, UTC), count_executions(shell_line),
                            None, has_full_test_run=is_shell_line_that_ran(item)
-                           and has_full_test_run(shell_line, full_test_commands, item['exit_code'] == 0))
+                           and has_full_test_run(shell_line, full_test_commands, item['exit_code'] == 0,
+                                                 item.get('aggregated_output') or ''))
 
 
 def is_shell_line_that_ran(item):

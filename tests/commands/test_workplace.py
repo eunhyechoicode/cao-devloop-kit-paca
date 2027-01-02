@@ -400,18 +400,28 @@ class TokenFileCheckTest(unittest.TestCase):
 
 
 class FullTestCommandsCheckTest(unittest.TestCase):
-    """`devloop workplace check` checks the form of the list."""
+    """`devloop workplace check` checks the form of the list, and warns of a text that can never match."""
 
-    def test_a_list_of_another_form_is_an_error(self):
+    def test_a_list_of_another_form_is_an_error_and_a_text_that_can_never_match_a_warning(self):
         kit = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copy(ROOT / 'workplace.toml', kit)
-        for value, code in (('["npm test", "a\\nb"]', 0), ('"npm test"', 1), ('["npm test", ""]', 1)):
+        error = ('ERROR full_test_commands must be a list, each of it a text that is not empty '
+                 '(workplace.local.toml)')
+        first, second = (
+            f'WARN full_test_commands number {number} can never match a command: it must be one command with all its '
+            'words, without a cd before it, a pipe, a variable, or a pattern of file names that has no quotes'
+            for number in (1, 2))
+        for value, code, said in (
+                ('["npm test"]', 0, []), ('["npm test", "a\\nb"]', 0, [second]),
+                ('["cd app && npm test", "npm test | tail -5"]', 0, [first, second]),
+                ('"npm test"', 1, [error]), ('["npm test", ""]', 1, [error]),
+                ('["cd app && npm test", ""]', 1, [error])):
             (kit / NEW).write_text(f'full_test_commands = {value}\n')
             done = subprocess.run([sys.executable, ROOT / 'bin' / 'devloop', 'workplace', 'check'], text=True,
                                   capture_output=True, env={'DEVLOOP_KIT': str(kit), 'HOME': str(kit)})
-            self.assertEqual((done.returncode, [line for line in done.stdout.splitlines() if line.startswith('ERROR')]),
-                             (code, ['ERROR full_test_commands must be a list, each of it a text that is not empty '
-                                     '(workplace.local.toml)'] * code), value)
+            self.assertEqual((done.returncode, [line for line in done.stdout.splitlines()
+                                                if line.startswith('ERROR') or 'full_test_commands' in line]),
+                             (code, said), value)
 
 
 class EmbeddingProviderCheckTest(unittest.TestCase):

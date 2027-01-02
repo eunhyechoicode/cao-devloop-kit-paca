@@ -359,7 +359,8 @@ CONNECTIONS = (
                    'its process group',
         on_failure='one line names the clone and the fault, and the next clone comes; nothing is tried again, and the '
                    'index counts as one with gaps until devloop agent_tools index --force-reindex ends without a fault',
-        files=('shared/chunkhound/index_clones.py', 'shared/chunkhound/run_chunkhound.py')),
+        files=('shared/chunkhound/index_clones.py', 'shared/chunkhound/run_chunkhound.py',
+               'shared/chunkhound/run_with_time_limit.py')),
     Connection(
         opened_by='devloop story open', to='git, a program on this machine', way=ConnectionWay.API_CALL,
         started_by='a Story that is opened',

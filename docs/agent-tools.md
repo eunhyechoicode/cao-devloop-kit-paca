@@ -93,6 +93,8 @@ While ChunkHound is switched on, `bin/devloop workplace check` warns when
 - no provider is named, also when there is a key or an address, with which ChunkHound would take `openai`;
 - the provider has neither a key nor an address;
 - the provider is `voyageai` and its format for reranking is not `voyage`;
+- the provider is `voyageai`, with an address for reranking and the format `voyage` or `cohere`, but without a model for
+  reranking: ChunkHound refuses such settings;
 - a settings file of ChunkHound cannot be read.
 
 It asks no provider whether a key is right, and sees the environment of its own shell, which the agents may not have.
@@ -107,25 +109,31 @@ agent brings it up to date again before it asks. The command prints one line for
 |---|---|
 | `INDEXED <clone>` | the run ended well, and no earlier one left gaps |
 | `NOT_INDEXED ...` | ChunkHound was not started, and the line says why: it is not installed, the path of the clone is empty, git would still show what it leaves, or another command of the kit makes this index now |
-| `INDEX_HAS_GAPS <clone>: ...` | this run or an earlier one did not end well: files had errors, ChunkHound failed, or it took longer than `CHUNKHOUND_INDEX_TIMEOUT_SECONDS` in `shared/connections.py` |
+| `INDEX_HAS_GAPS <clone>: ...` | this run or an earlier one did not end well: files had errors, ChunkHound skipped files for its own time limit, ChunkHound failed, or it took longer than `CHUNKHOUND_INDEX_TIMEOUT_SECONDS` in `shared/connections.py` |
 
 **Git.** The kit writes `.chunkhound/` and `.chunkhound.json` into the clone's own exclude file and commits nothing. Where git
 would still show one of them, as in a repository that commits `.chunkhound.json`, it makes no index.
 
 **Gaps.** What is missing in the index is not found, and ChunkHound takes a file whose embedding failed for indexed: a later
-run neither fills the gap nor tells of it. So the kit keeps a mark and repeats the line until
+run neither fills the gap nor tells of it. So the kit keeps a mark in the clone's own git folder and repeats the line until
 `bin/devloop agent_tools index --force-reindex` ends without a fault. That starts the index of every clone over and costs
 money, so the kit never does it by itself. An agent's own `chunkhound index . --force-reindex` fills the gaps too, but does
-not take the mark away. Nor does a clone that is deleted and made again in the same place. An account without a payment
-method can have so low a request limit that even a small repository gets gaps: in a trial, 100 of 268 pieces were indexed.
+not take the mark away. The mark goes with its clone: one that is deleted and made again in the same place starts without
+it. An account without a payment method can have so low a request limit that even a small repository gets gaps: in a trial,
+100 of 268 pieces were indexed.
+A file that ChunkHound 7.0.0 skipped for its own time limit is a gap too: it names those on a line `Timeout: N files` and
+still says `Errors: 0 files`. The kit's line says how many there are. Before the forced run, set a higher
+`CHUNKHOUND_INDEXING__PER_FILE_TIMEOUT_SECONDS` in the environment, or name the file under `indexing.exclude` in
+ChunkHound's settings: otherwise it is skipped again.
 
-**What the kit does not see.** The file errors of an agent's own `chunkhound index .`, and files that ChunkHound 7.0.0
-skipped for its own time limit: it names them on a line `Timeout: N files` and still says `Errors: 0 files`.
+**What the kit does not see.** The file errors of an agent's own `chunkhound index .`, and the files that such a run skipped
+for ChunkHound's own time limit.
 
 **Two writers.** By the source of 7.0.0 the index is a DuckDB file under `.chunkhound/db/` with an exclusive lock. A second
 `chunkhound index` does not wait: it ends with exit status 1. Two commands of the kit keep apart by a lock of the kit's, which
-an agent's own call does not know. When a command of the kit is killed, its ChunkHound goes on without the time limit
-and holds that lock until it ends.
+an agent's own call does not know. When a command of the kit is killed, its ChunkHound goes on and holds that lock until it
+ends, at the latest when `CHUNKHOUND_INDEX_TIMEOUT_SECONDS` is over, and the index counts as one with gaps. Ctrl-C ends
+ChunkHound at once.
 
 **What leaves the machine.** Code is sent to the embedding provider, and for `research` to the provider of the model. Both can
 cost money, and [the numbers of a Story](team-balance.md#what-the-numbers-mean) do not have that cost.
@@ -194,7 +202,8 @@ There are two parts, kept in two ways.
 | `NOT_IMPORTED`, `NOT_IGNORED` | `CLAUDE.md` or `.gitignore` lacks a line | `write` again |
 | `DAMAGED AGENTS.md` | a marker is missing or doubled | repair the markers by hand; the script does not guess |
 
-A line that names `CLAUDE.local.md` or `AGENTS.override.md` is settled by `setup`. Run `setup` once more after each update
+A line that names `CLAUDE.local.md` or `AGENTS.override.md` is settled by `setup`, but not `DAMAGED`: there too a person
+repairs the markers by hand. Run `setup` once more after each update
 of the kit too: until then the conductor's file has the old text, without semble if it was written before the conductor
 had it. The update that brings `bin/devloop agentsview` needs it once: the old text has the conductor call `agentsview`
 itself, without the sync and the refusals above.

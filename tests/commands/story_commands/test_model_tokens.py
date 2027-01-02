@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from commands.story_commands.model_tokens import ModelTokens, count_model_tokens
+from commands.story_commands.model_tokens_by_role import model_tokens_by_role
 from shared.story.records import not_recorded
 from tests.helpers.conversations import CONTENT, claude_code_entry, write_lines
 
@@ -84,6 +85,14 @@ class ModelTokensTest(unittest.TestCase):
         Path(self.folders['claude_code'], '-work-clone', 's1.jsonl').unlink()    # its subagent's stays
         for provider, session_id in (('claude_code', 's1'), ('codex', 's5')):
             self.assertEqual(self.count(provider, session_id), not_recorded('the session has no conversation file'))
+
+    def test_a_folder_of_subagents_that_cannot_be_read_makes_the_role_not_measured(self):
+        folder = Path(self.folders['claude_code'], '-work-clone', 's1', 'subagents')
+        session = {'role': 'x', 'provider': 'claude_code', 'session_id': 's1', 'start': START, 'end': END}
+        folder.chmod(0o300)
+        self.addCleanup(folder.chmod, 0o700)
+        self.assertEqual(model_tokens_by_role({'conversation_folders': self.folders}, {'sessions': [session]}), {
+            'x': not_recorded('a conversation file could not be read: PermissionError')})
 
     def test_a_session_that_was_not_found_keeps_the_reason(self):
         self.assertEqual(self.count('codex', not_recorded('no conversation file fits')),

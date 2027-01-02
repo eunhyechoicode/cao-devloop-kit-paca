@@ -281,8 +281,8 @@ never decide whether or when.
    |---|---|
    | `OK` | nothing |
    | a line that names `AGENTS.md`, `CLAUDE.md` or `.gitignore` (not `DAMAGED`) | one more AI task, the first of this Story: "Refresh the tool section of AGENTS.md" |
-   | a line that names your own file (`CLAUDE.local.md`) | `KIT/bin/devloop agent_tools setup` |
-   | `MISSING`, `CHANGED`, `FAILED`, `DAMAGED` | tell the user in one line. The Story goes on; the team works without the tool |
+   | a line that names your own file (`CLAUDE.local.md`, or `AGENTS.override.md` when you run on Codex; not `DAMAGED`) | `KIT/bin/devloop agent_tools setup` |
+   | `MISSING`, `CHANGED`, `FAILED`, `DAMAGED` | tell the user in one line. The Story goes on; the team works without the tool. `setup` does not settle `DAMAGED` in your own file: a person repairs the markers by hand |
 4. **Split** the rest into 2-5 tasks in dependency order. An AI task is one reviewable change with
    its own tests. Work only a person can do (an account or a secret, a purchase, a design, legal or
    product decision, a check on a real device, anything in production) is a task of that person. Tasks

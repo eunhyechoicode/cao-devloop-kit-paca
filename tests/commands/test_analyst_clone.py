@@ -851,6 +851,12 @@ subprocess.Popen(['sleep', '{seconds}'], pass_fds=[held.fileno()], stdout=subpro
             self.assertEqual(self.search(limit=0.5, PATH=str(self.home / 'missing')),
                              self.did_not_work('it did not end in time'))
 
+    def test_when_semble_cannot_be_run_the_analyst_is_told(self):
+        for name, failure in (('no account', mock.patch('pwd.getpwuid', side_effect=KeyError)),
+                              ('no temporary folder', mock.patch('tempfile.TemporaryDirectory', side_effect=OSError))):
+            with self.subTest(name), failure:
+                self.assertEqual(self.search(), self.did_not_work('semble could not be run on this machine'))
+
     def test_no_update_and_no_other_search_works_on_the_clone_until_the_pieces_are_read(self):
         """A shared lock is refused only while another one has the lock for itself alone."""
         def try_to_lock(*_):

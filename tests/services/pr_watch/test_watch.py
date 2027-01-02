@@ -212,15 +212,28 @@ class HealthLineTest(unittest.TestCase):
                     self.write_team()
                     self.assertEqual(self.look(), after_it)
 
-    def test_without_the_terminal_of_the_conductor_a_line_is_not_sent_and_goes_out_once_it_is_there(self):
+    def test_without_the_terminal_of_the_conductor_a_line_waits_in_the_queue_and_goes_out_once_it_is_there(self):
         for stop in ('HUMAN_DECISION', None):
             with self.subTest(stop):
                 self.store.write('alerts.json', {})
+                self.cao.status_of['d1'] = 'waiting_user_answer'
                 self.write_story(stop)
-                self.write_team(**{'conductor': None})
+                self.write_team(conductor=None)
                 self.assertEqual(self.look(), [])
+                self.cao.status_of['d1'] = 'idle'       # so no later look makes the line again
                 self.write_team()
                 self.assertEqual([self.look(), self.look()], [[PROMPT], []])
+
+    def test_without_the_terminal_of_the_conductor_a_line_that_is_told_only_once_is_not_lost(self):
+        self.cao.status_of['d1'] = 'idle'
+        self.write_story(turned_off={'at': 'x', 'why': 'HOLD check_failed'}, pr=7)
+        self.write_team(conductor=None)
+        with mock.patch('builtins.print'):
+            self.look(dry_run=True)     # saves neither the line nor that the user was alerted
+        self.assertEqual((self.look(), self.alerts), ([], ['[devloop] K-1: auto-merge is not on any more']))
+        self.assertEqual((self.look(), self.alerts), ([], []))
+        self.write_team()
+        self.assertEqual([self.look(), self.look()], [['- GATE turned_off: K-1 pr#7 HOLD check_failed'], []])
 
     def test_a_line_that_waits_in_the_queue_counts_as_sent(self):
         self.cao.before = CaoError(500, 'no')

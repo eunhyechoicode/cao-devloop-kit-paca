@@ -35,7 +35,7 @@ def search_clone(folder, query):
     with mark:      # the lock is held until the pieces are read: no update changes the files before that
         try:
             wait_for_lock(mark, deadline)
-            results = run_semble(query, clone, MOST_PLACES, deadline)
+            results = results_of_semble(query, clone, deadline)
         except TimeoutError:
             raise NoSearch(failure('it did not end in time')) from None
         except SembleFailed as exc:
@@ -44,6 +44,15 @@ def search_clone(folder, query):
     if not places:
         return 'The search found no place in the code for this text.'
     return '\n\n'.join(['Places in clone/, the best one first, each with its path there and its lines:', *places])
+
+
+def results_of_semble(query, clone, deadline):
+    try:
+        return run_semble(query, clone, MOST_PLACES, deadline)
+    except TimeoutError:        # it is an OSError too
+        raise
+    except (KeyError, OSError):     # no account for this user, or no place for a temporary folder
+        raise SembleFailed('semble could not be run on this machine') from None
 
 
 def can_be_given_to_a_program(text):

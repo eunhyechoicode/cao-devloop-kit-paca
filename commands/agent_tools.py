@@ -378,8 +378,9 @@ def findings(cfg, repo=None, ref=None):
             text = help_text(tool, command)
             lost = [w for w in words if w not in text]
             if lost:
+                texts = 'TEXT, CONDUCTOR_TEXT and USES' if tool in CONDUCTOR_TEXT else 'TEXT and USES'
                 out.append(f"CHANGED {tool} {now}: `{tool} {' '.join(command)}` no longer knows "
-                           f"{', '.join(lost)}; correct TEXT, CONDUCTOR_TEXT and USES in commands/agent_tools.py")
+                           f"{', '.join(lost)}; correct {texts} in commands/agent_tools.py")
         if tool == 'agentsview':
             try:
                 look_into_agentsview(cfg, ['session', 'list', '--limit', '1'])

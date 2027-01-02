@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from shared.team.conversation_files import Conversation, read_conversations
+from shared.team.conversation_files import Conversation, files_of_session, read_conversations
 from tests.helpers.conversations import write_claude_code_file, write_codex_file, write_lines
 
 
@@ -69,6 +69,20 @@ class ConversationFilesTest(unittest.TestCase):
                     self.assertRaises(PermissionError, self.read, provider)
                     folder.chmod(0o700)
                     self.assertEqual(len(self.read(provider)), 1)
+
+    def test_a_folder_of_subagents_that_cannot_be_listed_is_an_error(self):
+        folder = self.folder / 'claude_code' / '-a'
+        files = [folder / 's1' / 'agent-1.jsonl', folder / 's1' / 'subagents' / 'deeper' / 'agent-2.jsonl',
+                 folder / 's1.jsonl']
+        for file in files:
+            write_lines(file, {})
+        for unreadable in (folder / 's1', *files[1].parents[:2]):
+            with self.subTest(folder=unreadable.relative_to(folder)):
+                unreadable.chmod(0o300)
+                self.addCleanup(unreadable.chmod, 0o700)
+                self.assertRaises(PermissionError, files_of_session, self.cfg, 'claude_code', 's1')
+                unreadable.chmod(0o700)
+                self.assertEqual(files_of_session(self.cfg, 'claude_code', 's1'), list(map(str, files)))
 
 
 if __name__ == '__main__':

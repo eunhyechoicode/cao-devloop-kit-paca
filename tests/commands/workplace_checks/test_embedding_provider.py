@@ -4,8 +4,9 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from commands.workplace_checks.embedding_provider import (GLOBAL_SETTINGS_FILES, NO_KEY, NO_PROVIDER, NO_VOYAGE_FORMAT,
-                                                          OTHER_ENVIRONMENT, embedding_provider_warnings)
+from commands.workplace_checks.embedding_provider import (GLOBAL_SETTINGS_FILES, NO_KEY, NO_PROVIDER, NO_RERANK_MODEL,
+                                                          NO_VOYAGE_FORMAT, OTHER_ENVIRONMENT,
+                                                          embedding_provider_warnings)
 from tests.helpers.chunkhound import KEY, ChunkHoundCase
 
 NEW, OLD = 'CHUNKHOUND_EMBEDDING__', 'CHUNKHOUND_EMBEDDING_'
@@ -50,6 +51,31 @@ class EmbeddingProviderTest(ChunkHoundCase):
                 (voyage | key | with_format, []), (voyage | {'VOYAGE_API_KEY': KEY} | with_format, [])):
             with self.subTest(environment):
                 self.assertEqual(self.missing(**environment), missing)
+
+    def test_an_address_for_reranking_needs_a_model_in_the_formats_voyage_and_cohere(self):
+        address, model = {f'{NEW}RERANK_URL': f'https://x:{KEY}@example.com'}, {f'{NEW}RERANK_MODEL': 'rerank-a'}
+        def settings(rerank_format, provider='voyageai'):
+            return {f'{NEW}PROVIDER': provider, f'{NEW}API_KEY': KEY, f'{NEW}RERANK_FORMAT': rerank_format}
+        for environment, missing in (
+                (settings('voyage') | address, [NO_RERANK_MODEL]), (settings('voyage') | address | model, []),
+                (settings('voyage') | address | {f'{NEW}RERANK_MODEL': ' '}, [NO_RERANK_MODEL]),
+                (settings('voyage') | address | {f'{OLD}RERANK_MODEL': 'rerank-a'}, [NO_RERANK_MODEL]),
+                (settings('voyage') | {f'{OLD}RERANK_URL': 'https://example.com'}, []),
+                (settings('voyage') | {f'{NEW}RERANK_URL': ''}, []), (settings('voyage'), []),
+                (settings('cohere') | address, [NO_VOYAGE_FORMAT, NO_RERANK_MODEL]),
+                (settings('cohere'), [NO_VOYAGE_FORMAT]), (settings('tei') | address, [NO_VOYAGE_FORMAT]),
+                (settings('cohere', provider='openai') | address, [])):
+            with self.subTest(environment):
+                self.assertEqual(self.missing(**environment), missing)
+
+    def test_the_address_and_the_model_for_reranking_are_taken_from_the_last_place(self):
+        file, model = self.one / '.chunkhound.json', {f'{NEW}RERANK_MODEL': 'rerank-a'}
+        self.put(file, **VOYAGE, rerank_url=f'https://x:{KEY}@example.com')
+        self.assertEqual((self.missing(), self.missing(**model)), ([NO_RERANK_MODEL], []))
+        self.put(file, **VOYAGE, rerank_url='https://example.com', rerank_model=' ')
+        self.assertEqual(self.missing(**model), [NO_RERANK_MODEL])
+        self.put(file, **VOYAGE, rerank_url=None)
+        self.assertEqual(self.missing(**{f'{NEW}RERANK_URL': 'https://example.com'}), [])
 
     def test_a_later_place_wins_value_by_value(self):
         last = self.folder / 'last.json'
