@@ -115,11 +115,12 @@ agent brings it up to date again before it asks. The command prints one line for
 would still show one of them, as in a repository that commits `.chunkhound.json`, it makes no index.
 
 **Gaps.** What is missing in the index is not found, and ChunkHound takes a file whose embedding failed for indexed: a later
-run neither fills the gap nor tells of it. So the kit keeps a mark and repeats the line until
+run neither fills the gap nor tells of it. So the kit keeps a mark in the clone's own git folder and repeats the line until
 `bin/devloop agent_tools index --force-reindex` ends without a fault. That starts the index of every clone over and costs
 money, so the kit never does it by itself. An agent's own `chunkhound index . --force-reindex` fills the gaps too, but does
-not take the mark away. Nor does a clone that is deleted and made again in the same place. An account without a payment
-method can have so low a request limit that even a small repository gets gaps: in a trial, 100 of 268 pieces were indexed.
+not take the mark away. The mark goes with its clone: one that is deleted and made again in the same place starts without
+it. An account without a payment method can have so low a request limit that even a small repository gets gaps: in a trial,
+100 of 268 pieces were indexed.
 A file that ChunkHound 7.0.0 skipped for its own time limit is a gap too: it names those on a line `Timeout: N files` and
 still says `Errors: 0 files`. The kit's line says how many there are. Before the forced run, set a higher
 `CHUNKHOUND_INDEXING__PER_FILE_TIMEOUT_SECONDS` in the environment, or name the file under `indexing.exclude` in
@@ -130,8 +131,9 @@ for ChunkHound's own time limit.
 
 **Two writers.** By the source of 7.0.0 the index is a DuckDB file under `.chunkhound/db/` with an exclusive lock. A second
 `chunkhound index` does not wait: it ends with exit status 1. Two commands of the kit keep apart by a lock of the kit's, which
-an agent's own call does not know. When a command of the kit is killed, its ChunkHound goes on without the time limit
-and holds that lock until it ends.
+an agent's own call does not know. When a command of the kit is killed, its ChunkHound goes on and holds that lock until it
+ends, at the latest when `CHUNKHOUND_INDEX_TIMEOUT_SECONDS` is over, and the index counts as one with gaps. Ctrl-C ends
+ChunkHound at once.
 
 **What leaves the machine.** Code is sent to the embedding provider, and for `research` to the provider of the model. Both can
 cost money, and [the numbers of a Story](team-balance.md#what-the-numbers-mean) do not have that cost.

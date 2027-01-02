@@ -7,9 +7,9 @@ costs money: it keeps a mark and says so."""
 import os
 import shutil
 
-from shared.chunkhound.ignore_in_clone import why_git_does_not_ignore
-from shared.chunkhound.index_state import (IndexInUse, index_locked, is_marked_with_gaps, mark_with_gaps, printable,
-                                           remove_mark)
+from shared.chunkhound.ignore_in_clone import NO_CLONE, why_git_does_not_ignore
+from shared.chunkhound.index_state import (IndexInUse, index_locked, is_marked_with_gaps, mark_with_gaps, path_of_mark,
+                                           printable)
 from shared.chunkhound.run_chunkhound import why_index_is_not_complete
 from shared.team.roles import TeamRole
 from shared.team.tools_of_roles import tools_for
@@ -43,23 +43,27 @@ def index_clones(cfg, force_reindex=False):
 
 def index_clone(cfg, clone, force_reindex):
     """What came of it, as one line."""
+    mark = None
     try:
+        mark = path_of_mark(clone)
+        if mark is None:
+            return result_line('NOT_INDEXED', clone, NO_CLONE, has_gaps=False)
         with index_locked(cfg, clone) as lock:
-            had_gaps = is_marked_with_gaps(cfg, clone)
+            had_gaps = is_marked_with_gaps(mark)
             if reason := why_git_does_not_ignore(clone) or why_chunkhound_is_missing():
                 return result_line('NOT_INDEXED', clone, reason, had_gaps)
-            mark_with_gaps(cfg, clone)      # before the start: this command may be ended in the middle
+            mark_with_gaps(mark)        # before the start: this command may be ended in the middle
             reason = why_index_is_not_complete(clone, force_reindex, lock)
             if not reason and had_gaps and not force_reindex:
                 reason = 'an earlier run did not end well'
             if reason:
                 return result_line('INDEX_HAS_GAPS', clone, reason, has_gaps=True)
-            remove_mark(cfg, clone)
+            mark.unlink()
             return f'INDEXED {clone}'
     except IndexInUse:
         return f'NOT_INDEXED {clone}: another command of the kit makes this index now'
     except OSError as exc:      # of the kit's own files or of git: ChunkHound's are caught where it is started
-        return result_line('NOT_INDEXED', clone, exc, is_marked_with_gaps(cfg, clone))
+        return result_line('NOT_INDEXED', clone, exc, has_gaps=mark is not None and is_marked_with_gaps(mark))
 
 
 def why_chunkhound_is_missing():

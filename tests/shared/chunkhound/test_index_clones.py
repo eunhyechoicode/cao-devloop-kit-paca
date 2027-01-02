@@ -4,6 +4,8 @@ import fcntl
 import io
 import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -11,8 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 from shared.chunkhound.index_clones import HAS_GAPS, index_clones
-from shared.chunkhound.index_state import index_locked, is_marked_with_gaps, state_path
-from shared.chunkhound.run_chunkhound import count_files_skipped_for_time_limit, reports_no_errors
+from shared.chunkhound.index_state import IndexInUse, index_locked, path_of_mark, state_path
+from shared.chunkhound.run_chunkhound import NO_ANSWER, count_files_skipped_for_time_limit, reports_no_errors
 from shared.kit_folder import KIT_FOLDER
 from tests.helpers.chunkhound import COMPLETE, KEY, ChunkHoundCase
 
@@ -25,10 +27,37 @@ SKIPPED = ('files that ChunkHound skipped for its own time limit: 12. Before a f
            'CHUNKHOUND_INDEXING__PER_FILE_TIMEOUT_SECONDS in the environment, or name the file under '
            "indexing.exclude in ChunkHound's settings")
 NO_ZERO = 'ChunkHound did not report `Errors: 0 files`'
-# A command of the kit in a process of its own, which the test can end.
-INDEX = '''import json, sys
+# A command of the kit in a process of its own, which the test can end: with Ctrl-C also where the test run ignores it.
+INDEX = '''import json, signal, sys
+from shared.chunkhound import run_chunkhound
 from shared.chunkhound.index_clones import index_clones
+signal.signal(signal.SIGINT, signal.default_int_handler)
+run_chunkhound.CHUNKHOUND_INDEX_TIMEOUT_SECONDS = int(sys.argv[2])
 index_clones(json.loads(sys.argv[1]))'''
+# ChunkHound starts another process, which inherits its pipes, and goes on when that one runs. Each has a lock on a file
+# while it runs.
+STARTS_ANOTHER = f'''import subprocess
+file = open({{first!r}}, 'w')
+fcntl.flock(file, fcntl.LOCK_EX)
+subprocess.Popen([sys.executable, '-I', '-c', """import fcntl, time
+file = open({{other!r}}, 'w')
+fcntl.flock(file, fcntl.LOCK_EX)
+print('runs', file=file, flush=True)
+time.sleep({LONG})"""])
+while not os.path.exists({{other!r}}) or not os.path.getsize({{other!r}}): time.sleep(0.01)
+print('runs', file=file, flush=True)
+'''
+# The program that keeps the time limit. It ends with an error when it ends a group whose first process it has waited
+# for already, and reads so slowly that ChunkHound ends long before all is read.
+CHECKS_THE_ORDER = '''import os
+from shared.chunkhound import run_with_time_limit
+from shared.end_process_group import end_process_group
+def end_checked(group):
+    os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    end_process_group(group)
+run_with_time_limit.end_process_group = end_checked
+run_with_time_limit.MOST_BYTES_AT_ONCE = 1
+run_with_time_limit.main()'''
 
 
 class IndexClonesTest(ChunkHoundCase):
@@ -137,16 +166,17 @@ class IndexClonesTest(ChunkHoundCase):
         self.assertEqual(self.index(), [f'INDEX_HAS_GAPS {clone}: an earlier run did not end well; {HAS_GAPS}'])
 
     def test_a_clone_whose_real_name_is_no_utf_8_stops_nothing(self):
-        clone, link, next_clone = self.folder / os.fsdecode(b'one\xff'), self.folder / 'link', self.make_clone('next')
+        clone, link, beside = (self.folder / name for name in (os.fsdecode(b'one\xff'), 'link', 'beside'))
         try:
             clone.mkdir()
         except OSError:
             self.skipTest('this machine makes no such folder')
         self.make_clone(clone.name)
         link.symlink_to(clone)
-        self.has_chunkhound(DEVELOPER=link, REVIEWER=next_clone)
-        self.assertEqual(self.index(), [f'INDEXED {self.folder}/one\\xff', f'INDEXED {next_clone}'])
-        self.assertEqual([folder for folder, *_ in self.given_to_chunkhound()], [str(clone), str(next_clone)])
+        self.git(clone, 'worktree', 'add', '--quiet', str(beside))      # its git folder is in the one of the clone
+        self.has_chunkhound(DEVELOPER=link, REVIEWER=beside)
+        self.assertEqual(self.index(), [f'INDEXED {self.folder}/one\\xff', f'INDEXED {beside}'])
+        self.assertEqual([folder for folder, *_ in self.given_to_chunkhound()], [str(clone), str(beside)])
         self.assert_clean(clone)
 
     def test_an_index_with_gaps_stays_one_until_a_forced_run_ends_without_a_fault(self):
@@ -213,7 +243,7 @@ time.sleep({LONG})""")
         self.program.unlink()
         missing = f'NOT_INDEXED {clone}: chunkhound is not installed here, or not on PATH'
         self.assertEqual(self.index(), [f'{missing}; {HAS_GAPS}'])
-        Path(state_path(self.cfg, str(clone), '.gaps')).unlink()
+        path_of_mark(clone).unlink()
         self.assertEqual(self.index() + self.index(), [missing] * 2)       # no run touched it, so it has no new gaps
 
     def test_where_the_kit_cannot_write_its_own_files_the_clone_is_passed_over(self):
@@ -222,7 +252,7 @@ time.sleep({LONG})""")
         self.has_chunkhound(DEVELOPER=clone, REVIEWER=next_clone)
         exclude = clone / '.git' / 'info' / 'exclude'
         exclude.unlink()
-        lock, mark = (Path(state_path(self.cfg, str(clone), ending)) for ending in ('.lock', '.gaps'))
+        lock, mark = Path(state_path(self.cfg, str(clone), '.lock')), path_of_mark(clone)
         for what, in_the_way, has_gaps in (('the lock', lock, False), ('the lines for git', exclude, False),
                                            ('the mark', mark, True)):
             with self.subTest(what):
@@ -246,21 +276,164 @@ time.sleep({LONG})""")
                                             f'INDEXED {next_clone}'])
         self.assertEqual(self.index(), [f'INDEXED {clone}', f'INDEXED {next_clone}'])
 
-    def test_a_command_that_is_ended_in_the_middle_leaves_the_mark_and_its_chunkhound_keeps_the_lock(self):
-        clone, go_on = self.one_clone(), self.folder / 'go-on'
+    def start_index(self, limit):
+        """A command of the kit, which the test ends by this handle only."""
+        command = subprocess.Popen([sys.executable, '-c', INDEX, json.dumps(self.cfg), str(limit)], cwd=KIT_FOLDER,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(command.wait, LONG)
+        self.addCleanup(command.kill)
+        return command
+
+    def wait_until(self, is_so):
+        end = time.monotonic() + LONG / 2       # by itself no stand-in ends so soon
+        while not is_so():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.01)
+
+    def is_locked(self, file):
+        """Whether a program that has locked it still runs."""
+        with open(file, 'a') as opened:
+            try:
+                fcntl.flock(opened, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
+
+    def chunkhound_starts_another(self, then='', **how):
+        """The files that the two lock while they run."""
+        files = [self.folder / name for name in ('first', 'other')]
+        for file in files:
+            file.unlink(missing_ok=True)
+        self.other_chunkhound(then=STARTS_ANOTHER.format(first=str(files[0]), other=str(files[1])) + then, **how)
+        return files
+
+    def test_a_command_that_is_killed_leaves_the_mark_and_its_chunkhound_goes_on_with_the_lock(self):
+        """Nobody reads any more what the command would have got, and a pipe takes less than ChunkHound writes then.
+        What started ChunkHound has a session of its own: no signal to the command's group or session reaches it."""
+        clone, go_on, done = self.one_clone(), self.folder / 'go-on', self.folder / 'done'
+        lock = state_path(self.cfg, str(clone), '.lock')
         self.other_chunkhound(then=f"""end = time.monotonic() + {LONG}
-while not os.path.exists({str(go_on)!r}) and time.monotonic() < end: time.sleep(0.01)""")
-        with subprocess.Popen([sys.executable, '-c', INDEX, json.dumps(self.cfg)], cwd=KIT_FOLDER) as command:
-            self.addCleanup(go_on.touch)
-            while not self.given.exists():
-                self.assertIsNone(command.poll())
-                time.sleep(0.01)
-            command.kill()
-        self.assertTrue(is_marked_with_gaps(self.cfg, str(clone)))
+while not os.path.exists({str(go_on)!r}) and time.monotonic() < end: time.sleep(0.01)
+for stream in (sys.stdout, sys.stderr): print('x' * 1_000_000, file=stream, flush=True)
+files = ['/dev/fd/' + number for number in os.listdir('/dev/fd')]
+has_lock = any(os.path.exists(file) and os.path.samefile(file, {lock!r}) for file in files)
+with open({str(done)!r}, 'w') as file: json.dump([has_lock, os.getsid(os.getppid()) == os.getppid()], file)""")
+        self.addCleanup(go_on.touch)
+        command = self.start_index(LONG)
+        self.wait_until(self.given.exists)
+        command.kill()
+        command.wait(LONG)
+        self.assertTrue(path_of_mark(clone).exists())
         self.assertEqual(self.index(), [f'NOT_INDEXED {clone}: another command of the kit makes this index now'])
         self.assertEqual(len(self.given_to_chunkhound()), 1)
         go_on.touch()
-        end = time.monotonic() + LONG / 2
-        while 'another command' in (line := self.index()[0]) and time.monotonic() < end:
-            time.sleep(0.01)
-        self.assertEqual(line, f'INDEX_HAS_GAPS {clone}: an earlier run did not end well; {HAS_GAPS}')
+        self.wait_until(lambda: not self.is_locked(lock))
+        self.assertEqual(json.loads(done.read_text()), [True, True])
+        self.assertEqual(self.index(), [f'INDEX_HAS_GAPS {clone}: an earlier run did not end well; {HAS_GAPS}'])
+
+    def test_when_the_command_is_killed_chunkhound_is_ended_with_its_group_when_its_time_is_over(self):
+        clone, lock = self.one_clone(), state_path(self.cfg, str(self.folder / 'one'), '.lock')
+        files = self.chunkhound_starts_another(f'time.sleep({LONG})')
+        command = self.start_index(limit=4)
+        self.wait_until(lambda: files[0].exists() and files[0].read_text())
+        command.kill()
+        command.wait(LONG)
+        self.assertEqual([self.is_locked(file) for file in (lock, *files)], [True] * 3)
+        self.wait_until(lambda: not any(map(self.is_locked, (lock, *files))))
+        self.assertTrue(path_of_mark(clone).exists())
+
+    def test_ctrl_c_ends_chunkhound_with_its_group_at_once_and_leaves_the_mark(self):
+        clone, lock = self.one_clone(), state_path(self.cfg, str(self.folder / 'one'), '.lock')
+        files = self.chunkhound_starts_another(f'time.sleep({LONG})')
+        command = self.start_index(LONG)
+        self.wait_until(lambda: files[0].exists() and files[0].read_text())
+        command.send_signal(signal.SIGINT)
+        self.assertEqual(command.wait(LONG / 2), -signal.SIGINT)
+        self.wait_until(lambda: not any(map(self.is_locked, (lock, *files))))
+        self.assertTrue(path_of_mark(clone).exists())
+
+    def test_what_chunkhound_started_is_ended_with_it_however_it_ends(self):
+        clone = self.one_clone()
+        for how, line in (({}, f'INDEXED {clone}'),
+                          ({'status': 3}, f'INDEX_HAS_GAPS {clone}: ChunkHound ended with exit status 3; {HAS_GAPS}'),
+                          ({'then': f'time.sleep({LONG})'},
+                           f'INDEX_HAS_GAPS {clone}: ChunkHound did not end within 2 s; {HAS_GAPS}')):
+            with self.subTest(line):
+                files = self.chunkhound_starts_another(**how)
+                with mock.patch('shared.chunkhound.run_chunkhound.CHUNKHOUND_INDEX_TIMEOUT_SECONDS',
+                                2 if 'then' in how else LONG):
+                    began = time.monotonic()
+                    self.assertEqual(self.index(), [line])
+                self.assertLess(time.monotonic() - began, LONG / 2)
+                self.wait_until(lambda: not any(map(self.is_locked, files)))
+
+    def test_the_group_is_ended_before_its_first_process_is_waited_for_and_all_is_read(self):
+        """After the wait another group could have its number."""
+        clone = self.make_clone('one')
+        for status, answer in ((0, b'complete'), (3, b'ChunkHound ended with exit status 3')):
+            self.other_chunkhound(status=status, then="print('x' * 50_000)")       # a pipe takes it all at once
+            with index_locked(self.cfg, str(clone)) as lock:
+                done = subprocess.run([sys.executable, '-c', CHECKS_THE_ORDER, str(LONG), str(lock.fileno()), clone],
+                                      cwd=KIT_FOLDER, stdin=subprocess.PIPE, capture_output=True, timeout=LONG,
+                                      pass_fds=[lock.fileno()])
+            self.assertEqual((done.stdout, done.stderr), (answer, b''))
+
+    def test_only_a_whole_answer_that_the_index_is_complete_takes_the_mark_away(self):
+        clone, program = self.one_clone(), self.folder / 'keeps-the-time-limit'
+        for what, script, reason in (
+                ('no answer', 'exit 0', NO_ANSWER), ('half an answer', 'printf comp', 'comp'),
+                ('a failure after it', 'printf complete; exit 1', NO_ANSWER), ('it cannot start', None, NO_ANSWER)):
+            with self.subTest(what), mock.patch.object(sys, 'executable', str(program)):
+                program.unlink(missing_ok=True)
+                if script:
+                    program.write_text(f'#!/bin/sh\n{script}\n')
+                    program.chmod(0o755)
+                self.assertEqual(self.index(force_reindex=True), [f'INDEX_HAS_GAPS {clone}: {reason}; {HAS_GAPS}'])
+                self.assertTrue(path_of_mark(clone).exists())
+
+    def test_the_lock_stays_while_a_program_that_inherited_it_runs(self):
+        """Also when an exception ends the work on the index."""
+        clone = str(self.make_clone('one'))
+        with self.assertRaises(KeyboardInterrupt), index_locked(self.cfg, clone) as lock:
+            program = subprocess.Popen([sys.executable, '-I', '-c', 'import sys; sys.stdin.read()'],
+                                       stdin=subprocess.PIPE, pass_fds=[lock.fileno()])
+            raise KeyboardInterrupt
+        with program:
+            with self.assertRaises(IndexInUse), index_locked(self.cfg, clone):
+                pass
+        with index_locked(self.cfg, clone):
+            pass
+
+    def test_the_mark_goes_with_its_clone_and_stays_without_the_index(self):
+        clone = self.one_clone()
+        self.other_chunkhound(WITH_ERRORS)
+        self.index()
+        self.assertEqual(self.git(clone, 'status', '--porcelain', '--ignored').splitlines(),
+                         ['!! .chunkhound.json', '!! .chunkhound/'])
+        self.other_chunkhound()
+        shutil.rmtree(clone / '.chunkhound')
+        self.assertEqual(self.index(), [f'INDEX_HAS_GAPS {clone}: an earlier run did not end well; {HAS_GAPS}'])
+        shutil.rmtree(clone)
+        self.make_clone('one')
+        self.assertEqual(self.index(), [f'INDEXED {clone}'])
+
+    def test_each_worktree_has_a_mark_of_its_own(self):
+        clone, beside = self.one_clone(), self.folder / 'beside'
+        self.git(clone, 'worktree', 'add', '--quiet', str(beside))
+        self.has_chunkhound(DEVELOPER=beside)
+        self.other_chunkhound(WITH_ERRORS)
+        self.index()
+        self.other_chunkhound()
+        self.has_chunkhound(DEVELOPER=beside, REVIEWER=clone)
+        self.assertEqual(self.index(), [f'INDEX_HAS_GAPS {beside}: an earlier run did not end well; {HAS_GAPS}',
+                                        f'INDEXED {clone}'])
+        self.git(clone, 'worktree', 'remove', '--force', str(beside))
+        self.git(clone, 'worktree', 'add', '--quiet', str(beside))
+        self.assertEqual(self.index(), [f'INDEXED {beside}', f'INDEXED {clone}'])
+
+    def test_where_git_cannot_be_asked_each_clone_has_one_line(self):
+        clones = [self.make_clone(name) for name in ('one', 'next')]
+        self.has_chunkhound(DEVELOPER=clones[0], REVIEWER=clones[1])
+        (self.program.parent / 'git').unlink()
+        self.assertEqual(self.index(), [f"NOT_INDEXED {clone}: [Errno 2] No such file or directory: 'git'"
+                                        for clone in clones])
