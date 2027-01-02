@@ -283,8 +283,10 @@ processing_stall_seconds = 900  # so is one that works this long without new out
 # told only once of an agent's trouble that stays the same, and once more as soon as a Story goes on.
 renotify_seconds = 1800
 # devloop-paca-receiver tells again after this time what keeps a Story from its start, such as a person among its
-# assignees or a conductor that does not run.
+# assignees or a conductor that does not run. devloop-pr-watch does so with a stopped Story and the next two.
 remind_seconds = 3600
+idle_team_seconds = 600  # an alert comes when a Story could start, or is open, and nobody works for this long
+no_progress_seconds = 7200  # and when the record of an open Story got no entry for this long, whoever works
 poll_error_limit = 5  # an alert comes after so many failed reads of GitHub in a row
 # An alert is an issue on GitHub. It goes to a webhook such as Slack's too when one of the next two gives its address,
 # which is a secret: never write it here.

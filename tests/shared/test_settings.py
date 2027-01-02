@@ -89,6 +89,8 @@ VALUES = (
     ('team.filter.effort', ['', 'max'], ['High', 'ultra', 1]),
     ('team.reviewer.effort', ['', 'ultra'], ['X-High']),
     ('watch.remind_seconds', [1, 3600], [0, 1.5, '3600']),
+    ('watch.idle_team_seconds', [1, 600], [0, '600']),
+    ('watch.no_progress_seconds', [1, 7200], [0, '7200']),
     ('watch.notify_webhook_file', ['', '/a', '~/a'], ['a', 'https://a/b', 1]),
     ('watch.notify_command', ['', 'a\nb'], [['a']]),
     ('watch.name', ['', 'a', '_a-B9', 59 * 'a', 'devloop_filter'], ['-a', 'a b', 'a.b', 'a:b', 'a\n', 60 * 'a']),

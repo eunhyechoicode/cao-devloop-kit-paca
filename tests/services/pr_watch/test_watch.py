@@ -77,7 +77,7 @@ class StartTest(unittest.TestCase):
 
     def test_a_missing_setting_of_its_own_stops_it_and_is_named(self):
         for name in ('interval_seconds', 'idle_no_report_seconds', 'processing_stall_seconds', 'renotify_seconds',
-                     'poll_error_limit'):
+                     'poll_error_limit', 'idle_team_seconds', 'no_progress_seconds'):
             value = self.settings['watch'].pop(name)
             with self.assertRaisesRegex(SystemExit, rf'^configuration_error:\n- watch\.{name} is missing: .*\)$'):
                 self.looks()
@@ -121,9 +121,9 @@ class StartTest(unittest.TestCase):
             self.looks(old=True)
 
 
-class HealthLineTest(unittest.TestCase):
-    """The developer waits for a person. What the looks tell the conductor, with CAO, GitHub, the gate and the alerts as
-    stand-ins. A line is told again after 30 minutes."""
+class LookCase(unittest.TestCase):
+    """Looks with a clock, and with CAO, GitHub, the gate and the alerts as stand-ins. The developer waits for a
+    person."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -132,7 +132,7 @@ class HealthLineTest(unittest.TestCase):
         shipped = tomllib.loads((ROOT / 'workplace.toml').read_text())
         self.cfg = {'kit': 'kit', 'state_dir': folder.name, 'owner_login': 'owner', 'base_branch': 'main',
                     'watch': shipped['watch'], 'team': shipped['team']}
-        self.store, self.cao, self.alerts = Store(self.cfg, 'devloop-pr-watch'), Cao(), []
+        self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'devloop-pr-watch'), Cao(), [], True
         self.cao.terminals, self.cao.status_of = ['c1', 'd1', 'd2'], {'d1': 'waiting_user_answer'}
         self.write_team()
         (self.state / 'stories').mkdir()
@@ -141,7 +141,7 @@ class HealthLineTest(unittest.TestCase):
                       mock.patch('services.pr_watch.watch.utcnow', lambda: self.now),
                       mock.patch('services.pr_watch.watch.ask_gate', lambda *_: (1, 'FAILED no answer')),
                       mock.patch('services.pr_watch.watch.notify_user',
-                                 lambda cfg, store, title, *_: self.alerts.append(title) or True)):
+                                 lambda cfg, store, title, *_: self.alerts.append(title) or self.taken)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -162,6 +162,10 @@ class HealthLineTest(unittest.TestCase):
         self.alerts.clear()
         look_once(self.cfg, self.store, dry_run)
         return [line for sent in self.cao.messages for line in sent['message'].splitlines() if line.startswith('- ')]
+
+
+class HealthLineTest(LookCase):
+    """What the looks tell the conductor. A line is told again after 30 minutes."""
 
     def test_while_no_story_goes_on_a_line_that_stays_the_same_is_sent_once_whatever_its_minutes(self):
         line = '- HEALTH developer d1 processing_stall: processing with no output change for {} min'
@@ -302,6 +306,145 @@ class HealthLineTest(unittest.TestCase):
         self.assertIn(PROMPT, out.call_args_list[0].args[0])
         self.assertFalse(Path(self.store.path('alerts.json')).exists())
         self.assertEqual(self.look(), [PROMPT])
+
+
+class StandstillTest(LookCase):
+    """The team stands still: what the user is told, and when. The rules have a test of their own."""
+    IDLE, NOBODY = '[devloop] the team is idle, and K-8 could start', '[devloop] nobody works on K-1'
+    NO_PROGRESS, STOPPED = '[devloop] K-1 makes no progress', '[devloop] K-1 stopped: HUMAN_DECISION'
+
+    def setUp(self):
+        super().setUp()
+        self.cao.status_of, self.cfg['paca_receiver'] = {}, {'open_within_seconds': 900}
+        self.receiver = self.state / 'devloop-paca-receiver'
+
+    def text(self, minutes=0):
+        """The time so many minutes ago."""
+        return (self.now - timedelta(minutes=minutes)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    def receiver_wrote(self, **files):
+        self.receiver.mkdir(exist_ok=True)
+        for name, content in files.items():
+            (self.receiver / f'{name}.json').write_text(content if isinstance(content, str) else json.dumps(content))
+
+    def story_could_start(self, **fields):
+        self.receiver_wrote(last_pass={'at': self.text(), 'problem': '',
+                                       'startable_story': {'key': 'K-8', 'since': self.text()}, **fields})
+
+    def story_is_open(self, **fields):
+        self.write_story(**{'history': [{'at': self.text(), 'event': 'open'}], **fields})
+
+    def told(self, *minutes):
+        """What the user gets in each look, so many minutes after the one before."""
+        out = []
+        for waited in minutes:
+            self.look(waited)
+            out.append(self.alerts[:])
+        return out
+
+    def test_each_standstill_is_told_again_every_hour_until_it_is_gone_and_a_restart_repeats_nothing(self):
+        def idle_ends():
+            self.story_could_start(startable_story=None)
+
+        def stop():
+            self.write_story('HUMAN_DECISION')
+        for begin, end, before, title in (
+                (self.story_could_start, idle_ends, (0, 9), self.IDLE),
+                (self.story_is_open, self.story_is_open, (0, 9), self.NOBODY),
+                (stop, self.story_is_open, (), self.STOPPED)):
+            with self.subTest(title):
+                self.setUp()
+                begin()
+                self.assertEqual(self.told(*before, 1, 5, 54, 1, 30),       # each look reads its files anew
+                                 [[] for _ in before] + [[title], [], [], [title], []])
+                end()
+                self.assertEqual(self.told(5, 1), [[], []])
+                begin()
+                self.assertEqual(self.told(15), [[title]])
+
+    def test_an_alert_that_no_channel_took_is_sent_again_at_the_next_look(self):
+        self.story_could_start()
+        self.taken = False
+        self.assertEqual(self.told(11, 5), [[self.IDLE]] * 2)
+        self.taken = True
+        self.assertEqual(self.told(5, 5), [[self.IDLE], []])
+
+    def test_nobody_works_becomes_no_progress_and_only_the_history_ends_it(self):
+        self.story_is_open()
+        self.assertEqual(self.told(5, 10, 104, 1, 5), [[], [self.NOBODY], [self.NOBODY], [self.NO_PROGRESS], []])
+        history = json.loads((self.state / 'stories' / 'K-1.json').read_text())['history']
+        self.cao.status_of = {'d1': 'processing'}
+        self.write_story(history=history, gate_wait=self.text(), updated_at=self.text())
+        self.assertEqual(self.told(5), [[]])
+        self.assertIn('no_progress:K-1', self.store.read('alerts.json', {}))
+
+    def test_what_a_look_cannot_decide_keeps_its_time(self):
+        idle = 'idle_team:K-8:unknown'
+        for begin, hide, key in (
+                (self.story_could_start, lambda: self.receiver_wrote(last_pass='{'), idle),
+                (self.story_could_start, lambda: (self.receiver / 'last_pass.json').unlink(), idle),
+                (self.story_could_start, lambda: (self.state / 'clearing.json').write_text('{'), idle),
+                (self.story_is_open, lambda: setattr(self.cao, 'down', CaoError(500, 'no')), 'nobody_works:K-1')):
+            self.setUp()
+            begin()
+            self.told(5, 10)
+            sent = self.store.read('alerts.json', {})[key]
+            hide()
+            self.assertEqual(self.told(5), [[]])
+            self.assertEqual(self.store.read('alerts.json', {})[key], sent)
+        self.assertEqual(self.told(110)[0][-1:], [self.NO_PROGRESS])       # CAO is down still
+
+    def test_after_a_pause_and_a_stop_of_the_receiver_the_times_start_anew(self):
+        def pause(lasts):
+            self.cfg['paused'] = lasts
+
+        def stop_receiver(lasts):
+            (self.receiver / 'stopped_by_person').touch() if lasts else (self.receiver / 'stopped_by_person').unlink()
+        for begin, quiet, after, title in (
+                (self.story_could_start, pause, 10, self.IDLE), (self.story_is_open, pause, 10, self.NOBODY),
+                (self.story_could_start, stop_receiver, 10, self.IDLE)):
+            with self.subTest(title, quiet=quiet.__name__):
+                self.setUp()
+                begin()
+                self.told(1)
+                quiet(True)
+                self.assertEqual(self.told(20, 200), [[], []])
+                quiet(False)
+                self.assertEqual(self.told(1, after - 1, 1), [[], [], [title]])     # the file of before is there still
+
+    def test_one_cause_is_told_once_whoever_told_it(self):
+        self.story_is_open()
+        self.cao.status_of = {'c1': 'waiting_user_answer'}
+        conductor = '[devloop] the conductor needs attention'
+        self.assertEqual(self.told(5, 150), [[conductor], [conductor]])
+        self.cao.status_of = {'d1': 'waiting_user_answer'}      # of this one only the conductor hears
+        self.assertEqual(self.told(5), [[self.NO_PROGRESS]])
+
+    def test_a_record_or_no_team_decides_before_the_file_of_the_receiver(self):
+        self.story_could_start()
+        (self.state / 'team.json').unlink()
+        self.assertEqual(self.told(11), [[self.IDLE]])
+        self.assertIn('idle_team:K-8:no_team', self.store.read('alerts.json', {}))
+        (self.state / 'stories' / 'K-8.json').write_text(json.dumps({'story': 'K-8', 'state': 'merged'}))
+        self.assertEqual(self.told(61), [[]])
+
+    def test_wrong_settings_and_files_end_neither_the_look_nor_the_other_alerts(self):
+        self.cao.status_of, self.cfg['paca_receiver'] = {'c1': 'error'}, {'open_within_seconds': 'x'}
+        for files in ({'last_pass': 'null'}, {'last_pass': {'startable_story': {'key': 'K-8', 'since': 1e99}}},
+                      {'waits': {'story': 'K-8'}, 'alerts': [], 'last_pass': {
+                          'startable_story': {'key': 'K-8', 'since': self.text(60)}}}):
+            self.store.write('alerts.json', {})
+            self.receiver_wrote(**files)
+            self.assertEqual(self.told(5), [['[devloop] the conductor needs attention']])
+        self.assertIn('not known: TypeError', Path(self.store.path('log.md')).read_text())
+
+    def test_without_the_other_files_of_the_receiver_the_idle_team_is_told_all_the_same(self):
+        self.story_could_start()
+        self.receiver_wrote(waits='null', alerts='[]')
+        self.assertEqual(self.told(11), [[self.IDLE]])
+
+    def test_a_look_does_not_make_the_folder_of_the_receiver(self):
+        self.assertEqual((self.told(60), self.receiver.exists()), ([[]], False))
 
 
 if __name__ == '__main__':

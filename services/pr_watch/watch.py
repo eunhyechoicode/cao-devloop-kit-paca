@@ -8,8 +8,9 @@ interval too: docs/connections.md has every connection of the kit. Every watch.i
   3. reads GitHub for the Story pull requests (read-only, as the App),
   4. wakes the conductor with one message when something real happened, and
   5. alerts you directly when the conductor itself is in trouble, when a Story stopped and
-     waits for a person, when auto-merge was turned off or could not be checked, or when
-     devloop-pr-watch cannot reach GitHub or CAO several times in a row.
+     waits for a person, when the team stands still although there is a Story to do (standstill.py),
+     when auto-merge was turned off or could not be checked, or when devloop-pr-watch cannot reach
+     GitHub or CAO several times in a row.
 
   devloop pr_watch run [--dry-run]     loop forever (systemd runs this); without --dry-run it reads the settings again
                                        before each look
@@ -20,7 +21,8 @@ interval too: docs/connections.md has every connection of the kit. Every watch.i
 It never creates, restarts or deletes an agent, and never writes to GitHub except the alert
 issue and, through the gate, to turn auto-merge off: it never arms and never merges. GitHub can still
 merge between two looks. Repeated findings are sent once, then again only every renotify_seconds while
-they last; a stopped Story is sent once for each stop, and so is auto-merge that was turned off.
+they last; a stopped Story and a standstill again every remind_seconds, and auto-merge that was
+turned off once.
 While no Story goes on, because every open one is stopped or none is open, the conductor gets a HEALTH
 line that stays the same only once, and once more as soon as a Story goes on.
 An alert that no channel took is sent again at the next tick.
@@ -47,8 +49,10 @@ from shared.reread_settings import SettingsReader
 from shared.store import Store
 from shared.old_pr_watch import old_pr_watch
 from shared.paca.statuses import BoardStatus
+from shared.team.clearing_state import read_clearing_file
 from shared.team.record import read_team
 from shared.team.roles import TeamRole, agent_name
+from shared.story.claims import Claims
 from shared.story.next_step import closed_as
 from shared.story.status import CLOSED, StoryState
 from shared.github.checks import required_contexts
@@ -58,8 +62,11 @@ from shared.why_program_ended import note_why_program_ended
 from shared.write_file import write_in_one_step
 from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
+from services.pr_watch.standstill import (ReceiverNotes, StandstillKind, find_idle_team,
+                                          find_standstills_of_open_stories)
 
 SENDER = 'devloop-pr-watch'
+RECEIVER = 'devloop-paca-receiver'      # its folder in state/, which is only read here
 
 
 # ---------------------------------------------------------------------------------------
@@ -161,10 +168,10 @@ def open_story_note(cfg):
     return note
 
 
-def stopped_stories(cfg, stories, alerts):
-    """The Stories that stopped and wait for a person: (the alert key of each, the alerts not sent
-    yet). A key names the Story and the time it stopped: one alert for each stop, however long. The link to
-    the Story in Paca stands beside the text, because not every channel may carry it."""
+def stopped_stories(cfg, stories, alerts, now, remind):
+    """The Stories that stopped and wait for a person: (the alert key of each, the alerts that are due). A key names
+    the Story and the time it stopped: each stop is told at once, and again every `remind` seconds. The link to the
+    Story in Paca stands beside the text, because not every channel may carry it."""
     keys, new = [], []
     for story, data in stories.items():
         stop = data.get('blocked')
@@ -172,7 +179,7 @@ def stopped_stories(cfg, stories, alerts):
             continue
         key = f"story:{story}:{stop.get('at')}"
         keys.append(key)
-        if key not in alerts:
+        if due(alerts, key, now, remind):
             where = f" Pull request #{stop['pr']}." if stop.get('pr') else ''
             link = task_link(cfg, story)
             new.append((key, f"[devloop] {story} stopped: {stop.get('reason')}",
@@ -180,6 +187,26 @@ def stopped_stories(cfg, stories, alerts):
                         f'{where} It stays stopped until a person answers the conductor.'
                         + (f' In Paca: {story}' if link else ''), *([link] if link else [])))
     return keys, new
+
+
+def read_receiver_file(cfg, name):
+    """{} also when the file is missing or broken."""
+    try:
+        with open(os.path.join(cfg['state_dir'], RECEIVER, name)) as fh:
+            content = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return content if isinstance(content, dict) else {}
+
+
+def end_of(counters, cause, lasts, now):
+    """When this cause for a quiet team ended: at the first look without it. None when it never was there. The counters
+    keep it, so a restart does not lose it."""
+    if lasts:
+        counters[cause] = 'lasts'
+    elif counters.get(cause) == 'lasts':
+        counters[cause] = now.isoformat()
+    return None if lasts else parse_ts(counters.get(cause))
 
 
 def last_action(cfg):
@@ -239,7 +266,7 @@ class Look:
     def __init__(self, cfg, store, dry_run):
         self.cfg, self.store, self.dry_run = cfg, store, dry_run
         self.now = utcnow()
-        self.renotify = cfg['watch']['renotify_seconds']
+        self.renotify, self.remind = cfg['watch']['renotify_seconds'], cfg['watch']['remind_seconds']
         self.counters = store.read('counters.json', {'github_errors': 0, 'cao_errors': 0})
         # {key: when it was sent first and last}. The one of a HEALTH line for the conductor also has its `terminal`,
         # and in `story_went_on` whether a Story went on when it was sent last.
@@ -247,6 +274,8 @@ class Look:
         self.team = read_team(cfg)
         self.cao = self.conductor_id = None     # check_agent_health() sets both, cao not when its token is refused
         self.story_goes_on = self.agents_were_read = False      # check_agent_health() sets both
+        self.agents = self.pull_requests = None         # the snapshots of this look, when they could be read
+        self.open_stories = {}                          # find_stopped_stories() reads them
         self.wake_lines, self.user_alerts = [], []      # for the conductor, and for the user
         self.health_lines = {}                          # {key: terminal} of the HEALTH lines among the wake_lines
         self.active = set()                             # the key of all that was found, also when it is not sent again
@@ -259,6 +288,7 @@ def look_once(cfg, store, dry_run=False):
     check_agent_health(look)
     read_pull_requests(look)
     find_stopped_stories(look)
+    find_standstills(look)
     deliver_and_alert(look)
     save_for_next_look(look)
     return look.wake_lines, look.user_alerts
@@ -297,7 +327,7 @@ def check_agent_health(look):
         if not look.dry_run:
             store.write('agents.json', snaps)
         counters['cao_errors'] = 0
-        look.agents_were_read = True
+        look.agents_were_read, look.agents = True, snaps
     except (CaoError, OSError) as exc:
         counters['cao_errors'] += 1
         findings = []
@@ -352,7 +382,7 @@ def read_pull_requests(look):
             cur_all[str(n)] = cur
         if not look.dry_run:
             store.write('github.json', cur_all)
-        counters['github_errors'] = 0
+        counters['github_errors'], look.pull_requests = 0, cur_all
     except (GitHubError, OSError, SystemExit) as exc:     # OSError: GitHub hangs, or hangs up
         counters['github_errors'] += 1
         store.log(f'GitHub poll failed ({counters["github_errors"]}): {exc}')
@@ -366,9 +396,42 @@ def read_pull_requests(look):
 
 
 def find_stopped_stories(look):
-    keys, new = stopped_stories(look.cfg, open_stories(look.cfg), look.alerts)
+    look.open_stories = open_stories(look.cfg)
+    keys, new = stopped_stories(look.cfg, look.open_stories, look.alerts, look.now, look.remind)
     look.active.update(keys)
     look.user_alerts.extend(new)
+
+
+def find_standstills(look):
+    """What cannot be decided in this look counts as it was."""
+    try:
+        found, undecided = read_and_find_standstills(look)
+    except Exception as exc:  # noqa: BLE001 - files and settings that nobody checked must not end the other alerts
+        look.store.log(f'whether the team stands still is not known: {type(exc).__name__}: {exc}')
+        found, undecided = [], set(StandstillKind)
+    look.active.update(key for key in look.alerts if key.partition(':')[0] in undecided)
+    for standstill in found:
+        look.active.add(standstill.key)
+        if not standstill.is_told and due(look.alerts, standstill.key, look.now, look.remind):
+            look.user_alerts.append((standstill.key, standstill.title, standstill.body))
+
+
+def read_and_find_standstills(look):
+    cfg, now = look.cfg, look.now
+    receiver_is_stopped = os.path.exists(os.path.join(cfg['state_dir'], RECEIVER, 'stopped_by_person'))
+    unpaused_at = end_of(look.counters, 'paused', cfg.get('paused'), now)
+    receiver_started_at = end_of(look.counters, 'receiver_stopped_by_person', receiver_is_stopped, now)
+    if cfg.get('paused'):
+        return [], set()
+    if look.open_stories:
+        return find_standstills_of_open_stories(look.open_stories, look.agents, look.pull_requests, look.active,
+                                                unpaused_at, now, cfg['watch'])
+    if receiver_is_stopped:
+        return [], set()
+    notes = ReceiverNotes(*(read_receiver_file(cfg, name) for name in ('last_pass.json', 'waits.json', 'alerts.json')),
+                          read_clearing_file(cfg), Claims(cfg).given())
+    return find_idle_team(notes, records(cfg), bool((look.team or {}).get('roles')), look.agents, look.active,
+                          max(filter(None, (unpaused_at, receiver_started_at)), default=None), now, cfg)
 
 
 def deliver_and_alert(look):
