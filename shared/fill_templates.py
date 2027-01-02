@@ -3,11 +3,22 @@ and the policies in setup/paca_policies/. Library only."""
 import os
 import re
 import sys
+from collections import namedtuple
 
 from shared.paca.mcp_tools import TOOLS
 from shared.settings import AGENTS_WITH_ACCOUNT, PACA_NAMES, board_on, dotted
 from shared.settings_check import require_valid
 from shared.team.roles import Job, Lane, Provider, TeamRole, agent_name, lane_role
+
+# A role that a person makes in Paca: the file in state/paca-policies with its policy, its name there, the agents whose
+# accounts get it, and what it allows.
+PacaRole = namedtuple('PacaRole', 'file name agents allows')
+PACA_ROLES = (
+    PacaRole('conductor.json', 'Board Write Permission', PACA_NAMES['members'][:1],
+             "reads the whole project, writes docs, and creates and changes drafts and the team's tasks"),
+    PacaRole('team.json', 'Board Read Permission', PACA_NAMES['members'][1:],
+             "only reads the team's tasks outside Refinement"),
+)
 
 
 def effort_block(spec, indent=''):
@@ -108,9 +119,12 @@ def write_policies(cfg):
         sys.exit(f"configuration_error: empty: {', '.join(empty)}")
     out = os.path.join(cfg['state_dir'], 'paca-policies')
     os.makedirs(out, exist_ok=True)
-    for name in ('conductor.json', 'team.json'):
-        text = render(cfg, os.path.join(cfg['kit'], 'setup', 'paca_policies', f'{name}.tmpl'),
+    for role in PACA_ROLES:
+        text = render(cfg, os.path.join(cfg['kit'], 'setup', 'paca_policies', f'{role.file}.tmpl'),
                       TeamRole.CONDUCTOR)
-        with open(os.path.join(out, name), 'w') as fh:
+        with open(os.path.join(out, role.file), 'w') as fh:
             fh.write(text)
-        print(f'WROTE {os.path.join(out, name)}')
+        print(f'WROTE {os.path.join(out, role.file)}')
+        print(f'  role: {role.name}')
+        print(f"  accounts: {', '.join(agent_name(cfg['team']['name'], agent) for agent in role.agents)}")
+        print(f'  allows: {role.allows}')

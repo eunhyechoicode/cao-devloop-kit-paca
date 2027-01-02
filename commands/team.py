@@ -40,7 +40,7 @@ from shared.connections import ADD_TIMEOUT_SECONDS, LAUNCH_CHECK_EVERY_SECONDS, 
 from shared.old_pr_watch import old_pr_watch
 from shared.team.installed_profiles import (file_that_is_gone, has_profile_with_old_role, installed_profile,
                                             is_installed_for, profiles_not_used)
-from shared.team.names_from_team_name import paca_receiver_name, pr_watch_name
+from shared.team.names_from_team_name import paca_receiver_name, pr_watch_name, session_name
 from shared.team.record import (OLD_ROLES, OTHER_PROFILES, other_profiles, read_team, team_file,
                                 terminals_with_new_roles)
 from shared.team.roles import OLD_PROFILES, ROLE_ORDER, agent_name
@@ -58,11 +58,6 @@ from shared.write_file import write_in_one_step
 Program = namedtuple('Program', 'table folder variable name_from_team_name')
 PROGRAMS = (Program('watch', 'pr_watch', 'DEVLOOP_WATCH_SESSION', pr_watch_name),
             Program('paca_receiver', 'paca_receiver', 'DEVLOOP_PACA_RECEIVER_SESSION', paca_receiver_name))
-
-
-def session_name(cfg):
-    name = dotted(cfg, 'cao.session')
-    return name if name.startswith('cao-') else f'cao-{name}'
 
 
 def cao_cli():
