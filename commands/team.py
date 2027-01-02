@@ -235,7 +235,6 @@ def refuse_changed_session(cfg):
 
 
 def stop_beside_other_profiles(cfg, cao):
-    refuse_changed_team(cfg)
     old = other_profiles(cfg)
     # An old name in the session itself counts too: the record can lack an agent, or be of an earlier team.
     if (old and any(t['id'] in old for t in cao.session_terminals(read_team(cfg)['session']))
@@ -313,6 +312,7 @@ def running_and_missing(cfg, add_missing):
     problem = OLD_ROLES if has_profile_with_old_role(cfg) else file_that_is_gone(cfg, ROLE_ORDER)
     if problem:
         sys.exit(f'OLD_PROFILE {problem}')
+    refuse_changed_team(cfg)        # first: without a token that can be read there is no client
     cao = Cao(cfg)
     stop_beside_other_profiles(cfg, cao)
     sess = session_name(cfg)
@@ -378,6 +378,7 @@ def do_up(cfg, add_missing):
 
 
 def do_status(cfg):
+    refuse_changed_team(cfg)
     cao = Cao(cfg)
     stop_beside_other_profiles(cfg, cao)
     data = save_team(cfg, cao)

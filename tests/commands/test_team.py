@@ -348,11 +348,11 @@ class EarlierTeamTest(unittest.TestCase):
             return mock.Mock(returncode=0, stdout='', stderr='')
         return self.machine.answer(command, **how)
 
-    def run_commands(self, local):
+    def run_commands(self, local, commands=COMMANDS):
         """What each command says with this workplace.local.toml, each from the same record."""
         (self.kit / 'workplace.local.toml').write_text(f'paca.enabled = false\n{local}')
         cfg, said = load(str(self.kit)), []
-        for command in COMMANDS:
+        for command in commands:
             Path(team_file(cfg)).write_text(json.dumps(self.record))
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 try:
@@ -423,6 +423,16 @@ class EarlierTeamTest(unittest.TestCase):
         self.machine = Machine()
         with self.assertRaises(TimeoutError):
             self.run_commands('team.name = "old"\n')
+
+    def test_a_program_is_named_also_when_the_token_of_cao_cannot_be_read(self):
+        self.runs_in_tmux('blue-pr-watch', self.kit)
+        with mock.patch('commands.team.Cao', side_effect=OSError('no token')):
+            self.assertEqual(self.refusal()[0], 'REFUSED team.name was changed, and blue-pr-watch still runs; '
+                                                'the agents in cao-blue could not be checked: no token')
+            self.machine = Machine()
+            for command in COMMANDS:
+                with self.assertRaisesRegex(OSError, '^no token$'):
+                    self.run_commands('team.name = "old"\n', [command])
 
     def test_what_is_no_program_with_the_earlier_name(self):
         both = [*STOPS]
