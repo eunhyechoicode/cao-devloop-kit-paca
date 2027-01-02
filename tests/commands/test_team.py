@@ -442,7 +442,8 @@ class EarlierTeamTest(unittest.TestCase):
         self.machine.panes = self.machine.units = None      # the machine has neither tmux nor systemctl
         self.assert_all_go_on()
         self.machine = Machine()
-        del self.record['team']
+        del self.record['team']             # as an older kit wrote it: only its agents have the earlier name
+        self.record['roles'] = {'conductor': {'id': 'c1', 'profile': 'blue-conductor'}}
         self.assert_all_go_on()
         self.assertEqual(self.machine.questions, 0)
 
