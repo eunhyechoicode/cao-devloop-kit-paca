@@ -62,14 +62,22 @@ def find_files(folder, pattern, *deeper_patterns):
     return [found for path in paths for found in find_files(path, *deeper_patterns)] if deeper_patterns else paths
 
 
+def find_files_at_any_depth(folder, pattern):
+    """As find_files(), in this folder and in all folders below it."""
+    return find_files(folder, pattern) + [found for path in find_files(folder, '*')
+                                          for found in find_files_at_any_depth(path, pattern)]
+
+
 def files_of_session(cfg, provider, session_id):
     """The paths of the files of this session, with those of its subagents, which come first. Empty when its own file is
-    not there."""
+    not there. A folder of its subagents that cannot be listed is an error, as their files would be missing."""
     folder, name = glob.escape(cfg['conversation_folders'][provider]), glob.escape(session_id)
     if provider == Provider.CODEX:
         return glob.glob(f'{folder}/*/*/*/rollout-*-{name}.jsonl')
     own = glob.glob(f'{folder}/*/{name}.jsonl')
-    return own and sorted(own + glob.glob(f'{folder}/*/{name}/**/*.jsonl', recursive=True), key=Path)
+    of_subagents = [found for path in glob.glob(f'{folder}/*/{name}')
+                    for found in find_files_at_any_depth(path, '*.jsonl')] if own else []
+    return sorted(own + of_subagents, key=Path)
 
 
 def read_claude_code_file(path, workdir):

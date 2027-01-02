@@ -141,6 +141,14 @@ class ToolCallsTest(unittest.TestCase):
                 self.assertEqual(tool_calls_by_role({'conversation_folders': self.folders}, {'sessions': [session]}), {
                     'x': not_recorded(f'a conversation file could not be read: {error}')})
 
+    def test_a_folder_of_subagents_that_cannot_be_read_makes_the_role_not_measured(self):
+        folder = Path(self.folders['claude_code'], '-work-clone', 's1', 'subagents')
+        session = {'role': 'x', 'provider': 'claude_code', 'session_id': 's1', 'start': START, 'end': END}
+        folder.chmod(0o300)
+        self.addCleanup(folder.chmod, 0o700)
+        self.assertEqual(tool_calls_by_role({'conversation_folders': self.folders}, {'sessions': [session]}), {
+            'x': not_recorded('a conversation file could not be read: PermissionError')})
+
     def count_repeated(self, *calls, of_subagent=()):
         """`calls` and `of_subagent` are the arguments of claude_code_call() without the id."""
         folder = Path(self.folders['claude_code'], '-work-clone')
@@ -240,6 +248,19 @@ class ToolCallsTest(unittest.TestCase):
                     tool_result('11:00.001', 'c1', is_error=True))
         self.assertEqual(self.count('claude_code', 's5'), {
             **add_up_calls({'full_test_commands': []}), 'calls': 1, 'failed_calls': 1})
+
+    def test_a_shell_call_whose_command_is_missing_or_no_text_is_counted_and_may_have_changed_something(self):
+        for tool_input in ({'command': 7}, {'command': ['npm run test']}, {'command': None}, {}):
+            for is_error in (True, False):
+                with self.subTest(tool_input, is_error=is_error):
+                    write_lines(Path(self.folders['claude_code'], '-work-clone', 's5.jsonl'),
+                                *claude_code_call('11:00.000', 'c1', READ, '11:01.000'),
+                                claude_code_tool_use('12:00.000', 'c2', **tool_input),
+                                {**tool_result('12:01.000', 'c2', is_error=is_error), 'toolUseResult': ENDED},
+                                *claude_code_call('13:00.000', 'c3', READ, '13:01.000'))
+                    self.assertEqual(self.count('claude_code', 's5', full_test_commands=[FULL_TEST]), {
+                        **add_up_calls({'full_test_commands': [FULL_TEST]}), 'calls': 3,
+                        'failed_calls': int(is_error)})
 
     def test_the_repeated_calls_of_codex_are_not_measured_when_it_made_a_call(self):
         line = f'cat "{CONTENT}"'

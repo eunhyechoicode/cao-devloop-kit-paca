@@ -194,7 +194,8 @@ There are two parts, kept in two ways.
 | `NOT_IMPORTED`, `NOT_IGNORED` | `CLAUDE.md` or `.gitignore` lacks a line | `write` again |
 | `DAMAGED AGENTS.md` | a marker is missing or doubled | repair the markers by hand; the script does not guess |
 
-A line that names `CLAUDE.local.md` or `AGENTS.override.md` is settled by `setup`. Run `setup` once more after each update
+A line that names `CLAUDE.local.md` or `AGENTS.override.md` is settled by `setup`, but not `DAMAGED`: there too a person
+repairs the markers by hand. Run `setup` once more after each update
 of the kit too: until then the conductor's file has the old text, without semble if it was written before the conductor
 had it. The update that brings `bin/devloop agentsview` needs it once: the old text has the conductor call `agentsview`
 itself, without the sync and the refusals above.

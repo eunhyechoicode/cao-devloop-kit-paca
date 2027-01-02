@@ -43,7 +43,7 @@ from commands.story_commands.full_test_runs import (begins_with_full_test_run, h
                                                     is_exit_code_of_program, only_tests_and_reads,
                                                     read_full_test_commands, was_started, why_not_measured)
 from commands.story_commands.tool_call_kinds import (goes_on_after_result, may_ask_about_task,
-                                                     may_have_changed_something)
+                                                     may_have_changed_something, shell_line_of_bash)
 from shared.settings import TOOL_ROLES
 from shared.story.records import not_recorded
 from shared.team.conversation_files import entries_of, files_of_session
@@ -176,7 +176,7 @@ def read_claude_code_calls(paths, full_test_commands=()):
                 if goes_on_after_result(*calls[block['tool_use_id']][1:], entry.get('toolUseResult')):
                     goes_on.add(block['tool_use_id'])
     for call_id, (time, tool, tool_input) in calls.items():
-        shell_line, result = tool_input.get('command', '') if tool == 'Bash' else '', results.get(call_id)
+        shell_line, result = shell_line_of_bash(tool_input) if tool == 'Bash' else '', results.get(call_id)
         yield ToolCall(time, count_executions(shell_line), call_id in failed,
                        hashlib.sha256(json.dumps([tool, tool_input], sort_keys=True).encode()).digest(),
                        call_id in goes_on or may_have_changed_something(tool, tool_input),
