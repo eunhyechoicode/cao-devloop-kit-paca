@@ -5,7 +5,9 @@ import os
 import subprocess
 import tempfile
 import traceback
+import urllib.error
 import urllib.request
+from enum import StrEnum
 
 from shared.connections import ALERT_COMMAND_TIMEOUT_SECONDS, ALERT_WEBHOOK_TIMEOUT_SECONDS
 from shared.end_process_group import end_process_group
@@ -67,6 +69,8 @@ def post_to_webhook(address, text):
                                      headers={'Content-Type': 'application/json'}, method='POST')
         urllib.request.urlopen(req, timeout=ALERT_WEBHOOK_TIMEOUT_SECONDS).read()
     except Exception as exc:  # noqa: BLE001 - any failure is just logged
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()     # left open, Python warns about it with the server's own words
         return f'failed:{type(exc).__name__}'
     return ''
 
@@ -97,10 +101,17 @@ def notify_user(cfg, store, title, body, dry_run=False, link=''):
     return '' in send_to_each_channel(cfg, store, title, body, dry_run, link).values()
 
 
+class AlertChannel(StrEnum):
+    """Where an alert for the user goes."""
+    GITHUB = 'github'       # an issue
+    WEBHOOK = 'webhook'
+    COMMAND = 'command'
+
+
 def send_to_each_channel(cfg, store, title, body, dry_run=False, link=''):
     """An issue by the App that @-mentions the owner (GitHub sends the notification), plus an optional webhook and an
-    optional command. {each channel that is set: '' when it took the alert, else how it failed}; a dry run has none.
-    `link` opens the Story in Paca: it goes to the webhook and the command, and to GitHub only when the
+    optional command. {each AlertChannel that is set: '' when it took the alert, else how it failed}; a dry run has
+    none. `link` opens the Story in Paca: it goes to the webhook and the command, and to GitHub only when the
     settings allow it and it passes the leak check."""
     text = f"@{cfg['owner_login']} {body}"
     if scan_text(text):
@@ -118,18 +129,18 @@ def send_to_each_channel(cfg, store, title, body, dry_run=False, link=''):
         with open(body_file, 'w') as fh:
             fh.write(public + '\n')
         failure = with_lf_line_breaks(post_alert(gh, title, with_lf_line_breaks(public + '\n'), body_file))
-        failures['github'] = f'failed:{failure[:FAILURE_MAX_CHARACTERS]}' if failure else ''
+        failures[AlertChannel.GITHUB] = f'failed:{failure[:FAILURE_MAX_CHARACTERS]}' if failure else ''
     except SystemExit as exc:
-        failures['github'] = f'failed:{exc}'
+        failures[AlertChannel.GITHUB] = f'failed:{exc}'
     try:
         address = webhook_address(cfg)
     except OSError as exc:
-        address, failures['webhook'] = '', f'failed:watch.notify_webhook_file: {exc}'
+        address, failures[AlertChannel.WEBHOOK] = '', f'failed:watch.notify_webhook_file: {exc}'
     if address:
-        failures['webhook'] = post_to_webhook(address, f'{title}\n{direct}')
+        failures[AlertChannel.WEBHOOK] = post_to_webhook(address, f'{title}\n{direct}')
     cmd = cfg.get('watch', {}).get('notify_command')
     if cmd:
-        failures['command'] = run_alert_command(cmd, f'{title}\n{direct}\n')
+        failures[AlertChannel.COMMAND] = run_alert_command(cmd, f'{title}\n{direct}\n')
     words = [f'{channel}_{failure}' if failure else channel for channel, failure in failures.items()]
     store.log(f'USER_ALERT {title} -> {", ".join(words)}')
     return failures

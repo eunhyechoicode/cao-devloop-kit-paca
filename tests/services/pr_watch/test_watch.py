@@ -35,7 +35,8 @@ class StartTest(unittest.TestCase):
     def looks(self, command='once', old=False):
         """How often devloop-pr-watch looked. The look itself is a stand-in, and so is the `old` program.
         The program holds its lock file open until it ends, so the test closes it."""
-        with tempfile.TemporaryDirectory() as kit, mock.patch.dict('os.environ', DEVLOOP_KIT=kit), \
+        with tempfile.TemporaryDirectory() as kit, \
+                mock.patch.dict('os.environ', DEVLOOP_KIT=kit, no_proxy='127.0.0.1'), \
                 mock.patch('sys.argv', ['pr_watch', *command.split()]), mock.patch('builtins.print') as self.print, \
                 mock.patch('services.pr_watch.watch.open', lambda *args: self.enterContext(open(*args)), create=True), \
                 mock.patch('services.pr_watch.watch.look_once', return_value=([], [])) as look_once:

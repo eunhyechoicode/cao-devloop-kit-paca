@@ -1,6 +1,9 @@
 """The command for alerts, watch.notify_command: a real shell with a short limit. And the webhook for alerts: a server
 on this machine."""
+import contextlib
+import gc
 import html
+import io
 import json
 import os
 import select
@@ -12,6 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import warnings
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
@@ -130,7 +134,7 @@ class Webhook(BaseHTTPRequestHandler):
     def do_POST(self):
         text = json.loads(self.rfile.read(int(self.headers['Content-Length'])))['text']
         self.server.got.append((self.path, text))
-        self.send_response(self.server.status)
+        self.send_response(self.server.status, self.server.reason)
         self.end_headers()
 
     def log_message(self, *args):
@@ -142,7 +146,7 @@ class AlertWebhookTest(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
         self.server = HTTPServer(('127.0.0.1', 0), Webhook)
-        self.server.got, self.server.status = [], 200
+        self.server.got, self.server.status, self.server.reason = [], 200, None
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close()))
         self.address, self.file = f'http://127.0.0.1:{self.server.server_port}', self.dir / 'zq7-file'
@@ -159,7 +163,7 @@ class AlertWebhookTest(unittest.TestCase):
         """The channels in the log."""
         store = Store(self.cfg, 'watch')
         with mock.patch('shared.alerts.GitHubApp', return_value=self.github), \
-                mock.patch.dict('os.environ', HOOK=f'{self.address}/variable'):
+                mock.patch.dict('os.environ', HOOK=f'{self.address}/variable', no_proxy='127.0.0.1'):
             self.assertTrue(notify_user(self.cfg, store, 't', body, link=link))
         return Path(store.path('log.md')).read_text().splitlines()[-1].split(' USER_ALERT t -> ')[1]
 
@@ -183,12 +187,16 @@ class AlertWebhookTest(unittest.TestCase):
         self.assertEqual(self.server.got, [])
 
     def test_when_the_post_fails_the_address_is_nowhere(self):
-        self.server.status = 500
+        self.server.status, self.server.reason, printed = 500, f'bad {self.address}/zq7-key', io.StringIO()
         for address, error in ((f'{self.address}/zq7-key', 'HTTPError'), ('http://127.0.0.1:1/zq7-key', 'URLError'),
                                ('zq7-key', 'ValueError'), (f'{self.address}/zq7-key x', 'InvalidURL')):
-            with self.subTest(error):
+            with self.subTest(error), contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed), \
+                    warnings.catch_warnings():
+                warnings.simplefilter('always')     # ResourceWarning too
                 self.save(address)
                 self.assertEqual(self.notify(), f'github, webhook_failed:{error}, command')
+                gc.collect()
+        self.assertEqual(printed.getvalue(), '')
         self.file.unlink()
         written = [path.read_text() for path in self.dir.rglob('*') if path.is_file()]
         self.assertEqual(len(written), 3)       # the log, the issue's text and what the command got
