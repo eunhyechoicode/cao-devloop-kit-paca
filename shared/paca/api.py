@@ -70,6 +70,12 @@ What the client assumes, each with a test in tests/shared/paca/:
     answer is 404 with the error_code PLUGIN_NOT_FOUND. The plugin's own errors have no error_code: 404 for a task that
     the project does not have, 400 for wrong minutes, but 500 for a date that is none. Its success is 201 with the new
     entry. (Read in the source, not tried: Paca's, and that of the plugin's release 0.2.5, which is not part of Paca's.)
+23. POST members/me/permissions/check takes {"checks": [{"action": ..., "resource": ...}, ...]}, 1 to 200 of them, and
+    answers with {"allowed": [true, false, ...]} in their order, for the key that asks. It needs no permission and
+    changes nothing. A resource is project/<project id> or project/<project id>/task/<task id>; a task is judged by what it
+    is like now. (Read in the source, not tried.)
+24. The task list takes member ids joined by commas in reporter_ids, and assignee_id=null for the tasks that are
+    assigned to nobody, together with the filters of 3. (Read in the source, not tried.)
 """
 import http.client
 import json
@@ -136,9 +142,11 @@ class Paca:
             raise PacaError(0, exc) from None
         return self._key
 
-    def _call(self, method, path, body=None, version=None, base=None, data_type=dict, **params):
+    def _call(self, method, path, body=None, version=None, base=None, data_type=dict, only_asks=False,
+              **params):
         """The `data` of Paca's answer, a dict or, as data_type says, a list. With None the answer has to be a 204, which
-        has no body. With a version, the request holds only for that one."""
+        has no body. With a version, the request holds only for that one. `only_asks`: it changes nothing, whatever
+        its method is."""
         key = self.key()
         url = (base or self.base) + path + ('?' + urllib.parse.urlencode(params) if params else '')
         headers = {'Accept': 'application/json', 'X-API-Key': key}
@@ -148,7 +156,7 @@ class Paca:
             headers['Content-Type'] = 'application/json'
         if version is not None:
             headers['If-Match'] = f'"{version}"'
-        maybe_done = '' if method == 'GET' else WriteOutcome.UNKNOWN
+        maybe_done = '' if method == 'GET' or only_asks else WriteOutcome.UNKNOWN
         try:
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
             with self._open(req, timeout=PACA_REQUEST_TIMEOUT_SECONDS) as resp:
@@ -213,6 +221,17 @@ class Paca:
     def prefix(self):
         return self._call('GET', '')['task_id_prefix']
 
+    def are_allowed(self, checks):
+        """Whether the account of the key may do each of `checks`, [(action, the id of a task, or None for the
+        project)], as a list of True and False."""
+        project, path = f"project/{self.paca['project_id']}", '/members/me/permissions/check'
+        body = {'checks': [{'action': action, 'resource': f'{project}/task/{task_id}' if task_id else project}
+                           for action, task_id in checks]}
+        allowed = self._call('POST', path, body, only_asks=True).get('allowed')
+        if not isinstance(allowed, list) or [type(x) for x in allowed] != [bool] * len(checks):
+            raise PacaError(0, f'POST {path}: this is not an answer for each check')
+        return allowed
+
     def task_prefix(self):
         """The project's prefix. The settings must have the same one: the kit writes keys with it."""
         found = self.prefix()
@@ -269,6 +288,13 @@ class Paca:
                            assignee_ids=self._filter('member', self.members(), assignees, by='id'),
                            task_type_ids=self._filter('type', all_types, types))
         return [self._task(x, *setup) for x in rows]
+
+    def unassigned_task_ids(self, status, reporter, task_type):
+        """The ids of the tasks in this status, of this reporter and type, that are assigned to nobody."""
+        rows = self._items('/tasks', status_ids=self._filter('status', self.statuses(), [status]),
+                           reporter_ids=self._filter('member', self.members(), [reporter], by='id'),
+                           task_type_ids=self._filter('type', self.types(), [task_type]), assignee_id='null')
+        return [x['id'] for x in rows]
 
     def _raw(self, ref, prefix):
         if re.fullmatch(UUID, ref):

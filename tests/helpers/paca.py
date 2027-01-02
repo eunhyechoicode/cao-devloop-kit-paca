@@ -106,7 +106,21 @@ class StandIn(BaseHTTPRequestHandler):
             return paca.lose(self)
         self.answer(status, b'' if status == 204 else {'success': True, 'data': data})
 
-    do_POST = do_PATCH
+    def do_POST(self):
+        if self.route()[0] == '/members/me/permissions/check':      # a question: it writes nothing
+            return self.answer_permissions()
+        self.do_PATCH()
+
+    def answer_permissions(self):
+        paca = self.server
+        checks = json.loads(self.rfile.read(int(self.headers['Content-Length'])))['checks']
+        paca.permission_checks.append([(check['action'], check['resource']) for check in checks])
+        if paca.instead or paca.instead_of_permissions:
+            return self.answer(*paca.instead or paca.instead_of_permissions)
+        if self.headers.get('X-API-Key') != paca.key:
+            return self.answer(401, {'success': False, 'error_code': 'UNAUTHENTICATED', 'error': 'no such key'})
+        self.answer(200, {'success': True, 'data': {
+            'allowed': [check not in paca.refused_permissions for check in paca.permission_checks[-1]]}})
 
     def write(self, path, body):
         if path.startswith('/api/v1/plugins/') and not (self.server.time_logging and path.startswith(TIME_LOGGING)):
@@ -166,12 +180,13 @@ class StandIn(BaseHTTPRequestHandler):
         if path == '/tasks':
             rows = paca.tasks
             for name, field in (('status_ids', 'status_id'), ('task_type_ids', 'task_type_id'),
-                                ('parent_task_id', 'parent_task_id'), ('assignee_ids', 'assignee_ids')):
+                                ('parent_task_id', 'parent_task_id'), ('assignee_ids', 'assignee_ids'),
+                                ('reporter_ids', 'reporter_id')):
                 wanted = {x for x in query.get(name, '').split(',') if x}
                 if wanted:   # an empty filter is no filter
                     rows = [t for t in rows if wanted & set(
                         t[field] if field == 'assignee_ids' else [t.get(field)])]
-            return rows
+            return [t for t in rows if query.get('assignee_id') != 'null' or not t['assignee_ids']]
         for t in paca.tasks:
             here = f"/tasks/{t['id']}"
             if path in (here, f"/tasks/by-number/{t['task_number']}"):
@@ -221,6 +236,8 @@ class PacaCase(unittest.TestCase):
                          member(HELPER, 'agent', 'helper', '', 'Editor', 'Viewer')],
             '/git/repositories': []}
         self.server.linked_pull_requests = set()    # (task id, repository id, number)
+        self.server.permission_checks, self.server.refused_permissions = [], set()      # each (action, resource)
+        self.server.instead_of_permissions = None
         self.server.time_logging = True             # the plugin is installed and switched on
         self.server.tasks = [
             task(7, 'Story', 'Backlog', [CONDUCTOR], 5),

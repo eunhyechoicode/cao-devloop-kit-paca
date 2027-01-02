@@ -398,7 +398,11 @@ not the first one on its machine begins with [the steps for a new team](#a-new-t
    a `WARN` line one that is still empty, or one that was set by hand to [another team's name](#a-new-team).
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `bin/devloop check` also compares the settings with the project: the statuses, the types, the members and the
-   release. A `WARN` line of it names an agent whose account has another display name in Paca; it stops nothing,
+   release. It also asks Paca whether the conductor may create tasks and, when the Analyst has an unassigned draft in
+   Refinement, whether it may start that one. A `PERMISSIONS` line names what the role does not allow: then run
+   `bin/devloop workplace policies` and [put the policy into Paca](../setup/paca_policies/README.md#put-them-into-paca)
+   again. Without such a draft the line says that the start was not checked, which is no error.
+   A `WARN` line of it names an agent whose account has another display name in Paca; it stops nothing,
    because the ids decide. Its `PULL_REQUESTS` line says whether pull requests are linked on the board; it is no error
    either.
 8. **The team and devloop-pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`,
@@ -794,6 +798,7 @@ real CAO.
 | the real MCP server behind `commands/paca_mcp.py` | seen; the modules of plugins in it were not looked at |
 | the team started through a real CAO, its statuses and its inbox | seen |
 | `bin/devloop check`, the server's release, the kinds of members | seen |
+| what `bin/devloop check` asks about the conductor's permissions, and the list of the Analyst's drafts for it | **not tried**, read in the source of v0.24.0 |
 | the Analyst over ACP, made by hand: chat, drafts, its refusal to start one | seen |
 | the Analyst's import from the bundle; the ways LLM and Provider CLI | **not tried** |
 | an answer to a question, a takeover, a stop through Refinement and the way back, a person's change that stays, a subtask put right after Paca refused it | **not tried** |

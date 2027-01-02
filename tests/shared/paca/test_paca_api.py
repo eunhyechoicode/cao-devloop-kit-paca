@@ -12,8 +12,8 @@ import unittest.mock
 import warnings
 
 from shared.paca.api import Paca
-from tests.helpers.paca import (CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, STATUS, TIME_LOGGING, TYPE, PacaCase, task,
-                                uid)
+from tests.helpers.paca import (CONDUCTOR, DANA, DEVELOPER, HELPER, KEY, PROJECT, STATUS, TIME_LOGGING, TYPE, PacaCase,
+                                task, uid)
 
 
 class PacaTest(PacaCase):
@@ -99,6 +99,26 @@ class PacaTest(PacaCase):
         self.assertEqual({t['name']: t['id'] for t in self.paca.types()}, TYPE)
         self.assertEqual(self.paca.fields()[1], {'key': 'risk', 'name': 'Risk level', 'type': 'select'})
         self.assertEqual((self.paca.task_prefix(), self.paca.version()), ('DEV', 'v0.24.0'))
+
+    def test_what_the_account_of_the_key_may_do(self):
+        on_project, on_task = f'project/{PROJECT}', f'project/{PROJECT}/task/{uid(108)}'
+        self.server.refused_permissions = {('tasks:comment', on_task)}
+        checks = [('tasks:write', None), ('tasks:comment', uid(108)), ('tasks:write', uid(108))]
+        self.assertEqual(self.paca.are_allowed(checks), [True, False, True])
+        self.assertEqual(self.server.permission_checks,
+                         [[('tasks:write', on_project), ('tasks:comment', on_task), ('tasks:write', on_task)]])
+        for allowed in ([True, False], [True, False, 'yes'], None):
+            self.server.instead = (200, {'success': True, 'data': {'allowed': allowed}})
+            self.assertEqual(self.fails(self.paca.are_allowed, checks).status, 0)
+        self.server.instead = (502, b'away')
+        self.assertEqual(str(self.fails(self.paca.are_allowed, checks)), 'paca 502: away')      # it was no write
+        self.assertEqual(self.server.writes, [])
+
+    def test_unassigned_tasks_of_a_reporter(self):
+        for index, reporter in ((4, HELPER), (1, HELPER), (9, HELPER), (3, HELPER), (0, DANA)):
+            self.server.tasks[index]['reporter_id'] = reporter      # of these only DEV-11 fits in all
+        self.assertEqual(self.paca.unassigned_task_ids('Todo', HELPER, 'Bug'), [uid(111)])
+        self.assertEqual(self.paca.unassigned_task_ids('Todo', HELPER, 'Story'), [])
 
     # The key --------------------------------------------------------------------------
     def test_a_key_file_open_to_others_is_refused(self):
