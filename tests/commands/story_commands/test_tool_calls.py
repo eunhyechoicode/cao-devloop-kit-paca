@@ -364,7 +364,7 @@ class ToolCallsTest(unittest.TestCase):
             self.assertEqual(self.count_test_runs_of_codex(codex_item(
                 '11:00.000', 'CommandExecution', command=command, status='completed', exit_code=0)), (0, 0), command)
 
-    def test_a_line_with_a_pipe_has_no_full_test_run_when_the_shell_says_that_it_could_not_start_the_program(self):
+    def test_a_run_whose_failed_start_the_line_can_hide_does_not_count_when_the_output_has_the_message_for_it(self):
         piped, not_found = f'{FULL_TEST} | tail -5', '/bin/bash: line 1: npm: command not found'
         for line, output, runs in (
                 *((piped, message, 0) for message in (
@@ -398,9 +398,15 @@ class ToolCallsTest(unittest.TestCase):
                 ('./run.sh | tail -5', '/bin/bash: line 1: /x/./run.sh: Permission denied', 1),
                 (f'{FULL_TEST} 2>/dev/null | tail -5', '', 1),      # the line hides the message
                 (f'make "check all" | tail -5; {FULL_TEST} | tail -5', not_found, 1),       # make was started
-                # without a pipe the output is not asked
-                (f'{FULL_TEST}; ls', not_found, 1), (f'{FULL_TEST} || ls', not_found, 1),
-                (f"{FULL_TEST}; grep 'a | b' c", not_found, 1)):
+                # the exit code of the line is that of another command, also when the program could not start
+                *((line, output, runs) for line in (
+                    f'{FULL_TEST}; ls', f'{FULL_TEST}\nls', f'{FULL_TEST} || ls', f'{FULL_TEST} && ls || pwd',
+                    f'{FULL_TEST} && ls; pwd', f"{FULL_TEST}; grep 'a | b' c")
+                  for output, runs in ((not_found, 0), ('made up', 1))),
+                # it is not, so the program did start, and the output is not asked
+                *((line, not_found, 1) for line in (
+                    FULL_TEST, f'{FULL_TEST};', f'{FULL_TEST}\n', f'{FULL_TEST} &&\nls', f'{FULL_TEST} && ls | tail -5',
+                    f"{FULL_TEST} && grep 'a || b; c' d", f'ls | {FULL_TEST}'))):
             with self.subTest(line, output=output):
                 for result in ({**ENDED, 'stdout': output}, {**ENDED, 'stdout': '', 'stderr': output},
                                f'Error: Exit code 1\n{output}'):
@@ -408,6 +414,10 @@ class ToolCallsTest(unittest.TestCase):
                                      result)
                 self.assertEqual(self.count_test_runs_of_codex(codex_command(
                     '11:00.000', line, 'completed', 0, aggregated_output=output)), (runs, 0))
+        # only the first file is missing: the exit code of the line is that of the last run
+        missing = {**ENDED, 'stdout': '/bin/bash: line 1: ./run.sh: No such file or directory'}
+        for line, runs in (('./run.sh; cd app; ./run.sh', 1), ('./run.sh; cd app; ./run.sh; ls', 0)):
+            self.assertEqual(self.count_test_runs(('11:00.000', bash(line), '11:01.000', missing))[0], runs, line)
 
     def test_a_full_test_run_behind_another_command_of_its_line_may_have_started_as_late_as_the_line_ended(self):
         for line, made, without_change in (

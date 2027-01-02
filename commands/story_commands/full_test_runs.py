@@ -51,20 +51,26 @@ def words_to_compare(command):
 
 
 def has_full_test_run(shell_line, full_test_commands, has_succeeded, output):
-    """Of a line that was started. `has_succeeded` is whether it ended with the exit code 0. Only with a pipe the output
-    is asked too: the exit code is then that of the last program, also when the shell could not start the first."""
+    """Of a line that was started. `has_succeeded` is whether it ended with the exit code 0. The output is asked only
+    about a run whose failed start the line can hide. Of any other one the exit code of the line tells it."""
     if not all(is_known_command(command, full_test_commands) for command in plain_commands(shell_line)):
         return False
-    runs = [words for command in commands_that_ran(shell_line, has_succeeded)
+    runs = [(words[0], signs_behind) for command, signs_behind in commands_that_ran(shell_line, has_succeeded)
             if (words := words_to_compare(command)) in full_test_commands]
-    if has_pipe(shell_line):
-        return any(not says_that_shell_could_not_start(program, output) for program, *_ in runs)
-    return bool(runs)
+    return any(not can_hide_failed_start(signs_behind) or not says_that_shell_could_not_start(program, output)
+               for program, signs_behind in runs)
 
 
-def has_pipe(shell_line):
-    """Of the plain form: a `|` between two commands, and not one in quotes or a `||`."""
-    return '|' in map(str.strip, PLAIN_COMMAND.split(shell_line))
+def signs_between_commands(shell_line):
+    """Of the plain form: `|`, `&&`, `||` or `;`, which stands for a new line too. What is in quotes or behind the last
+    command is none."""
+    return [between.strip(' \t\n') or ';' for between in PLAIN_COMMAND.split(shell_line)[1:-1]]
+
+
+def can_hide_failed_start(signs_behind):
+    """Is the exit code of the line that of another command when the shell could not start the one before these signs?
+    A `&&` and the pipeline behind it do not run then, so they hide nothing."""
+    return signs_behind[:1] == ['|'] or '||' in signs_behind or ';' in signs_behind
 
 
 def says_that_shell_could_not_start(program, output):
@@ -89,20 +95,19 @@ def is_known_command(command, full_test_commands):
 
 
 def commands_that_ran(shell_line, has_succeeded):
-    """Those that are known to have run. The first one did, with what it is piped into. After a success the others did
-    too, but behind a `&&` only those in the last part of the line, whose exit code is that of the line."""
+    """Those that are known to have run, each with the signs behind it. The first one did, with what it is piped into.
+    After a success the others did too, but behind a `&&` only those in the last part of the line, whose exit code is
+    that of the line."""
     if not plain_commands(shell_line):
         return []
-    parts, end, has_or = [], 0, False       # parts of pipelines of commands
-    for found in PLAIN_COMMAND.finditer(shell_line):
-        sign = shell_line[end:found.start()].strip(' \t\n')
-        if not parts or sign in ('', ';'):
+    parts, signs = [], signs_between_commands(shell_line)       # parts of pipelines of commands
+    for place, (sign, command) in enumerate(zip([';', *signs], plain_commands(shell_line))):
+        if sign == ';':
             parts.append([[]])
         elif sign != '|':
             parts[-1].append([])
-        parts[-1][-1].append(found[0])
-        has_or, end = has_or or sign == '||', found.end()
-    if not has_succeeded or has_or:
+        parts[-1][-1].append((command, signs[place:]))
+    if not has_succeeded or '||' in signs:
         return parts[0][0]
     return [*(command for part in parts[:-1] for command in part[0]),
             *(command for pipeline in parts[-1] for command in pipeline)]

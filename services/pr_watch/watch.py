@@ -348,8 +348,7 @@ def read_pull_requests(look):
             cur['gate_wait'] = waits.get(n)
             for e in diff(prev_all.get(str(n)), cur):
                 look.wake_lines.append(f"- GITHUB {e['kind']}: {e['detail']}")
-            if cur['state'] == 'open' or cur['merged'] or str(n) in prev_all:
-                cur_all[str(n)] = cur
+            cur_all[str(n)] = cur
         if not look.dry_run:
             store.write('github.json', cur_all)
         counters['github_errors'] = 0
