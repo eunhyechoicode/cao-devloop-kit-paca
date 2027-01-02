@@ -11,8 +11,7 @@ from shared.paca.api import Paca, PacaError
 from services.paca_receiver.receiver_log import write_log
 
 NOT_STARTED = 'The comment {comment_id} did not start it: the check "{point}" failed{status}.'
-NOT_KNOWN = ('It is not known whether the comment {comment_id} started it: Paca did not confirm the change{status}. '
-             'Look at the Story: while it is in Refinement, it is not started.')
+NOT_KNOWN = 'It is not known whether the comment {comment_id} started it{status}. Look at the Story.'
 WRITE_A_NEW_ONE = 'That comment starts nothing any more. To try again, write a new one.'
 FORBIDDEN = ("403 means that the conductor's role in Paca may not write there: run `bin/devloop check`, and see "
              '`setup/paca_policies/README.md`.')
@@ -21,8 +20,9 @@ FORBIDDEN = ("403 means that the conductor's role in Paca may not write there: r
 def tell_failed_start(cfg, store, comment_id, ended_start):
     """`ended_start` is what start_by_comment() returned, with any answer but `started`."""
     what_happened = words_for_person(comment_id, ended_start.answer)
+    what_to_do = '' if ended_start.answer['result'] == 'unknown' else f' {WRITE_A_NEW_ONE}'
     try:
-        Paca(cfg).add_comment(ended_start.task_id, f'{what_happened} {WRITE_A_NEW_ONE}')
+        Paca(cfg).add_comment(ended_start.task_id, what_happened + what_to_do)
     except PacaError as exc:
         error = ' '.join(str(exc).split())      # in one line, also when Paca's answer has several
         write_log(store, f'the comment that tells what became of the comment {comment_id} is missing: {error}')
@@ -32,8 +32,8 @@ def tell_failed_start(cfg, store, comment_id, ended_start):
 def words_for_person(comment_id, answer):
     if answer['result'] == 'unknown':
         return NOT_KNOWN.format(comment_id=comment_id, status=paca_status(answer['http']))
-    # A draft that was changed meanwhile is the reason itself, whatever the status with which that was noticed.
-    has_status = 'http' in answer and answer['point'] != 'changed'
+    # `changed` with 0 is no missing answer: the receiver compared the task that Paca had answered with.
+    has_status = 'http' in answer and (answer['http'] or answer['point'] != 'changed')
     return NOT_STARTED.format(comment_id=comment_id, point=answer['point'],
                               status=paca_status(answer['http']) if has_status else '')
 

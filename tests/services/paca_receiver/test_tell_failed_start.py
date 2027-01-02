@@ -32,27 +32,27 @@ class TellFailedStartTest(DraftCase):
                 [call.args[2:] for call in notify.mock_calls])
 
     def test_each_end_is_told_by_one_comment_about_the_comment(self):
-        not_started = f'The comment {COMMENT} did not start it: the check '
+        not_started = (f'The comment {COMMENT} did not start it: the check %s. That comment starts nothing any more. '
+                       'To try again, write a new one.')
         for answer, words in (
-                (refused('form'), not_started + '"form" failed. That'),
-                (refused('changed', 412), not_started + '"changed" failed. That'),
-                (refused('paca', 503), not_started + '"paca" failed (Paca\'s status 503). That'),
-                (refused('paca', 0), not_started + '"paca" failed (Paca\'s status 0, no usable answer). That'),
-                (UNKNOWN, f'It is not known whether the comment {COMMENT} started it: Paca did not confirm the change '
-                          "(Paca's status 500). Look at the Story")):
-            (told,), alerts = self.tell(answer)
-            self.assertTrue(told.startswith(words), told)
-            self.assertNotIn('draft', told)
-            self.assertEqual(alerts, [])
+                (refused('form'), not_started % '"form" failed'),
+                (refused('changed', 412), not_started % '"changed" failed (Paca\'s status 412)'),
+                (refused('changed', 0), not_started % '"changed" failed'),      # Paca did answer
+                (refused('paca', 503), not_started % '"paca" failed (Paca\'s status 503)'),
+                (refused('paca', 0), not_started % '"paca" failed (Paca\'s status 0, no usable answer)'),
+                (UNKNOWN, f"It is not known whether the comment {COMMENT} started it (Paca's status 500). Look at the "
+                          'Story.')):
+            self.assertEqual(self.tell(answer), ([words], []))
 
     def test_a_comment_that_cannot_be_written_leads_to_an_alert_with_both_statuses(self):
         start, comment = "failed (Paca's status {})", "The comment that should say so there failed (Paca's status {})"
         for answer, name, comment_status, title, words in (
                 (refused('paca', 403), 'DEV-20', 403, 'a comment did not start DEV-20', start.format(403)),
                 (refused('form'), 'DEV-20', 403, 'a comment did not start DEV-20', 'the check "form" failed. '),
+                (refused('changed', 412), 'DEV-20', 403, 'a comment did not start DEV-20', start.format(412)),
                 (refused('paca', 403), uid(120), 503, f'a comment did not start {uid(120)}', start.format(403)),
                 (UNKNOWN, 'DEV-20', 502, 'not known whether a comment started DEV-20',
-                 "the change (Paca's status 500)")):
+                 f"whether the comment {COMMENT} started it (Paca's status 500). Look at the Story. The comment")):
             self.server.instead = None
             self.answer_writes_with(comment_status, {'success': False, 'error': RAW})
             told, ((found_title, body),) = self.tell(answer, name)

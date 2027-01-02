@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from services.paca_receiver.start_by_comment import EndedStart, start_by_comment
-from services.paca_receiver.start_draft import WAITS_FOR_ITS_TURN, Start, refused
+from services.paca_receiver.start_draft import Start, refused
 from shared.paca.api import Paca
 from shared.store import Store
 from tests.helpers.github import GitHub
@@ -78,9 +78,10 @@ class StartByCommentTest(DraftCase):
         self.assertEqual((change, version), (['PATCH', f'/tasks/{uid(120)}', {
             'status_id': STATUS['Todo'], 'assignee_ids': [CONDUCTOR]}], '"220"'))
         self.assertEqual(record[:2], ['POST', f'/tasks/{uid(120)}/activities/comments'])
-        self.assertIn(f'the comment {comment_id} on this Story, written by the member {DANA}',
-                      record[2]['content']['text'])
-        self.assertIn(WAITS_FOR_ITS_TURN, record[2]['content']['text'])
+        for words in (f'the comment {comment_id} on this Story, written by the member {DANA}',
+                      'The Story is in Todo and waits for its turn', 'begins when no other Story is open and its '
+                      'sessions are cleared, which takes some minutes'):
+            self.assertIn(words, record[2]['content']['text'])
         self.assertIn(f'start of {uid(120)} by comment: {{"result": "started"}}', self.log_text())
 
     def test_a_comment_after_it_does_not_hide_the_one_that_starts_the_draft(self):
