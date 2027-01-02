@@ -7,7 +7,8 @@ import re
 import sys
 
 from shared.settings import (ADDED, AGENTS_WITH_ACCOUNT, BOARD_TABLES, MAY_BE_MISSING, PACA_NAMES, PRICES, RENAMED,
-                             SETTINGS, SWITCH, Number, Text, board_on, dotted, toml_name)
+                             SETTINGS, SWITCH, TEAM_NAME, Number, Text, board_on, dotted, settings_from_team_name,
+                             toml_name)
 from shared.team.roles import Provider, TeamRole
 
 
@@ -144,6 +145,29 @@ def empty_setting_warnings(cfg):
     return warnings
 
 
+def follows_from_another_name(name, value, team_name):
+    """Is this value of the setting `name` what the name of another team gives it? Each word in it can be that name."""
+    text = str(value).rstrip('/')
+    if name == 'cao.session':
+        text = text.removeprefix('cao-')        # commands/team.py takes a session with it too
+    clones_folder = os.path.dirname(os.path.dirname(text))
+    others = [word for word in re.findall('[a-z0-9]+', text) if word != team_name and fits(TEAM_NAME, word)]
+    return any(text == str(settings_from_team_name(other, clones_folder)[name]) for other in others)
+
+
+def another_teams_name_warnings(cfg, board):
+    """A warning that names the settings with the name of another team in them: with a right `team.name` only a person
+    can have set them so."""
+    team_name = dotted(cfg, 'team.name')
+    if not fits(TEAM_NAME, team_name):
+        return []
+    names = [name for name in settings_from_team_name(team_name, '') if board or name.split('.')[0] not in BOARD_TABLES]
+    if found := [name for name in names if follows_from_another_name(name, dotted(cfg, name), team_name)]:
+        return [f"{', '.join(found)}: set by hand to what another team.name gives. Two teams on one machine can get in "
+                "each other's way then; an empty one follows from team.name"]
+    return []
+
+
 def check_paca(cfg):
     """(errors, warnings) of `paca`."""
     errors, empty = errors_and_empty(cfg, 'paca')
@@ -214,7 +238,8 @@ def check_settings(cfg, board=True):
         board_errors, board_warnings = check_board(cfg)
     else:
         board_errors, board_warnings = unknown_board_errors(cfg), []
-    return errors + board_errors, empty_setting_warnings(cfg) + board_warnings + effort_variable_warnings()
+    return errors + board_errors, (empty_setting_warnings(cfg) + another_teams_name_warnings(cfg, board)
+                                   + board_warnings + effort_variable_warnings())
 
 
 def require_valid(cfg, board=True):

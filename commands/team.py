@@ -21,7 +21,8 @@ ChunkHound is switched on.
 While agents run that were started with other profiles than the settings name now, `up` and `status` stop and
 change nothing: `up` would start a second team beside them, and `status` would lose them from state/team.json.
 `install` refuses then while a Story is open, and also when state/team.json names no agent.
-When it is `team.name` that was changed, all three refuse while a Story is open or an agent with the earlier name runs.
+When it is `team.name` that was changed, all three refuse while a Story is open, or an agent or a program of this kit
+with the earlier name runs; and when only the session was changed, while the agents run in the earlier one.
 """
 import argparse
 import json
@@ -31,6 +32,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from collections import namedtuple
 
 from shared.chunkhound.index_clones import index_clones, roles_with_chunkhound
 from shared.clock import utcnow
@@ -38,6 +40,7 @@ from shared.connections import ADD_TIMEOUT_SECONDS, LAUNCH_CHECK_EVERY_SECONDS, 
 from shared.old_pr_watch import old_pr_watch
 from shared.team.installed_profiles import (file_that_is_gone, has_profile_with_old_role, installed_profile,
                                             is_installed_for, profiles_not_used)
+from shared.team.names_from_team_name import paca_receiver_name, pr_watch_name, session_name
 from shared.team.record import (OLD_ROLES, OTHER_PROFILES, other_profiles, read_team, team_file,
                                 terminals_with_new_roles)
 from shared.team.roles import OLD_PROFILES, ROLE_ORDER, agent_name
@@ -50,10 +53,11 @@ from shared.cao.api import Cao, CaoError
 from shared.cao.token import cao_token
 from shared.write_file import write_in_one_step
 
-
-def session_name(cfg):
-    name = dotted(cfg, 'cao.session') or 'devloop'
-    return name if name.startswith('cao-') else f'cao-{name}'
+# A program that runs all the time: its table in the settings, its folder in services/, the variable that gives its
+# start.sh another name than the settings, and what makes its name from that of the team.
+Program = namedtuple('Program', 'table folder variable name_from_team_name')
+PROGRAMS = (Program('watch', 'pr_watch', 'DEVLOOP_WATCH_SESSION', pr_watch_name),
+            Program('paca_receiver', 'paca_receiver', 'DEVLOOP_PACA_RECEIVER_SESSION', paca_receiver_name))
 
 
 def cao_cli():
@@ -86,7 +90,7 @@ def do_render(cfg):
 
 
 def do_install(cfg):
-    refuse_changed_team_name(cfg)
+    refuse_changed_team(cfg)
     if other_profiles(cfg):
         refuse_with_open_story(cfg)
     if not (read_team(cfg) or {}).get('roles') and (stories := open_stories(cfg)):
@@ -128,30 +132,104 @@ def agent_names_before_change(cfg):
     return names | {agent_name(record['team']['name'], role) for role in ROLE_ORDER}
 
 
-def refuse_changed_team_name(cfg):
-    earlier = agent_names_before_change(cfg)
-    if not earlier:
-        return
-    stories, session = open_stories(cfg), read_team(cfg)['session']
-    reasons = [f"{', '.join(stories)} is not closed"] if stories else []
+def answer_of(*command):
+    """What another program of this machine prints, '' when the machine has none of this name. Only for a question."""
     try:
-        # By the name: after a start that failed half-way the record has the ids of the session before.
-        terminals = Cao(cfg).session_terminals(session)
-        running = [t['agent_profile'] for t in terminals if t.get('agent_profile') in earlier]
+        return subprocess.run(command, capture_output=True, text=True).stdout
+    except OSError:
+        return ''
+
+
+def is_folder_of_kit(cfg, folder):
+    try:
+        return os.path.samefile(folder, cfg['kit'])
+    except OSError:         # the folder is gone, or none was named
+        return False
+
+
+def runs_in_tmux(cfg, program, name):
+    """Does this session of this kit have a pane in which start.sh started the program and which has not ended? A person
+    can have a pane of their own in it, which stays when the program has ended."""
+    panes = answer_of('tmux', '-u', 'list-panes', '-s', '-t', f'={name}:', '-F', '#{pane_dead} '
+                      f"#{{m:*/bin/devloop' {program.folder}*,#{{pane_start_command}}}} #{{session_path}}")
+    return any(pane.startswith('0 1 ') and is_folder_of_kit(cfg, pane[4:]) for pane in panes.splitlines())
+
+
+def runs_as_unit(cfg, name):
+    """Does this systemd unit of this kit run? It is `activating` also while systemd waits to start it again."""
+    answer = answer_of('systemctl', '--user', 'show', '-p', 'ActiveState', '-p', 'WorkingDirectory', f'{name}.service')
+    unit = dict(line.partition('=')[::2] for line in answer.splitlines())
+    return (unit.get('ActiveState') in ('active', 'activating')
+            and is_folder_of_kit(cfg, unit.get('WorkingDirectory', '')))
+
+
+def programs_with_earlier_name(cfg):
+    """{name: how it is stopped} of each program of this kit that still runs under the name that it had from the
+    `team.name` of the record. One that workplace.local.toml names does not follow from it."""
+    earlier = dotted(read_team(cfg) or {}, 'team.name')
+    if earlier in (None, dotted(cfg, 'team.name')):
+        return {}
+    found = {}
+    for program in PROGRAMS:
+        if dotted(cfg.files['workplace.local.toml'], f'{program.table}.name'):
+            continue
+        name, ways = program.name_from_team_name(earlier), []
+        if runs_in_tmux(cfg, program, name):
+            ways.append(f'`{program.variable}={name} services/{program.folder}/start.sh stop`')
+        if runs_as_unit(cfg, name):
+            ways.append(f'`systemctl --user disable --now {name}`')
+        if ways:
+            found[name] = ' and '.join(ways)
+    return found
+
+
+def running_agents(cfg, session, names):
+    """The names of those that CAO has in this session, out of these. Not by their ids: after a start that failed
+    half-way the record has those of the session before."""
+    return [t['agent_profile'] for t in Cao(cfg).session_terminals(session) if t.get('agent_profile') in names]
+
+
+def refuse_changed_team(cfg):
+    """Ends the command while something runs that was started with another `team.name` or in another session than the
+    settings name now. It only reads."""
+    if earlier := agent_names_before_change(cfg):
+        return refuse_changed_team_name(cfg, earlier)
+    refuse_changed_session(cfg)
+
+
+def refuse_changed_team_name(cfg, earlier):
+    stories, session, programs = open_stories(cfg), read_team(cfg)['session'], programs_with_earlier_name(cfg)
+    reasons = [f"{', '.join(stories)} is not closed"] if stories else []
+    reasons += [f'{name} still runs' for name in programs]
+    try:
+        running = running_agents(cfg, session, earlier)
         reasons += [f"{session} still has {', '.join(running)}"] if running else []
     except (CaoError, OSError) as exc:      # OSError: CAO took too long, or its token cannot be read
-        if not stories:
+        if not reasons:
             raise
         reasons.append(f'the agents in {session} could not be checked: {exc}')
     if reasons:
+        stops = ''.join(f'stop {name} with {how}, ' for name, how in programs.items())
         sys.exit(f"REFUSED team.name was changed, and {'; '.join(reasons)}\n"
                  'hint: nothing was changed. While a Story is open, put the earlier team.name back and let the Story '
-                 "end. Then, in this order: close the team's session in CAO, change team.name, run bin/devloop team "
-                 'install, run bin/devloop team up')
+                 f"end. Then, in this order: close the team's session in CAO, {stops}change team.name, run "
+                 'setup/clones.sh, run bin/devloop team install, run bin/devloop team up')
+
+
+def refuse_changed_session(cfg):
+    """For a team with the same name. An update of the kit can change its session too: since then that follows from the
+    name while the settings leave it empty."""
+    session, in_settings = (read_team(cfg) or {}).get('session'), session_name(cfg)
+    if session in (None, in_settings):
+        return
+    names = [agent_name(cfg['team']['name'], role) for role in ROLE_ORDER]
+    if running := running_agents(cfg, session, names):
+        sys.exit(f"REFUSED the settings name the session {in_settings}, and {session} still has {', '.join(running)}\n"
+                 f'hint: nothing was changed. Close {session} in CAO between two Stories, or keep it: set cao.session '
+                 f'to "{session}" in workplace.local.toml')
 
 
 def stop_beside_other_profiles(cfg, cao):
-    refuse_changed_team_name(cfg)
     old = other_profiles(cfg)
     # An old name in the session itself counts too: the record can lack an agent, or be of an earlier team.
     if (old and any(t['id'] in old for t in cao.session_terminals(read_team(cfg)['session']))
@@ -206,7 +284,7 @@ def write_team(cfg, roles, started=(), new_session=False):
 
 
 def set_group(cfg, cao, terminal_id):
-    group = dotted(cfg, 'cao.group') or ['devloop']
+    group = dotted(cfg, 'cao.group')
     try:
         cao.patch(f'/terminals/{terminal_id}/group', {'group': group})
     except CaoError as exc:
@@ -229,6 +307,7 @@ def running_and_missing(cfg, add_missing):
     problem = OLD_ROLES if has_profile_with_old_role(cfg) else file_that_is_gone(cfg, ROLE_ORDER)
     if problem:
         sys.exit(f'OLD_PROFILE {problem}')
+    refuse_changed_team(cfg)        # first: without a token that can be read there is no client
     cao = Cao(cfg)
     stop_beside_other_profiles(cfg, cao)
     sess = session_name(cfg)
@@ -294,6 +373,7 @@ def do_up(cfg, add_missing):
 
 
 def do_status(cfg):
+    refuse_changed_team(cfg)
     cao = Cao(cfg)
     stop_beside_other_profiles(cfg, cao)
     data = save_team(cfg, cao)

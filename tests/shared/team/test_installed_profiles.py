@@ -73,7 +73,10 @@ class InstalledProfilesTest(unittest.TestCase):
         self.store.mkdir()
         (tmp / 'cao').write_text('#!/bin/sh\necho "$1" >> "$CAO_HOME_DIR/calls"\n'
                                  'cp "$2" "$CAO_HOME_DIR/agent-store/"\n')
-        (tmp / 'cao').chmod(0o755)
+        for name in ('tmux', 'systemctl'):      # neither knows a program of this kit
+            (tmp / name).write_text('#!/bin/sh\nexit 1\n')
+        for name in ('cao', 'tmux', 'systemctl'):
+            (tmp / name).chmod(0o755)
         # HOME too, and the tests write to self.store: also code that is wrong must not reach this machine's profiles.
         patch = mock.patch.dict(os.environ, {'CAO_HOME_DIR': str(tmp), 'HOME': str(tmp), 'DEVLOOP_KIT': str(self.kit),
                                              'PATH': f"{tmp}:{os.environ['PATH']}"})
@@ -279,12 +282,13 @@ class InstalledProfilesTest(unittest.TestCase):
             for state, running, why in (('tasks', [], story), ('merged', two, run), ('tasks', two, f'{story}; {run}'),
                                         ('merged', stale, 'cao-devloop still has devloop-developer')):
                 record.write_text(json.dumps({'state': state}))
-                cao.return_value.session_terminals.return_value = running
+                there = {'cao-devloop': running, 'cao-old': []}     # the settings name the second one by now
+                cao.return_value.session_terminals.side_effect = lambda session: there[session]
                 for argv in (['install'], ['up'], ['up', '--add-missing'], ['status']):
                     line, hint = self.team(*argv).split('\n')
                     self.assertEqual(line, f'REFUSED team.name was changed, and {why}')
-                    self.assertRegex(hint, "close the team's session in CAO, change team.name, run bin/devloop team "
-                                           'install, run bin/devloop team up$')
+                    self.assertRegex(hint, "close the team's session in CAO, change team.name, run setup/clones.sh, run "
+                                           'bin/devloop team install, run bin/devloop team up$')
             self.assertEqual((file.read_bytes(), self.calls.exists(), {call[0] for call in cao.mock_calls}),
                              (before, False, {'', '().session_terminals'}))
             cao.return_value.session_terminals.side_effect = CaoError(0, 'refused')
@@ -302,17 +306,15 @@ class InstalledProfilesTest(unittest.TestCase):
             cao.side_effect = OSError('no token')
             self.assertIn(f'{story}; the agents in cao-devloop could not be checked: no token\n', self.team('install'))
             record.write_text('{"state": "merged"}')
-            cao.side_effect = cao.return_value.session_terminals.side_effect = None
+            cao.side_effect, cao.return_value.session_terminals.side_effect = None, lambda session: there[session]
             lacks_one = json.loads(before) | {'team': {'name': 'devloop'}}
             del lacks_one['roles']['developer']
             file.write_text(json.dumps(lacks_one))
             for argv in (['install'], ['up'], ['up', '--add-missing']):
                 self.assertIn('cao-devloop still has devloop-developer\n', self.team(*argv))
-            there = {'cao-devloop': []}
-            cao.return_value.session_terminals.side_effect = lambda session: there[session]
+            there['cao-devloop'] = []
             self.assertIn('INSTALL old-filter.md rc=0', self.team('install'))
-            there['cao-devloop'] = [{'id': f'new{n}', 'agent_profile': f'old-{role}'}
-                                    for n, role in enumerate(ROLE_ORDER)]
+            there['cao-old'] = [{'id': f'new{n}', 'agent_profile': f'old-{role}'} for n, role in enumerate(ROLE_ORDER)]
             self.assertTrue(self.team('up').startswith('UP_ALREADY '))
 
 

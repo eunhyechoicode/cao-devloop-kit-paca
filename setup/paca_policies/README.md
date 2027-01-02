@@ -3,10 +3,10 @@
 Paca limits an account by its roles. `commands/paca_mcp.py` stops the conductor's mistakes, not intent; these two roles are
 the limit. The files here are templates, because a condition in Paca takes only literal ids.
 
-| File | Role for | Allows |
-|---|---|---|
-| `conductor.json` | the conductor's account | reading the whole project, writing docs, and the changes listed below |
-| `team.json` | the other six accounts | reading the team's work outside Refinement, and no write |
+| File | Role | Whose accounts | It allows |
+|---|---|---|---|
+| `conductor.json` | `Board Write Permission` | the conductor's | reading the whole project, writing docs, and creating and changing drafts and the team's tasks, [as listed below](#what-the-conductor-may-change) |
+| `team.json` | `Board Read Permission` | the other six | only reading the team's tasks outside Refinement |
 
 The kit reads and writes with one key, the conductor's (`paca.key_file`). The other six are only assignees. Paca wants
 a role for every member of a project, so they get the smallest one.
@@ -19,12 +19,16 @@ take a workspace role from them.
 1. Fill `paca.project_id` and `paca.accounts` in `workplace.local.toml`. An account's id is in the address of its page
    under Administration, Service accounts. It is **not** the id in `paca.members`, which is the account's place in this
    one project. `analyst` is the account that writes drafts for the team; leave it empty when there is none.
-2. Run `bin/devloop workplace policies`. It writes both files into `state/paca-policies/` and sends nothing.
-3. On the project's Roles page create two roles: `Devloop Conductor` for `conductor.json` and `Devloop Team` for
-   `team.json`. Open **Advanced (JSON)** in each, paste its file and save. Do not edit one of Paca's own roles.
-4. On the project's Team page give `Devloop Conductor` to the account `<team.name>-conductor` and `Devloop Team` to the
-   other six, which are named `<team.name>-<role>` with hyphens too, such as `<team.name>-filter-hard`. Take
-   every other role from them, there and under Administration: an account may do whatever any one of its roles allows.
+2. Run `bin/devloop workplace policies`. It writes both files into `state/paca-policies/` and sends nothing. With
+   each file it prints the name of its role, the accounts that get it and what it allows.
+3. On the project's Roles page create two roles: `Board Write Permission` for `conductor.json` and
+   `Board Read Permission` for `team.json`. Open **Advanced (JSON)** in each, paste its file and save. Do not edit one of Paca's
+   own roles.
+4. On the project's Team page give each role to the accounts that step 2 printed with it. Take every other role from
+   them, there and under Administration: an account may do whatever any one of its roles allows.
+
+An installation whose two roles have the older names, `Devloop Conductor` and `Devloop Team`, goes on working: the kit
+never asks Paca for the name of a role. Rename them or leave them.
 
 When an id changes, or an update of the kit changes a template, repeat step 2 and paste the files into the same two
 roles. The newest change is the action `git:read` in `conductor.json`.

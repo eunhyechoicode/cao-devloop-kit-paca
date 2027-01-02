@@ -3,7 +3,9 @@
 #   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-pr-watch.service
 #   systemctl --user daemon-reload && systemctl --user enable --now devloop-pr-watch
 #   loginctl enable-linger "$USER"     # keep it running after you log out
-# With another watch.name in the settings, copy it to <name>.service, and use that name in the lines after it.
+# These lines are for the team devloop. The name follows from team.name while watch.name is empty, and
+# `bin/devloop workplace check` warns of another team's name in one that was set by hand. For another team copy the file
+# to the unit that `bin/devloop workplace names` prints, and use that name in the lines after it.
 [Unit]
 Description=cao-devloop-kit devloop-pr-watch (GitHub and agent health)
 After=network-online.target

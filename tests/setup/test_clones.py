@@ -49,6 +49,13 @@ class ClonesTest(ChunkHoundCase):
             f'INDEX_HAS_GAPS {clone}: ChunkHound ended with exit status 1; {HAS_GAPS}'
             for clone in (self.old, self.new))])
 
+    def test_a_clone_that_no_setting_names_is_made_where_it_follows_from_the_teams_name(self):
+        (self.folder / 'workplace.local.toml').write_text(
+            f'clones_folder = "{self.folder}"\n[team]\nname = "old"\n[clones]\nfilter = "{self.old}"\n')
+        self.assertEqual(self.run_script(), [
+            f'KEEP {role} {self.old}' if role == TeamRole.FILTER else f'CLONED {role} {self.folder}/old/{role}'
+            for role in TeamRole])
+
 
 if __name__ == '__main__':
     unittest.main()

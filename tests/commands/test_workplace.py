@@ -1,5 +1,5 @@
-"""`devloop workplace convert`: the JSON file of an older kit becomes TOML, and each agent gets its new name. Each value
-here is made up."""
+"""`devloop workplace convert`: the JSON file of an older kit becomes TOML, and each agent gets its new name;
+and what `names` and `check` print. Each value here is made up."""
 import copy
 import json
 import os
@@ -39,6 +39,15 @@ CONVERTED = {**MADE_UP, 'team': {'reviewer': {'label': 'devloop_reviewer'}, 'fil
              'agent_tools': {'semble': {'roles': ['developer-hard', 'filter-hard']}, 'agentsview': {}}}
 # What a person has put into the file of an older kit, beside its example.
 OF_ONES_OWN = '''
+[clones]
+conductor = "~/work/devloop/conductor"
+developer = "~/work/devloop/developer"
+developer-hard = "~/work/devloop/developer-hard"
+reviewer = "~/work/devloop/reviewer"
+reviewer-hard = "~/work/devloop/reviewer-hard"
+filter = "~/work/devloop/filter"
+filter-hard = "~/work/devloop/filter-hard"
+
 [team.reviewer-hard]  # as developer_hard has it
 workdir = "{clones.reviewer-hard}/{team.filter.workdir}/zq7"
 
@@ -216,7 +225,7 @@ class ConvertTest(unittest.TestCase):
                        lambda text: text.replace('\nfilter_hard = ', '\n"filter_hard" = '),
                        lambda text: text.replace('\nfilter_hard = ', '\nfilter-hard = 1\n"filter_hard" = '),
                        lambda text: text.replace('\nprofile = ', '\n"profile" = '),
-                       lambda text: 'team.filter_hard = { label = "zq7" }\n' + text):
+                       lambda text: 'team.filter_hard = { label = "zq7" }\n' + text.replace('[team]\nname = ', '# ')):
             self.with_toml(change)
             self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.filter-hard\n',
                          '\nteam.reviewer_hard.profile -> nothing in its place')
@@ -305,7 +314,8 @@ class ConvertTest(unittest.TestCase):
         del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
         del shared['paca_receiver']['name'], shared['watch']['name'], shared['conversation_folders']
         del shared['model_prices'], shared['paca']['custom_fields'], shared['paca']['time_logging']
-        del shared['full_test_commands'], shared['team']['name']
+        del shared['full_test_commands'], shared['team']['name'], shared['clones_folder']
+        shared['cao'].update(session='devloop', group=['devloop'])      # empty now: they follow from the team's name
         shared['paca']['version'] = 'v0.24.0'
         for job in ('developer', 'reviewer', 'filter'):
             shared['team'][f'{job}_hard']['template'] = f'devloop_{job}'
@@ -313,21 +323,24 @@ class ConvertTest(unittest.TestCase):
         shared['_about'] = 'v0'
         shipped = json.dumps(shared)
         shared.update(repo='other/repo', mine={'a': 'b9'})      # the file of this machine has another repo
-        shared['limits']['max_changed_lines'] = 777
+        shared['limits']['max_changed_lines'], shared['cao']['session'] = 777, 'b9'
         shared['clones'].update({'reviewer_hard': 'b9', 'reviewer-hard': ''})    # both names, the new one as shipped
         shared['doc_tasks']['board_links'], shared['paca_receiver']['port'] = 0, 9890.0     # false and 9890 in TOML
         shared['team']['conductor']['effort'] = None        # TOML has none
         del shared['team']['developer']['effort']
         (self.kit / 'workplace.json').write_text(json.dumps(shared))
-        self.refused(': paca_receiver.port, clones.reviewer_hard, doc_tasks.board_links, limits.max_changed_lines, '
-                     'team.conductor.effort, mine.a, team.developer.effort\n',
+        self.refused(': cao.session, paca_receiver.port, clones.reviewer_hard, doc_tasks.board_links, '
+                     'limits.max_changed_lines, team.conductor.effort, mine.a, team.developer.effort\n',
                      'delete workplace.json', '"effort": ""')
         (self.kit / 'workplace.json').write_text(shipped)       # as it was shipped it is no obstacle: it has an _about,
         self.convert()                                          # and so has this file of the machine
         for name in (NEW, BACKUP):
             (self.kit / name).unlink()
-        self.old({'repo': 'acme/app'})                          # and this one has none
-        self.convert()
+        for own in ({}, {'cao': {'session': '', 'group': []}}):     # and this one has none; empty was devloop's before
+            self.old({'repo': 'acme/app', **own})
+            self.convert()
+            (self.kit / NEW).unlink()
+            (self.kit / BACKUP).unlink()
 
     def test_the_check_names_an_old_file_that_is_left_over(self):
         self.convert()
@@ -434,6 +447,74 @@ class EmbeddingProviderCheckTest(unittest.TestCase):
     def test_settings_that_do_not_say_who_has_chunkhound_have_only_their_own_error(self):
         code, last, said = self.check('clones = 5')
         self.assertEqual((code, last.split(' warnings=')[0], said), (1, 'INVALID errors=1', []))
+
+
+def words_in(value):
+    """Each text in what `names --json` prints, without the keys."""
+    if isinstance(value, str):
+        return {value}
+    return set().union(*map(words_in, value.values() if isinstance(value, dict) else value))
+
+
+class NamesTest(unittest.TestCase):
+    """`devloop workplace names` of two kits on one machine."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def names(self, team_name, *options, code=0):
+        """What it prints for the kit of this team. What is the team's own is made up, with its name in it."""
+        kit = self.folder / f'kit-{team_name}'
+        kit.mkdir(exist_ok=True)
+        shutil.copy(ROOT / 'workplace.toml', kit)
+        number = len(team_name)
+        self.own = {'repo': f'acme/{team_name}-app', 'id': f'{number:08}-0000-4000-8000-000000000000',
+                    'paca_key': f'/keys/{team_name}-paca', 'cao_token': f'/keys/{team_name}-cao'}
+        (kit / NEW).write_text(toml_text({
+            'repo': self.own['repo'], 'clones_folder': str(self.folder / 'work'),
+            'cao': {'token_env_file': self.own['cao_token']},
+            'paca': {'project_id': self.own['id'], 'key_file': self.own['paca_key'],
+                     'accounts': {'conductor': self.own['id']}},
+            'team': {'name': team_name}}))
+        done = subprocess.run([sys.executable, ROOT / 'bin' / 'devloop', 'workplace', 'names', *options], text=True,
+                              capture_output=True, env={'DEVLOOP_KIT': str(kit), 'HOME': str(self.folder)})
+        self.assertEqual(done.returncode, code, done.stderr)
+        for value in self.own.values():
+            self.assertNotIn(value, done.stdout + done.stderr)
+        return done.stdout or done.stderr
+
+    def test_every_name_of_the_team_as_json(self):
+        agents = {role: f'old-{role}' for role in (
+            'conductor', 'developer', 'developer-hard', 'reviewer', 'reviewer-hard', 'filter', 'filter-hard')}
+        names = list(agents.values())
+        self.assertEqual(json.loads(self.names('old', '--json')), {
+            'team': 'old',
+            'agents': agents,
+            'paca': {'accounts': [*names, 'old-analyst'], 'project': 'Old Team',
+                     'roles': {'Board Write Permission': names[:1], 'Board Read Permission': names[1:]}},
+            'cao': {'session': 'cao-old', 'group': ['old']},
+            'programs': {'pr_watch': {'session': 'old-pr-watch', 'unit': 'old-pr-watch.service'},
+                         'paca_receiver': {'session': 'old-paca-receiver', 'unit': 'old-paca-receiver.service'}},
+            'folders': {'kit': str(self.folder / 'kit-old'),
+                        'clones': {role: str(self.folder / 'work' / 'old' / role) for role in agents}},
+        })
+
+    def test_people_read_the_same_names(self):
+        lines = self.names('old').splitlines()
+        for line in ('team: old', '  developer-hard: old-developer-hard', '  project: Old Team',
+                     '    Board Write Permission: old-conductor', '  session: cao-old', '  group: old',
+                     '    unit: old-pr-watch.service', f"    filter: {self.folder / 'work' / 'old' / 'filter'}"):
+            self.assertIn(line, lines)
+        for word in words_in(json.loads(self.names('old', '--json'))):
+            self.assertIn(word, '\n'.join(lines))
+
+    def test_two_kits_that_differ_in_what_is_the_teams_own_share_no_name(self):
+        one, other = (words_in(json.loads(self.names(team_name, '--json'))) for team_name in ('old', 'young'))
+        self.assertEqual(len(one), len(other))
+        self.assertEqual(one & other, set())
+
+    def test_a_name_that_is_wrong_gives_no_names(self):
+        self.assertIn('- team.name must be 2 to 12 small letters', self.names('Old', code=1))
 
 
 if __name__ == '__main__':

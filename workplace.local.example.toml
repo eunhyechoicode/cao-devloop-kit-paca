@@ -4,6 +4,9 @@
 
 repo = "your-login/your-repo"  # as owner/name
 owner_login = "your-login"  # the GitHub account that opens the pull requests
+# One clone of the repository for each agent, which setup/clones.sh makes: <clones_folder>/<team.name>/<role>, such as
+# ~/work/devloop/developer. A clone in another place: developer = "<its path>" under [clones].
+clones_folder = "~/work"
 
 [cao]
 api = "http://127.0.0.1:9889"
@@ -64,12 +67,8 @@ enabled = false
 [agent_tools.chunkhound]
 enabled = false
 
-# One clone of the repository for each agent; setup/clones.sh makes them.
-[clones]
-conductor = "~/work/devloop/conductor"
-developer = "~/work/devloop/developer"
-developer-hard = "~/work/devloop/developer-hard"
-reviewer = "~/work/devloop/reviewer"
-reviewer-hard = "~/work/devloop/reviewer-hard"
-filter = "~/work/devloop/filter"
-filter-hard = "~/work/devloop/filter-hard"
+# A second kit on this machine needs another name. These follow from it, unless you set them here: the session
+# (cao.session, here "devloop"), the group (cao.group, ["devloop"]), the names of the two programs (paca_receiver.name,
+# "devloop-paca-receiver", and watch.name, "devloop-pr-watch") and each clone in clones_folder.
+[team]
+name = "devloop"  # 2 to 12 small letters and digits, a letter first

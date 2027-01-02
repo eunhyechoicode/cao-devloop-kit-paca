@@ -282,8 +282,8 @@ cp workplace.local.example.toml workplace.local.toml      # only once: a second 
 Both settings files are TOML. The setting `limits.pr_fix_rounds` is the key `pr_fix_rounds` under the head `[limits]`; each
 head stands only once in a file, so add a key under the head that is there.
 
-Fill in your repository, App, CAO and clone paths, and do the steps 1 to 6 of
-[docs/paca.md](docs/paca.md#set-up): they fill in the Paca settings and end with
+Fill in your repository, App, CAO and `clones_folder`, the folder in which each agent gets its clone, and do the steps
+1 to 6 of [docs/paca.md](docs/paca.md#set-up): they fill in the Paca settings and end with
 `bin/devloop workplace check`. Then:
 
 ```sh
@@ -299,8 +299,9 @@ Then the steps 7 and 8 there: the receiver with Paca's plugin, the team, and dev
 `bin/devloop team status` shows the status and the model of each agent.
 
 Start with one small Story: open the conductor's window (`tmux attach -t cao-devloop`, window 0, or the
-CAO web UI) and ask for it. The session is `cao-` plus the setting `cao.session`, which is `devloop` unless you changed
-it; with [two kits on one machine](docs/paca.md#two-kits-on-one-machine) each has its own. For example:
+CAO web UI) and ask for it. The session follows from `team.name`, which is `devloop` unless you changed it:
+`bin/devloop workplace names` prints it with all other names. [A new team](docs/paca.md#a-new-team) needs a kit and a
+name of its own. For example:
 
 ```
 Write a Story for <what you want> and take it through the whole devloop. Only this one Story.
@@ -338,6 +339,9 @@ only when step 2 says so.
    `devloop-watch` are called `devloop-pr-watch` now: a kit that has this name already stops that one. The new
    `start.sh stop` does not find the old one. When it still runs, step 2 prints a line that begins with
    `OLD_PROGRAM devloop-watch` and says how to stop it, and the new one does not start.
+   In a team with another `team.name` the units can have other names, and a unit with one of these names can be another
+   kit's. `grep -lxF "WorkingDirectory=$PWD" ~/.config/systemd/user/*.service` prints those of this kit: stop these, and
+   note their names for step 4.
 2. Update the kit's folder, then bring your settings over: `bin/devloop workplace convert`. It is the same command
    whether they are JSON or TOML, and it says `ALREADY` and changes nothing when all is up to date. It writes
    `workplace.local.toml` with the new names (`RENAMED`, or `CONVERTED` from JSON) and without each `profile`
@@ -352,7 +356,10 @@ only when step 2 says so.
    profile of this kit that it no longer uses, also of an earlier `team.name`, and deletes none. When it says
    `REFUSED team.name was changed`, the running agents have names that the settings no longer give, such as your own from
    `profile`, or `state/team.json` still has old names of the roles, which `convert` leaves there when it writes no
-   settings: close the team's session first, as in step 3, and install then. If you use the
+   settings: close the team's session first, as in step 3, and install then. When it names a program that still runs,
+   stop that as the line says. `REFUSED the settings name the session` comes when your `team.name` is not `devloop` and
+   `cao.session` is empty: the session follows from the name now. Close the one that it names, or keep it as the line
+   says. The names of the two programs follow from `team.name` in the same way. If you use the
    [search tools](docs/agent-tools.md), their sections are out of date too. Run `bin/devloop agent_tools setup`; the
    section in the repository's `AGENTS.md` is refreshed as usual, with `bin/devloop agent_tools write --into <clone>`.
 3. Close the team's session in CAO: the kit never ends one, and `bin/devloop team up` leaves a running agent as it is.
@@ -360,18 +367,24 @@ only when step 2 says so.
    keeps the text of its old profile until then. Now you may remove each profile that step 2 named as `NOT_USED`, when
    no other kit needs it: `cao profile remove <name>`.
 4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. With the units,
-   look first: `grep ExecStart ~/.config/systemd/user/devloop-*.service`. When `devloop-pr-watch.service` and
-   `devloop-paca-receiver.service` are both there and name `bin/devloop`, only start them:
-   `systemctl --user start devloop-pr-watch devloop-paca-receiver`. When not, the copies have an old path or an old
-   name: install them again and start them. The unit with the old name has to go, or it starts again at the next login.
+   take their names from `bin/devloop workplace names`, which prints each as `unit`. For the team `devloop` they are
+   `devloop-pr-watch.service` and `devloop-paca-receiver.service`; another team writes its own two in their place below.
+   Then look: `grep ExecStart ~/.config/systemd/user/*.service`. When both are there and name `bin/devloop` in this
+   kit's folder, only start them: `systemctl --user start devloop-pr-watch devloop-paca-receiver`. When not, the copies
+   have an old path or an old name: install them again and start them. A unit of this kit with an old name has to go, or
+   it starts again at the next login.
 
    ```sh
+   # another team: its own two names, without .service
+   watch=devloop-pr-watch receiver=devloop-paca-receiver
+   # another team: here each unit from step 1 that has neither of these two names, or no such line when there is none
    systemctl --user disable --now devloop-watch
-   cp services/*/*.service ~/.config/systemd/user/
-   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-pr-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
-   # only when your old copy of devloop-watch.service had EnvironmentFile switched on:
-   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-pr-watch.service
-   systemctl --user daemon-reload && systemctl --user enable --now devloop-pr-watch devloop-paca-receiver
+   cp services/pr_watch/devloop-pr-watch.service ~/.config/systemd/user/$watch.service
+   cp services/paca_receiver/devloop-paca-receiver.service ~/.config/systemd/user/$receiver.service
+   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/$watch.service ~/.config/systemd/user/$receiver.service
+   # only when your old unit, such as devloop-watch.service, had EnvironmentFile switched on:
+   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/$watch.service
+   systemctl --user daemon-reload && systemctl --user enable --now $watch $receiver
    ```
 
 These steps are for all the moves and the new names together: one restart is enough.
@@ -448,7 +461,7 @@ keep the old text. When the old session is closed and no profile has the new nam
 | `commands/story_check.py` | whether a Story's text has the form that the conductor can take unchanged |
 | `shared/paca/api.py` | the scripts' client for Paca: reads the project, writes a status, assignees or a comment |
 | `commands/paca_mcp.py` | runs Paca's MCP server for the conductor and refuses what the kit's rules do not allow |
-| `commands/workplace.py` | shows the settings and fills the agents' profiles and the policies from them; `check` finds contradictions and leftovers of older versions, `link` prints a Story's address in Paca |
+| `commands/workplace.py` | shows the settings and fills the agents' profiles and the policies from them; `check` finds contradictions and leftovers of older versions, `names` prints all names of the team, `link` a Story's address in Paca |
 | `commands/verdict.py` | reviewers and conductor record verdicts on GitHub as the App |
 | `commands/gh_app.py` | GitHub App calls (statuses, checks, reviews, comments, issues); `shared/github/api.py` holds the client behind it, with the App's auth |
 | `commands/merge_gate.py` | the merge decision. `commands/gate/` is the inside of it: `facts.py` gets from GitHub and the board what it decides from, `conditions.py` has one function for each condition, `decision.py` asks them in order and gives the answer, `auto_merge.py` turns auto-merge on and off, `turn_off_without_records_lock.py` turns it off while another command has the lock on the records; `shared/github/approvals.py` holds what counts as a person's approval |

@@ -177,7 +177,7 @@ setting names a field for them. They prove no more there than in the table.
   takes only small letters, digits and `_`, so it cannot name a field that was made over Paca's API with other signs in
   its key. `bin/devloop check` compares the keys with the project and says `CUSTOM_FIELDS` for one that does not fit.
 - **Permissions:** the kit only writes values, with the conductor's key. Reading the fields needs `tasks:read` and writing
-  needs `tasks:write` on the Story; the role `Devloop Conductor` has both. The kit makes no field and no panel: a person
+  needs `tasks:write` on the Story; the role `Board Write Permission` has both. The kit makes no field and no panel: a person
   with the rights of an administrator makes the number fields, and the panels of Paca's Dashboard that show them.
 - **Not tried** on a real Paca: this was read in the source of v0.24.0
   ([what was tried](paca.md#what-was-tried-on-a-real-paca-and-what-was-not)).

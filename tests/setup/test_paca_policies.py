@@ -174,6 +174,35 @@ class FilledTest(PolicyCase):
             self.assertNotIn('secret', res.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.kit, 'state')))
 
+    def test_each_file_is_its_template_with_the_ids_in_it(self):
+        of = {**self.accounts, 'analyst': self.account[ANALYST]}
+        team = list(self.accounts)
+        blanks = {'CONDUCTOR_ACCOUNT': ['conductor'], 'TEAM_ACCOUNTS': team, 'DRAFT_ACCOUNTS': ['conductor', 'analyst'],
+                  'OTHER_ACCOUNTS': [*team[1:], 'analyst']}
+        folder = os.path.join(self.kit, 'state', 'paca-policies')
+        self.assertEqual(sorted(os.listdir(folder)), ['conductor.json', 'team.json'])
+        for name in os.listdir(folder):
+            with open(os.path.join(ROOT, 'setup', 'paca_policies', f'{name}.tmpl')) as fh:
+                expected = fh.read().replace('{{PACA_PROJECT}}', PROJECT)
+            for blank, agents in blanks.items():
+                expected = expected.replace('{{%s}}' % blank, ', '.join(f'"{of[agent]}"' for agent in agents))
+            with open(os.path.join(folder, name)) as fh:
+                self.assertEqual(fh.read(), expected)
+
+    def test_it_prints_the_role_of_each_file_whose_accounts_get_it_and_what_it_allows(self):
+        folder = os.path.join(self.kit, 'state', 'paca-policies')
+        self.assertEqual(self.command().stdout, f"""\
+WROTE {folder}/conductor.json
+  role: Board Write Permission
+  accounts: devloop-conductor
+  allows: reads the whole project, writes docs, and creates and changes drafts and the team's tasks
+WROTE {folder}/team.json
+  role: Board Read Permission
+  accounts: devloop-developer, devloop-developer-hard, devloop-reviewer, devloop-reviewer-hard, devloop-filter, \
+devloop-filter-hard
+  allows: only reads the team's tasks outside Refinement
+""")
+
 
 class WriteTest(PolicyCase):
     """The scripts' own writes, through shared/paca/api.py: a refused one would stop the Story."""
