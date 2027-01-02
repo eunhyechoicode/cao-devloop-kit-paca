@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 from shared.chunkhound.index_clones import HAS_GAPS, index_clones
-from shared.chunkhound.index_state import IndexInUse, index_locked, path_of_mark, state_path
+from shared.chunkhound.index_state import (IndexInUse, index_locked, is_marked_with_provider, path_of_gaps_mark,
+                                           state_path)
 from shared.chunkhound.run_chunkhound import NO_ANSWER, count_files_skipped_for_time_limit, reports_no_errors
 from shared.kit_folder import KIT_FOLDER
 from tests.helpers.chunkhound import COMPLETE, KEY, ChunkHoundCase
@@ -214,6 +215,20 @@ class IndexClonesTest(ChunkHoundCase):
                 self.assertEqual(self.index(force_reindex=True)[0], f'INDEXED {clone}')
                 self.assertEqual(self.index()[0], f'INDEXED {clone}')
 
+    def test_a_run_that_ends_well_marks_the_clone_with_a_provider_until_chunkhound_fails(self):
+        clone = self.one_clone()
+        for what, run, line, is_marked in (
+                ('files with errors', {'printed': WITH_ERRORS}, 'INDEX_HAS_GAPS', False), ('well', {}, 'INDEXED', True),
+                ('errors after it', {'printed': WITH_ERRORS}, 'INDEX_HAS_GAPS', True),
+                ('over its time', {'then': f'time.sleep({LONG})'}, 'INDEX_HAS_GAPS', True),
+                ('a failure', {'status': 3}, 'INDEX_HAS_GAPS', False),
+                ('a failure again', {'status': 3}, 'INDEX_HAS_GAPS', False), ('well again', {}, 'INDEXED', True)):
+            with self.subTest(what), mock.patch('shared.chunkhound.run_chunkhound.CHUNKHOUND_INDEX_TIMEOUT_SECONDS',
+                                                1 if 'then' in run else LONG):
+                self.other_chunkhound(**run)
+                self.assertEqual(self.index(force_reindex=True)[0].split()[0], line)
+                self.assertEqual(is_marked_with_provider(str(clone)), is_marked)
+
     def test_only_a_summary_without_errors_is_one(self):
         for written in (COMPLETE, 'Errors: 0 files', '  Errors: 0 files\r\n', COMPLETE * 2):
             self.assertTrue(reports_no_errors(written.encode()), written)
@@ -260,7 +275,7 @@ time.sleep({LONG})""")
         self.program.unlink()
         missing = f'NOT_INDEXED {clone}: chunkhound is not installed here, or not on PATH'
         self.assertEqual(self.index(), [f'{missing}; {HAS_GAPS}'])
-        path_of_mark(clone).unlink()
+        path_of_gaps_mark(clone).unlink()
         self.assertEqual(self.index() + self.index(), [missing] * 2)       # no run touched it, so it has no new gaps
 
     def test_where_the_kit_cannot_write_its_own_files_the_clone_is_passed_over(self):
@@ -269,7 +284,7 @@ time.sleep({LONG})""")
         self.has_chunkhound(DEVELOPER=clone, REVIEWER=next_clone)
         exclude = clone / '.git' / 'info' / 'exclude'
         exclude.unlink()
-        lock, mark = Path(state_path(self.cfg, str(clone), '.lock')), path_of_mark(clone)
+        lock, mark = Path(state_path(self.cfg, str(clone), '.lock')), path_of_gaps_mark(clone)
         for what, in_the_way, has_gaps in (('the lock', lock, False), ('the lines for git', exclude, False),
                                            ('the mark', mark, True)):
             with self.subTest(what):
@@ -340,7 +355,7 @@ with open({str(done)!r}, 'w') as file: json.dump([has_lock, os.getsid(os.getppid
         self.wait_until(self.given.exists)
         command.kill()
         command.wait(LONG)
-        self.assertTrue(path_of_mark(clone).exists())
+        self.assertTrue(path_of_gaps_mark(clone).exists())
         self.assertEqual(self.index(), [f'NOT_INDEXED {clone}: another command of the kit makes this index now'])
         self.assertEqual(len(self.given_to_chunkhound()), 1)
         go_on.touch()
@@ -357,7 +372,7 @@ with open({str(done)!r}, 'w') as file: json.dump([has_lock, os.getsid(os.getppid
         command.wait(LONG)
         self.assertEqual([self.is_locked(file) for file in (lock, *files)], [True] * 3)
         self.wait_until(lambda: not any(map(self.is_locked, (lock, *files))))
-        self.assertTrue(path_of_mark(clone).exists())
+        self.assertTrue(path_of_gaps_mark(clone).exists())
 
     def test_ctrl_c_ends_chunkhound_with_its_group_at_once_and_leaves_the_mark(self):
         clone, lock = self.one_clone(), state_path(self.cfg, str(self.folder / 'one'), '.lock')
@@ -367,7 +382,7 @@ with open({str(done)!r}, 'w') as file: json.dump([has_lock, os.getsid(os.getppid
         command.send_signal(signal.SIGINT)
         self.assertEqual(command.wait(LONG / 2), -signal.SIGINT)
         self.wait_until(lambda: not any(map(self.is_locked, (lock, *files))))
-        self.assertTrue(path_of_mark(clone).exists())
+        self.assertTrue(path_of_gaps_mark(clone).exists())
 
     def test_what_chunkhound_started_is_ended_with_it_however_it_ends(self):
         clone = self.one_clone()
@@ -395,7 +410,7 @@ with open({str(done)!r}, 'w') as file: json.dump([has_lock, os.getsid(os.getppid
         with mock.patch.object(sys, 'executable', str(program)):
             self.assertEqual(self.index(), [f'INDEX_HAS_GAPS {clone}: {NO_ANSWER}; {HAS_GAPS}'])
         self.assertLess(time.monotonic() - began, LONG / 2)
-        self.assertTrue(path_of_mark(clone).exists())
+        self.assertTrue(path_of_gaps_mark(clone).exists())
 
     def test_the_group_is_ended_before_its_first_process_is_waited_for_and_all_is_read(self):
         """After the wait another group could have its number."""
@@ -419,7 +434,7 @@ with open({str(done)!r}, 'w') as file: json.dump([has_lock, os.getsid(os.getppid
                     program.write_text(f'#!/bin/sh\n{script}\n')
                     program.chmod(0o755)
                 self.assertEqual(self.index(force_reindex=True), [f'INDEX_HAS_GAPS {clone}: {reason}; {HAS_GAPS}'])
-                self.assertTrue(path_of_mark(clone).exists())
+                self.assertTrue(path_of_gaps_mark(clone).exists())
 
     def test_the_lock_stays_while_a_program_that_inherited_it_runs(self):
         """Also when an exception ends the work on the index."""

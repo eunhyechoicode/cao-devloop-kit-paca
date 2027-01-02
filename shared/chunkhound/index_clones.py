@@ -8,8 +8,8 @@ import os
 import shutil
 
 from shared.chunkhound.ignore_in_clone import NO_CLONE, why_git_does_not_ignore
-from shared.chunkhound.index_state import (IndexInUse, index_locked, is_marked_with_gaps, mark_with_gaps, path_of_mark,
-                                           printable)
+from shared.chunkhound.index_state import (IndexInUse, index_locked, is_marked_with_gaps, mark_with_gaps,
+                                           mark_with_provider, path_of_gaps_mark, printable)
 from shared.chunkhound.run_chunkhound import why_index_is_not_complete
 from shared.team.roles import TeamRole
 from shared.team.tools_of_roles import tools_for
@@ -45,7 +45,7 @@ def index_clone(cfg, clone, force_reindex):
     """What came of it, as one line."""
     mark = None
     try:
-        mark = path_of_mark(clone)
+        mark = path_of_gaps_mark(clone)
         if mark is None:
             return result_line('NOT_INDEXED', clone, NO_CLONE, has_gaps=False)
         with index_locked(cfg, clone) as lock:
@@ -59,6 +59,7 @@ def index_clone(cfg, clone, force_reindex):
             if reason:
                 return result_line('INDEX_HAS_GAPS', clone, reason, has_gaps=True)
             mark.unlink()
+            mark_with_provider(clone)       # without one ChunkHound ends with an error, as no run has --no-embeddings
             return f'INDEXED {clone}'
     except IndexInUse:
         return f'NOT_INDEXED {clone}: another command of the kit makes this index now'

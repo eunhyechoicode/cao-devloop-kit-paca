@@ -1,6 +1,7 @@
-"""What the kit keeps about the index of each clone: a lock in state/chunkhound/, and a mark while the index has gaps.
-The mark is in the git folder of the clone, where git never shows it and where it goes with the clone. A clone is named
-by its real folder, with every link followed. Library only."""
+"""What the kit keeps about the index of each clone: a lock in state/chunkhound/, a mark while the index has gaps,
+and a mark that ChunkHound has an embedding provider there. The marks are in the git folder of the clone, where git
+never shows them and where they go with the clone. A clone is named by its real folder, with every link followed.
+Library only."""
 import fcntl
 import hashlib
 import os
@@ -38,7 +39,7 @@ def index_locked(cfg, clone):
         yield lock
 
 
-def path_of_mark(clone):
+def path_of_gaps_mark(clone):
     """None when git finds no clone there."""
     return path_in_git_folder(clone, 'devloop-chunkhound-index-has-gaps')
 
@@ -50,3 +51,23 @@ def is_marked_with_gaps(mark):
 
 def mark_with_gaps(mark):
     write_in_one_step(mark, '')
+
+
+def path_of_provider_mark(clone):
+    """None when git finds no clone there."""
+    return path_in_git_folder(clone, 'devloop-chunkhound-has-provider')
+
+
+def is_marked_with_provider(clone):
+    """Whether a run of the kit has shown that ChunkHound has an embedding provider, and none has failed since."""
+    mark = path_of_provider_mark(clone)
+    return mark is not None and os.path.lexists(mark)
+
+
+def mark_with_provider(clone):
+    write_in_one_step(path_of_provider_mark(clone), '')
+
+
+def remove_provider_mark(clone):
+    if mark := path_of_provider_mark(clone):
+        mark.unlink(missing_ok=True)

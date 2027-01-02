@@ -90,8 +90,8 @@ these places, and a later one wins: the environment, its global settings file (s
 
 While ChunkHound is switched on, `bin/devloop workplace check` warns when
 
-- no provider is named, also when there is a key or an address, with which ChunkHound would take `openai`;
-- the provider has neither a key nor an address;
+- its shell sees no provider, also when there is a key or an address, with which ChunkHound would take `openai`;
+- its shell sees neither a key nor an address for the provider;
 - the provider is `voyageai` and its format for reranking is not `voyage`;
 - the provider is `voyageai`, with an address for reranking and the format `voyage` or `cohere`, but without a model for
   reranking: ChunkHound refuses such settings;
@@ -100,6 +100,9 @@ While ChunkHound is switched on, `bin/devloop workplace check` warns when
 - a settings file of ChunkHound cannot be read.
 
 It asks no provider whether a key is right, and sees the environment of its own shell, which the agents may not have.
+A program of your own around `chunkhound` may give the provider or the key: `bin/devloop agent_tools index` shows whether
+that works. ChunkHound makes no index with embeddings without a provider, so after a line `INDEXED <clone>` the first two
+warnings no longer come for that clone, until a later run of the kit's command ends because ChunkHound failed.
 
 ## ChunkHound's index
 

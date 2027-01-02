@@ -1,21 +1,25 @@
-"""Whether ChunkHound has an embedding provider, by the places where ChunkHound 7.0.0 takes one from. Asks nothing of
-the web. Of a key, and of an address, which can have one in it, only whether it is there is kept. No text is made of
-either, nor of the error of a file that cannot be read, which can quote it. Library only."""
+"""Whether this shell sees an embedding provider for ChunkHound, by the places where ChunkHound 7.0.0 takes one from. A
+program around `chunkhound` may give one that it does not see: the mark of an index run of the kit that ended well counts
+too. Starts no ChunkHound and asks nothing of the web. Of a key, and of an address, which can have one in it, only
+whether it is there is kept. No text is made of either, nor of the error of a file that cannot be read, which can quote
+it. Library only."""
 import json
 import os
 from pathlib import Path
 
 from shared.chunkhound.index_clones import clones_with_chunkhound
-from shared.chunkhound.index_state import printable
+from shared.chunkhound.index_state import is_marked_with_provider, printable
 
 # In the home folder. Only the first that exists counts.
 GLOBAL_SETTINGS_FILES = ('.config/chunkhound/chunkhound.json', '.config/chunkhound/.chunkhound.json',
                          '.chunkhound/chunkhound.json', '.chunkhound/.chunkhound.json', 'chunkhound.json',
                          '.chunkhound.json')
-NO_PROVIDER = ('ChunkHound has no embedding provider: neither CHUNKHOUND_EMBEDDING__PROVIDER nor a settings file of '
-               'ChunkHound names one')
-NO_KEY = ("ChunkHound's embedding provider has neither a key nor a base_url: a key belongs in "
-          'CHUNKHOUND_EMBEDDING__API_KEY or, for voyageai, in VOYAGE_API_KEY')
+MAY_BE_GIVEN = ('(a program around `chunkhound` may give one, and `bin/devloop agent_tools index` shows whether it '
+                'works)')
+NO_PROVIDER = (f'this shell sees no embedding provider for ChunkHound {MAY_BE_GIVEN}: neither '
+               'CHUNKHOUND_EMBEDDING__PROVIDER nor a settings file of ChunkHound names one')
+NO_KEY = (f"this shell sees neither a key nor a base_url for ChunkHound's embedding provider {MAY_BE_GIVEN}: a key "
+          'belongs in CHUNKHOUND_EMBEDDING__API_KEY or, for voyageai, in VOYAGE_API_KEY')
 NO_VOYAGE_FORMAT = ("ChunkHound's embedding provider is voyageai, but its format for reranking is not voyage: that "
                     'belongs in CHUNKHOUND_EMBEDDING__RERANK_FORMAT, or in rerank_format of a settings file of '
                     'ChunkHound')
@@ -51,11 +55,11 @@ def missing_for(clone):
             return [f'{file} cannot be read as a settings file of ChunkHound']
         embedding |= in_file
     if not embedding['provider']:
-        return [NO_PROVIDER]
+        return [] if has_shown_provider(clone) else [NO_PROVIDER]
     is_voyage = embedding['provider'] == 'voyageai'
     has_key = embedding['api_key'] or (is_voyage and bool(os.environ.get('VOYAGE_API_KEY')))
     missing = []
-    if not has_key and not embedding['base_url']:
+    if not has_key and not embedding['base_url'] and not has_shown_provider(clone):
         missing.append(NO_KEY)
     if not is_voyage:
         return missing + refused_for_reranking_without_voyageai(embedding)
@@ -64,6 +68,11 @@ def missing_for(clone):
     if needs_rerank_model(embedding) and not has_rerank_model(embedding):
         missing.append(NO_RERANK_MODEL)
     return missing
+
+
+def has_shown_provider(clone):
+    """Not asked for '', where no role has a path: git would look in the folder of this command."""
+    return clone != '' and is_marked_with_provider(clone)
 
 
 def refused_for_reranking_without_voyageai(embedding):
