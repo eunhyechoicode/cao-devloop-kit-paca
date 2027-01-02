@@ -212,8 +212,8 @@ def refuse_changed_team_name(cfg, earlier):
         stops = ''.join(f'stop {name} with {how}, ' for name, how in programs.items())
         sys.exit(f"REFUSED team.name was changed, and {'; '.join(reasons)}\n"
                  'hint: nothing was changed. While a Story is open, put the earlier team.name back and let the Story '
-                 f"end. Then, in this order: close the team's session in CAO, {stops}change team.name, run bin/devloop "
-                 'team install, run bin/devloop team up')
+                 f"end. Then, in this order: close the team's session in CAO, {stops}change team.name, run "
+                 'setup/clones.sh, run bin/devloop team install, run bin/devloop team up')
 
 
 def refuse_changed_session(cfg):

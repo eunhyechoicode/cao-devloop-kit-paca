@@ -566,8 +566,11 @@ Stories:
    `services/pr_watch/start.sh stop`, or `systemctl --user disable --now <name>` for each unit.
 3. Change the setting. `bin/devloop workplace check` says whether it is right, and `bin/devloop workplace names` prints
    the new names.
-4. Run `setup/clones.sh`, which makes the clones with the new name. Those with the earlier name stay where they are, and
-   no agent works in them any more. Delete them yourself, when they hold nothing that you still need.
+4. Run `setup/clones.sh`. A clone that follows from `clones_folder` has a new path now, and the script makes it. One
+   whose path you set in `[clones]` keeps that path and stays in use; to take over the new layout for it too, empty its
+   path and set `clones_folder` before you run the script.
+   The script deletes nothing. Delete an older clone yourself, but only when `bin/devloop workplace names` does not
+   print its folder, no `workdir` that you set names it, and it holds nothing that you still need.
 5. Run `bin/devloop team install`, then `bin/devloop team up`.
 6. Start both programs: their `start.sh` takes the new name by itself. With systemd install each unit under its new name,
    as the first lines of the `.service` file say.

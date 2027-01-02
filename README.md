@@ -339,6 +339,9 @@ only when step 2 says so.
    `devloop-watch` are called `devloop-pr-watch` now: a kit that has this name already stops that one. The new
    `start.sh stop` does not find the old one. When it still runs, step 2 prints a line that begins with
    `OLD_PROGRAM devloop-watch` and says how to stop it, and the new one does not start.
+   In a team with another `team.name` the units can have other names, and a unit with one of these names can be another
+   kit's. `grep -lxF "WorkingDirectory=$PWD" ~/.config/systemd/user/*.service` prints those of this kit: stop these, and
+   note their names for step 4.
 2. Update the kit's folder, then bring your settings over: `bin/devloop workplace convert`. It is the same command
    whether they are JSON or TOML, and it says `ALREADY` and changes nothing when all is up to date. It writes
    `workplace.local.toml` with the new names (`RENAMED`, or `CONVERTED` from JSON) and without each `profile`
@@ -364,24 +367,27 @@ only when step 2 says so.
    keeps the text of its old profile until then. Now you may remove each profile that step 2 named as `NOT_USED`, when
    no other kit needs it: `cao profile remove <name>`.
 4. Start the two programs again: `services/pr_watch/start.sh` and `services/paca_receiver/start.sh`. With the units,
-   look first: `grep ExecStart ~/.config/systemd/user/devloop-*.service`. When `devloop-pr-watch.service` and
-   `devloop-paca-receiver.service` are both there and name `bin/devloop`, only start them:
-   `systemctl --user start devloop-pr-watch devloop-paca-receiver`. When not, the copies have an old path or an old
-   name: install them again and start them. The unit with the old name has to go, or it starts again at the next login.
+   take their names from `bin/devloop workplace names`, which prints each as `unit`. For the team `devloop` they are
+   `devloop-pr-watch.service` and `devloop-paca-receiver.service`; another team writes its own two in their place below.
+   Then look: `grep ExecStart ~/.config/systemd/user/*.service`. When both are there and name `bin/devloop` in this
+   kit's folder, only start them: `systemctl --user start devloop-pr-watch devloop-paca-receiver`. When not, the copies
+   have an old path or an old name: install them again and start them. A unit of this kit with an old name has to go, or
+   it starts again at the next login.
 
    ```sh
+   # another team: its own two names, without .service
+   watch=devloop-pr-watch receiver=devloop-paca-receiver
+   # another team: here each unit from step 1 that has neither of these two names, or no such line when there is none
    systemctl --user disable --now devloop-watch
-   cp services/*/*.service ~/.config/systemd/user/
-   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-pr-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
-   # only when your old copy of devloop-watch.service had EnvironmentFile switched on:
-   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-pr-watch.service
-   systemctl --user daemon-reload && systemctl --user enable --now devloop-pr-watch devloop-paca-receiver
+   cp services/pr_watch/devloop-pr-watch.service ~/.config/systemd/user/$watch.service
+   cp services/paca_receiver/devloop-paca-receiver.service ~/.config/systemd/user/$receiver.service
+   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/$watch.service ~/.config/systemd/user/$receiver.service
+   # only when your old unit, such as devloop-watch.service, had EnvironmentFile switched on:
+   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/$watch.service
+   systemctl --user daemon-reload && systemctl --user enable --now $watch $receiver
    ```
 
 These steps are for all the moves and the new names together: one restart is enough.
-
-In a team with another `team.name` the two programs have other names than in step 4: `bin/devloop workplace names` prints
-their units.
 
 **If a Story is still open**, put the kit's code back to the version from before the update; your settings stay as they
 are. When step 2 has changed them already, put the `.old` file back in their place too. Start the two programs again,

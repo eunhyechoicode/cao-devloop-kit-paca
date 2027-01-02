@@ -287,8 +287,8 @@ class InstalledProfilesTest(unittest.TestCase):
                 for argv in (['install'], ['up'], ['up', '--add-missing'], ['status']):
                     line, hint = self.team(*argv).split('\n')
                     self.assertEqual(line, f'REFUSED team.name was changed, and {why}')
-                    self.assertRegex(hint, "close the team's session in CAO, change team.name, run bin/devloop team "
-                                           'install, run bin/devloop team up$')
+                    self.assertRegex(hint, "close the team's session in CAO, change team.name, run setup/clones.sh, run "
+                                           'bin/devloop team install, run bin/devloop team up$')
             self.assertEqual((file.read_bytes(), self.calls.exists(), {call[0] for call in cao.mock_calls}),
                              (before, False, {'', '().session_terminals'}))
             cao.return_value.session_terminals.side_effect = CaoError(0, 'refused')

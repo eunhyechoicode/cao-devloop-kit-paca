@@ -487,6 +487,8 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    유닛으로 돌린다면 `systemctl --user stop devloop-watch devloop-paca-receiver`입니다.
    `services/`가 이미 있는 키트라면 그 대신 `services/pr_watch/start.sh stop`과 `services/paca_receiver/start.sh stop`으로 멈춥니다.
    세션과 유닛 `devloop-watch`의 이름은 이제 `devloop-pr-watch`입니다. 이미 새 이름을 쓰는 키트라면 그 이름으로 멈춥니다. 새 `start.sh stop`은 예전 이름의 프로그램을 찾지 못합니다.
+   `team.name`이 다른 팀에서는 유닛의 이름이 이와 다를 수 있고, 이 이름의 유닛이 다른 키트의 것일 수도 있습니다.
+   `grep -lxF "WorkingDirectory=$PWD" ~/.config/systemd/user/*.service`가 보여 주는 것이 이 키트의 유닛입니다. 그 유닛을 멈추고, 4번에서 쓸 수 있게 이름을 적어 둡니다.
    예전 것이 아직 돌고 있으면 2번에서 `OLD_PROGRAM devloop-watch`로 시작하는 줄이 멈추는 방법을 알려 주고, 새 프로그램은 시작되지 않습니다.
 2. 키트 폴더를 업데이트하고, 설정을 새 키트에 맞게 바꿉니다: `bin/devloop workplace convert`.
    설정이 JSON이든 TOML이든 명령은 같습니다. 모두 이미 맞으면 `ALREADY`라고 하고 아무것도 바꾸지 않습니다.
@@ -513,22 +515,25 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    돌고 있는 에이전트는 그때까지 예전 프로필의 내용을 그대로 씁니다.
    이제 2번에서 `NOT_USED`로 나온 프로필은 다른 키트가 쓰지 않으면 지워도 됩니다: `cao profile remove <name>`.
 4. 두 프로그램을 다시 시작합니다: `services/pr_watch/start.sh`, `services/paca_receiver/start.sh`.
-   유닛으로 돌린다면 먼저 `grep ExecStart ~/.config/systemd/user/devloop-*.service`로 확인합니다.
-   `devloop-pr-watch.service`와 `devloop-paca-receiver.service`가 둘 다 있고 `bin/devloop`을 부르면 시작만 합니다:
+   유닛으로 돌린다면 맞는 이름부터 봅니다. `bin/devloop workplace names`가 `unit`으로 보여 줍니다. `devloop` 팀은 `devloop-pr-watch.service`와 `devloop-paca-receiver.service`입니다. 다른 팀은 아래에서 이 두 이름 대신 자기 팀의 이름을 씁니다.
+   그다음 `grep ExecStart ~/.config/systemd/user/*.service`로 확인합니다. 두 이름의 유닛이 다 있고 이 키트 폴더의 `bin/devloop`을 부르면 시작만 합니다:
    `systemctl --user start devloop-pr-watch devloop-paca-receiver`.
-   그렇지 않으면 예전 경로나 예전 이름의 복사본이므로, 다시 설치하고 시작합니다. 예전 이름의 유닛은 꺼 두어야 합니다. 그러지 않으면 다음에 로그인할 때 다시 시작됩니다.
+   그렇지 않으면 예전 경로나 예전 이름의 복사본이므로, 다시 설치하고 시작합니다. 이 키트의 예전 이름 유닛은 꺼 두어야 합니다. 그러지 않으면 다음에 로그인할 때 다시 시작됩니다.
 
    ```sh
+   # 다른 팀은 자기 팀의 두 이름을 .service 없이 적습니다.
+   watch=devloop-pr-watch receiver=devloop-paca-receiver
+   # 다른 팀은 다음 줄에, 1번에서 적어 둔 유닛 가운데 이 두 이름이 아닌 것을 적습니다. 없으면 그 줄은 뺍니다.
    systemctl --user disable --now devloop-watch
-   cp services/*/*.service ~/.config/systemd/user/
-   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/devloop-pr-watch.service ~/.config/systemd/user/devloop-paca-receiver.service
-   # 예전 devloop-watch.service에서 EnvironmentFile을 켜 두었을 때만:
-   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/devloop-pr-watch.service
-   systemctl --user daemon-reload && systemctl --user enable --now devloop-pr-watch devloop-paca-receiver
+   cp services/pr_watch/devloop-pr-watch.service ~/.config/systemd/user/$watch.service
+   cp services/paca_receiver/devloop-paca-receiver.service ~/.config/systemd/user/$receiver.service
+   sed -i "s#@KIT@#$PWD#" ~/.config/systemd/user/$watch.service ~/.config/systemd/user/$receiver.service
+   # devloop-watch.service 같은 예전 유닛에서 EnvironmentFile을 켜 두었을 때만:
+   # sed -i 's/^# EnvironmentFile/EnvironmentFile/' ~/.config/systemd/user/$watch.service
+   systemctl --user daemon-reload && systemctl --user enable --now $watch $receiver
    ```
 
 이 순서는 지금까지 파일이 옮겨진 모든 변경과 새 이름에 함께 맞습니다. 한 번만 다시 시작하면 됩니다.
-`team.name`이 다른 팀에서는 두 프로그램의 이름이 4번과 다릅니다. 유닛의 이름은 `bin/devloop workplace names`가 보여 줍니다.
 
 **끝나지 않은 Story가 아직 있으면** 키트의 코드를 업데이트하기 전 버전으로 되돌립니다. 설정은 그대로 둡니다. 2번에서 설정이 이미 바뀌었다면 `.old` 파일도 제자리로 되돌립니다. 두 프로그램을 다시 시작하고, 그 Story가 끝나면 1번부터 합니다.
 이때 `workplace convert`는 바꿀 설정이 없어도 `REFUSED <KEY> is not closed`라고 합니다. 다음 Story를 위해 세션을 비우는 중이면 `REFUSED the clearing before <KEY> is not over`라고 합니다.
@@ -597,7 +602,9 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 1. CAO에서 팀의 세션을 닫습니다.
 2. 아직 예전 이름일 때 두 프로그램을 멈춥니다: `services/paca_receiver/start.sh stop`, `services/pr_watch/start.sh stop`. 유닛으로 돌린다면 유닛마다 `systemctl --user disable --now <name>`을 실행합니다.
 3. 설정을 바꾸고 `bin/devloop workplace check`로 확인합니다. 새 이름은 `bin/devloop workplace names`가 보여 줍니다.
-4. `setup/clones.sh`로 새 이름의 클론을 만듭니다. 예전 이름의 클론은 그대로 남고, 이제 에이전트가 쓰지 않습니다. 필요한 것이 남아 있지 않으면 직접 지웁니다.
+4. `setup/clones.sh`를 실행합니다. `clones_folder`에서 경로가 나오는 클론은 경로가 바뀌었으므로 새로 만들어집니다. `[clones]`에 경로를 직접 적은 클론은 그 경로 그대로 계속 씁니다.
+   직접 적은 클론도 새 구조로 바꾸려면, 실행하기 전에 그 경로를 비우고 `clones_folder`를 적습니다.
+   예전 클론은 저절로 지워지지 않습니다. `bin/devloop workplace names`에 그 폴더가 나오지 않고, 직접 적은 `workdir`도 그 폴더를 가리키지 않고, 필요한 것이 남아 있지 않을 때만 직접 지웁니다.
 5. `bin/devloop team install`, 이어서 `bin/devloop team up`을 실행합니다.
 6. 두 프로그램을 시작합니다. `start.sh`는 새 이름을 스스로 씁니다. 유닛은 `.service` 파일의 첫 줄들에 적힌 대로 새 이름으로 설치합니다.
 

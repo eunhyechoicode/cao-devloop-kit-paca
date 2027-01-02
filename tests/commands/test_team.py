@@ -154,7 +154,7 @@ class UpWithOpenStoryTest(StoryCase):
         for command in (do_install, do_status, lambda cfg: do_up(cfg, False), lambda cfg: do_up(cfg, True)):
             with mock.patch('subprocess.run', Machine().answer), \
                     self.assertRaisesRegex(SystemExit, f'REFUSED team.name was changed, and {why}\n.*close '
-                                           "the team's session in CAO, change team.name, run bin/devloop team install"):
+                                           "the team's session in CAO, change team.name, run setup/clones.sh, run "):
                 command(self.cfg)
 
     def test_a_start_that_ends_early_leaves_the_name_of_the_team_whose_agents_run(self):
