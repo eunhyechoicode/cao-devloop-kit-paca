@@ -155,6 +155,7 @@ class IndexClonesTest(ChunkHoundCase):
         for what, fault, reason in (
                 ('files with errors', {'printed': WITH_ERRORS}, NO_ZERO),
                 ('skipped files', {'printed': WITH_TIMEOUT}, SKIPPED),
+                ('both', {'printed': WITH_TIMEOUT.replace('Errors: 0', 'Errors: 1')}, f'{NO_ZERO}; {SKIPPED}'),
                 ('a failure', {'status': 3}, 'ChunkHound ended with exit status 3'),
                 ('no summary', {'printed': ''}, NO_ZERO)):
             with self.subTest(what):

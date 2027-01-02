@@ -109,7 +109,7 @@ agent brings it up to date again before it asks. The command prints one line for
 |---|---|
 | `INDEXED <clone>` | the run ended well, and no earlier one left gaps |
 | `NOT_INDEXED ...` | ChunkHound was not started, and the line says why: it is not installed, the path of the clone is empty, git would still show what it leaves, or another command of the kit makes this index now |
-| `INDEX_HAS_GAPS <clone>: ...` | this run or an earlier one did not end well: files had errors, ChunkHound failed, or it took longer than `CHUNKHOUND_INDEX_TIMEOUT_SECONDS` in `shared/connections.py` |
+| `INDEX_HAS_GAPS <clone>: ...` | this run or an earlier one did not end well: files had errors, ChunkHound skipped files for its own time limit, ChunkHound failed, or it took longer than `CHUNKHOUND_INDEX_TIMEOUT_SECONDS` in `shared/connections.py` |
 
 **Git.** The kit writes `.chunkhound/` and `.chunkhound.json` into the clone's own exclude file and commits nothing. Where git
 would still show one of them, as in a repository that commits `.chunkhound.json`, it makes no index.

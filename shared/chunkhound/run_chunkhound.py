@@ -27,13 +27,14 @@ def why_index_is_not_complete(clone, force_reindex, lock):
                 end_process_group(chunkhound.pid)
     if chunkhound.returncode:
         return f'ChunkHound ended with exit status {chunkhound.returncode}'
+    reasons = []        # one run can have both
     if not reports_no_errors(b'\n'.join(written)):
-        return 'ChunkHound did not report `Errors: 0 files`'
+        reasons.append('ChunkHound did not report `Errors: 0 files`')
     if skipped := count_files_skipped_for_time_limit(b'\n'.join(written)):
-        return (f'files that ChunkHound skipped for its own time limit: {skipped}. Before a forced run, set a higher '
-                'CHUNKHOUND_INDEXING__PER_FILE_TIMEOUT_SECONDS in the environment, or name the file under '
-                "indexing.exclude in ChunkHound's settings")
-    return None
+        reasons.append(f'files that ChunkHound skipped for its own time limit: {skipped}. Before a forced run, set a '
+                       'higher CHUNKHOUND_INDEXING__PER_FILE_TIMEOUT_SECONDS in the environment, or name the file '
+                       "under indexing.exclude in ChunkHound's settings")
+    return '; '.join(reasons) or None
 
 
 def reports_no_errors(written):
