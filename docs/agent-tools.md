@@ -95,6 +95,8 @@ While ChunkHound is switched on, `bin/devloop workplace check` warns when
 - the provider is `voyageai` and its format for reranking is not `voyage`;
 - the provider is `voyageai`, with an address for reranking and the format `voyage` or `cohere`, but without a model for
   reranking: ChunkHound refuses such settings;
+- the provider is another one, such as `openai`, and its format for reranking is `voyage`, or is `cohere` without a model for
+  reranking: ChunkHound refuses such settings, also without an address for reranking;
 - a settings file of ChunkHound cannot be read.
 
 It asks no provider whether a key is right, and sees the environment of its own shell, which the agents may not have.

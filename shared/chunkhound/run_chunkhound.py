@@ -16,7 +16,9 @@ def why_index_is_not_complete(clone, force_reindex, lock):
     """Makes the index or brings it up to date. None when it is complete, else the reason, which has nothing that
     ChunkHound wrote: a key may be in it. What makes the index inherits the open file `lock`, and goes on when this
     command is killed. Any other end of this command, such as Ctrl-C, ends it too."""
-    command = [sys.executable, '-c', 'from shared.chunkhound.run_with_time_limit import main; main()',
+    # -E: that process finds `shared` in its working folder also when PYTHONSAFEPATH is set. ChunkHound inherits the
+    # variable as it is.
+    command = [sys.executable, '-E', '-c', 'from shared.chunkhound.run_with_time_limit import main; main()',
                str(CHUNKHOUND_INDEX_TIMEOUT_SECONDS), str(lock.fileno()), clone,
                *(['--force-reindex'] if force_reindex else [])]
     try:

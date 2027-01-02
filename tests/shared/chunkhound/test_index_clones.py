@@ -233,6 +233,12 @@ class IndexClonesTest(ChunkHoundCase):
         self.other_chunkhound('', then=f'print({COMPLETE!r}, file=sys.stderr)')
         self.assertEqual(self.index(), [f'INDEXED {clone}'])
 
+    def test_with_pythonsafepath_the_index_is_complete_and_chunkhound_gets_the_variable_too(self):
+        clone = self.one_clone()
+        self.other_chunkhound(then="if os.environ.get('PYTHONSAFEPATH') != 'yes': sys.exit(4)")
+        with mock.patch.dict(os.environ, {'PYTHONSAFEPATH': 'yes'}):
+            self.assertEqual(self.index(), [f'INDEXED {clone}'])
+
     def test_an_index_that_never_ends_is_ended_and_has_gaps(self):
         clone = self.one_clone()
         with open(self.folder / 'runs', 'w') as runs:
@@ -383,7 +389,7 @@ with open({str(done)!r}, 'w') as file: json.dump([has_lock, os.getsid(os.getppid
         silent = shlex.join([sys.executable, '-I', '-c', f'import time; time.sleep({LONG})'])
         self.program.write_text(f'#!/bin/sh\nexec {silent}\n')     # one that writes would end with its closed pipe
         faulty = shlex.join([sys.executable, '-c', CANNOT_WATCH])
-        program.write_text(f'#!/bin/sh\nshift 2\nexec {faulty} "$@"\n')     # without the `-c` of the kit and its code
+        program.write_text(f'#!/bin/sh\nshift 3\nexec {faulty} "$@"\n')     # without the kit's `-E -c` and its code
         program.chmod(0o755)
         began = time.monotonic()
         with mock.patch.object(sys, 'executable', str(program)):

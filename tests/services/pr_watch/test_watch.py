@@ -260,6 +260,25 @@ class HealthLineTest(unittest.TestCase):
         self.cao.down = None
         self.assertEqual((self.look(), self.alerts), ([], [conductor]))     # its alert was resolved in between
 
+    def test_a_pull_request_that_was_closed_before_the_first_look_is_told_once_and_compared_when_it_is_open_again(self):
+        self.cao.status_of['d1'] = 'idle'
+        self.write_story(state='pr', pr=7)
+        closed = '- GITHUB closed: pr#7 closed without merge'
+
+        def look_at(state, *feedback, dry_run=False):
+            pull_request = {'number': 7, 'head': 'a' * 40, 'state': state, 'merged': False, 'mergeable_state': 'clean',
+                            'auto_merge': False, 'checks': {}, 'approved_on_head': False, 'owner_items': [*feedback],
+                            'required': []}
+            with mock.patch('services.pr_watch.watch.snapshot', return_value=pull_request):
+                return self.look(dry_run=dry_run)
+
+        with mock.patch('builtins.print') as out:
+            look_at('closed', dry_run=True)
+        self.assertIn(closed, out.call_args_list[0].args[0])
+        self.assertFalse(Path(self.store.path('github.json')).exists())
+        self.assertEqual([look_at('closed'), look_at('closed'), look_at('open', 'comment:5')],
+                         [[closed], [], ['- GITHUB human_feedback: pr#7 new feedback from a person: comment:5']])
+
     def test_a_dry_run_saves_nothing_of_a_line(self):
         with mock.patch('builtins.print') as out:
             self.assertEqual(self.look(dry_run=True), [])
