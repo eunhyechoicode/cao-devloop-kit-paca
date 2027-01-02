@@ -1,5 +1,6 @@
 """Runs `chunkhound index` in one clone, and ends it when its time is over. What ChunkHound does is taken from the
 source of 7.0.0. Library only."""
+import re
 import subprocess
 from contextlib import suppress
 
@@ -28,6 +29,10 @@ def why_index_is_not_complete(clone, force_reindex, lock):
         return f'ChunkHound ended with exit status {chunkhound.returncode}'
     if not reports_no_errors(b'\n'.join(written)):
         return 'ChunkHound did not report `Errors: 0 files`'
+    if skipped := count_files_skipped_for_time_limit(b'\n'.join(written)):
+        return (f'files that ChunkHound skipped for its own time limit: {skipped}. Before a forced run, set a higher '
+                'CHUNKHOUND_INDEXING__PER_FILE_TIMEOUT_SECONDS in the environment, or name the file under '
+                "indexing.exclude in ChunkHound's settings")
     return None
 
 
@@ -35,3 +40,9 @@ def reports_no_errors(written):
     """Whether its summary is there and says so. ChunkHound ends with exit status 0 also when files had errors, and
     when it was interrupted."""
     return {line.strip() for line in written.splitlines() if b'Errors:' in line} == {b'Errors: 0 files'}
+
+
+def count_files_skipped_for_time_limit(written):
+    """By the line that its summary has only when there are some. They are not among its errors."""
+    found = re.search(rb'^[ \t]*Timeout: (\d+) files\s*$', written, re.MULTILINE)
+    return int(found[1]) if found else 0

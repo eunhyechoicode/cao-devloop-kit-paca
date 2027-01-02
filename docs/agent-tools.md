@@ -93,6 +93,8 @@ While ChunkHound is switched on, `bin/devloop workplace check` warns when
 - no provider is named, also when there is a key or an address, with which ChunkHound would take `openai`;
 - the provider has neither a key nor an address;
 - the provider is `voyageai` and its format for reranking is not `voyage`;
+- the provider is `voyageai`, with an address for reranking and the format `voyage` or `cohere`, but without a model for
+  reranking: ChunkHound refuses such settings;
 - a settings file of ChunkHound cannot be read.
 
 It asks no provider whether a key is right, and sees the environment of its own shell, which the agents may not have.
@@ -118,9 +120,13 @@ run neither fills the gap nor tells of it. So the kit keeps a mark and repeats t
 money, so the kit never does it by itself. An agent's own `chunkhound index . --force-reindex` fills the gaps too, but does
 not take the mark away. Nor does a clone that is deleted and made again in the same place. An account without a payment
 method can have so low a request limit that even a small repository gets gaps: in a trial, 100 of 268 pieces were indexed.
+A file that ChunkHound 7.0.0 skipped for its own time limit is a gap too: it names those on a line `Timeout: N files` and
+still says `Errors: 0 files`. The kit's line says how many there are. Before the forced run, set a higher
+`CHUNKHOUND_INDEXING__PER_FILE_TIMEOUT_SECONDS` in the environment, or name the file under `indexing.exclude` in
+ChunkHound's settings: otherwise it is skipped again.
 
-**What the kit does not see.** The file errors of an agent's own `chunkhound index .`, and files that ChunkHound 7.0.0
-skipped for its own time limit: it names them on a line `Timeout: N files` and still says `Errors: 0 files`.
+**What the kit does not see.** The file errors of an agent's own `chunkhound index .`, and the files that such a run skipped
+for ChunkHound's own time limit.
 
 **Two writers.** By the source of 7.0.0 the index is a DuckDB file under `.chunkhound/db/` with an exclusive lock. A second
 `chunkhound index` does not wait: it ends with exit status 1. Two commands of the kit keep apart by a lock of the kit's, which

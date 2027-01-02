@@ -12,13 +12,18 @@ from unittest import mock
 
 from shared.chunkhound.index_clones import HAS_GAPS, index_clones
 from shared.chunkhound.index_state import index_locked, is_marked_with_gaps, state_path
-from shared.chunkhound.run_chunkhound import reports_no_errors
+from shared.chunkhound.run_chunkhound import count_files_skipped_for_time_limit, reports_no_errors
 from shared.kit_folder import KIT_FOLDER
 from tests.helpers.chunkhound import COMPLETE, KEY, ChunkHoundCase
 
 LINES = '.chunkhound/\n.chunkhound.json\n'
 LONG = 60       # seconds that a slow ChunkHound takes: no test may last so long
 WITH_ERRORS = COMPLETE.replace('Errors: 0', 'Errors: 2')
+WITH_TIMEOUT = (COMPLETE.replace('Errors:', '  Timeout: 12 files\nErrors:')
+                + f'Skipped Due to Timeout (12):\n  {KEY}.py\n')
+SKIPPED = ('files that ChunkHound skipped for its own time limit: 12. Before a forced run, set a higher '
+           'CHUNKHOUND_INDEXING__PER_FILE_TIMEOUT_SECONDS in the environment, or name the file under '
+           "indexing.exclude in ChunkHound's settings")
 NO_ZERO = 'ChunkHound did not report `Errors: 0 files`'
 # A command of the kit in a process of its own, which the test can end.
 INDEX = '''import json, sys
@@ -149,6 +154,7 @@ class IndexClonesTest(ChunkHoundCase):
         self.has_chunkhound(DEVELOPER=clone, REVIEWER=next_clone)
         for what, fault, reason in (
                 ('files with errors', {'printed': WITH_ERRORS}, NO_ZERO),
+                ('skipped files', {'printed': WITH_TIMEOUT}, SKIPPED),
                 ('a failure', {'status': 3}, 'ChunkHound ended with exit status 3'),
                 ('no summary', {'printed': ''}, NO_ZERO)):
             with self.subTest(what):
@@ -173,6 +179,12 @@ class IndexClonesTest(ChunkHoundCase):
                         'Errors: none files', 'Errors: files', 'Errors: 0', 'Errors: 0 files were read',
                         COMPLETE + 'Errors: ?'):
             self.assertFalse(reports_no_errors(written.encode()), written)
+
+    def test_only_the_line_of_the_summary_says_how_many_files_were_skipped(self):
+        for written, skipped in ((WITH_TIMEOUT, 12), ('  Timeout: 3 files\r\n', 3), (COMPLETE, 0), ('', 0),
+                                 ('x Timeout: 3 files', 0), ('Timeout: 3 files x', 0), ('Timeout: x files', 0)):
+            with self.subTest(written):
+                self.assertEqual(count_files_skipped_for_time_limit(written.encode()), skipped)
 
     def test_the_summary_counts_on_either_stream(self):
         clone = self.one_clone()
