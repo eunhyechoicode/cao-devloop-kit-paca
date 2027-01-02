@@ -3,10 +3,13 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
+import tempfile
 import time
 import unittest
 from datetime import datetime
+from fnmatch import fnmatch
 from pathlib import Path
 from threading import Thread
 from unittest import mock
@@ -25,6 +28,36 @@ from tests.helpers.conversations import write_claude_code_file
 from tests.helpers.story import S, StoryCase
 
 CONDUCTOR, DEVELOPER, HARD, REVIEWER = ROLE_ORDER[:4]
+
+
+class Machine:
+    """Stands in for tmux and systemctl, which are only asked. `panes` is {session: [(dead, start command, folder)]} and
+    `units` {unit: (state, folder)}; None when the machine does not have that program."""
+
+    def __init__(self):
+        self.panes, self.units, self.questions = {}, {}, 0
+
+    def answer(self, command, **how):
+        self.questions += 1
+        if tuple(command[:3]) == ('tmux', '-u', 'list-panes'):
+            return mock.Mock(stdout=self.list_panes(target=command[5], text=command[7]))
+        if tuple(command[:3]) == ('systemctl', '--user', 'show'):
+            return mock.Mock(stdout=self.show(command[-1], command[3:-1]))
+        raise AssertionError('a program of this machine was started')
+
+    def list_panes(self, target, text):
+        if self.panes is None:
+            raise FileNotFoundError
+        panes = {f'={session}:': panes for session, panes in self.panes.items()}.get(target, [])
+        match = re.search(r'#\{m:(.*),#\{pane_start_command\}\}', text)
+        return ''.join(text.replace(match[0], str(int(fnmatch(start, match[1])))).replace('#{pane_dead}', str(dead))
+                       .replace('#{session_path}', str(folder)) + '\n' for dead, start, folder in panes)
+
+    def show(self, unit, names):
+        if self.units is None:
+            raise FileNotFoundError
+        values = zip(('ActiveState', 'WorkingDirectory'), self.units.get(unit, ('inactive', '')))
+        return ''.join(f'{name}={value}\n' for name, value in values if name in names)
 
 
 class UpWithOpenStoryTest(StoryCase):
@@ -86,8 +119,8 @@ class UpWithOpenStoryTest(StoryCase):
 
     def up_with_no_agent(self, returncode=0):
         def launch(command, **how):
-            if '--agents' not in command:       # git, when the Story is opened meanwhile
-                return mock.Mock(returncode=1)
+            if '--agents' not in command:       # git, when the Story is opened meanwhile; tmux and systemctl
+                return mock.Mock(returncode=1, stdout='')
             self.start(command[command.index('--agents') + 1])
             return mock.Mock(returncode=returncode, stderr='failed')
         with mock.patch('subprocess.run', launch), self.assertRaises(SystemExit):
@@ -119,7 +152,7 @@ class UpWithOpenStoryTest(StoryCase):
 
     def assert_changed_name_is_refused(self, why):
         for command in (do_install, do_status, lambda cfg: do_up(cfg, False), lambda cfg: do_up(cfg, True)):
-            with mock.patch('subprocess.run', side_effect=AssertionError('a program of this machine was started')), \
+            with mock.patch('subprocess.run', Machine().answer), \
                     self.assertRaisesRegex(SystemExit, f'REFUSED team.name was changed, and {why}\n.*close '
                                            "the team's session in CAO, change team.name, run bin/devloop team install"):
                 command(self.cfg)
@@ -132,7 +165,8 @@ class UpWithOpenStoryTest(StoryCase):
                                               (0, no_terminal, (CONDUCTOR,)), (1, no_terminal, (CONDUCTOR,))):
                 self.cfg['team']['name'], self.running = 'devloop', list(ROLE_ORDER)
                 self.cao.session_terminals = terminals
-                self.up()
+                with mock.patch('subprocess.run', Machine().answer):    # the record still names blue
+                    self.up()
                 if not has_record:
                     os.remove(team_file(self.cfg))
                 self.cfg['team']['name'] = 'blue'
@@ -280,6 +314,142 @@ class UpWithOpenStoryTest(StoryCase):
             Path(record_path(self.cfg, S)).write_text(text)
             self.up(DEVELOPER)
             self.assertEqual((Path(record_path(self.cfg, S)).read_text(), self.running[-1]), (text, DEVELOPER))
+
+
+
+STOPS = {'blue-pr-watch': 'DEVLOOP_WATCH_SESSION=blue-pr-watch services/pr_watch/start.sh stop',
+         'blue-paca-receiver': 'DEVLOOP_PACA_RECEIVER_SESSION=blue-paca-receiver services/paca_receiver/start.sh stop'}
+COMMANDS = (do_install, lambda cfg: do_up(cfg, False), lambda cfg: do_up(cfg, True), do_status)
+
+
+class EarlierTeamTest(unittest.TestCase):
+    """What the commands say when the settings name another team or session than the record: while something of the
+    earlier one runs, and when nothing does."""
+
+    def setUp(self):
+        self.kit = Path(self.enterContext(tempfile.TemporaryDirectory()), 'a kit')
+        (self.kit / 'state').mkdir(parents=True)
+        shutil.copy(ROOT / 'workplace.toml', self.kit)
+        (self.kit / 'agents').symlink_to(ROOT / 'agents')
+        self.machine, self.agents, self.cao_is_down = Machine(), {}, None    # agents: {session: their names}
+        self.record = {'session': 'cao-blue', 'team': {'name': 'blue'}, 'roles': {}}
+        cao = mock.Mock(session_terminals=self.session_terminals, terminal=lambda terminal: {'status': 'idle'})
+        self.enterContext(mock.patch.dict(os.environ, HOME=str(self.kit), CAO_HOME_DIR=str(self.kit)))
+        self.enterContext(mock.patch('commands.team.Cao', return_value=cao))
+        self.enterContext(mock.patch('subprocess.run', self.run_program))
+
+    def session_terminals(self, session):
+        if self.cao_is_down:
+            raise self.cao_is_down
+        return [{'id': name, 'agent_profile': name} for name in self.agents.get(session, [])]
+
+    def run_program(self, command, **how):
+        if command[1] == 'install':         # the stand-in for cao
+            return mock.Mock(returncode=0, stdout='', stderr='')
+        return self.machine.answer(command, **how)
+
+    def run_commands(self, local):
+        """What each command says with this workplace.local.toml, each from the same record."""
+        (self.kit / 'workplace.local.toml').write_text(f'paca.enabled = false\n{local}')
+        cfg, said = load(str(self.kit)), []
+        for command in COMMANDS:
+            Path(team_file(cfg)).write_text(json.dumps(self.record))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                try:
+                    command(cfg)
+                except SystemExit as end:
+                    self.assertEqual(json.loads(Path(team_file(cfg)).read_text()), self.record)
+                    out.write(end.code)
+            said.append(out.getvalue())
+        return said
+
+    def refusal(self, local='team.name = "old"\n'):
+        """The two lines with which each command refuses."""
+        [said] = set(self.run_commands(local))
+        return said.split('\n')
+
+    def assert_all_go_on(self, local='team.name = "old"\n', team='old', session='cao-old'):
+        """There all seven run in the session that the settings name."""
+        self.agents[session] = [f'{team}-{role}' for role in ROLE_ORDER]
+        install, up, add_missing, status = self.run_commands(local)
+        self.assertIn(f'INSTALL {team}-filter.md rc=0', install)
+        self.assertEqual([said.partition(':')[0] for said in (up, add_missing)], [f'UP_ALREADY {session}'] * 2)
+        self.assertEqual(status.splitlines()[0], f'session {session}')
+
+    def runs_in_tmux(self, name, folder, dead=0, command=None):
+        """A session with the program that its start.sh starts, or with another command."""
+        words = {'blue-pr-watch': 'pr_watch run', 'blue-paca-receiver': 'paca_receiver'}[name]
+        self.machine.panes[name] = [(0, '"sleep 60"', folder), (
+            dead, command or f"\"env X='' python3 '{self.kit}/bin/devloop' {words}\"", folder)]
+
+    def test_another_session_of_the_same_team_is_refused_while_its_agents_run_in_the_recorded_one(self):
+        recorded = self.record['session'] = 'cao-devloop'       # as before the name gave the session
+        self.agents = {recorded: ['blue-conductor', 'blue-filter', 'green-filter'], 'cao-blue': ['blue-developer']}
+        line, hint = self.refusal('team.name = "blue"\n')
+        self.assertEqual(line, f'REFUSED the settings name the session cao-blue, and {recorded} still has '
+                               'blue-conductor, blue-filter')
+        self.assertEqual(hint, f'hint: nothing was changed. Close {recorded} in CAO between two Stories, or keep it: '
+                               f'set cao.session to "{recorded}" in workplace.local.toml')
+        self.assert_all_go_on(f'team.name = "blue"\ncao.session = "{recorded}"\n', 'blue', recorded)
+        self.agents = {recorded: ['green-filter']}
+        self.assert_all_go_on('team.name = "blue"\n', 'blue', 'cao-blue')
+        self.cao_is_down = CaoError(0, 'down')
+        with self.assertRaises(CaoError):
+            self.run_commands('team.name = "blue"\n')
+        self.assertEqual(self.machine.questions, 0)         # the name is the same
+
+    def test_each_program_with_the_earlier_name_is_named_with_the_way_to_stop_it(self):
+        (self.kit.parent / 'link').symlink_to(self.kit)
+        for name, stop in STOPS.items():
+            unit = f'systemctl --user disable --now {name}'
+            for panes, state, ways in ((True, 'inactive', f'`{stop}`'), (False, 'active', f'`{unit}`'),
+                                       (False, 'activating', f'`{unit}`'), (True, 'active', f'`{stop}` and `{unit}`')):
+                self.machine = Machine()
+                if panes:
+                    self.runs_in_tmux(name, self.kit.parent / 'link')
+                self.machine.units[f'{name}.service'] = state, self.kit
+                line, hint = self.refusal()
+                self.assertEqual(line, f'REFUSED team.name was changed, and {name} still runs')
+                self.assertIn(f"close the team's session in CAO, stop {name} with {ways}, change team.name, ", hint)
+        for name in STOPS:
+            self.runs_in_tmux(name, self.kit)
+        self.agents = {'cao-blue': ['blue-filter']}
+        self.assertEqual(self.refusal()[0], 'REFUSED team.name was changed, and blue-pr-watch still runs; '
+                                            'blue-paca-receiver still runs; cao-blue still has blue-filter')
+        self.cao_is_down = TimeoutError('timed out')
+        self.assertEqual(self.refusal()[0], 'REFUSED team.name was changed, and blue-pr-watch still runs; '
+                                            'blue-paca-receiver still runs; the agents in cao-blue could not be '
+                                            'checked: timed out')
+        self.machine = Machine()
+        with self.assertRaises(TimeoutError):
+            self.run_commands('team.name = "old"\n')
+
+    def test_what_is_no_program_with_the_earlier_name(self):
+        both = [*STOPS]
+        for name in both:
+            for folder, dead, command, state in (
+                    (self.kit.parent, 0, None, 'active'), ('/zq7/gone', 0, None, 'active'),     # another kit
+                    (self.kit, 1, None, 'inactive'), (self.kit, 0, '"less log.md"', 'failed')):     # it has ended
+                self.runs_in_tmux(name, folder, dead, command)
+                self.machine.units[f'{name}.service'] = state, folder
+                self.assert_all_go_on()
+        for name in both:
+            self.runs_in_tmux(name, self.kit)
+        for watch, receiver in (('my-watch', 'my-receiver'), ('old-pr-watch', 'old-paca-receiver'), both):
+            self.assert_all_go_on(f'team.name = "old"\nwatch.name = "{watch}"\npaca_receiver.name = "{receiver}"\n')
+        self.assertEqual(self.refusal('team.name = "old"\nwatch.name = "my-watch"\npaca_receiver.name = ""\n')[0],
+                         'REFUSED team.name was changed, and blue-paca-receiver still runs')
+        self.machine.panes = self.machine.units = None      # the machine has neither tmux nor systemctl
+        self.assert_all_go_on()
+        self.machine = Machine()
+        del self.record['team']
+        self.assert_all_go_on()
+        self.assertEqual(self.machine.questions, 0)
+
+    def test_the_command_by_which_a_program_is_known_is_that_of_its_start_sh(self):
+        self.assertIn("python3 '$KIT/bin/devloop' $COMMAND\"", (ROOT / 'services' / 'start_in_tmux.sh').read_text())
+        for folder in ('pr_watch', 'paca_receiver'):
+            self.assertRegex((ROOT / 'services' / folder / 'start.sh').read_text(), f"(?m)^COMMAND='?{folder}\\b")
 
 
 if __name__ == '__main__':

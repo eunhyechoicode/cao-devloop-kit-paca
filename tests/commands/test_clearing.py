@@ -122,7 +122,7 @@ class Seven(Passes):
 
     def team(self, roles, with_new_roles=()):
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
-            json.dump({'session': 'devloop', 'roles': roles, 'terminals_with_new_roles': with_new_roles}, fh)
+            json.dump({'session': 'cao-devloop', 'roles': roles, 'terminals_with_new_roles': with_new_roles}, fh)
 
     def run_command(self, *argv):
         """What a command prints, or the one line with which it refuses."""
