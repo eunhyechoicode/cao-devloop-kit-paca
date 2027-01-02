@@ -282,7 +282,7 @@ setting names a field for them. They prove no more there than in the table.
   takes only small letters, digits and `_`, so it cannot name a field that was made over Paca's API with other signs in
   its key. `bin/devloop check` compares the keys with the project and says `CUSTOM_FIELDS` for one that does not fit.
 - **Permissions:** the kit only writes values, with the conductor's key. Reading the fields needs `tasks:read` and writing
-  needs `tasks:write` on the Story; the role `Devloop Conductor` has both. The kit makes no field and no panel: a person
+  needs `tasks:write` on the Story; the role `Board Write Permission` has both. The kit makes no field and no panel: a person
   with the rights of an administrator makes the number fields, and the panels of Paca's Dashboard that show them.
 - **Not tried** on a real Paca: [the table](#what-was-tried-on-a-real-paca-and-what-was-not) says so.
 
@@ -301,8 +301,8 @@ the pull request. Each step and role gets one time log, with the note `<role>: <
   no role for some of the time, such a line names the steps, and the other time is still logged.
 - **Setting:** `paca.time_logging` is shipped `false`. The kit does not install the plugin, and it logs under no person's
   account. Paca's Dashboard reads the custom fields and not the time logs.
-- **Permissions:** the key needs `projects:read`, and `tasks:read` and `tasks:write` on the Story. The role `Devloop
-  Conductor` has them, but time was not logged with that role yet:
+- **Permissions:** the key needs `projects:read`, and `tasks:read` and `tasks:write` on the Story. The role
+  `Board Write Permission` has them, but time was not logged with that role yet:
   [the table](#what-was-tried-on-a-real-paca-and-what-was-not) says what was tried.
 
 Compare two teams only on Stories of the same kind. No number is a goal for an
@@ -364,17 +364,22 @@ settings go into `workplace.local.toml`. Before step 1, copy `workplace.local.ex
 `paca_receiver` tables to the one you have. Replace at once each value that says in words what belongs there; the
 accounts' ids come in step 2.
 
-1. **The status Review.** A new project has every status of the kit but this one. In the project's Settings, Task
-   Statuses, choose **New status**: the name `Review`, the category **In Progress**. Put it between In Progress and Done
-   and do not make it the default. The types Story, Task and Bug are there already.
-2. **Seven service accounts.** Administration, Service Accounts, **New service account**: one for each role. Name
-   it `<team.name>-<role>` with hyphens, by the settings in `workplace.toml`: `devloop-conductor`,
-   `devloop-developer-hard` and so on. An account's id is in the address of its page and goes into `paca.accounts`.
+`bin/devloop workplace names` prints every name that these steps ask for, as it follows from `team.name`. A team that is
+not the first one on its machine begins with [the steps for a new team](#a-new-team).
+
+1. **The project and its status Review.** Call the project `<Team> Team`, such as `Old Team`. The kit never asks for
+   this name, so a project with another one can stay as it is. A new project has every status of the kit but this one.
+   In the project's Settings, Task Statuses, choose **New status**: the name `Review`, the category **In Progress**.
+   Put it between In Progress and Done and do not make it the default. The types Story, Task and Bug are there
+   already.
+2. **Seven service accounts.** Administration, Service Accounts, **New service account**: one for each role,
+   with the name that `bin/devloop workplace names` prints for the role. An account's id is in the address of its page
+   and goes into `paca.accounts`.
 3. **One key**, for the conductor's account ([below](#the-keys)).
-4. **The two roles.** Do what [the page on the roles](../setup/paca_policies/README.md#put-them-into-paca) says: it fills two
-   policies with your ids, and you paste them into Paca as the roles `Devloop Conductor` and `Devloop Team`. What they
-   cannot limit is on that page too. The accounts join the project on its Team page, **Service account**, each with its
-   role.
+4. **The two roles.** Do what [the page on the roles](../setup/paca_policies/README.md#put-them-into-paca) says: it
+   fills two policies with your ids, and you paste them into Paca as the roles `Board Write Permission` and
+   `Board Read Permission`. Roles that have the older names go on working. What the two cannot limit is on that page too. The
+   accounts join the project on its Team page, **Service account**, each with its role.
 5. **The members' ids.** An account has another id as a member of the project, and that one goes into `paca.members`.
    Paca's pages do not show it. Ask with the conductor's key:
 
@@ -393,23 +398,48 @@ accounts' ids come in step 2.
 8. **The team and devloop-pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`,
    then `bin/devloop team up`, then `services/pr_watch/start.sh` (or the unit beside it). Without devloop-pr-watch no
    alert comes when a Story stops. Codex asks once for each new clone whether you trust the folder: answer it in the
-   agent's window ([Known issues](../README.md#known-issues)). When another kit runs on this machine, first give this
-   one [names of its own](#two-kits-on-one-machine).
+   agent's window ([Known issues](../README.md#known-issues)). When another kit runs on this machine,
+   [the steps for a new team](#a-new-team) come first.
 9. If you want one, **the Analyst**: [its page](paca-analyst.md).
 10. If you want the pull requests on the board, **the repository** ([below](#connect-the-repository)).
 
-### Two kits on one machine
+### A new team
 
-The second kit needs names of its own, in its `workplace.local.toml`, before its team and its programs start:
+Each team has a kit of its own, and two kits differ only in `workplace.local.toml`. For a second team, also on the same
+machine, keep this order:
 
-| Setting | Without it |
-|---|---|
-| `cao.session` | both teams have the session `cao-devloop`, and `tmux attach -t cao-devloop` opens the other team |
-| `team.name` | `bin/devloop team install` is refused: another kit's profiles have these names |
-| `paca_receiver.name` and `watch.name` | the program's `start.sh` starts nothing and says `OTHER_KIT` |
+1. **A copy of the kit:** clone it into a new folder, as [Setup](../README.md#setup) says, and do all that follows there.
+2. **The team's name:** copy `workplace.local.example.toml` to `workplace.local.toml` and give `team.name` a name that no
+   other team has, such as `old`. These settings follow from it while they are empty: `cao.session`, `cao.group`,
+   `paca_receiver.name`, `watch.name` and, in the folder that `clones_folder` names, each of `clones`. Leave them
+   empty: one that you set stays as you set it. `bin/devloop workplace check` warns when one that was set by hand has
+   the name that another team gives it.
+3. **All names of the team:** `bin/devloop workplace names` prints them, with `--json` for a program: the agents, the
+   accounts, the project and the roles in Paca, the session, the group, the two programs with their units, and the
+   folders. Take every name in the next steps from there.
+4. **What is the team's own**, in the same file:
+   - `repo`, on which [the GitHub App](github-app.md#2-install-it-on-the-repository) has to be installed too;
+   - the project in Paca, with its `paca.project_id` and `paca.task_prefix`, and the ids in `paca.accounts` and
+     `paca.members`;
+   - the files with keys: `paca.key_file`, `paca_receiver.secret_file` and, if you use it,
+     `paca_receiver.start_secret_file`;
+   - another `paca_receiver.port`, when both receivers listen on the same address.
 
-The session's name is `cao-` plus `cao.session`: with `cao.session = "second"` it is `tmux attach -t cao-second`.
-When both receivers listen on the same address, the second also needs another `paca_receiver.port`.
+   The steps 1 to 7 of [Set-up](#set-up) say how each is made.
+5. **The commands**, in the new kit's folder:
+
+   ```sh
+   bin/devloop workplace check         # the settings fit together
+   bin/devloop gh_app whoami           # the App can act on the repository
+   setup/clones.sh                     # one clone for each agent
+   bin/devloop team install
+   bin/devloop team up
+   services/paca_receiver/start.sh     # or the unit beside it
+   services/pr_watch/start.sh          # or the unit beside it
+   ```
+
+When `team install` says that another kit's profiles have these names, or a `start.sh` says `OTHER_KIT`, the two kits
+still share a name: compare what `bin/devloop workplace names` prints in both folders.
 
 ### Why service accounts and not agents
 
@@ -502,9 +532,9 @@ devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.
 | **at the next round** of each program | all that are not in the rows below, such as `paused`, `mode`, `merge_policy`, `limits`, `paca.key_file`, and the intervals and limits in `paca_receiver` and `watch` |
 | **at the next Story**: when the Stories that were open when the program saw the change are closed; with none open, at the next round | `repo`, `base_branch`, `checks`, `doc_tasks`, and of `paca`: `enabled`, `url`, `project_id`, `task_prefix`, `statuses`, `types`, `members`, `accounts` |
 | **after a restart** of devloop-paca-receiver | of `paca_receiver`: `name`, `address`, `listen_on_every_interface`, `port`, `path`, `cert_file`, `key_file`, `secret_file`, `start_secret_file`; also when only what stands in one of the files is new |
-| **after a restart** of devloop-pr-watch | `watch.name` |
+| **after a restart** of devloop-pr-watch | `watch.name`, also when it is empty and `team.name` is new |
 | **after a restart** of the agent `devloop-conductor` | `paca.mcp` |
-| **after a restart** of the team, devloop-paca-receiver and devloop-pr-watch | `cao.session`, `cao.group`, `team.name`, and of each agent in `team`: `provider`, `model`, `effort`, `workdir`. A new folder in `clones` changes the `workdir` that names it |
+| **after a restart** of the team, devloop-paca-receiver and devloop-pr-watch | `cao.session`, `cao.group`, `team.name`, and of each agent in `team`: `provider`, `model`, `effort`, `workdir`. `team.name` also changes [each setting that follows from it](#a-new-team). A new folder in `clones`, also one that follows from `team.name` or `clones_folder`, changes the `workdir` that names it |
 
 - **A round** of the receiver begins at most 5 seconds after the last one ended, and one that clears the sessions takes
   minutes. A webhook or a request of the Analyst's tool gets the settings that were read last. A round
@@ -521,17 +551,37 @@ devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.
 
 **To restart** a program, run its `start.sh stop` and then its `start.sh`, in `services/paca_receiver/` or
 `services/pr_watch/`, or `systemctl --user restart` with its unit. `stop` finds the program by its `name`: stop it
-before you change that. With systemd a new `name` needs more than a restart: disable the old unit, and install one with
-the new name as the first lines of the `.service` file say. For the team, close its session in CAO between two Stories,
-then run `bin/devloop team install` and `bin/devloop team up`, and restart both programs. For the conductor alone, close
-it in CAO between two Stories and run `bin/devloop team up --add-missing`.
+before you change that, or the `team.name` from which an empty one follows. With systemd a new `name` needs more than
+a restart: disable the old unit, and install one with the new name as the first lines of the `.service` file say. For
+the team, close its session in CAO between two Stories, then run `bin/devloop team install` and `bin/devloop team up`,
+and restart both programs. For the conductor alone, close it in CAO between two Stories and run
+`bin/devloop team up --add-missing`.
 
-**To change `team.name`**, keep this order, between two Stories: close the team's session in CAO, change the setting, run
-`bin/devloop team install`, run `bin/devloop team up`. Then restart both programs. While a Story is open, or agents with
-the earlier name still run, `install`, `up` and `status` say `REFUSED team.name was changed`, with the Story and the
-agents, and change nothing. No Story starts either while the running team has other names than the settings.
-`install` prints `NOT_USED <name>` for each profile with the earlier name and deletes none. In Paca you rename the
-accounts yourself: `bin/devloop check` says which name each should have.
+**To change `team.name`** is more than new names for the agents: with it change the session, the group, the two programs
+and the clones, that is [each setting that follows from it](#a-new-team) and is empty. Keep this order, between two
+Stories:
+
+1. Close the team's session in CAO.
+2. Stop both programs while they have the earlier name: `services/paca_receiver/start.sh stop` and
+   `services/pr_watch/start.sh stop`, or `systemctl --user disable --now <name>` for each unit.
+3. Change the setting. `bin/devloop workplace check` says whether it is right, and `bin/devloop workplace names` prints
+   the new names.
+4. Run `setup/clones.sh`, which makes the clones with the new name. Those with the earlier name stay where they are, and
+   no agent works in them any more. Delete them yourself, when they hold nothing that you still need.
+5. Run `bin/devloop team install`, then `bin/devloop team up`.
+6. Start both programs: their `start.sh` takes the new name by itself. With systemd install each unit under its new name,
+   as the first lines of the `.service` file say.
+
+While a Story is open, or an agent or a program with the earlier name still runs, `install`, `up` and `status` say
+`REFUSED team.name was changed` and change nothing. The answer names the Story, the agents with their session, and each
+program with the command that stops it under its earlier name, such as
+`DEVLOOP_WATCH_SESSION=<earlier name> services/pr_watch/start.sh stop` or `systemctl --user disable --now <earlier name>`.
+A program whose name you set by hand keeps it and is not named there.
+**While a Story is open**, put the earlier settings back and let the Story end first. Then begin with step 1.
+
+No Story starts either while the running team has other names than the settings. `install` prints `NOT_USED <name>` for
+each profile with the earlier name and deletes none. In Paca you rename the accounts and the project yourself:
+`bin/devloop check` says which name each of the seven accounts should have, and the kit never asks for the project's.
 
 #### In the middle of a Story
 
@@ -740,7 +790,7 @@ real CAO.
 | a write refused over the task's version, a list of more than one page | **not tried** |
 | the link `<web address>/<KEY>`, opened by a person | **not tried** |
 | the numbers of a merged Story in custom fields: the read of the fields and the write | **not tried**, read in the source of v0.24.0 |
-| the time logs of a merged Story | the request was tried on a throwaway Paca, with a key that may read projects and read and write tasks. **Not tried**: the role `Devloop Conductor`, and the answers when the plugin is missing or refuses, which were read in the source of Paca and of the plugin's release 0.2.5 |
+| the time logs of a merged Story | the request was tried on a throwaway Paca, with a key that may read projects and read and write tasks. **Not tried**: the role `Board Write Permission`, and the answers when the plugin is missing or refuses, which were read in the source of Paca and of the plugin's release 0.2.5 |
 | how a comment of several lines is shown | **not tried**, read in the source of v0.24.0 and of BlockNote 0.48.1, which its web app pins: [see below](#how-a-comment-of-several-lines-is-shown) |
 | the systemd units; the views and Revert; the set-up steps on Paca's pages (done over the API instead) | **not tried** |
 | new since then: the start of a draft by the Analyst's tool and by a comment, a changed setting while the programs run, the Analyst's clone that updates itself, the links to the pull request | **not tried** on a real Paca |

@@ -23,9 +23,11 @@ An administrator of the project does this once.
    `choose-at-installation` in `llm_provider` and in `llm_model` with names from Paca's own list, which is
    `services/agent-runner/data/llm_models.json` in its source. The kit decides neither. While the placeholder stands,
    Paca refuses the import. Only when it cannot reach its list does it just warn (`could not verify llm_model`): do
-   not import with the placeholder then.
+   not import with the placeholder then. In the same copy change the agent's `name` from `Analyst` to
+   `<team.name>-analyst`: this is what its account is called, and `bin/devloop workplace names` prints it.
 2. On the project's Agents page press **Import** and choose the copy.
-3. **Choose the role Analyst by hand, and no other.** A bundle carries no role: the agent gets what you choose here.
+3. **Choose the role Analyst by hand, and no other.** It is Paca's own role and keeps its name. A bundle carries no
+   role: the agent gets what you choose here.
 4. Press **Preview**, read what it says, then **Apply**.
 5. Enter the provider's API key on the agent's page. No key is in the file.
 6. Put the id from the address of the agent's page into `paca.accounts.analyst` in `workplace.local.toml`, and do what

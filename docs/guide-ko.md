@@ -77,8 +77,8 @@ Paca의 채팅에서 막연한 생각을 함께 다듬고 초안을 쓰지만, �
 
 **지휘자와는 채팅으로 이야기합니다.** 이 안내서에서 채팅은 지휘자의 창에서 나누는 대화를 말합니다.
 팀이 돌아가는 컴퓨터에서 `tmux attach -t cao-devloop`를 실행하면 0번 창이 지휘자의 창입니다. CAO의 웹 화면에서도 열 수 있습니다.
-세션 이름 `cao-devloop`는 `cao-` 뒤에 설정 `cao.session`의 값을 붙인 것입니다. 바꾸지 않았다면 그 값은 `devloop`입니다.
-한 컴퓨터에 키트가 둘이면 [세션 이름이 서로 달라야 합니다](paca.md#two-kits-on-one-machine).
+세션 이름은 설정 `team.name`에서 나옵니다. 바꾸지 않았다면 그 값은 `devloop`입니다. 팀의 모든 이름은 `bin/devloop workplace names`가 보여 줍니다.
+팀을 하나 더 만들 때는 키트와 팀 이름이 따로 있어야 합니다. 순서는 [paca.md](paca.md#a-new-team)에 있습니다.
 
 ## Story 부탁하기
 
@@ -389,7 +389,7 @@ Paca가 댓글을 확인해 주지 않으면 명령이 `NOT_SHOWN`을 출력하�
   명령은 `NOT_SHOWN paca.custom_fields`로 시작하는 줄에 이유를 알려 줍니다. Paca가 쓰기를 거절하거나 확인해 주지 않을 때도 같습니다. 그래도 멈추는 것은 없습니다.
 - **설정:** 값에는 Paca의 프로젝트 설정에 보이는 필드의 키를 적습니다. 비워 두면 그 숫자는 쓰지 않습니다. 키에는 영어 소문자, 숫자, `_`만 쓸 수 있습니다.
   Paca의 API로 만들어서 키에 다른 문자가 들어간 필드는 적을 수 없습니다. `bin/devloop check`가 키를 프로젝트와 비교하고, 맞지 않으면 `CUSTOM_FIELDS` 줄로 알려 줍니다.
-- **권한:** 키트는 지휘자의 키로 값만 씁니다. 필드를 읽으려면 `tasks:read`가, 값을 쓰려면 그 Story에 대한 `tasks:write`가 필요합니다. `Devloop Conductor` 역할에는 둘 다 있습니다.
+- **권한:** 키트는 지휘자의 키로 값만 씁니다. 필드를 읽으려면 `tasks:read`가, 값을 쓰려면 그 Story에 대한 `tasks:write`가 필요합니다. `Board Write Permission` 역할에는 둘 다 있습니다.
   키트는 필드도 패널도 만들지 않습니다. 숫자 필드와, 그 숫자를 보여 줄 Paca Dashboard의 패널은 관리자 권한이 있는 사람이 만듭니다.
 - **실제 Paca에서는 아직 시험하지 않았습니다.** v0.24.0의 소스를 읽고 확인한 내용입니다([시험한 것과 하지 않은 것](paca.md#what-was-tried-on-a-real-paca-and-what-was-not)).
 
@@ -404,7 +404,7 @@ Paca가 댓글을 확인해 주지 않으면 명령이 `NOT_SHOWN`을 출력하�
   플러그인이 없거나, Paca가 거절하거나 확인해 주지 않으면 `close`가 `NOT_SHOWN time logs of <KEY> on the board`로 시작하는 줄에 이유와 빠진 기록을 알려 주고 그대로 넘어갑니다.
   역할을 알 수 없는 시간이 있을 때도 그런 줄에 단계를 알려 주고, 나머지 시간은 기록합니다.
 - **설정:** `paca.time_logging`은 꺼진 채(`false`)로 제공됩니다. 키트는 플러그인을 설치하지 않고, 사람의 계정으로는 기록하지 않습니다. Paca Dashboard는 시간 기록이 아니라 사용자 정의 필드를 읽습니다.
-- **권한:** 키에는 `projects:read`와, 그 Story에 대한 `tasks:read`, `tasks:write`가 필요합니다. `Devloop Conductor` 역할에는 모두 있지만, 그 역할로 시험해 보지는 않았습니다.
+- **권한:** 키에는 `projects:read`와, 그 Story에 대한 `tasks:read`, `tasks:write`가 필요합니다. `Board Write Permission` 역할에는 모두 있지만, 그 역할로 시험해 보지는 않았습니다.
   시간을 기록하는 요청만 시험용 Paca에서 해 봤습니다([시험한 것과 하지 않은 것](paca.md#what-was-tried-on-a-real-paca-and-what-was-not)).
 
 두 팀은 같은 종류의 Story로만 비교할 수 있습니다.
@@ -496,7 +496,8 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    업데이트 전에는 문제없던 설정도 이제 거부될 수 있으니, 이어서 바로 `bin/devloop workplace check`로 확인합니다.
    그다음 프로필을 다시 설치합니다: `bin/devloop team install`.
    이 키트가 이제 쓰지 않는 프로필이 설치되어 있으면 하나마다 `NOT_USED <name>`을 보여 줍니다. 예전 `team.name`의 프로필도 나옵니다. 지우지는 않습니다.
-   `REFUSED team.name was changed`라고 하면, 돌고 있는 에이전트의 이름이 이제 설정에서 나오는 이름과 다르거나(`profile`에 직접 정한 이름을 썼을 때), `state/team.json`에 예전 역할 이름이 남아 있는 것입니다. `convert`는 설정 파일을 새로 쓰지 않을 때 그 이름을 그대로 둡니다. 어느 쪽이든 3번처럼 팀의 세션을 먼저 닫고 설치합니다.
+   `REFUSED team.name was changed`라고 하면, 돌고 있는 에이전트의 이름이 이제 설정에서 나오는 이름과 다르거나(`profile`에 직접 정한 이름을 썼을 때), `state/team.json`에 예전 역할 이름이 남아 있는 것입니다. `convert`는 설정 파일을 새로 쓰지 않을 때 그 이름을 그대로 둡니다. 어느 쪽이든 3번처럼 팀의 세션을 먼저 닫고 설치합니다. 아직 돌고 있는 프로그램의 이름이 나오면 그 줄이 알려 주는 대로 멈춥니다.
+   `REFUSED the settings name the session`은 `team.name`이 `devloop`이 아니고 `cao.session`이 비어 있을 때 나옵니다. 이제 세션 이름이 팀 이름에서 나오기 때문입니다. 그 줄에 나온 세션을 닫거나, 그 줄이 알려 주는 대로 그대로 씁니다. 두 프로그램의 이름도 같은 방식으로 `team.name`에서 나옵니다.
    [검색 도구](agent-tools.md)를 쓴다면 그 안내문도 예전 것이 됩니다. `bin/devloop agent_tools setup`을 실행합니다.
    기본 설정에서 semble은 지휘자를 포함한 일곱 에이전트 모두, AgentsView는 지휘자만 씁니다. ChunkHound도 일곱 에이전트 모두의 것이지만 꺼져 있어서 따로 켜야 합니다.
    ChunkHound의 인덱스는 키트가 만듭니다: `bin/devloop agent_tools index`. 자세한 내용은 [agent-tools.md](agent-tools.md#chunkhounds-index)에 있습니다.
@@ -525,6 +526,7 @@ Story를 그만두고 싶을 때도 지휘자에게 말합니다.
    ```
 
 이 순서는 지금까지 파일이 옮겨진 모든 변경과 새 이름에 함께 맞습니다. 한 번만 다시 시작하면 됩니다.
+`team.name`이 다른 팀에서는 두 프로그램의 이름이 4번과 다릅니다. 유닛의 이름은 `bin/devloop workplace names`가 보여 줍니다.
 
 **끝나지 않은 Story가 아직 있으면** 키트의 코드를 업데이트하기 전 버전으로 되돌립니다. 설정은 그대로 둡니다. 2번에서 설정이 이미 바뀌었다면 `.old` 파일도 제자리로 되돌립니다. 두 프로그램을 다시 시작하고, 그 Story가 끝나면 1번부터 합니다.
 이때 `workplace convert`는 바꿀 설정이 없어도 `REFUSED <KEY> is not closed`라고 합니다. 다음 Story를 위해 세션을 비우는 중이면 `REFUSED the clearing before <KEY> is not over`라고 합니다.
@@ -571,7 +573,7 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 |---|---|
 | 각 프로그램의 다음 회차 | `paused`, `merge_policy`, `limits`, `watch.interval_seconds` |
 | 다음 Story. 열린 Story가 없으면 다음 회차 | `repo`, `base_branch`, `checks`, `doc_tasks`, 그리고 `paca`의 주소(`url`), 프로젝트, 상태와 유형의 이름, 멤버와 계정, `enabled` |
-| 다시 시작한 뒤 | `paca_receiver`의 이름, 주소, 포트, 경로, 인증서, 비밀 값 파일, `watch.name`, `paca.mcp`, `cao.session`, `cao.group`, `team.name`, 에이전트의 `provider`, 모델, effort, 작업 폴더 |
+| 다시 시작한 뒤 | `paca_receiver`의 이름, 주소, 포트, 경로, 인증서, 비밀 값 파일, `watch.name`, `paca.mcp`, `cao.session`, `cao.group`, `team.name`과 거기서 나오는 설정, 에이전트의 `provider`, 모델, effort, 작업 폴더 |
 
 모든 설정이 나뉜 표는 [paca.md](paca.md#when-a-change-takes-effect)에 있습니다.
 
@@ -585,10 +587,24 @@ OLD_SESSION the team runs with other profiles than the settings name: close its 
 - 적용되었는지는 `state/devloop-paca-receiver/log.md`와 `state/devloop-pr-watch/log.md`에서 봅니다.
   `settings changed: ...`는 지금 적용되었다는 뜻입니다. `... the change waits until <KEY> is closed`는 그 Story가 끝나기를, `... the change takes effect after a restart of ...`는 다시 시작하기를 기다린다는 뜻입니다.
 
-**`team.name`을 바꿀 때**는 Story와 Story 사이에 이 순서대로 합니다: CAO에서 팀의 세션을 닫고, 설정을 바꾸고, `bin/devloop team install`, `bin/devloop team up`을 실행합니다. 그다음 두 프로그램을 다시 시작합니다.
-열린 Story가 있거나 예전 이름의 에이전트가 아직 돌고 있으면 `install`, `up`, `status`가 `REFUSED team.name was changed`라고 하면서 그 Story와 에이전트를 알려 주고, 아무것도 바꾸지 않습니다.
+**`team.name`에서 나오는 설정**은 `cao.session`, `cao.group`, `paca_receiver.name`, `watch.name`과, `clones_folder`에 폴더를 적었을 때의 `clones`입니다. 비어 있을 때만 그렇고, 직접 적은 값은 그대로 씁니다.
+직접 적은 값이 다른 팀의 이름에서 나오는 값이면 `bin/devloop workplace check`가 `WARN` 줄로 알려 줍니다.
+
+**`team.name`을 바꾸면** 에이전트의 이름뿐 아니라 세션, 두 프로그램, 클론도 함께 바뀝니다. Story와 Story 사이에 이 순서대로 합니다.
+
+1. CAO에서 팀의 세션을 닫습니다.
+2. 아직 예전 이름일 때 두 프로그램을 멈춥니다: `services/paca_receiver/start.sh stop`, `services/pr_watch/start.sh stop`. 유닛으로 돌린다면 유닛마다 `systemctl --user disable --now <name>`을 실행합니다.
+3. 설정을 바꾸고 `bin/devloop workplace check`로 확인합니다. 새 이름은 `bin/devloop workplace names`가 보여 줍니다.
+4. `setup/clones.sh`로 새 이름의 클론을 만듭니다. 예전 이름의 클론은 그대로 남고, 이제 에이전트가 쓰지 않습니다. 필요한 것이 남아 있지 않으면 직접 지웁니다.
+5. `bin/devloop team install`, 이어서 `bin/devloop team up`을 실행합니다.
+6. 두 프로그램을 시작합니다. `start.sh`는 새 이름을 스스로 씁니다. 유닛은 `.service` 파일의 첫 줄들에 적힌 대로 새 이름으로 설치합니다.
+
+열린 Story가 있거나 예전 이름의 에이전트나 프로그램이 아직 돌고 있으면 `install`, `up`, `status`가 `REFUSED team.name was changed`라고 하고 아무것도 바꾸지 않습니다.
+그 Story와, 에이전트와 그 세션, 그리고 프로그램마다 예전 이름으로 멈추는 명령을 알려 줍니다. 이름을 직접 적은 프로그램은 그 이름을 그대로 쓰므로 나오지 않습니다.
+**열린 Story가 있으면** 예전 설정으로 되돌리고 그 Story를 먼저 끝냅니다. 그다음 1번부터 합니다.
+
 돌고 있는 팀의 이름이 설정과 다른 동안에는 Story도 시작되지 않습니다. `install`은 예전 이름의 프로필마다 `NOT_USED <name>`을 보여 주고 지우지는 않습니다.
-Paca에 있는 계정의 이름은 직접 바꿉니다. 어떤 이름이어야 하는지는 `bin/devloop check`가 알려 줍니다.
+Paca에 있는 계정과 프로젝트의 이름은 직접 바꿉니다. 일곱 계정이 어떤 이름이어야 하는지는 `bin/devloop check`가 알려 줍니다. 프로젝트의 이름은 키트가 묻지 않습니다.
 
 무엇을 어떻게 다시 시작하는지, 로그의 나머지 줄은 무슨 뜻인지는 [paca.md](paca.md#when-a-change-takes-effect)에 있습니다.
 
@@ -601,7 +617,8 @@ Paca에 있는 계정의 이름은 직접 바꿉니다. 어떤 이름이어야 �
 | 키트 전체, 에이전트의 모델, 설치 순서, 파일 목록 | [README](../README.md) |
 | Paca 쪽 [설치](paca.md#set-up), [설정](paca.md#the-settings), [https](paca.md#https-on-a-private-network), [저장해 둘 보기](paca.md#two-views-worth-saving) | [paca.md](paca.md) |
 | Paca의 웹훅 플러그인과 `devloop-paca-receiver` | [paca-webhook-plugin.md](paca-webhook-plugin.md) |
-| 팀의 계정이 Paca에서 할 수 있는 일 | [setup/paca_policies/README.md](../setup/paca_policies/README.md) |
+| 팀의 계정이 Paca에서 할 수 있는 일, 역할 `Board Write Permission`과 `Board Read Permission`. 예전 이름의 역할을 쓰는 설치도 그대로 돌아갑니다 | [setup/paca_policies/README.md](../setup/paca_policies/README.md) |
+| 팀을 하나 더 만드는 순서 | [paca.md](paca.md#a-new-team) |
 | Analyst를 두는 방법 | [paca-analyst.md](paca-analyst.md) |
 | GitHub App과 브랜치 보호 | [github-app.md](github-app.md) |
 | 무엇이 무엇과 어떻게 연결되는지, 얼마나 자주, 시간 제한은 얼마인지 | [connections.md](connections.md) |
