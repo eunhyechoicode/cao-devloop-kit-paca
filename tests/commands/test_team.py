@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import time
 import unittest
 from datetime import datetime
@@ -13,6 +14,8 @@ from unittest import mock
 from commands.team import do_install, do_status, do_up
 from shared.cao.api import CaoError
 from shared.clock import time_text_with_milliseconds, utcnow
+from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.settings import load
 from shared.story.claims import Claims
 from shared.story.records import file_locked, record_path
 from shared.team.record import read_team, team_file
@@ -104,6 +107,15 @@ class UpWithOpenStoryTest(StoryCase):
             self.up_with_no_agent()
             self.assertEqual(self.started, [f'{name}-{role}' for role in (CONDUCTOR, DEVELOPER, HARD, REVIEWER)])
             os.remove(team_file(self.cfg))      # with the Story open, the next name would be refused
+
+    def test_each_agent_that_is_started_gets_the_group_that_follows_from_the_teams_name(self):
+        shutil.copy(ROOT / 'workplace.toml', self.folder)
+        (self.folder / 'workplace.local.toml').write_text('[team]\nname = "old"\n')
+        settings = load(str(self.folder))
+        self.cfg['cao'], self.cfg['team']['name'] = settings['cao'], settings['team']['name']
+        self.up_with_no_agent()
+        self.assertEqual(self.cao.patch.mock_calls, [mock.call(f'/terminals/id-{role}/group', {'group': ['old']})
+                                                     for role in (CONDUCTOR, DEVELOPER, HARD)])
 
     def assert_changed_name_is_refused(self, why):
         for command in (do_install, do_status, lambda cfg: do_up(cfg, False), lambda cfg: do_up(cfg, True)):

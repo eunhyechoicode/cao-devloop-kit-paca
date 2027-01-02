@@ -147,7 +147,9 @@ def empty_setting_warnings(cfg):
 
 def follows_from_another_name(name, value, team_name):
     """Is this value of the setting `name` what the name of another team gives it? Each word in it can be that name."""
-    text = str(value).removeprefix('cao-').rstrip('/')     # commands/team.py takes a session with cao- too
+    text = str(value).rstrip('/')
+    if name == 'cao.session':
+        text = text.removeprefix('cao-')        # commands/team.py takes a session with it too
     clones_folder = os.path.dirname(os.path.dirname(text))
     others = [word for word in re.findall('[a-z0-9]+', text) if word != team_name and fits(TEAM_NAME, word)]
     return any(text == str(settings_from_team_name(other, clones_folder)[name]) for other in others)

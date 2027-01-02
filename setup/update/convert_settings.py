@@ -8,8 +8,8 @@ import tomllib
 
 from setup.update.toml_text import by_path, toml_text
 from shared.paca.story_numbers import StoryNumber
-from shared.settings import (NO_TOML_FILES, OLD_REFERENCE, agents_with_profile, deep_merge, old_names, read_file,
-                             toml_name, with_names_from_team_name, with_new_names)
+from shared.settings import (NO_TOML_FILES, OLD_REFERENCE, agents_with_profile, deep_merge, dotted, old_names,
+                             read_file, toml_name, with_names_from_team_name, with_new_names)
 from shared.story.records import refuse_with_open_story
 from shared.team.clearing_state import RUNNING_STATES, change_clearing_file, read_clearing_file
 from shared.team.record import read_team, team_file
@@ -170,11 +170,13 @@ def convert(kit):
                  f'hint: take the key out, then the value of workplace.toml counts. {NO_EFFORT}')
     if os.path.exists(old_shared):
         with open(old_shared) as fh, open(shared, 'rb') as toml:
-            files = with_new_names(json.load(fh)), tomllib.load(toml)
-        # Each value as its JSON text: for Python false is equal to 0, and 1 to 1.0. What workplace.toml leaves to the
-        # team's name counts with the value that it gets.
+            old_file, new_file = with_new_names(json.load(fh)), tomllib.load(toml)
+        if dotted(old_file, 'team.name') is None:       # so what is empty gets the same name on both sides
+            old_file = deep_merge(old_file, {'team': {'name': dotted(new_file, 'team.name')}})
+        # Each value as its JSON text: for Python false is equal to 0, and 1 to 1.0. What is left to the team's name
+        # counts with the value that it gets.
         before, now = ({toml_name(path): json.dumps(value) for path, value in by_path(
-            with_names_from_team_name(deep_merge(file, settings))).items()} for file in files)
+            with_names_from_team_name(deep_merge(file, settings))).items()} for file in (old_file, new_file))
         if other := [name for name in {**before, **now} if name not in ('_about', *NOT_COMPARED)
                      and before.get(name) != now.get(name)]:
             sys.exit(f"REFUSED workplace.json and workplace.toml differ: {', '.join(other)}\n"

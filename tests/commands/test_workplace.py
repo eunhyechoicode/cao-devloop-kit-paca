@@ -336,8 +336,11 @@ class ConvertTest(unittest.TestCase):
         self.convert()                                          # and so has this file of the machine
         for name in (NEW, BACKUP):
             (self.kit / name).unlink()
-        self.old({'repo': 'acme/app'})                          # and this one has none
-        self.convert()
+        for own in ({}, {'cao': {'session': '', 'group': []}}):     # and this one has none; empty was devloop's before
+            self.old({'repo': 'acme/app', **own})
+            self.convert()
+            (self.kit / NEW).unlink()
+            (self.kit / BACKUP).unlink()
 
     def test_the_check_names_an_old_file_that_is_left_over(self):
         self.convert()

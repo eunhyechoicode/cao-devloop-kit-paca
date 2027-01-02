@@ -161,14 +161,15 @@ class SettingsCheckTest(unittest.TestCase):
             self.assertEqual(errors, [])
             return [line.partition(': set by hand to what another team.name gives. ')[0].split(', ')
                     for line in warnings if 'team.name' in line]
-        of_devloop = {'cao': {'session': 'devloop', 'group': ['devloop']}, 'watch': {'name': 'devloop-pr-watch'},
-                      'paca_receiver': {'name': 'devloop-paca-receiver'},
-                      'clones': {'developer': '/zq/devloop/developer'}}
         names = ['cao.session', 'cao.group', 'paca_receiver.name', 'watch.name', 'clones.developer']
-        self.assertEqual(named('old', **of_devloop), [names])
-        names.remove('paca_receiver.name')
-        self.assertEqual(named('old', board=False, **of_devloop), [names])
-        self.assertEqual(named('devloop', **of_devloop), [])
+        for name in ('devloop', 'cao'):         # cao- is also what the kit puts before a session
+            by_hand = {'cao': {'session': name, 'group': [name]}, 'watch': {'name': f'{name}-pr-watch'},
+                       'paca_receiver': {'name': f'{name}-paca-receiver'},
+                       'clones': {'developer': f'/zq/{name}/developer'}}
+            self.assertEqual(named('old', **by_hand), [names])
+            self.assertEqual(named('old', board=False, **by_hand),
+                             [[setting for setting in names if setting != 'paca_receiver.name']])
+            self.assertEqual(named(name, **by_hand), [])
         self.assertEqual(named('old', clones_folder='/zq/devloop'), [])
         self.assertEqual(named('old', cao={'session': 'cao-devloop'}, clones={'filter': '/devloop/filter/'}),
                          [['cao.session', 'clones.filter']])
