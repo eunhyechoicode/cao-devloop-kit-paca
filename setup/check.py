@@ -15,27 +15,36 @@ The first word of a line says where to look:
                           agent is, so the line is not counted and the exit status stays as it is
   PULL_REQUESTS           whether a Story's pull request is linked on the board, or the Story gets a comment with its
                           address instead. Not counted either
+  PERMISSIONS             an action that Paca refuses the conductor: on the project, to create tasks, or on a draft of
+                          the Analyst, to start it. Not counted when it says that there was no draft to ask about
 
-While paca.accounts.analyst is empty nothing is said of an Analyst, and never of another agent in the project. A role
-is known by its name only: not what it allows, nor whether the agent has one in the workspace too.
+While paca.accounts.analyst is empty nothing is said of an Analyst, and never of another agent in the project. The
+Analyst's role is known by its name only: not what it allows, nor whether the agent has one in the workspace too. Of
+the conductor's role Paca is asked just for the actions above, of those of the other six accounts for nothing.
 An empty setting has only its SETTINGS line. No line repeats a setting's value: it could be a key in the wrong
 place. The project's custom fields are read only when paca.custom_fields names one.
 
-Assumed, because the trial did not show it: how Paca tells its version, a member's roles and account, and that a field
-is for numbers (15, 16 and 21 in shared/paca/api.py).
+Assumed, because the trial did not show it: how Paca tells its version, a member's roles and account, that a field is
+for numbers, and what an account may do (15, 16, 21, 23 and 24 in shared/paca/api.py).
 """
 import argparse
 import sys
+from contextlib import contextmanager
 
-from shared.paca.api import Paca, PacaError
+from shared.paca.api import MemberType, Paca, PacaError
 from shared.paca.git_integration import linked_repository_id
 from shared.paca.roles import wrong_roles
+from shared.paca.statuses import BoardStatus
 from shared.paca.story_numbers import why_no_number_field
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
 from shared.settings import PACA_NAMES, PACA_VERSION, SETTINGS, board_on, dotted, load
 from shared.settings_check import check_paca, check_receiver, fits
 from shared.team.roles import TeamRole, agent_name
+
+ON_THE_PROJECT = 'the project, so the conductor cannot create tasks'
+ON_A_DRAFT = 'a draft of the Analyst, so a draft cannot be started'
+POLICY_AGAIN = 'run `bin/devloop workplace policies` and put the policy into Paca again'
 
 
 def text_settings(cfg, path):
@@ -85,9 +94,46 @@ def where_pull_requests_are_shown(paca, repo):
             'of the team')
 
 
+def find_draft(cfg, paca, from_paca):
+    """(the id of a draft of the Analyst that nobody has yet, or None; why there is none to ask about). Without an
+    Analyst in the settings there is nothing to say: both are empty."""
+    account = text_settings(cfg, 'paca.accounts').get('analyst')
+    if not account:
+        return None, ''
+    analyst = next((m for m in from_paca.get('members', [])
+                    if m['account'] == account and m['kind'] == MemberType.AGENT), None)
+    status = text_settings(cfg, 'paca.statuses').get(BoardStatus.REFINEMENT)
+    task_type = text_settings(cfg, 'paca.types').get('story')
+    status_ids = [x['id'] for x in from_paca.get('statuses', []) if x['name'] == status]
+    type_ids = [x['id'] for x in from_paca.get('types', []) if x['name'] == task_type]
+    if not analyst or len(status_ids) != 1 or len(type_ids) != 1:
+        return None, 'the project does not show the Analyst, the status Refinement or the type Story of the settings'
+    drafts = paca.unassigned_task_ids(status_ids[0], analyst['id'], type_ids[0])
+    return (drafts[0], '') if drafts else (None, 'the Analyst has no draft in Refinement that is assigned to nobody')
+
+
+def refused_permissions(paca, draft_id):
+    """A line for each action that Paca refuses the conductor, on the project and on this draft unless it is None."""
+    checks = [('tasks:write', None)] + ([('tasks:write', draft_id), ('tasks:comment', draft_id)] if draft_id else [])
+    refused = [check for check, is_allowed in zip(checks, paca.are_allowed(checks)) if not is_allowed]
+    return [f"PERMISSIONS the conductor's role in Paca does not allow {action} on "
+            f"{ON_A_DRAFT if task_id else ON_THE_PROJECT}: {POLICY_AGAIN}" for action, task_id in refused]
+
+
+@contextmanager
+def unread_part_as_line(part, lines):
+    """A 403 or 404 is about this part only: it adds a line to `lines`, and the next part comes."""
+    try:
+        yield
+    except PacaError as exc:
+        if exc.status not in (403, 404):
+            raise
+        lines.append(f'PACA the {part} cannot be read: {exc}')
+
+
 def read_from_paca(cfg):
-    """({part: what Paca has}, the lines for what it does not tell, the line on pull requests, which does not count). A
-    403 or 404 is about one part; after any other error nothing more is asked."""
+    """({part: what Paca has}, the lines for what it does not tell or refuses the conductor, the lines that do not
+    count). A 403 or 404 is about one part; after any other error nothing more is asked."""
     paca, from_paca, lines, uncounted = text_settings(cfg, 'paca'), {}, [], []
     connection = {name: paca.get(name, '') for name in ('url', 'project_id', 'key_file')}
     try:
@@ -96,14 +142,17 @@ def read_from_paca(cfg):
         client = Paca({'paca': dict(connection, task_prefix='not used here')})
         fields = ['fields'] if text_settings(cfg, 'paca.custom_fields') else []
         for part in ('version', 'prefix', *PACA_NAMES, *fields):
-            try:
+            with unread_part_as_line(part, lines):
                 from_paca[part] = getattr(client, part)()
-            except PacaError as exc:
-                if exc.status not in (403, 404):
-                    raise
-                lines.append(f'PACA the {part} cannot be read: {exc}')
         if board_on(cfg):
             uncounted.append(where_pull_requests_are_shown(client, cfg['repo']))
+            draft_id = None
+            with unread_part_as_line('drafts of the Analyst', lines):
+                draft_id, why_no_draft = find_draft(cfg, client, from_paca)
+                if why_no_draft:
+                    uncounted.append(f'PERMISSIONS the start of a draft was not checked: {why_no_draft}')
+            with unread_part_as_line('permissions', lines):
+                lines += refused_permissions(client, draft_id)
     except PacaError as exc:
         what = 'refuses the key' if exc.status == 401 else 'cannot be read'
         lines.append(f"PACA {what}, so nothing more is compared: {reason_without_path(exc, connection['key_file'])}")

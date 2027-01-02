@@ -92,9 +92,10 @@ approves it, in one of two ways:
 
 A draft of the Analyst has a third way, when [its tool is set up](paca-analyst.md#let-it-start-a-draft-that-you-approve):
 tell the Analyst in its chat to start it, by its key. The receiver then moves the draft to Todo and assigns the
-conductor, with the conductor's key, and the Story waits for its turn. The receiver then writes a comment on
-it, that the Analyst reported your approval and that no program checked it; when that write fails, the Story is started
-all the same.
+conductor, with the conductor's key, and the Story waits for its turn: the team begins when no other Story is open and
+its sessions are cleared, which takes some minutes. The receiver then writes a comment on it, that the Analyst reported
+your approval, that no program checked it and that the Story waits; when that write fails, the Story is started all the
+same.
 
 A fourth way, also only for a draft of the Analyst, is **a comment on the draft**. Any person of the project may write
 it. The whole comment has to be one of these:
@@ -104,19 +105,24 @@ it. The whole comment has to be one of these:
 
 Capitals and spaces do not matter. One mention in front, picked from the editor's menu, may be there, and so may `.`,
 `!`, `…`, `。` or `！` at the end. Anything else starts nothing and gets no answer: a question mark, a longer sentence, a
-list, styled text. For a comment that fits, the receiver starts the draft as above, and its comment on the Story names
-yours and you as the author.
+list, styled text. For a comment that fits, the receiver starts the draft as above, also while it clears the sessions
+for another Story, and its comment on the Story names yours and you as the author.
 
 On a task that is no draft, such a comment gets no answer either: on one that is no Story, not in Refinement, or
 assigned to the conductor. Only the receiver's log says why nothing was done. The comment starts nothing later either:
 when the task becomes a draft afterwards, write a new one.
 
-When a check of a draft fails, the receiver writes one comment that names it, such as `assignee` (somebody has it),
-`reporter` (not the Analyst's draft), `form` (not in the Story format), `changed` (changed just then) or `paca` (Paca
-could not be read, or refused the change). When Paca cannot be read before it is known whether the task is a draft, only
-the log says so. A comment is good for one start: after that nothing more is done for it, also when the receiver stopped
-in between, and one that came while the receiver did not run is not made up for. Then, and whenever nothing happens,
-look at the draft and write a new comment.
+When your comment did not start the draft, the receiver writes one comment that says so and names the check that failed,
+such as `assignee` (somebody has it), `reporter` (not the Analyst's draft), `form` (not in the Story format), `changed`
+(changed just then) or `paca` (Paca could not be read, or refused the change), with Paca's status when that is the
+reason. When Paca did not confirm the change, the comment says that this is not known: look at the Story then. When the
+receiver cannot write that comment, the person in `owner_login` gets one alert with what failed and Paca's status for
+both. Only the log says so when your comment itself could not be read from Paca, or when the receiver cannot keep that
+it handled the comment.
+
+A comment is good for one start: after that nothing more is done for it, also when the receiver stopped in between, and
+one that came while the receiver did not run is not made up for. Then, and whenever nothing happens, look at the draft
+and write a new comment.
 
 This way needs `paca.accounts.analyst` and [the webhook](paca-webhook-plugin.md), but no secret and no tool of the
 Analyst. Without `paca.accounts.analyst` it does not exist.
@@ -392,7 +398,11 @@ not the first one on its machine begins with [the steps for a new team](#a-new-t
    a `WARN` line one that is still empty, or one that was set by hand to [another team's name](#a-new-team).
 7. **The receiver and the webhook plugin**: [their page](paca-webhook-plugin.md) has the steps. Its
    `bin/devloop check` also compares the settings with the project: the statuses, the types, the members and the
-   release. A `WARN` line of it names an agent whose account has another display name in Paca; it stops nothing,
+   release. It also asks Paca whether the conductor may create tasks and, when the Analyst has an unassigned draft in
+   Refinement, whether it may start that one. A `PERMISSIONS` line names what the role does not allow: then run
+   `bin/devloop workplace policies` and [put the policy into Paca](../setup/paca_policies/README.md#put-them-into-paca)
+   again. Without such a draft the line says that the start was not checked, which is no error.
+   A `WARN` line of it names an agent whose account has another display name in Paca; it stops nothing,
    because the ids decide. Its `PULL_REQUESTS` line says whether pull requests are linked on the board; it is no error
    either.
 8. **The team and devloop-pr-watch:** `setup/clones.sh`, which makes the roles' clones, then `bin/devloop team install`,
@@ -537,8 +547,9 @@ devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.
 | **after a restart** of the team, devloop-paca-receiver and devloop-pr-watch | `cao.session`, `cao.group`, `team.name`, and of each agent in `team`: `provider`, `model`, `effort`, `workdir`. `team.name` also changes [each setting that follows from it](#a-new-team). A new folder in `clones`, also one that follows from `team.name` or `clones_folder`, changes the `workdir` that names it |
 
 - **A round** of the receiver begins at most 5 seconds after the last one ended, and one that clears the sessions takes
-  minutes. A webhook or a request of the Analyst's tool gets the settings that were read last. A round
-  of devloop-pr-watch is one look: the next one comes `watch.interval_seconds` after the last one ended, 300 by default.
+  minutes. A webhook, a request of the Analyst's tool or a comment that starts a draft does not wait for that, and gets
+  the settings that were read last. A round of devloop-pr-watch is one look: the next one comes `watch.interval_seconds`
+  after the last one ended, 300 by default.
 - **The commands that use the settings read the files at each call**, the merge gate among them. For them nothing waits,
   also not what the programs keep for the next Story. So change the settings of all rows but the first between two
   Stories.
@@ -787,6 +798,7 @@ real CAO.
 | the real MCP server behind `commands/paca_mcp.py` | seen; the modules of plugins in it were not looked at |
 | the team started through a real CAO, its statuses and its inbox | seen |
 | `bin/devloop check`, the server's release, the kinds of members | seen |
+| what `bin/devloop check` asks about the conductor's permissions, and the list of the Analyst's drafts for it | **not tried**, read in the source of v0.24.0 |
 | the Analyst over ACP, made by hand: chat, drafts, its refusal to start one | seen |
 | the Analyst's import from the bundle; the ways LLM and Provider CLI | **not tried** |
 | an answer to a question, a takeover, a stop through Refinement and the way back, a person's change that stays, a subtask put right after Paca refused it | **not tried** |

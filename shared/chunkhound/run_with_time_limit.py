@@ -2,7 +2,8 @@
 process of its own, between a command of the kit and ChunkHound. That process has a session of its own and inherits the
 lock of the index, so ChunkHound keeps the time limit and the lock also when the command is killed. Library only.
 
-It reads all that ChunkHound writes, so no full pipe holds ChunkHound up, and prints only why_run_was_not_complete()."""
+It reads all that ChunkHound writes, so no full pipe holds ChunkHound up, and prints only why_run_was_not_complete().
+When ChunkHound failed, it takes the mark away that ChunkHound has an embedding provider."""
 import os
 import signal
 import subprocess
@@ -11,6 +12,7 @@ import time
 from contextlib import suppress
 from selectors import EVENT_READ, DefaultSelector
 
+from shared.chunkhound.index_state import remove_provider_mark
 from shared.chunkhound.run_chunkhound import COMPLETE, why_run_was_not_complete
 from shared.end_process_group import end_process_group
 
@@ -43,6 +45,8 @@ def run_chunkhound_with_time_limit(seconds, lock, clone, *options):
             return f'ChunkHound did not end within {seconds} s'
         while time.monotonic() < end and read_what_is_there(pipes, 0):
             pass
+    if chunkhound.returncode:       # a run that was ended for its time, or not started, says nothing of the provider
+        remove_provider_mark(clone)
     return why_run_was_not_complete(chunkhound.returncode, b'\n'.join(written))
 
 

@@ -56,10 +56,13 @@ class StartWay(StrEnum):
     COMMENT = 'comment'     # by a comment on the draft
 
 
+# The end of the comment on the Story, for each way.
+WAITS_FOR_ITS_TURN = ('The Story is in Todo and waits for its turn. The team begins when no other Story is open and '
+                      'its sessions are cleared, which takes some minutes.')
 # way -> the comment on the Story, for a way that has the same one for each start
 APPROVAL_COMMENTS = {
     StartWay.CHAT: 'Started after a chat with the Analyst. The Analyst reported that a person approved this draft '
-                   'there. No program checked that approval, because the chat is private.'}
+                   f'there. No program checked that approval, because the chat is private. {WAITS_FOR_ITS_TURN}'}
 LIST_ITEM_TYPES = ('bulletListItem', 'numberedListItem', 'checkListItem', 'toggleListItem')
 ONE_AT_A_TIME = threading.Lock()     # for the starts
 STARTS_LOCK = threading.Lock()   # for starts.json

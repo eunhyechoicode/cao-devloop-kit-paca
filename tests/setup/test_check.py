@@ -11,11 +11,11 @@ from unittest import mock
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.update.toml_text import toml_text
 from setup.check import check
-from tests.helpers.paca import DANA, HELPER, KEY, PacaCase, member, uid
+from tests.helpers.paca import CONDUCTOR, DANA, HELPER, KEY, PROJECT, PacaCase, member, task, uid
 from tests.helpers.receiver import SECRET, certificate, settings
 from shared.paca.api import PacaError
 from shared.paca.story_numbers import StoryNumber
-from shared.settings import PACA_NAMES, load
+from shared.settings import PACA_NAMES, UUID, load
 from shared.settings_check import check_settings, errors_and_empty
 
 NOT_LINKED = ('PULL_REQUESTS the repository is not linked in Paca: a Story gets a comment with the address of its pull '
@@ -132,6 +132,7 @@ class CheckTest(PacaCase):
     def test_another_display_name_is_a_warning_that_does_not_count(self):
         self.server.lists['/members'].append(member(uid(30), 'agent', 'analyst', 'Any name', 'Analyst'))
         self.conf['accounts']['analyst'] = uid(40)
+        self.server.tasks.append(dict(task(20, 'Story', 'Refinement'), reporter_id=uid(30)))
         self.assertEqual(self.check(), ([], [NOT_LINKED]))
         self.show_name(self.conf['members']['filter-hard'], 'Second filter')
         warning = ("WARN paca.members.filter-hard: the agent's name is 'devloop-filter-hard', "
@@ -144,6 +145,58 @@ class CheckTest(PacaCase):
         self.conf.update(enabled=True, url='http://127.0.0.1:1')
         lines, warnings = self.check()
         self.assertEqual(([line[:20] for line in lines], warnings), (['PACA cannot be read,'], []))
+
+    def test_what_the_role_of_the_conductor_does_not_allow(self):
+        project, draft = f'project/{PROJECT}', f'project/{PROJECT}/task/{uid(120)}'
+        again = 'run `bin/devloop workplace policies` and put the policy into Paca again'
+        no_tasks = ("PERMISSIONS the conductor's role in Paca does not allow tasks:write on the project, so the "
+                    f'conductor cannot create tasks: {again}')
+        no_start = ("PERMISSIONS the conductor's role in Paca does not allow {} on a draft of the Analyst, so a draft "
+                    f'cannot be started: {again}')
+        self.server.refused_permissions = {('tasks:write', project)}
+        self.assertEqual(self.check(), ([no_tasks], [NOT_LINKED]))      # without an Analyst nothing is said of drafts
+        self.assertEqual(self.server.permission_checks, [[('tasks:write', project)]])
+
+        self.conf['accounts']['analyst'] = uid(40)
+        self.server.refused_permissions = set()
+        not_checked = 'PERMISSIONS the start of a draft was not checked: '
+        self.assertEqual(self.check()[1], [NOT_LINKED, not_checked + 'the project does not show the Analyst, the '
+                                           'status Refinement or the type Story of the settings'])
+        self.server.lists['/members'].append(member(uid(30), 'agent', 'analyst', 'Analyst', 'Analyst'))
+        self.server.tasks += [dict(task(number, kind, status, assignees), reporter_id=reporter)
+                              for number, kind, status, assignees, reporter in (
+                                  (16, 'Story', 'Refinement', [CONDUCTOR], uid(30)), (17, 'Story', 'Todo', [], uid(30)),
+                                  (18, 'Task', 'Refinement', [], uid(30)), (19, 'Story', 'Refinement', [], DANA))]
+        no_draft = not_checked + 'the Analyst has no draft in Refinement that is assigned to nobody'
+        self.assertEqual(self.check(), ([], [NOT_LINKED, no_draft]))
+        status, lines = self.run_it()
+        self.assertEqual((status, lines[:2], lines[2][:3]), (0, [NOT_LINKED, no_draft], 'OK '))
+
+        self.server.tasks.append(dict(task(20, 'Story', 'Refinement'), reporter_id=uid(30)))
+        self.assertEqual(self.check(), ([], [NOT_LINKED]))
+        for action in ('tasks:write', 'tasks:comment'):
+            self.server.refused_permissions = {(action, draft)}
+            self.assertEqual(self.check(), ([no_start.format(action)], [NOT_LINKED]))
+        self.assertEqual(self.run_it(), (1, [no_start.format('tasks:comment'), NOT_LINKED, 'FOUND 1']))
+
+    def test_permissions_that_paca_does_not_tell(self):
+        for status, words in ((404, 'the permissions cannot be read: paca 404'),
+                              (502, 'cannot be read, so nothing more is compared: paca 502: away')):
+            self.server.instead_of_permissions = (status, b'away')
+            self.assertEqual(self.check()[1], [NOT_LINKED])
+            self.found(f'PACA {words}')
+
+    def test_drafts_that_paca_does_not_list(self):
+        """Nothing is looked up again for them, so no id can come into the line, and the project is asked about all the
+        same."""
+        self.server.lists['/members'].append(member(uid(30), 'agent', 'analyst', 'Analyst', 'Analyst'))
+        self.conf['accounts']['analyst'] = uid(40)
+        self.server.lists['/tasks'] = None
+        self.server.refused_permissions = {('tasks:write', f'project/{PROJECT}')}
+        line, _ = self.found('PACA the drafts of the Analyst cannot be read: paca 404', 'PERMISSIONS ')
+        self.assertNotRegex(line, UUID)
+        for path in ('/members', '/task-statuses', '/task-types'):
+            self.assertEqual([query.get('cursor') for query in self.asked(path)].count(None), 1, path)
 
     def test_the_analyst_is_an_agent_with_that_one_role(self):
         """The project has the agent HELPER with other roles all the time: only the one in the settings counts."""
@@ -256,7 +309,8 @@ class CheckTest(PacaCase):
         self.conf['members']['filter'] = DANA
         self.found('PACA the statuses cannot be read: paca 404', 'MEMBERS paca.members.filter ')
         self.server.instead = (403, {'success': False})
-        self.found(*[f'PACA the {part} cannot' for part in ('version', 'prefix', 'statuses', 'types', 'members')])
+        self.found(*[f'PACA the {part} cannot' for part in ('version', 'prefix', 'statuses', 'types', 'members',
+                                                            'permissions')])
 
     def test_a_key_in_the_wrong_place_is_not_printed(self):
         good, receiver = self.conf, self.receiver

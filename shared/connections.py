@@ -126,13 +126,15 @@ CONNECTIONS = (
     Connection(
         opened_by='devloop-paca-receiver, to start a draft by a comment', to='Paca', way=ConnectionWay.API_CALL,
         started_by='a board event about a new comment, when paca.accounts.analyst is set',
-        how_often='once for each of these events, before the board is read',
+        how_often='once for each of these events, one after the other, also while the sessions are cleared',
         settings=(),
         time_limit=f'{PACA_REQUEST_TIMEOUT_SECONDS} s for one request',
         on_failure='nothing is tried again, and a lost event starts nothing until the person comments again; a comment '
-                   'on the draft names a check that failed, and the log has every other failure',
-        files=('services/paca_receiver/board_reader.py', 'services/paca_receiver/start_by_comment.py',
-               'services/paca_receiver/start_draft.py', 'shared/paca/api.py')),
+                   'on the draft says that it was not started, or that this is not known, and the user gets one alert '
+                   "when that comment fails; of a person's comment that could not be read only the log knows",
+        files=('services/paca_receiver/comment_reader.py', 'services/paca_receiver/start_by_comment.py',
+               'services/paca_receiver/start_draft.py', 'services/paca_receiver/tell_failed_start.py',
+               'shared/paca/api.py')),
     Connection(
         opened_by='a command of the kit', to='Paca', way=ConnectionWay.API_CALL,
         started_by='an agent, a person or devloop-pr-watch that runs a command which reads or writes tasks, status, '
@@ -283,7 +285,8 @@ CONNECTIONS = (
         settings=('watch.renotify_seconds',),
         time_limit=f'{ALERT_WEBHOOK_TIMEOUT_SECONDS} s',
         on_failure='the log names it; an alert that no channel took is sent again, the one of wrong settings not '
-                   f'before {LOST_ALERT_RETRY_SECONDS} s are over',
+                   f'before {LOST_ALERT_RETRY_SECONDS} s are over, and the one about a comment that started no draft '
+                   'never',
         files=('shared/alerts.py', 'shared/reread_settings.py')),
     Connection(
         opened_by='the kit', to='the command for alerts, watch.notify_command, a program on this machine',
@@ -296,7 +299,8 @@ CONNECTIONS = (
                    "the program that sends the alert ends. The group is one of its own in that program's session. Not "
                    'ended is a program that starts a session or a process group of its own',
         on_failure='the log names it; an alert that no channel took is sent again, the one of wrong settings not '
-                   f'before {LOST_ALERT_RETRY_SECONDS} s are over',
+                   f'before {LOST_ALERT_RETRY_SECONDS} s are over, and the one about a comment that started no draft '
+                   'never',
         files=('shared/alerts.py', 'shared/reread_settings.py')),
     Connection(
         opened_by='devloop-paca-receiver', to="the kit's own records", way=ConnectionWay.POLLING,

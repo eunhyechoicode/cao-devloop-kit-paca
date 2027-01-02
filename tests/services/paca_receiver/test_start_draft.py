@@ -48,7 +48,9 @@ class StartTest(DraftCase):
         self.assertEqual((change, version), (['PATCH', f'/tasks/{uid(120)}', {
             'status_id': STATUS['Todo'], 'assignee_ids': [CONDUCTOR]}], '"220"'))
         self.assertEqual(comment[:2], ['POST', f'/tasks/{uid(120)}/activities/comments'])
-        for words in ('a chat with the Analyst', 'The Analyst reported that a person approved', 'No program checked'):
+        for words in ('a chat with the Analyst', 'The Analyst reported that a person approved', 'No program checked',
+                      'The Story is in Todo and waits for its turn', 'begins when no other Story is open and its '
+                      'sessions are cleared, which takes some minutes'):
             self.assertIn(words, comment[2]['content']['text'])
         self.assertEqual(self.draft, dict(before, **change[2], version=221))
         self.assertEqual(self.lines, ['start of DEV-20 by chat: {"result": "started"}'])

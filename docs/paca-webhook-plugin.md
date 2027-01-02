@@ -91,7 +91,10 @@ also when the manifest is right and the address is the reason (tried).
 
 A status in the delivery log comes from the receiver: 401 is another secret, 404 another path. The plugin
 does not send a failed delivery again (tried); the receiver finds what it missed at its next read of the
-board. This does not hold for a comment that should [start a draft](paca.md#drafts): the person has to write a new one.
+board. This does not hold for a comment that should [start a draft](paca.md#drafts): when it was lost, the person has to
+write a new one. After a 503 the receiver's log, `state/devloop-paca-receiver/log.md`, names what was lost. With
+`new comments wait already` the comment was lost. With `board events wait already` alone it was not, and still starts
+its draft.
 
 ## The receiver's settings
 

@@ -449,8 +449,8 @@ class EmbeddingProviderCheckTest(unittest.TestCase):
                 count = int(off.split('=')[-1])
                 code_with_it, last, (warning,) = self.check(settings)
                 self.assertEqual((code_with_it, last), (code, f'{word} warnings={count + 1}'))
-                self.assertRegex(warning, '^WARN ChunkHound has no embedding provider: .*; the agents may have another '
-                                 'environment than the shell of this check$')
+                self.assertRegex(warning, '^WARN this shell sees no embedding provider for ChunkHound .*; the agents '
+                                 'may have another environment than the shell of this check$')
                 self.assertEqual(self.check(settings, CHUNKHOUND_EMBEDDING__PROVIDER='openai',
                                             CHUNKHOUND_EMBEDDING__API_KEY=KEY), (code, off, []))
 

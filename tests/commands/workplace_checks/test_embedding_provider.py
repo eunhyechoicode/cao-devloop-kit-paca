@@ -7,6 +7,7 @@ from unittest import mock
 from commands.workplace_checks.embedding_provider import (GLOBAL_SETTINGS_FILES, NO_COHERE_MODEL, NO_KEY, NO_PROVIDER,
                                                           NO_RERANK_MODEL, NO_VOYAGE_FORMAT, OTHER_ENVIRONMENT,
                                                           VOYAGE_FORMAT_REFUSED, embedding_provider_warnings)
+from shared.chunkhound.index_clones import index_clone
 from tests.helpers.chunkhound import KEY, ChunkHoundCase
 
 NEW, OLD = 'CHUNKHOUND_EMBEDDING__', 'CHUNKHOUND_EMBEDDING_'
@@ -51,6 +52,33 @@ class EmbeddingProviderTest(ChunkHoundCase):
                 (voyage | key | with_format, []), (voyage | {'VOYAGE_API_KEY': KEY} | with_format, [])):
             with self.subTest(environment):
                 self.assertEqual(self.missing(**environment), missing)
+
+    def test_an_index_run_that_ended_well_shows_a_provider_until_chunkhound_fails(self):
+        clone = self.make_clone('indexed')
+        settings = clone / '.chunkhound.json'
+        self.has_chunkhound(DEVELOPER=clone)
+        openai, voyage = {f'{NEW}PROVIDER': 'openai'}, {f'{NEW}PROVIDER': 'voyageai'}
+        cohere = openai | {f'{NEW}RERANK_FORMAT': 'cohere'}
+        self.enterContext(mock.patch.dict(os.environ, {'PATH': str(self.program.parent)}))   # the check could start it
+        advice = 'program around `chunkhound` may give one, and `bin/devloop agent_tools index` shows whether it works'
+        self.assertRegex(self.missing()[0], f'^this shell sees no embedding provider .*{advice}')
+        self.assertRegex(self.missing(**openai)[0], f'^this shell sees neither a key nor a base_url .*{advice}')
+        for status, line, no_provider, no_key in ((None, '', [NO_PROVIDER], [NO_KEY]), (0, 'INDEXED', [], []),
+                                                  (3, 'INDEX_HAS_GAPS', [NO_PROVIDER], [NO_KEY])):
+            with self.subTest(status=status):
+                if status is not None:
+                    self.other_chunkhound(status=status)
+                    self.assertEqual(index_clone(self.cfg, str(clone), force_reindex=False).split()[0], line)
+                    settings.unlink()       # the stand-in leaves an empty one
+                    self.given_to_chunkhound()
+                self.assertEqual(self.missing(), no_provider)
+                self.assertEqual(self.missing(**openai), no_key)
+                self.assertEqual(self.missing(**cohere), [*no_key, NO_COHERE_MODEL])
+                self.assertEqual(self.missing(**voyage), [*no_key, NO_VOYAGE_FORMAT])
+                settings.write_text('oops')
+                self.assertEqual(self.missing(), [f'{settings} cannot be read as a settings file of ChunkHound'])
+                settings.unlink()
+                self.assertEqual(self.given_to_chunkhound(), [])        # the check starts none
 
     def test_an_address_for_reranking_needs_a_model_in_the_formats_voyage_and_cohere(self):
         address, model = {f'{NEW}RERANK_URL': f'https://x:{KEY}@example.com'}, {f'{NEW}RERANK_MODEL': 'rerank-a'}
