@@ -66,7 +66,7 @@ class CommentReaderTest(DraftCase):
             went_on.append(go.wait(20))     # False when the start below waits for the end of this
         with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over', look), \
                 mock.patch('services.paca_receiver.board_reader.CHECK_EVERY_SECONDS', 0.01):
-            board_reader = threading.Thread(target=board_reader_loop,
+            board_reader = threading.Thread(target=board_reader_loop, daemon=True,
                                             args=(SettingsStay(self.cfg), self.store, self.board_events))
             board_reader.start()
             self.assertTrue(clearing.wait(20))
