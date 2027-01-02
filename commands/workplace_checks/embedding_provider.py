@@ -22,6 +22,12 @@ NO_VOYAGE_FORMAT = ("ChunkHound's embedding provider is voyageai, but its format
 NO_RERANK_MODEL = ("ChunkHound's embedding provider is voyageai with an address for reranking, but without a model "
                    'for it, and ChunkHound refuses such settings: the model belongs in '
                    'CHUNKHOUND_EMBEDDING__RERANK_MODEL, or in rerank_model of a settings file of ChunkHound')
+VOYAGE_FORMAT_REFUSED = ("ChunkHound's format for reranking is voyage, but its embedding provider is not voyageai, and "
+                         'ChunkHound refuses such settings: another format belongs in '
+                         'CHUNKHOUND_EMBEDDING__RERANK_FORMAT, or in rerank_format of a settings file of ChunkHound')
+NO_COHERE_MODEL = ("ChunkHound's format for reranking is cohere, but without a model for it, and ChunkHound refuses "
+                   'such settings: the model belongs in CHUNKHOUND_EMBEDDING__RERANK_MODEL, or in rerank_model of a '
+                   'settings file of ChunkHound')
 OTHER_ENVIRONMENT = '; the agents may have another environment than the shell of this check'
 
 
@@ -51,15 +57,30 @@ def missing_for(clone):
     missing = []
     if not has_key and not embedding['base_url']:
         missing.append(NO_KEY)
-    if is_voyage and embedding['rerank_format'] != 'voyage':
+    if not is_voyage:
+        return missing + refused_for_reranking_without_voyageai(embedding)
+    if embedding['rerank_format'] != 'voyage':
         missing.append(NO_VOYAGE_FORMAT)
-    if is_voyage and needs_rerank_model(embedding) and not str(embedding['rerank_model'] or '').strip():
+    if needs_rerank_model(embedding) and not has_rerank_model(embedding):
         missing.append(NO_RERANK_MODEL)
     return missing
 
 
+def refused_for_reranking_without_voyageai(embedding):
+    """ChunkHound asks this also without an address for reranking, and stops at the first that it refuses."""
+    if embedding['rerank_format'] == 'voyage':
+        return [VOYAGE_FORMAT_REFUSED]
+    if embedding['rerank_format'] == 'cohere' and not has_rerank_model(embedding):
+        return [NO_COHERE_MODEL]
+    return []
+
+
 def needs_rerank_model(embedding):
     return embedding['rerank_url'] and embedding['rerank_format'] in ('voyage', 'cohere')
+
+
+def has_rerank_model(embedding):
+    return bool(str(embedding['rerank_model'] or '').strip())
 
 
 def embedding_in_environment():

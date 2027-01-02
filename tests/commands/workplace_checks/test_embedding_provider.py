@@ -4,9 +4,9 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from commands.workplace_checks.embedding_provider import (GLOBAL_SETTINGS_FILES, NO_KEY, NO_PROVIDER, NO_RERANK_MODEL,
-                                                          NO_VOYAGE_FORMAT, OTHER_ENVIRONMENT,
-                                                          embedding_provider_warnings)
+from commands.workplace_checks.embedding_provider import (GLOBAL_SETTINGS_FILES, NO_COHERE_MODEL, NO_KEY, NO_PROVIDER,
+                                                          NO_RERANK_MODEL, NO_VOYAGE_FORMAT, OTHER_ENVIRONMENT,
+                                                          VOYAGE_FORMAT_REFUSED, embedding_provider_warnings)
 from tests.helpers.chunkhound import KEY, ChunkHoundCase
 
 NEW, OLD = 'CHUNKHOUND_EMBEDDING__', 'CHUNKHOUND_EMBEDDING_'
@@ -64,9 +64,19 @@ class EmbeddingProviderTest(ChunkHoundCase):
                 (settings('voyage') | {f'{NEW}RERANK_URL': ''}, []), (settings('voyage'), []),
                 (settings('cohere') | address, [NO_VOYAGE_FORMAT, NO_RERANK_MODEL]),
                 (settings('cohere'), [NO_VOYAGE_FORMAT]), (settings('tei') | address, [NO_VOYAGE_FORMAT]),
-                (settings('cohere', provider='openai') | address, [])):
+                (settings('cohere', provider='openai') | address, [NO_COHERE_MODEL])):
             with self.subTest(environment):
                 self.assertEqual(self.missing(**environment), missing)
+
+    def test_another_provider_than_voyageai_needs_a_model_in_the_format_cohere_and_never_has_the_format_voyage(self):
+        address, model = {f'{NEW}RERANK_URL': 'https://example.com'}, {f'{NEW}RERANK_MODEL': 'rerank-a'}
+        for rerank_format, others, missing in (
+                ('cohere', {}, [NO_COHERE_MODEL]), ('cohere', {f'{NEW}RERANK_MODEL': ' '}, [NO_COHERE_MODEL]),
+                ('cohere', model, []), ('voyage', {}, [VOYAGE_FORMAT_REFUSED]),
+                ('voyage', address | model, [VOYAGE_FORMAT_REFUSED]), ('tei', address, []), ('auto', address, [])):
+            with self.subTest(rerank_format, others=others):
+                self.assertEqual(self.missing(**{f'{NEW}PROVIDER': 'openai', f'{NEW}API_KEY': KEY,
+                                                 f'{NEW}RERANK_FORMAT': rerank_format}, **others), missing)
 
     def test_the_address_and_the_model_for_reranking_are_taken_from_the_last_place(self):
         file, model = self.one / '.chunkhound.json', {f'{NEW}RERANK_MODEL': 'rerank-a'}
