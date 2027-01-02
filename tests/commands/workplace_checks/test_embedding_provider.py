@@ -59,13 +59,16 @@ class EmbeddingProviderTest(ChunkHoundCase):
         self.has_chunkhound(DEVELOPER=clone)
         openai, voyage = {f'{NEW}PROVIDER': 'openai'}, {f'{NEW}PROVIDER': 'voyageai'}
         cohere = openai | {f'{NEW}RERANK_FORMAT': 'cohere'}
+        self.enterContext(mock.patch.dict(os.environ, {'PATH': str(self.program.parent)}))   # the check could start it
+        advice = 'program around `chunkhound` may give one, and `bin/devloop agent_tools index` shows whether it works'
+        self.assertRegex(self.missing()[0], f'^this shell sees no embedding provider .*{advice}')
+        self.assertRegex(self.missing(**openai)[0], f'^this shell sees neither a key nor a base_url .*{advice}')
         for status, line, no_provider, no_key in ((None, '', [NO_PROVIDER], [NO_KEY]), (0, 'INDEXED', [], []),
                                                   (3, 'INDEX_HAS_GAPS', [NO_PROVIDER], [NO_KEY])):
             with self.subTest(status=status):
                 if status is not None:
                     self.other_chunkhound(status=status)
-                    with mock.patch.dict(os.environ, {'PATH': str(self.program.parent)}):
-                        self.assertEqual(index_clone(self.cfg, str(clone), force_reindex=False).split()[0], line)
+                    self.assertEqual(index_clone(self.cfg, str(clone), force_reindex=False).split()[0], line)
                     settings.unlink()       # the stand-in leaves an empty one
                     self.given_to_chunkhound()
                 self.assertEqual(self.missing(), no_provider)
