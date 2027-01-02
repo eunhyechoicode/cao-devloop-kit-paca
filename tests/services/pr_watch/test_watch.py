@@ -12,11 +12,12 @@ from pathlib import Path
 from unittest import mock
 
 from setup.update.toml_text import toml_text
-from services.pr_watch.watch import look_once, main
+from services.pr_watch.watch import Look, find_standstills, find_stopped_stories, look_once, main
 from shared.cao.api import CaoError
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.reread_settings import SettingsReader
 from shared.store import Store
+from shared.story.records import open_stories
 from tests.helpers.cao import Cao
 from tests.helpers.github import GitHub
 
@@ -343,15 +344,10 @@ class StandstillTest(LookCase):
         return out
 
     def test_each_standstill_is_told_again_every_hour_until_it_is_gone_and_a_restart_repeats_nothing(self):
-        def idle_ends():
-            self.story_could_start(startable_story=None)
-
-        def stop():
-            self.write_story('HUMAN_DECISION')
         for begin, end, before, title in (
-                (self.story_could_start, idle_ends, (0, 9), self.IDLE),
+                (self.story_could_start, lambda: self.story_could_start(startable_story=None), (0, 9), self.IDLE),
                 (self.story_is_open, self.story_is_open, (0, 9), self.NOBODY),
-                (stop, self.story_is_open, (), self.STOPPED)):
+                (lambda: self.write_story('HUMAN_DECISION'), self.story_is_open, (), self.STOPPED)):
             with self.subTest(title):
                 self.setUp()
                 begin()
@@ -400,17 +396,16 @@ class StandstillTest(LookCase):
 
         def stop_receiver(lasts):
             (self.receiver / 'stopped_by_person').touch() if lasts else (self.receiver / 'stopped_by_person').unlink()
-        for begin, quiet, after, title in (
-                (self.story_could_start, pause, 10, self.IDLE), (self.story_is_open, pause, 10, self.NOBODY),
-                (self.story_could_start, stop_receiver, 10, self.IDLE)):
-            with self.subTest(title, quiet=quiet.__name__):
+        for begin, halt, title in ((self.story_could_start, pause, self.IDLE), (self.story_is_open, pause, self.NOBODY),
+                                    (self.story_could_start, stop_receiver, self.IDLE)):
+            with self.subTest(title, halt=halt.__name__):
                 self.setUp()
                 begin()
                 self.told(1)
-                quiet(True)
+                halt(True)
                 self.assertEqual(self.told(20, 200), [[], []])
-                quiet(False)
-                self.assertEqual(self.told(1, after - 1, 1), [[], [], [title]])     # the file of before is there still
+                halt(False)
+                self.assertEqual(self.told(1, 9, 1), [[], [], [title]])     # the file of before is there still
 
     def test_one_cause_is_told_once_whoever_told_it(self):
         self.story_is_open()
@@ -419,6 +414,32 @@ class StandstillTest(LookCase):
         self.assertEqual(self.told(5, 150), [[conductor], [conductor]])
         self.cao.status_of = {'d1': 'waiting_user_answer'}      # of this one only the conductor hears
         self.assertEqual(self.told(5), [[self.NO_PROGRESS]])
+
+    def test_an_error_of_another_server_is_told_at_once(self):
+        for problem, told in (('paca 503: down', [self.IDLE]), ('paca 502: down', []),
+                              ('GitHub cannot be read: x', [self.IDLE])):
+            self.story_could_start(problem=problem, startable_story={'key': 'K-8', 'since': self.text(60)})
+            self.assertEqual(self.told(5), [told])
+
+    def test_an_agent_that_worked_until_its_terminal_was_gone_worked_just_now(self):
+        self.story_is_open()
+        self.cao.status_of = {'d1': 'processing'}
+        self.told(5, 60)
+        self.cao.terminals = ['c1']
+        self.assertEqual(self.told(5, 9, 1), [[], [], [self.NOBODY]])
+
+    def test_a_pending_check_keeps_a_look_quiet_and_both_steps_read_the_open_records_once(self):
+        pull_request = {'number': 7, 'head': 'a' * 40, 'state': 'open', 'merged': False, 'mergeable_state': 'clean',
+                        'auto_merge': False, 'checks': {'ci': 'pending'}, 'approved_on_head': False, 'owner_items': [],
+                        'required': ['ci']}
+        self.story_is_open(state='pr', pr=7)
+        with mock.patch('services.pr_watch.watch.snapshot', return_value=pull_request):
+            self.assertEqual(self.told(5, 10), [[], []])
+        with mock.patch('services.pr_watch.watch.open_stories', wraps=open_stories) as read:
+            look = Look(self.cfg, self.store, False)
+            find_stopped_stories(look)
+            find_standstills(look)
+        read.assert_called_once()
 
     def test_a_record_or_no_team_decides_before_the_file_of_the_receiver(self):
         self.story_could_start()
@@ -437,6 +458,9 @@ class StandstillTest(LookCase):
             self.receiver_wrote(**files)
             self.assertEqual(self.told(5), [['[devloop] the conductor needs attention']])
         self.assertIn('not known: TypeError', Path(self.store.path('log.md')).read_text())
+        self.write_story('HUMAN_DECISION')
+        self.store.write('alerts.json', {'story:K-1:x': {'first': 'bad', 'last_sent': 'bad'}})
+        self.assertEqual(self.told(5), [['[devloop] the conductor needs attention', self.STOPPED]])
 
     def test_without_the_other_files_of_the_receiver_the_idle_team_is_told_all_the_same(self):
         self.story_could_start()

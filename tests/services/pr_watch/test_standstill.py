@@ -25,7 +25,7 @@ class OpenStoryTest(unittest.TestCase):
                              {'at': ago(minutes), 'event': 'task', 'task': 'K-2', 'status': 'review'}], **fields}
         unpaused_at = unpaused and NOW - timedelta(minutes=unpaused)
         found, undecided = find_standstills_of_open_stories({'K-1': story}, agents, pull_requests, active, unpaused_at,
-                                                            NOW, CFG['watch'])
+                                                            None, NOW, CFG['watch'])
         self.words = ''.join(standstill.body for standstill in found)
         return [(s.key, 'told') if s.is_told else s.key for s in found] + sorted(undecided)
 
@@ -73,13 +73,13 @@ class IdleTeamTest(unittest.TestCase):
         self.assertLessEqual(len(found), 1)
         for self.standstill in found:
             self.assertTrue(self.standstill.key.startswith('idle_team:K-8:'))
-            return self.standstill.key.split(':')[2] + ' told' * self.standstill.is_told
+            return self.standstill.key.removeprefix('idle_team:K-8:') + ' told' * self.standstill.is_told
         return sorted(undecided)
 
     def test_when_a_story_counts_as_waiting(self):
-        def clearing(state, story='K-8'):
-            return {'id': 'ab12', 'story': story, 'state': state}
-        waits, claim = {'story': 'K-8'}, {'story': 'K-8', 'claim': 'c1'}
+        def clearing(state, asked=15, story='K-8'):
+            return {'id': 'ab12', 'story': story, 'state': state, 'asked_at': ago(asked)}
+        waits, claim = {'story': 'K-8', 'since': ago(15)}, {'story': 'K-8', 'claim': 'c1'}
         for expected, case in (
                 ([], {'minutes': 9}), ('unknown', {'minutes': 10}), ([], {'records': {'K-8': {}}}),
                 ('unknown', {'records': {'K-7': {}}}), ([], {'minutes': 60, 'not_before': 9}),
@@ -87,13 +87,14 @@ class IdleTeamTest(unittest.TestCase):
                 (['idle_team'], {'last_pass': {'startable_story': ['K-8']}}),
                 *((['idle_team'], {'last_pass': {'startable_story': {'key': 'K-8', 'since': since}}})
                   for since in ('2026-13-01T00:00:00Z', 5)),
-                *(([], {'minutes': 14, 'clearing': clearing(state)}) for state in ('asked', 'saved', 'clearing')),
-                ('clearing', {'minutes': 15, 'clearing': clearing('asked')}),
+                *(([], {'minutes': 60, 'clearing': clearing(name, 14)}) for name in ('asked', 'saved', 'clearing')),
+                ('clearing', {'minutes': 60, 'clearing': clearing('asked')}),
+                ([], {'minutes': 60, 'waits': {**waits, 'since': ago(14)}, 'clearing': clearing('asked')}),
                 *(('unknown', {'clearing': clearing(state), 'waits': waits}) for state in ('cleared', 'skipped')),
                 ('clearing_failed', {'clearing': clearing('failed')}),
-                ('unknown', {'clearing': clearing('asked', 'K-7'), 'waits': {'story': 'K-7'}}),
+                ('unknown', {'clearing': clearing('asked', story='K-7'), 'waits': {'story': 'K-7'}}),
                 ([], {'waits': waits}), ('clearing', {'minutes': 15, 'waits': waits}),
-                ([], {'waits': waits, 'clearing': clearing('cleared', 'K-7')}),
+                ([], {'waits': waits, 'clearing': clearing('cleared', story='K-7')}),
                 ('unknown', {'clearing': clearing('asked'), 'mark': {'skip': {'by': 'dana'}}}),
                 ([], {'minutes': 60, 'claims': [{**claim, 'updated_at': ago(9)}]}),
                 ('not_opened', {'minutes': 60, 'claims': [{**claim, 'updated_at': ago(10)}]})):
@@ -101,19 +102,21 @@ class IdleTeamTest(unittest.TestCase):
                 self.assertEqual(self.find(**case), expected)
 
     def test_the_reason_and_which_other_alert_stands_in_for_it(self):
-        wait, failed = {'waits': {'story': 'K-8'}}, {'clearing': {'id': 'ab12', 'story': 'K-8', 'state': 'failed'}}
+        wait = {'waits': {'story': 'K-8', 'since': ago(18)}}
+        failed = {'clearing': {'id': 'ab12', 'story': 'K-8', 'state': 'failed'}}
         claim = {'claims': [{'story': 'K-8', 'claim': 'c1', 'updated_at': ago(20)}]}
         error, conductor = {'problem': 'paca 503: down'}, 'health:conductor:error'
         for reason, case, by_receiver, by_look, others in (
                 ('no_team', {'has_team': False, 'agents': None}, 'team', None, ('failing', conductor)),
                 ('conductor_not_running', {'agents': agents(None)}, 'team', 'health:conductor:gone', ('failing',)),
                 ('conductor_not_running', {'agents': agents('error')}, 'team', conductor, ('open:c1',)),
-                ('error', error, 'failing', None, ('clearing:ab12', conductor, 'watch:cao_unreachable')),
-                ('error', {'problem': 'cao 0: refused'}, 'failing', 'watch:cao_unreachable', ('watch:github_errors',)),
-                ('error', {'problem': 'GitHub cannot be read: x'}, 'failing', 'watch:github_errors', ()),
+                ('error:paca', error, 'failing', None, ('clearing:ab12', conductor, 'watch:cao_unreachable')),
+                ('error:cao', {'problem': 'cao 0: no'}, 'failing', 'watch:cao_unreachable', ('watch:github_errors',)),
+                ('error:GitHub', {'problem': 'GitHub cannot be read: x'}, 'failing', 'watch:github_errors', ()),
                 ('not_opened', claim, 'open:c1', conductor, ('open:c2', 'health:developer:gone')),
                 ('clearing_failed', failed, 'clearing:ab12', None, ('clearing:cd34', 'clearing:K-8:x', conductor)),
-                ('clearing', wait, 'clearing:K-8:x', conductor, ('clearing:K-7:x', 'clearing:ab12')),
+                ('clearing', wait, f'clearing:K-8:{ago(18)}', conductor,
+                 (f'clearing:K-8:{ago(44)}', f'clearing:K-7:{ago(18)}', 'clearing:ab12')),
                 ('unknown', {}, None, None, ('failing', 'story:K-7:x', conductor))):
             with self.subTest(reason, **case):
                 case = {'minutes': 20, **case}
@@ -130,7 +133,9 @@ class IdleTeamTest(unittest.TestCase):
         self.assertEqual(self.find(agents=None, alerts={'team': ago(60)}), 'conductor_not_running')
 
     def test_the_alert_has_the_story_its_wait_and_the_reason(self):
-        for case, words in (({}, 'no known reason'), ({'problem': 'paca 503: down'}, 'failed with `paca 503: down`')):
+        claims = [{'story': 'K-8', 'claim': 'c1', 'updated_at': ago(10)}]
+        for case, words in (({}, 'no known reason'), ({'problem': 'paca 503: down'}, 'failed with `paca 503: down`'),
+                            ({'claims': claims}, 'the conductor got it and has not opened it')):
             self.find(60, **case)
             self.assertEqual(self.standstill.title, '[devloop] the team is idle, and K-8 could start')
             self.assertIn(f'K-8 has waited since {ago(60)}, for 60 minutes, and no Story is open', self.standstill.body)

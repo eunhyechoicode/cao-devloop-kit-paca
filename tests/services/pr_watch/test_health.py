@@ -160,8 +160,7 @@ class StoppedStoryTest(unittest.TestCase):
 
     def test_the_alert_names_paca_and_has_the_link_beside_the_text(self):
         def alert(**paca):
-            cfg = {'paca': dict({'enabled': True}, **paca)}
-            [(_, _, body, *link)] = stopped_stories(cfg, self.stories(), {}, NOW, 3600)[1]
+            [(_, _, body, *link)] = stopped_stories({'paca': {'enabled': True, **paca}}, self.stories(), {}, NOW, 60)[1]
             return body.partition(' until ')[2], link
         self.assertEqual(alert(web_url='https://board.example.org'),
                          ('a person answers the conductor. In Paca: K-1', ['https://board.example.org/K-1']))

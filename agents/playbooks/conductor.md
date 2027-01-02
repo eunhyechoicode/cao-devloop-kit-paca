@@ -507,8 +507,8 @@ KIT/bin/devloop story block --story S --reason <REASON> --note "<what is needed,
 ```
 
 If it prints `DISARM`, run `devloop merge_gate --story S --disarm` at once: a stopped Story must not
-merge. devloop-pr-watch alerts the person with the reason and your note, again every hour, so write it
-for someone who has not followed the Story. `--ask` asks a person (id: `list_project_members`): the reason and the note
+merge. devloop-pr-watch alerts the person hourly with the reason and your note, so write the note for someone who
+has not followed the Story. `--ask` asks a person (id: `list_project_members`): the reason and the note
 become a comment on the Story, and the person an assignee beside you. Say in the note that they answer
 with a comment on the Story, also when their task is done. When `BOARD_REFUSED` says that the id is no
 human member, `block --ask` again with the right one; `resume` cannot help. Once posting was tried, a

@@ -202,14 +202,13 @@ flowchart LR
 | a Story could start and none is open, or one is open and nobody works | 10 min | to you directly | the agents' status; the rest is in the files of `devloop-paca-receiver` and in the Story's record |
 | an open Story makes no progress, whatever the agents do | 2 h | to you directly | — |
 
-By default an alert for you is only an issue on GitHub that @-mentions you. To get it in Slack too, put the address of
-a Slack webhook into a file with mode 0600 and name that file in `watch.notify_webhook_file`:
-[the steps](docs/paca.md#alerts-in-slack-too). `bin/devloop pr_watch test-notify` sends a test alert and prints which
-channel took it.
+An alert for you is an issue on GitHub that @-mentions you. It comes [in Slack too](docs/paca.md#alerts-in-slack-too)
+when `watch.notify_webhook_file` names a file with mode 0600 that has the address of a webhook.
+`bin/devloop pr_watch test-notify` sends a test alert and prints which channel took it.
 
-A finding is sent once, then again every 30 minutes while it lasts; a stopped Story and the last two
-rows every hour. [What no alert can tell](docs/paca.md#the-team-stands-still-and-says-nothing).
-While no Story goes on, because
+A finding is sent once, then again every 30 minutes while it lasts; a stopped Story and the last two rows every hour.
+No alert comes when both programs are dead, the machine is off or no channel works:
+[more](docs/paca.md#the-team-stands-still-and-says-nothing). While no Story goes on, because
 every open one is stopped or none is open, the conductor gets a line about an agent that stays the
 same only once, and once more as soon as a Story goes on. Wakes are written ahead to
 `state/devloop-pr-watch/pending.jsonl` and removed only after CAO confirms delivery.

@@ -7,10 +7,10 @@ interval too: docs/connections.md has every connection of the kit. Every watch.i
   2. reads every team agent's status, output counter and inbox from the CAO server,
   3. reads GitHub for the Story pull requests (read-only, as the App),
   4. wakes the conductor with one message when something real happened, and
-  5. alerts you directly when the conductor itself is in trouble, when a Story stopped and
-     waits for a person, when the team stands still although there is a Story to do (standstill.py),
-     when auto-merge was turned off or could not be checked, or when devloop-pr-watch cannot reach
-     GitHub or CAO several times in a row.
+  5. alerts you directly when the team stands still although there is a Story to do (standstill.py),
+     when the conductor itself is in trouble, when a Story stopped and
+     waits for a person, when auto-merge was turned off or could not be checked, or when
+     devloop-pr-watch cannot reach GitHub or CAO several times in a row.
 
   devloop pr_watch run [--dry-run]     loop forever (systemd runs this); without --dry-run it reads the settings again
                                        before each look
@@ -21,8 +21,8 @@ interval too: docs/connections.md has every connection of the kit. Every watch.i
 It never creates, restarts or deletes an agent, and never writes to GitHub except the alert
 issue and, through the gate, to turn auto-merge off: it never arms and never merges. GitHub can still
 merge between two looks. Repeated findings are sent once, then again only every renotify_seconds while
-they last; a stopped Story and a standstill again every remind_seconds, and auto-merge that was
-turned off once.
+they last; a stopped Story and a standstill every remind_seconds, auto-merge that was turned off once.
+No alert comes when both programs are dead, the machine is off or no channel works.
 While no Story goes on, because every open one is stopped or none is open, the conductor gets a HEALTH
 line that stays the same only once, and once more as soon as a Story goes on.
 An alert that no channel took is sent again at the next tick.
@@ -63,7 +63,7 @@ from shared.write_file import write_in_one_step
 from services.pr_watch.health import evaluate, parse_ts
 from services.pr_watch.github_poll import diff, snapshot
 from services.pr_watch.standstill import (ReceiverNotes, StandstillKind, find_idle_team,
-                                          find_standstills_of_open_stories)
+                                          find_standstills_of_open_stories, is_any_processing, parse_time)
 
 SENDER = 'devloop-pr-watch'
 RECEIVER = 'devloop-paca-receiver'      # its folder in state/, which is only read here
@@ -169,9 +169,9 @@ def open_story_note(cfg):
 
 
 def stopped_stories(cfg, stories, alerts, now, remind):
-    """The Stories that stopped and wait for a person: (the alert key of each, the alerts that are due). A key names
-    the Story and the time it stopped: each stop is told at once, and again every `remind` seconds. The link to the
-    Story in Paca stands beside the text, because not every channel may carry it."""
+    """The Stories that stopped and wait for a person: (the alert key of each, the alerts that are
+    due). A key names the Story and the time it stopped, so each stop is told at once. The link to
+    the Story in Paca stands beside the text, because not every channel may carry it."""
     keys, new = [], []
     for story, data in stories.items():
         stop = data.get('blocked')
@@ -200,8 +200,8 @@ def read_receiver_file(cfg, name):
 
 
 def end_of(counters, cause, lasts, now):
-    """When this cause for a quiet team ended: at the first look without it. None when it never was there. The counters
-    keep it, so a restart does not lose it."""
+    """When this cause ended: at the first look without it. None while it lasts, and when it never was there. The
+    counters keep it, so a restart does not lose it."""
     if lasts:
         counters[cause] = 'lasts'
     elif counters.get(cause) == 'lasts':
@@ -252,10 +252,10 @@ def queue_wake(store, message):
 
 
 def due(alerts, key, now, renotify):
-    prev = alerts.get(key)
-    if not prev:
+    last_sent = parse_time(alerts.get(key, {}).get('last_sent'))
+    if not last_sent:       # it is new, or its time cannot be read
         return True
-    return (now - parse_ts(prev['last_sent'])).total_seconds() >= renotify
+    return (now - last_sent).total_seconds() >= renotify
 
 
 # ---------------------------------------------------------------------------------------
@@ -421,11 +421,13 @@ def read_and_find_standstills(look):
     receiver_is_stopped = os.path.exists(os.path.join(cfg['state_dir'], RECEIVER, 'stopped_by_person'))
     unpaused_at = end_of(look.counters, 'paused', cfg.get('paused'), now)
     receiver_started_at = end_of(look.counters, 'receiver_stopped_by_person', receiver_is_stopped, now)
+    worked_until = None if look.agents is None else end_of(look.counters, 'an_agent_is_processing',
+                                                           is_any_processing(look.agents), now)
     if cfg.get('paused'):
         return [], set()
     if look.open_stories:
         return find_standstills_of_open_stories(look.open_stories, look.agents, look.pull_requests, look.active,
-                                                unpaused_at, now, cfg['watch'])
+                                                unpaused_at, worked_until, now, cfg['watch'])
     if receiver_is_stopped:
         return [], set()
     notes = ReceiverNotes(*(read_receiver_file(cfg, name) for name in ('last_pass.json', 'waits.json', 'alerts.json')),

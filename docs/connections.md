@@ -6,8 +6,8 @@ happens when it fails. A wait by the clock for something on the same machine cou
 - **Settings** can be changed in `workplace.local.toml`. The table has the values that the kit is shipped with;
   `bin/devloop connections` prints the list with those of your installation. A change holds from the next round of its
   program, without a restart.
-- **An alert for the user** is only an issue on GitHub by default. The webhook and the command for alerts get it when
-  they are set: [how to add Slack](paca.md#alerts-in-slack-too).
+- **An alert for the user** is an issue on GitHub. The webhook and the command for alerts get it too when they are set:
+  [Slack](paca.md#alerts-in-slack-too). None comes when both programs are dead, the machine is off or no channel works.
 - A **fixed time limit** stands in the code, in `shared/connections.py`, as does the whole list.
 
 Do not change the table by hand: `bin/devloop connections --markdown` prints it, in a kit without a

@@ -46,8 +46,7 @@ A Story that waits for you keeps its status. You see it by its assignees: you st
   needs.
 
 You need no second step. When a Story that is assigned to the conductor cannot start, for example because a person
-stands on it too, the person in `owner_login` gets an alert that says why, and again every `watch.remind_seconds`, an
-hour by default, while it lasts. A task of another type is not noticed.
+stands on it too, the person in `owner_login` gets an hourly alert that says why. A task of another type is not noticed.
 
 ### The queue
 
@@ -159,8 +158,8 @@ Without an Analyst it is always the conductor.
 ### Answer a question
 
 When the team cannot go on without you, the conductor writes the question as a comment on the Story and adds you as an
-assignee **beside itself**. devloop-pr-watch alerts the person in `owner_login`, and again every hour until the Story
-goes on. If that is somebody else, you see the question in the view [Waiting for me](#two-views-worth-saving).
+assignee **beside itself**. devloop-pr-watch alerts the person in `owner_login` hourly. If it is somebody else, you see
+the question in the view [Waiting for me](#two-views-worth-saving).
 
 1. Answer **in a comment on the Story**. Any person of the project may. Put all of it into one comment: the team goes on
    with the first one that it sees after the question.
@@ -499,8 +498,7 @@ while auto-merge is on or the Story is stopped for Refinement.
 
 ### Alerts in Slack too
 
-By default an alert goes to one place: an issue on GitHub that mentions the person in `owner_login`. To get each alert
-in a Slack channel too:
+By default an alert is only an issue on GitHub that mentions the person in `owner_login`. To get it in Slack too:
 
 1. In Slack make an app for your workspace, switch on its **Incoming Webhooks**, add a webhook for the channel and copy
    its address. Whoever has the address can write into the channel, so it is a secret.
@@ -523,9 +521,8 @@ in a Slack channel too:
    `bin/devloop pr_watch test-notify` sends a test alert, also as an issue, which you close. It prints for each channel
    whether it took the alert, and ends with an error when none did.
 
-Nothing has to be restarted, in tmux or with systemd: the running programs take the setting
-[at the next round](#when-a-change-takes-effect), and read the file again for each alert. When the webhook does not take
-an alert, the log of the program says why, without the address.
+No restart is needed, in tmux or with systemd: the setting holds [from the next round](#when-a-change-takes-effect), and
+the file is read for each alert. When the webhook does not take one, the program's log says why, without the address.
 
 While `watch.notify_webhook_file` is empty, the address comes from the environment variable that
 `watch.notify_webhook_env` names, if the program was started with it. `watch.notify_command` is a command of your own
@@ -740,11 +737,11 @@ person's change, and stops.
 
 ### It stopped and says why
 
-It tells you in chat, and devloop-pr-watch sends an alert, again every `watch.remind_seconds` while the stop lasts, with
-the reason and what is needed: an issue on GitHub that mentions the person in `owner_login`. By default it goes nowhere
-else; you can [add Slack](#alerts-in-slack-too) or a command of your own. The reason and the note also stand in a
-comment on the Story. It is no question, and no comment answers it. There is none when the team asks you a question, as
-that comment is the question, or when you stopped the Story yourself with Refinement.
+It tells you in chat, and devloop-pr-watch sends an alert every hour, with the reason and what is needed: an issue
+on GitHub that mentions the person in `owner_login`. [Slack](#alerts-in-slack-too) and your own command get it too when
+you set them. The reason and the note also stand in a comment on the Story. It is no question, and no comment answers it.
+There is none when the team asks you a question, as that comment is the question, or when you stopped the Story yourself
+with Refinement.
 
 | Reason | What it waits for |
 |---|---|
@@ -786,9 +783,8 @@ The conductor is the only agent that changes the board, so you mark the Story yo
 
 ### A Story waits for the clearing
 
-The person in `owner_login` gets one alert for a continuous wait, also when its reason changes, and a separate one when
-the clearing fails. Each comes again every `watch.remind_seconds`, an hour by default, while the Story waits, with the
-reason of that time; the receiver's log has the latest:
+The person in `owner_login` gets one alert an hour for a wait, also when its reason changes (the receiver's log has
+the latest), and a separate one when the clearing fails:
 
 | Alert | What happened | What to do |
 |---|---|---|
@@ -811,12 +807,10 @@ devloop-pr-watch alerts the person in `owner_login`, and again every `watch.remi
 - the record of such a Story got no entry for `watch.no_progress_seconds`, 2 hours, whatever the agents do.
 
 None comes for a cause that another alert has told, while the kit is `paused`, or for a waiting Story after
-`services/paca_receiver/start.sh stop`. `systemctl stop` leaves no mark of that, so with systemd the alert comes all the
-same.
+`services/paca_receiver/start.sh stop`. `systemctl stop` leaves no mark of that, so with systemd the alert comes.
 
-**No alert can tell you** that devloop-pr-watch itself is dead, alone or with the receiver, that the machine is off, or
-that no channel for alerts works. When nothing moves and no alert came, run `services/pr_watch/start.sh status`, and
-`bin/devloop pr_watch test-notify`.
+**No alert can tell you** that devloop-pr-watch is dead, alone or with the receiver, that the machine is off, or that no
+channel works. If nothing moves, run `services/pr_watch/start.sh status` and `bin/devloop pr_watch test-notify`.
 
 ### What nobody tells the conductor
 

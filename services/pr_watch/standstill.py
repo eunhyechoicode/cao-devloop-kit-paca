@@ -2,8 +2,7 @@
 
 Kinds (the times come from workplace.toml "watch"; after a pause they start anew):
   idle_team     no Story is open, and the receiver's last_pass.json names one that could have started for
-                idle_team_seconds, or, while the clearing before it runs, for paca_receiver.open_within_seconds if that
-                is longer
+                idle_team_seconds. The clearing before it may run for paca_receiver.open_within_seconds
   nobody_works  a Story is open and not stopped, and for idle_team_seconds no agent worked and its history got no entry.
                 Not while the Story waits for GitHub
   no_progress   that history got no entry for no_progress_seconds, whatever the agents do
@@ -32,7 +31,7 @@ class IdleReason(StrEnum):
     """Why a Story that could start does not, as far as it is known."""
     NO_TEAM = 'no_team'
     CONDUCTOR_NOT_RUNNING = 'conductor_not_running'
-    ERROR = 'error'                     # the last pass of the receiver failed
+    ERROR = 'error'                     # the last pass of the receiver failed. The key has its first word too
     NOT_OPENED = 'not_opened'           # the conductor has the Story, and there is no record yet
     OLD_PROFILES = 'old_profiles'       # so no session is cleared
     CLEARING_FAILED = 'clearing_failed'
@@ -58,10 +57,10 @@ def has_lasted(since, limit, now):
     return (now - since).total_seconds() >= limit
 
 
-def find_standstills_of_open_stories(stories, agents, pull_requests, active, unpaused_at, now, limits):
+def find_standstills_of_open_stories(stories, agents, pull_requests, active, unpaused_at, worked_until, now, limits):
     """([Standstill], the kinds that this look cannot decide). `agents` are the snapshots of health.py by role, and
     `pull_requests` those of github_poll.py by number, each None when they could not be read. `active` has the keys of
-    what the look found before."""
+    what the look found before, `worked_until` is when the last agent stopped processing, also one that is gone."""
     found, undecided = [], set()
     is_told = any(key.startswith(ABOUT_CONDUCTOR) for key in active)
     for story, data in stories.items():
@@ -85,7 +84,7 @@ def find_standstills_of_open_stories(stories, agents, pull_requests, active, unp
             continue
         if waits_for_github((pull_requests or {}).get(str(data.get('pr')))):
             continue
-        if nobody_has_worked(agents, still_since, limits['idle_team_seconds'], now):
+        if nobody_has_worked(agents, max(still_since, worked_until or still_since), limits['idle_team_seconds'], now):
             found.append(Standstill(f'{StandstillKind.NOBODY_WORKS}:{story}', f'[devloop] nobody works on {story}',
                                     f'{story} is open and not stopped, and no agent is processing. {words}', is_told))
     return found, undecided
@@ -99,11 +98,14 @@ def waits_for_github(pull_request):
                                              for name in pull_request['required'])
 
 
+def is_any_processing(agents):
+    return TerminalStatus.PROCESSING in [agent['status'] for agent in agents.values()]
+
+
 def nobody_has_worked(agents, still_since, limit, now):
     """Is no agent processing, and was it so for this long? `since` of a snapshot is its last change: an agent that
     waits for a command in the background is idle for a while too."""
-    terminal_statuses = [agent['status'] for agent in agents.values()]
-    if TerminalStatus.PROCESSING in terminal_statuses:
+    if is_any_processing(agents):
         return False
     return has_lasted(max([still_since, *(parse_ts(agent['since']) for agent in agents.values())]), limit, now)
 
@@ -120,12 +122,15 @@ def find_idle_team(notes, story_keys, has_team, agents, active, not_before, now,
     if key in story_keys:
         return [], set()
     claim = next((claim for claim in notes.claims if claim['story'] == key), None)
-    since = max(filter(None, (since, not_before, claim and parse_time(claim['updated_at']))))
-    limit = cfg['watch']['idle_team_seconds']
-    if clearing_state_before(notes, key) in RUNNING_STATES:
-        limit = max(limit, cfg['paca_receiver']['open_within_seconds'])
-    if not has_lasted(since, limit, now):
+    since = max(since, not_before or since)
+    handed_over_at = parse_time(claim['updated_at']) if claim else None
+    if not has_lasted(max(since, handed_over_at or since), cfg['watch']['idle_team_seconds'], now):
         return [], set()
+    if clearing_state_before(notes, key) in RUNNING_STATES:
+        begun_at = parse_time(notes.waits.get('since') if notes.waits.get('story') == key
+                              else notes.clearing_file['clearing'].get('asked_at'))
+        if not has_lasted(max(since, begun_at or since), cfg['paca_receiver']['open_within_seconds'], now):
+            return [], set()
     idle_reason, words, keys_of_receiver, keys_of_look = find_idle_reason(notes, key, claim, has_team, agents)
     told_by_receiver = [name for name, at in notes.alerts.items() if name.startswith(keys_of_receiver)
                         and parse_time(at) and not has_lasted(parse_time(at), cfg['watch']['remind_seconds'], now)]
@@ -167,7 +172,8 @@ def find_idle_reason(notes, story, claim, has_team, agents):
     if conductor_is_not_running(notes, agents):
         return IdleReason.CONDUCTOR_NOT_RUNNING, 'the conductor is not running', ('team',), (ABOUT_CONDUCTOR,)
     if problem:
-        return (IdleReason.ERROR, f'the last pass of the receiver failed with `{problem[:200]}`', ('failing',),
+        return (f"{IdleReason.ERROR}:{problem.partition(' ')[0]}",
+                f'the last pass of the receiver failed with `{problem[:200]}`', ('failing',),
                 tuple(name for name, beginning in SAME_ERROR.items() if problem.startswith(beginning)))
     if claim:
         return (IdleReason.NOT_OPENED, 'the conductor got it and has not opened it', (f"open:{claim['claim']}",),
@@ -179,5 +185,5 @@ def find_idle_reason(notes, story, claim, has_team, agents):
                 (f"clearing:{notes.clearing_file['clearing']['id']}",), ())
     if clearing_state in RUNNING_STATES:
         return (IdleReason.CLEARING, 'the clearing of the sessions is not done, see bin/devloop clearing status',
-                (f'clearing:{story}:',), (ABOUT_CONDUCTOR,))
+                (f"clearing:{story}:{notes.waits.get('since')}",), (ABOUT_CONDUCTOR,))
     return IdleReason.UNKNOWN, 'no known reason', (), ()
