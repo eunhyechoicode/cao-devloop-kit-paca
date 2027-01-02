@@ -367,6 +367,8 @@ class StandstillTest(LookCase):
 
     def test_nobody_works_becomes_no_progress_and_only_the_history_ends_it(self):
         self.story_is_open()
+        self.receiver.mkdir()
+        (self.receiver / 'stopped_by_person').touch()       # it silences only a Story that waits
         self.assertEqual(self.told(5, 10, 104, 1, 5), [[], [self.NOBODY], [self.NOBODY], [self.NO_PROGRESS], []])
         history = json.loads((self.state / 'stories' / 'K-1.json').read_text())['history']
         self.cao.status_of = {'d1': 'processing'}
@@ -416,9 +418,11 @@ class StandstillTest(LookCase):
         self.assertEqual(self.told(5), [[self.NO_PROGRESS]])
 
     def test_an_error_of_another_server_is_told_at_once(self):
-        for problem, told in (('paca 503: down', [self.IDLE]), ('paca 502: down', []),
-                              ('GitHub cannot be read: x', [self.IDLE])):
+        paca, github, failing = 'paca 503: down', 'GitHub cannot be read: x', {'failing': self.text()}      # about Paca
+        for problem, alerts, told in ((paca, {}, [self.IDLE]), ('paca 502: down', {}, []), (paca, failing, []),
+                                      (github, failing, [self.IDLE]), (paca, failing, [])):
             self.story_could_start(problem=problem, startable_story={'key': 'K-8', 'since': self.text(60)})
+            self.receiver_wrote(alerts=alerts)
             self.assertEqual(self.told(5), [told])
 
     def test_an_agent_that_worked_until_its_terminal_was_gone_worked_just_now(self):

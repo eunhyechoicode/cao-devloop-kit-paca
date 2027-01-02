@@ -432,6 +432,11 @@ def read_and_find_standstills(look):
         return [], set()
     notes = ReceiverNotes(*(read_receiver_file(cfg, name) for name in ('last_pass.json', 'waits.json', 'alerts.json')),
                           read_clearing_file(cfg), Claims(cfg).given())
+    failing_at, about = notes.alerts.get('failing'), str(notes.last_pass.get('problem') or '').partition(' ')[0]
+    if about and look.counters.get('failing_alert_at') != failing_at:       # the receiver has one key for all errors
+        look.counters.update(failing_alert_at=failing_at, failing_alert_about=about)
+    elif about and look.counters.get('failing_alert_about') != about:
+        notes.alerts.pop('failing', None)
     return find_idle_team(notes, records(cfg), bool((look.team or {}).get('roles')), look.agents, look.active,
                           max(filter(None, (unpaused_at, receiver_started_at)), default=None), now, cfg)
 

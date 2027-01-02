@@ -1,14 +1,5 @@
-"""The rules for a team that stands still although there is a Story to do. No I/O: watch.py passes what it read.
-
-Kinds (the times come from workplace.toml "watch"; after a pause they start anew):
-  idle_team     no Story is open, and the receiver's last_pass.json names one that could have started for
-                idle_team_seconds. The clearing before it may run for paca_receiver.open_within_seconds
-  nobody_works  a Story is open and not stopped, and for idle_team_seconds no agent worked and its history got no entry.
-                Not while the Story waits for GitHub
-  no_progress   that history got no entry for no_progress_seconds, whatever the agents do
-
-A look of the merge gate that changes nothing adds no entry: its WAIT stands beside the history, in `gate_wait`.
-"""
+"""The rules for a team that stands still although there is a Story to do (docs/paca.md). No I/O: watch.py reads it all.
+A look of the merge gate that changes nothing adds no entry: its WAIT stands beside the history, in `gate_wait`."""
 from collections import namedtuple
 from enum import StrEnum
 
