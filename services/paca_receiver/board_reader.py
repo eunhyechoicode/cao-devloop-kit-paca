@@ -13,6 +13,9 @@ puts a board event of its own in the queue when the start may have changed the b
 It also reads the settings again at each turn, after the wait for a board event, and all that it does in this turn works
 with them.
 
+At each turn it writes the receiver's heartbeat (shared/program_state.py), as a long pass does between its steps. The
+server and the comment reader write none: the heartbeat says that this thread goes on, also while they still answer.
+
 The start of a draft from a chat (start_draft.py) reads the board too, outside the queue.
 """
 import json
@@ -22,6 +25,7 @@ import time
 from enum import Enum
 
 from shared.connections import CHECK_EVERY_SECONDS
+from shared.program_state import write_heartbeat
 from shared.story.records import open_stories
 from services.paca_receiver.clearing_before_story import clearing_can_go_on
 from services.paca_receiver.handover import read_board_and_hand_over
@@ -46,6 +50,7 @@ def board_reader_loop(settings_reader, store, board_events):
     """The one place that runs the pass of handover.py, which reads the board and hands over."""
     open_stories_before, last_read_at, clearing_waits_for = set(), None, None
     while True:
+        write_heartbeat(store)
         try:
             events_of_this_turn = wait_for_board_events(store, board_events)
             cfg = settings_for_this_turn(settings_reader, store)

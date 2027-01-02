@@ -7,6 +7,7 @@ import os
 import tempfile
 import tomllib
 import unittest
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -15,6 +16,7 @@ from setup.update.toml_text import toml_text
 from services.pr_watch.watch import Look, find_standstills, find_stopped_stories, look_once, main
 from shared.cao.api import CaoError
 from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.program_state import PR_WATCH, ProgramState, find_program_state
 from shared.reread_settings import SettingsReader
 from shared.store import Store
 from shared.story.records import open_stories
@@ -33,19 +35,24 @@ class StartTest(unittest.TestCase):
     def setUp(self):
         self.settings = tomllib.loads((ROOT / 'workplace.toml').read_text())
 
-    def looks(self, command='once', old=False):
-        """How often devloop-pr-watch looked. The look itself is a stand-in, and so is the `old` program.
+    def looks(self, command='once', old=False, look=lambda cfg, store, dry_run=False: ([], []), stopped=False):
+        """How often devloop-pr-watch looked. The `look` itself is a stand-in, and so is the `old` program. A person has
+        `stopped` it before with start.sh.
         The program holds its lock file open until it ends, so the test closes it."""
         with tempfile.TemporaryDirectory() as kit, \
                 mock.patch.dict('os.environ', DEVLOOP_KIT=kit, no_proxy='127.0.0.1'), \
                 mock.patch('sys.argv', ['pr_watch', *command.split()]), mock.patch('builtins.print') as self.print, \
-                mock.patch('services.pr_watch.watch.open', lambda *args: self.enterContext(open(*args)), create=True), \
-                mock.patch('services.pr_watch.watch.look_once', return_value=([], [])) as look_once:
+                mock.patch('shared.program_state.open', lambda *args, **how: self.enterContext(open(*args, **how)),
+                           create=True), \
+                mock.patch('services.pr_watch.watch.look_once', side_effect=look) as look_once:
             self.look_once = look_once
             (Path(kit) / 'workplace.toml').write_text(toml_text(self.settings))
             if old:
                 (Path(kit) / 'state' / 'watch').mkdir(parents=True)
                 fcntl.flock(self.enterContext(open(f'{kit}/state/watch/watch.lock', 'w')), fcntl.LOCK_EX)
+            if stopped:
+                (Path(kit) / 'state' / 'devloop-pr-watch').mkdir(parents=True)
+                (Path(kit) / 'state' / 'devloop-pr-watch' / 'stopped_by_person').touch()
             main()
         return look_once.call_count
 
@@ -116,6 +123,60 @@ class StartTest(unittest.TestCase):
         self.settings['limits']['max_changed_lines'] = self.settings['mode'] = 'x'
         del self.settings['paca_receiver']['read_error_limit']
         self.assertEqual(self.looks(), 1)
+
+    def test_only_run_without_dry_run_is_the_program_that_runs(self):
+        """What a look at it says during each of its looks and after them."""
+        never, stop = ProgramState.NEVER_STARTED, ProgramState.STOPPED_BY_PERSON
+        for command, stopped, program_state in (
+                ('run', False, ProgramState.RUNS), ('run', True, ProgramState.RUNS), ('run --dry-run', False, never),
+                ('run --dry-run', True, stop), ('once', False, never), ('once', True, stop)):
+            found = []
+
+            def look(cfg, store, dry_run=False):
+                found.append(find_program_state(cfg, PR_WATCH)[0])
+                return [], []
+
+            def sleep(seconds):
+                found.append(find_program_state(self.look_once.call_args.args[0], PR_WATCH)[0])
+                if len(found) == 4:
+                    raise Stop
+            with self.subTest(command, stopped=stopped), mock.patch('time.sleep', sleep):
+                with self.assertRaises(Stop) if 'run' in command else nullcontext():
+                    self.looks(command, look=look, stopped=stopped)
+                self.assertEqual(found, [program_state] * (4 if 'run' in command else 1))
+
+    def test_the_heartbeat_has_the_time_at_which_it_is_written_and_none_comes_from_a_look_that_crashed(self):
+        now, heartbeats = [datetime(2026, 12, 13, 12, tzinfo=timezone.utc)], []
+
+        def read(cfg):
+            heartbeats.append(Path(cfg['state_dir'], 'devloop-pr-watch', 'heartbeat').read_text()[11:19])
+
+        def look(cfg, store, dry_run):
+            read(cfg)
+            now[0] += timedelta(seconds=7)
+            if len(heartbeats) > 2:
+                raise RuntimeError
+
+        def sleep(seconds):
+            read(self.look_once.call_args.args[0])
+            now[0] += timedelta(seconds=seconds)
+            if len(heartbeats) == 4:
+                raise Stop
+        with mock.patch('shared.program_state.utcnow', lambda: now[0]), mock.patch('time.sleep', sleep), \
+                self.assertRaises(Stop):
+            self.looks('run', look=look)
+        self.assertEqual(heartbeats, ['12:00:00', '12:00:07', '12:00:07', '12:00:07'])
+
+    def test_no_two_of_them_look_at_the_same_time(self):
+        words = r'^another devloop-pr-watch is already running \(state/devloop-pr-watch/watch\.lock\)$'
+        for first, second in (('once', 'run'), ('run', 'once'), ('run', 'run --dry-run'), ('once', 'once')):
+            def look(cfg, store, dry_run=False):
+                with mock.patch('sys.argv', ['pr_watch', *second.split()]), \
+                        self.assertRaisesRegex(SystemExit, words):
+                    main()
+                raise Stop
+            with self.subTest(first, second=second), self.assertRaises(Stop):
+                self.looks(first, look=look)
 
     def test_beside_a_program_with_the_old_name_it_does_not_start(self):
         with self.assertRaisesRegex(SystemExit, '^OLD_PROGRAM devloop-watch, .* Stop it with '):

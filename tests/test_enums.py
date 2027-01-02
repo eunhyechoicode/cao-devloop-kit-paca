@@ -34,6 +34,7 @@ from shared.github.merge_decision import Decision
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.paca.api import WriteOutcome
 from shared.paca.statuses import BoardStatus
+from shared.program_state import ProgramState
 from shared.story.claims import ClaimState
 from shared.story.next_step import NextStep
 from shared.story.status import (PullRequestStage, ReviewStage, StopReason, StoryEnd, StoryState, TaskOwner, TaskSource,
@@ -62,7 +63,7 @@ FIELDS = {
     'lane': Lane, 'job': Job, 'role': TeamRole, 'roles': TeamRole, 'conductor_role': TeamRole, 'assigneeId': TeamRole,
     'mode': GateMode, 'provider': Provider, 'terminal_status': TerminalStatus, 'READY': TerminalStatus,
     'decision': Decision, 'STOPS': Decision, 'check_result': CheckResult, 'commit_state': CheckResult,
-    'word': NextStep, 'Connection.way': ConnectionWay, 'part': StoryPart}
+    'word': NextStep, 'Connection.way': ConnectionWay, 'part': StoryPart, 'program_state': ProgramState}
 # The name of a table -> (the enum of its keys, the enum of its values); None where they are no enum.
 TABLES = {'TASK_TO_BOARD': (TaskStatus, BoardStatus), 'STATUS_JOB': (TaskStatus, Job),
           'STORY_MOVES': (BoardStatus, BoardStatus), 'statuses': (BoardStatus, None), 'reviews': (ReviewStage, None),
@@ -199,7 +200,8 @@ class EnumTest(unittest.TestCase):
                        "exc.outcome != 'unknown'", "raise PacaError(0, why, 'conflict')",
                        "cfg.get('mode') == 'observe'", "spec['provider'] == 'codex'", "CLEAR_COMMANDS = {'codex': x}",
                        "terminal_status == 'error'", "READY = ('idle', x)",
-                       "waits_for == 'safe'", "def take_next_clearing_step(cfg): return 'mark'"):
+                       "waits_for == 'safe'", "def take_next_clearing_step(cfg): return 'mark'",
+                       "program_state == 'dead'"):
             self.assertEqual(len(wrong_values(source)), 1, source)
         for source in ("task['status'] == TaskStatus.DONE", "pull['state'] == 'open'", "cmd == 'review'",
                        "log(data, 'pr')", "{'pr': number}", "m['kind'] == 'human'", "queue.get() == 'done'",

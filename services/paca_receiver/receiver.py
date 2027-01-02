@@ -13,6 +13,8 @@ for, also while the board reader is busy; then it puts an event into `board_even
 The settings are `paca_receiver` and `paca` in workplace.toml. Without all of them, or without a secret in the
 secret file (mode 0600), it does not start. The board reader reads them again at each of its turns, and a request works
 with what it read last. The address, the port, the paths, the certificate and the secrets stay as at the start.
+
+It holds its lock as long as it runs (shared/program_state.py), so a second one ends at once.
 """
 import argparse
 import queue
@@ -22,6 +24,7 @@ from http.server import ThreadingHTTPServer
 from shared.reread_settings import SettingsReader
 from shared.store import Store
 from shared.paca.api import PacaError
+from shared.program_state import PACA_RECEIVER, begin_to_run
 from shared.settings import load
 from shared.settings_check import check_paca, check_receiver, check_settings, require_valid
 from shared.why_program_ended import note_why_program_ended
@@ -67,7 +70,8 @@ def load_checked_settings():
 @note_why_program_ended
 def main():
     cfg = load_checked_settings()
-    store = Store(cfg, 'devloop-paca-receiver')
+    store = Store(cfg, PACA_RECEIVER.name)
+    lock = begin_to_run(store, PACA_RECEIVER)  # noqa: F841 - it is held until the program ends
     settings_reader = SettingsReader(cfg, store, why_receiver_cannot_start)
     # An event only means "read the board again", or "read this comment". Its content is not trusted.
     board_events, new_comments = queue.Queue(MAX_WAITING_EVENTS), queue.Queue(MAX_WAITING_COMMENTS)

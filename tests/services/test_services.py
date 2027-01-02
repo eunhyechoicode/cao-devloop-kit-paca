@@ -28,7 +28,8 @@ from tests.helpers.paca import PROJECT, uid
 # The folder in services/: the folder in state/, what the log says after each start, why a second one ends, and the
 # setting and the default of the name of its session.
 PROGRAMS = {
-    'paca_receiver': ('devloop-paca-receiver', 'devloop-paca-receiver started', 'Address already in use',
+    'paca_receiver': ('devloop-paca-receiver', 'devloop-paca-receiver started',
+                      'another devloop-paca-receiver is already running',
                       'DEVLOOP_PACA_RECEIVER_SESSION', 'devloop-paca-receiver'),
     'pr_watch': ('devloop-pr-watch', 'tick: ', 'another devloop-pr-watch is already running', 'DEVLOOP_WATCH_SESSION',
                  'devloop-pr-watch')}
@@ -164,24 +165,45 @@ class ServicesTest(unittest.TestCase):
 
         def start_sh(word, **env):
             return self.run_words(self.kit / 'services' / name / 'start.sh', word, **{setting: session, **env})
-        self.assertIn(f'STOPPED {default}\n', start_sh('status', **{setting: ''}))
+        self.assertEqual(start_sh('status', **{setting: ''})[1].splitlines()[0], f'STOPPED {default}')
         for other in (session, session + '-2'):     # as the old place did, with a stand-in for the program
             self.run_words(tmux, 'new-session', '-d', '-s', other, '-c', self.kit, 'sleep 60')
         self.assertEqual(start_sh('start'), (0, f'RUNNING {session}\n'))
         self.assertEqual(start_sh('stop'), (0, f'STOPPED {session}\n'))
         self.assertEqual(start_sh('stop'), (0, f'NOT_RUNNING {session}\n'))
         self.assertIn(f'{session}-2\n', self.run_words(tmux, 'list-sessions', '-F', '#S')[1])
-        self.assertEqual(start_sh('start'), (0, f'STARTED {session}\n'))
+        code, out = start_sh('start')
+        self.assertEqual((code, out.splitlines()[0]), (0, f'STARTED {session}'))
         self.wait_for_start(name, 1)
         code, out = start_sh('status')
         self.assertEqual((code, out.splitlines()[0], line in out), (0, f'RUNNING {session}', True))
         self.assertEqual(start_sh('stop'), (0, f'STOPPED {session}\n'))
+        code, out = start_sh('status')
+        self.assertRegex(out, rf'^STOPPED {session}\nPROGRAM {default} does not run: a person stopped it at ')
         self.start(name)                            # the first one is gone, so this one can start
         self.wait_for_start(name, 2)
+        code, out = start_sh('status')              # no session has it, as with a unit
+        self.assertRegex(out, rf'^RUNNING {session}\nPROGRAM {default} runs: its last heartbeat is \d+ seconds old\n')
         self.split_each_new_session()
         code, out = start_sh('start')
         self.assertEqual((code, session in self.sessions()), (1, False))
         self.assertRegex(out, rf'^FAILED to start {session}: run bin/devloop {name}( run)? to see why\n.*{why}.*\n$')
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_a_start_says_when_the_other_program_does_not_run_and_ends_as_before(self):
+        self.own_tmux()
+        start = self.start_sh('pr_watch', 'first')
+        other = 'PROGRAM devloop-paca-receiver was never started. services/paca_receiver/start.sh starts it\n'
+        self.assertEqual((start.communicate(timeout=20)[0], start.returncode), (f'STARTED first\n{other}', 0))
+        self.wait_for_start('pr_watch', 1)
+        start = self.start_sh('paca_receiver', 'second')
+        self.assertEqual((start.communicate(timeout=20)[0], start.returncode), ('STARTED second\n', 0))
+        for name in ('first', 'second'):
+            self.run_words(self.kit / 'own' / 'tmux', 'kill-session', '-t', f'={name}')
+        start = self.start_sh('pr_watch', 'third')
+        self.assertEqual(start.stdout.readline(), 'STARTED third\n')
+        start.stdout.close()                        # nobody reads the line about the other one
+        self.assertEqual((start.wait(timeout=20), self.sessions()), (0, ['third']))
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
     def test_only_a_stop_by_a_person_leaves_a_mark_and_the_next_start_removes_it(self):
@@ -286,7 +308,7 @@ class ServicesTest(unittest.TestCase):
         self.assertEqual(ends, [(('', ''), -sent) for sent, *_ in cases])
         self.assertEqual(list(stuck), [-signal.SIGTERM] * 2)
         self.assertEqual(self.sessions(), ['before', 'stays'])
-        self.assertEqual((stays.communicate(timeout=20)[0], stays.returncode), ('STARTED stays\n', 0))
+        self.assertEqual((stays.communicate(timeout=20)[0].splitlines()[0], stays.returncode), ('STARTED stays', 0))
         lines = log.stat().st_size
         self.wait_until(lambda: log.stat().st_size > lines, 'the logger still gets lines')
         self.assertEqual(self.run_words(tmux, 'display-message', '-p', '-t', '=stays:', '#{pane_pipe}'), (0, '1\n'))
@@ -361,7 +383,8 @@ class ServicesTest(unittest.TestCase):
         for program, setting in (('pr_watch', 'watch.name'), ('paca_receiver', 'paca_receiver.name')):
             start_sh = self.kit / 'services' / program / 'start.sh'
             (self.kit / 'workplace.local.toml').write_text('[team]\nname = "old"\n')
-            self.assertEqual(self.run_words(start_sh, 'status'), (0, f"STOPPED old-{program.replace('_', '-')}\n"))
+            code, out = self.run_words(start_sh, 'status')
+            self.assertEqual((code, out.splitlines()[0]), (0, f"STOPPED old-{program.replace('_', '-')}"))
             (self.kit / 'workplace.local.toml').write_text('[team]\nname = "Old"\n')
             self.assertEqual(self.run_words(start_sh, 'status'), (1, f'NO_NAME {setting} follows from team.name, which '
                                                                      'is wrong: see bin/devloop workplace check\n'))
@@ -376,7 +399,8 @@ class ServicesTest(unittest.TestCase):
         def start_sh(word, kit=second, **env):
             return self.run_words(kit / 'services' / name / 'start.sh', word, **env)
         self.run_words(tmux, 'new-session', '-d', '-s', default, '-c', self.kit, 'sleep 60')
-        self.assertEqual(start_sh('status', self.kit / 'link'), (0, f'RUNNING {default}\n'))
+        code, out = start_sh('status', self.kit / 'link')       # the stand-in holds no lock
+        self.assertEqual((code, out.splitlines()[0]), (0, f'STOPPED {default}'))
         for word in ('start', 'status', 'stop'):
             code, out = start_sh(word)
             self.assertEqual((code, out.splitlines()[0]), (1, f'OTHER_KIT {default} runs from {self.kit}, which is not '
@@ -388,9 +412,10 @@ class ServicesTest(unittest.TestCase):
         self.assertIn(default, self.sessions())
         settings.setdefault(table, {})['name'] = f'my-{name}'       # what the hint says
         (second / 'workplace.local.toml').write_text(toml_text(settings))
-        self.assertEqual(start_sh('start'), (0, f'STARTED my-{name}\n'))
+        code, out = start_sh('start')
+        self.assertEqual((code, out.splitlines()[0]), (0, f'STARTED my-{name}'))
         self.assertLessEqual({default, f'my-{name}'}, set(self.sessions()))
-        self.assertEqual(start_sh('status', **{variable: 'x'})[1].splitlines()[0], 'STOPPED x')
+        self.assertEqual(start_sh('status', **{variable: 'x'})[1].splitlines()[0], 'RUNNING x')    # by its lock
         self.assertEqual(start_sh('stop'), (0, f'STOPPED my-{name}\n'))
         self.assertIn(default, self.sessions())
 

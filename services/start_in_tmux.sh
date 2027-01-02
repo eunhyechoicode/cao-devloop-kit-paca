@@ -6,6 +6,8 @@
 #   SESSION_VARIABLE   the environment variable that names it instead
 # A stop leaves the empty file stopped_by_person in STATE_FOLDER until the next start, so that a program that a person
 # stopped can be told from one that was killed or that crashed.
+# Whether a program runs is told by its lock (shared/program_state.py), so a status is also right for one that runs as a
+# systemd unit. Start and stop know only the tmux session.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/../.." && pwd)"
 NAME="${!SESSION_VARIABLE:-$(python3 "$KIT/bin/devloop" workplace get "$SESSION_SETTING")}"
@@ -69,9 +71,18 @@ case "${1:-start}" in
     fi
     echo "STARTED $NAME" 2>/dev/null
     SESSION_MADE=''     # it is answered, and the session stays
+    # Nothing about the other program may change how this start ends, also when nobody reads it. bash itself prints the
+    # line: a signal ends that, but not the wait for a program that prints it.
+    trap '' PIPE
+    OTHER="$(python3 "$KIT/bin/devloop" workplace programs 2>/dev/null | grep '^STOPPED ' \
+      | grep -v " PROGRAM $STATE_FOLDER ")" || true
+    if [ -n "$OTHER" ] && [ -z "$SIGNAL_SENT" ]; then echo "${OTHER#* }" 2>/dev/null || true; fi
     ;;
   status)
-    tmux has-session -t "=$NAME" 2>/dev/null && echo "RUNNING $NAME" || echo "STOPPED $NAME"
+    PROGRAMS="$(python3 "$KIT/bin/devloop" workplace programs)"
+    LINE="$(grep " PROGRAM $STATE_FOLDER " <<<"$PROGRAMS")" || LINE=STOPPED     # a receiver without its settings
+    echo "${LINE%% *} $NAME"
+    if [ "$LINE" != STOPPED ]; then echo "${LINE#* }"; fi
     tail -n 5 "$KIT/state/$STATE_FOLDER/log.md" 2>/dev/null || true
     ;;
   stop)

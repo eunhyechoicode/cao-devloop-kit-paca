@@ -15,6 +15,7 @@ the last step loses these, and state/clearing.json has them still.
 from enum import StrEnum
 
 from shared.cao.api import Cao, CaoError
+from shared.program_state import write_heartbeat
 from shared.settings import deep_merge
 from shared.story.records import now
 from shared.team.clear_sessions import ClearingMustWait, clear_sessions, get_or_start_clearing, why_clearing_must_wait
@@ -71,7 +72,7 @@ def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
                 report_waiting_story(cfg, store, alerts, key,
                                      f"the conductor has not answered clearing {last_clearing['id']}")
                 return ClearingWaitsFor.ANSWER
-            last_clearing = clear_sessions(cfg, cao)
+            last_clearing = clear_sessions(cfg, cao, lambda: write_heartbeat(store))
         except ClearingMustWait as exc:
             report_waiting_story(cfg, store, alerts, key, exc)
             return ClearingWaitsFor.SAFE

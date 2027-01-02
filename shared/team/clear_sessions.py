@@ -3,7 +3,8 @@ commands/clearing.py, which brings the conductor's answer and the user's mark. L
 
 get_or_start_clearing() starts a clearing and clear_sessions() goes on with it, and both raise ClearingMustWait when it
 is not safe now; use_up_skip_mark() uses the mark up when the Story is handed over; forget_last_clearing() forgets the
-last clearing when no Story waits for it.
+last clearing when no Story waits for it. clear_sessions() takes minutes, and calls the `between_steps` of its caller
+all the while: only a few requests to CAO and one wait of QUIET_SECONDS lie between two of these calls.
 
 The head of commands/clearing.py says what was seen and what is assumed of CAO here, and clearing_state.py has the file.
 """
@@ -34,7 +35,7 @@ class AnswerRefused(RuntimeError):
     """No clearing waits for this answer of the conductor."""
 
 
-def why_clearing_must_wait(cfg, cao, output_generations=None):
+def why_clearing_must_wait(cfg, cao, output_generations=None, between_steps=lambda: None):
     """'' when the seven sessions may be cleared now, else the first reason why not. Takes QUIET_SECONDS: it looks at
     everything before and after them. `output_generations` is for clear_sessions(): it is filled for
     why_session_must_wait()."""
@@ -48,6 +49,7 @@ def why_clearing_must_wait(cfg, cao, output_generations=None):
             return f"{','.join(stories)} is not closed"
         team = (read_team(cfg) or {}).get('roles') or {}
         for role in ROLE_ORDER:
+            between_steps()
             name = agent_name(cfg['team']['name'], role)
             reason = (why_session_must_wait(cao, name, team[role]['id'], output_generations) if role in team
                       else f'{name} is not in state/team.json')
@@ -105,7 +107,7 @@ def take_conductor_answer(cfg, clearing_id, **values):
         clearing.update(values)
 
 
-def clear_sessions(cfg, cao):
+def clear_sessions(cfg, cao, between_steps=lambda: None):
     """Clears the seven sessions after the conductor's answer, or goes on with it, and returns the clearing: `cleared`,
     or `failed` with the `role` of the first agent that failed and `why`. Raises ClearingMustWait when it is not safe to
     go on now, and the error of a CAO that cannot be reached: the next call goes on. It takes minutes."""
@@ -116,10 +118,12 @@ def clear_sessions(cfg, cao):
         if clearing['sessions'].get(role, {}).get('step') == SessionStep.CLEARED:
             continue
         output_generations = {}
-        reason = why_clearing_must_wait(cfg, cao, output_generations)   # each time: the sessions before took a while
+        # Each time: the sessions before took a while.
+        reason = why_clearing_must_wait(cfg, cao, output_generations, between_steps)
         if reason:
             raise ClearingMustWait(reason)
-        why = clear_one_session(cfg, cao, clearing, role, read_team(cfg)['roles'][role], output_generations)
+        why = clear_one_session(cfg, cao, clearing, role, read_team(cfg)['roles'][role], output_generations,
+                                between_steps)
         if why:
             return change_running_clearing(cfg, state=ClearingState.FAILED, role=role, why=why)
         write_session_step(cfg, clearing, role, SessionStep.CLEARED)
@@ -134,7 +138,7 @@ def write_session_step(cfg, clearing, role, session_step, **values):
                                             cleared=f'{cleared_count}/{len(ROLE_ORDER)}'))
 
 
-def clear_one_session(cfg, cao, clearing, role, agent, output_generations):
+def clear_one_session(cfg, cao, clearing, role, agent, output_generations, between_steps):
     """'' when this session was emptied and its agent named its role, else why not."""
     try:
         session = clearing['sessions'].get(role, {})
@@ -147,6 +151,7 @@ def clear_one_session(cfg, cao, clearing, role, agent, output_generations):
                     with change_clearing_file(cfg) as clearing_file:
                         del clearing_file['clearing']
                     raise ClearingMustWait('the conductor did something after its answer: it has to be asked again')
+                between_steps()
                 # Once more: why_clearing_must_wait() looked at the others after it.
                 reason = why_session_must_wait(cao, agent_name(cfg['team']['name'], role), agent['id'],
                                                output_generations)
@@ -154,12 +159,14 @@ def clear_one_session(cfg, cao, clearing, role, agent, output_generations):
                     raise ClearingMustWait(reason)
                 write_session_step(cfg, clearing, role, SessionStep.SENDING, active=last_active)
                 cao.type_in(agent['id'], CLEAR_COMMANDS[agent['provider']])
-            if not wait_until_ready(cao, agent['id'], lambda terminal_status: terminal_status == TerminalStatus.IDLE):
+            if not wait_until_ready(cao, agent['id'], lambda terminal_status: terminal_status == TerminalStatus.IDLE,
+                                    between_steps):
                 return f'no sign within {SESSION_TIMEOUT_SECONDS} seconds that the session was emptied'
             write_session_step(cfg, clearing, role, SessionStep.EMPTY)
         cao.type_in(agent['id'], ROLE_QUESTION.format(clearing['id']))
         role_line = re.compile(rf"^\W*{clearing['id']}\s+{role}\W*$", re.MULTILINE | re.IGNORECASE)
-        if not wait_until_ready(cao, agent['id'], lambda _: role_line.search(cao.last_message(agent['id']))):
+        if not wait_until_ready(cao, agent['id'], lambda _: role_line.search(cao.last_message(agent['id'])),
+                                between_steps):
             return f'did not name its role within {SESSION_TIMEOUT_SECONDS} seconds'
     except CaoError as exc:
         if exc.status == 0:
@@ -168,11 +175,12 @@ def clear_one_session(cfg, cao, clearing, role, agent, output_generations):
     return ''
 
 
-def wait_until_ready(cao, terminal_id, is_done):
+def wait_until_ready(cao, terminal_id, is_done, between_steps):
     """Waits, SESSION_TIMEOUT_SECONDS at most, until the session is ready and is_done() says yes to the status of its
     terminal. Did that come in time?"""
     output_generation_before = None
     for _ in range(SESSION_TIMEOUT_SECONDS // QUIET_SECONDS):
+        between_steps()
         terminal = cao.terminal(terminal_id)
         terminal_status, output_generation = terminal['status'], terminal['output_generation']
         if terminal_status in READY and output_generation == output_generation_before and is_done(terminal_status):

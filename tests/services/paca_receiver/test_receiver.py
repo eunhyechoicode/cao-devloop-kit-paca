@@ -122,7 +122,8 @@ class ServerTest(unittest.TestCase):
         for secret in (SECRET, signed(raw)['X-Paca-Signature'][7:], 'ab' * 32, TEXT, 'Log in'):
             self.assertNotIn(secret, text)
         self.assertEqual(os.listdir(self.cfg['state_dir']), ['devloop-paca-receiver'])
-        self.assertEqual(os.listdir(os.path.join(self.cfg['state_dir'], 'devloop-paca-receiver')), ['log.md'])
+        self.assertEqual(set(os.listdir(os.path.join(self.cfg['state_dir'], 'devloop-paca-receiver')))
+                         - {'heartbeat'}, {'log.md'})       # the board reader writes that at each turn
 
     def test_another_path(self):
         self.start()
@@ -214,8 +215,9 @@ class ServerTest(unittest.TestCase):
         with mock.patch('services.paca_receiver.board_reader.read_board_and_hand_over', look):
             self.assertEqual(self.send(body('task.created'))[0], 200)
             self.log('the board is read: a board event')
+            os.remove(heartbeat := os.path.join(self.cfg['state_dir'], 'devloop-paca-receiver', 'heartbeat'))
             self.assertEqual(self.send(body('task.updated'))[0], 200)
-            self.assertEqual(done, [])
+            self.assertEqual((done, os.path.exists(heartbeat)), ([], False))      # only the board reader writes it
             go.set()
             for _ in range(500):
                 if len(done) < 2:
@@ -300,6 +302,8 @@ class ServerTest(unittest.TestCase):
                 mock.patch('services.paca_receiver.receiver.IncomingRequestServer') as server, \
                 mock.patch('services.paca_receiver.receiver.start_board_reader') as start_reader, \
                 mock.patch('services.paca_receiver.receiver.start_comment_reader') as start_comment_reader, \
+                mock.patch('shared.program_state.open', lambda *args, **how: self.enterContext(open(*args, **how)),
+                           create=True), \
                 mock.patch('shared.reread_settings.notify_user') as notify:
             main()
             settings_reader = start_reader.call_args.args[0]

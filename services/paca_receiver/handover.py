@@ -16,7 +16,8 @@ The user is told of a cause when a pass first sees it, and again every watch.rem
 (state/devloop-paca-receiver/alerts.json); when it was gone meanwhile, at once. Only what is over is told once: that the
 clearing before an earlier Story failed. An alert that no channel took is sent again at the next pass.
 
-What a pass found is written into a file at its end, for other programs (last_pass.py).
+What a pass found is written into a file at its end, for other programs (last_pass.py). A pass can take long, so it
+writes the receiver's heartbeat between its steps too (shared/program_state.py).
 
 Its parts stand in follow_up_claim.py, conductor_messages.py and clearing_before_story.py, with what is known of each.
 
@@ -30,6 +31,7 @@ from shared.team.clear_sessions import forget_last_clearing, use_up_skip_mark
 from shared.cao.api import Cao
 from shared.github.api import GitHubApp
 from shared.paca.api import Paca
+from shared.program_state import write_heartbeat
 from shared.story.claims import Claims, ClaimState
 from services.paca_receiver.choose import choose_next_story
 from services.paca_receiver.clearing_before_story import take_next_clearing_step
@@ -107,7 +109,9 @@ def hand_over_next_story(cfg, store, paca, gh, cao, alerts, findings):
     send_notices(cfg, store, claims, paca, cao, alerts)
     if is_paused(cfg, store):
         return alerts.keep_all_with_prefix('')
+    write_heartbeat(store)
     choice = choose_next_story(cfg, paca, gh)
+    write_heartbeat(store)
     if choice.problem:
         raise PassFailed(choice.problem)
     findings.choice = choice

@@ -1,4 +1,5 @@
 """setup/check.py against the stand-in for Paca of tests/helpers/paca.py."""
+import fcntl
 import os
 import shutil
 import subprocess
@@ -13,8 +14,10 @@ from setup.update.toml_text import toml_text
 from setup.check import check
 from tests.helpers.paca import CONDUCTOR, DANA, HELPER, KEY, PROJECT, PacaCase, member, task, uid
 from tests.helpers.receiver import SECRET, certificate, settings
+from shared.clock import utcnow
 from shared.paca.api import PacaError
 from shared.paca.story_numbers import StoryNumber
+from shared.program_state import PACA_RECEIVER, PR_WATCH
 from shared.settings import PACA_NAMES, UUID, load
 from shared.settings_check import check_settings, errors_and_empty
 
@@ -55,8 +58,13 @@ class CheckTest(PacaCase):
         next(m for m in self.server.lists['/members'] if m['id'] == member_id)['full_name'] = name
 
     def check(self):
+        """Without the lines about the programs, which have a test of their own."""
+        return tuple([line for line in lines if not line.startswith('PROGRAM ')] for lines in self.check_all())
+
+    def check_all(self):
         return check({'repo': 'acme/web', 'paca': self.conf, 'paca_receiver': self.receiver,
-                      'team': self.shared['team'], 'watch': self.shared['watch']})
+                      'team': self.shared['team'], 'watch': self.shared['watch'],
+                      'state_dir': os.path.join(self.dir, 'state')})
 
     def found(self, *starts):
         """The check finds one line for each start, in this order, and no line holds a key or a secret."""
@@ -76,7 +84,7 @@ class CheckTest(PacaCase):
         res = subprocess.run([sys.executable, os.path.join(ROOT, 'bin', 'devloop'), 'check'], capture_output=True,
                              text=True, env=dict(os.environ, DEVLOOP_KIT=self.dir))
         self.assertEqual((sorted(os.walk(self.dir)), self.server.writes, res.stderr), (before, [], ''))
-        return res.returncode, res.stdout.splitlines()
+        return res.returncode, [line for line in res.stdout.splitlines() if not line.startswith('PROGRAM ')]
 
     def test_a_project_in_order(self):
         self.found()
@@ -98,6 +106,29 @@ class CheckTest(PacaCase):
             self.assertEqual((lines, line[:14 + len(words)]), ([], f'PULL_REQUESTS {words}'))
         self.conf['enabled'] = False
         self.assertEqual(self.check(), ([], []))
+
+    def test_a_program_that_is_dead_or_hangs_counts_and_no_other(self):
+        watch, receiver = (os.path.join(self.dir, 'state', program.name) for program in (PR_WATCH, PACA_RECEIVER))
+        never = 'PROGRAM devloop-{} was never started. services/{}/start.sh starts it'
+        self.assertEqual(self.check_all(), ([], [NOT_LINKED, never.format('pr-watch', 'pr_watch'),
+                                                 never.format('paca-receiver', 'paca_receiver')]))
+        os.makedirs(watch)
+        os.makedirs(receiver)
+        with open(os.path.join(watch, 'watch.lock'), 'w') as lock:
+            (dead,), _ = self.check_all()
+            self.assertRegex(dead, '^PROGRAM devloop-pr-watch is dead: ')
+            self.assertEqual(self.run_it(), (1, [NOT_LINKED, 'FOUND 1']))
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            (hangs,), _ = self.check_all()
+            self.assertRegex(hangs, '^PROGRAM devloop-pr-watch hangs: ')
+            self.write(os.path.join(watch, 'heartbeat'), utcnow().isoformat())
+            self.write(os.path.join(receiver, 'stopped_by_person'), '')
+            lines, (_, runs, stopped) = self.check_all()
+            self.assertEqual(lines, [])
+            self.assertRegex(runs, '^PROGRAM devloop-pr-watch runs: ')
+            self.assertRegex(stopped, '^PROGRAM devloop-paca-receiver does not run: a person stopped it at ')
+        self.conf['enabled'] = False
+        self.assertEqual([len(lines) for lines in self.check_all()], [1, 0])
 
     def test_everything_that_differs_is_listed_in_one_run(self):
         lists = self.server.lists

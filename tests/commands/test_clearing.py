@@ -27,6 +27,8 @@ from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - it
 from services.paca_receiver.handover import hand_over_next_story  # noqa: F401 - a name in it is patched here
 from shared.cao.api import Cao as RealCao, CaoError
 from shared.clock import utcnow
+from shared.connections import CAO_REQUEST_TIMEOUT_SECONDS
+from shared.program_state import PACA_RECEIVER
 from shared.settings import Settings, load
 from shared.story.claims import Claims
 from shared.team.clear_sessions import (ROLE_QUESTION, ClearingMustWait, clear_sessions, get_or_start_clearing,
@@ -415,6 +417,29 @@ class BeforeAStoryTest(Seven, BoardCase):
         """The first lines of all messages, without the ids."""
         return [m['message'].splitlines()[0].partition('=')[0::2][m['message'].startswith('DEVLOOP DISPATCH')]
                 for m in reversed(self.cao.messages)]
+
+    def test_no_two_heartbeats_of_a_clearing_are_further_apart_than_the_longest_step(self):
+        """Each request to CAO takes as long as it may, and the last session never says its role."""
+        seconds, heartbeats = [0], []
+
+        def takes(duration):
+            seconds[0] += duration
+
+        def slow(ask):
+            return lambda *args, **how: takes(CAO_REQUEST_TIMEOUT_SECONDS) or ask(*args, **how)
+        self.look()
+        self.answer()
+        self.cao.all[LAST]['role'] = 'agent'
+        for name in ('inbox', 'terminal', 'type_in', 'last_message'):
+            setattr(self.cao, name, slow(getattr(self.cao, name)))
+        with mock.patch('time.sleep', takes), \
+                mock.patch('services.paca_receiver.clearing_before_story.write_heartbeat',
+                           lambda store: heartbeats.append(seconds[0])):
+            self.look()
+        clearing = read_clearing_file(self.cfg)['clearing']
+        self.assertEqual((clearing['state'], clearing['cleared']), ('failed', '6/7'))
+        ends = [*heartbeats, seconds[0]]
+        self.assertLessEqual(max(end - begin for begin, end in zip(heartbeats, ends[1:])), PACA_RECEIVER.longest_step)
 
     def goes_on(self, waits):
         with mock.patch('services.paca_receiver.clearing_before_story.Cao', lambda cfg: self.cao):

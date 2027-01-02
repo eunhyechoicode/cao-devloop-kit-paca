@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Lists everything in which a Paca project, the settings and the receiver's files do not fit. It only reads.
+"""Lists everything in which a Paca project, the settings and the receiver's files do not fit, and whether the kit's two
+programs run. It only reads.
 
   devloop check     a line for each thing, then how many; exit status 1 if there is one, else 0
 
@@ -18,6 +19,9 @@ The first word of a line says where to look:
                           address instead. Not counted either
   PERMISSIONS             an action that Paca refuses the conductor: on the project, to create tasks, or on a draft of
                           the Analyst, to start it. Not counted when it says that there was no draft to ask about
+  PROGRAM                 whether devloop-pr-watch or devloop-paca-receiver runs (shared/program_state.py). Counted only
+                          when it is dead or hangs. Without a board or the receiver's settings no line is about the
+                          receiver
 
 While paca.accounts.analyst is empty nothing is said of an Analyst, and never of another agent in the project. The
 Analyst's role is known by its name only: not what it allows, nor whether the agent has one in the workspace too. Of
@@ -38,6 +42,7 @@ from shared.paca.git_integration import linked_repository_id
 from shared.paca.roles import wrong_roles
 from shared.paca.statuses import BoardStatus
 from shared.paca.story_numbers import why_no_number_field
+from shared.program_state import ProgramState, program_lines
 from services.paca_receiver.request_handler import tls_context
 from services.paca_receiver.signed_request import read_secret
 from shared.settings import PACA_NAMES, PACA_VERSION, SETTINGS, board_on, dotted, load
@@ -228,6 +233,8 @@ def check(cfg):
              + compare_with_settings(cfg, from_paca))
     if board_on(cfg):
         uncounted = other_display_names(cfg, from_paca.get('members', [])) + uncounted
+    for program_state, line in program_lines(cfg):
+        (lines if program_state in (ProgramState.DEAD, ProgramState.HANGS) else uncounted).append(line)
     return lines, uncounted
 
 

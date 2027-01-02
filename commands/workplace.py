@@ -5,6 +5,8 @@
   devloop workplace get <dotted.key>     print one value (JSON for objects)
   devloop workplace names [--json]       print every name of this team: its agents, its accounts, project and roles in
                                          Paca, its session and group in CAO, its two programs and its folders
+  devloop workplace programs             print RUNNING or STOPPED for each of the kit's two programs, with its line of
+                                         `devloop check`; start.sh reads this
   devloop workplace link <KEY>           print the address that opens a Story, draft or task in Paca
   devloop workplace check                report settings that are wrong, unfinished or from an
                                          older kit, and warn of a value that another team.name gives, of a full test
@@ -37,6 +39,7 @@ from shared.cao.token import read_token_file
 from shared.fill_templates import PACA_ROLES, render, write_policies
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.links import task_link
+from shared.program_state import ProgramState, program_lines
 from shared.settings import AGENTS_WITH_ACCOUNT, board_on, dotted, load, public_view
 from shared.settings_check import check_settings, errors_and_empty, old_file_warnings, require_valid
 from shared.team.names_from_team_name import paca_project_name, session_name
@@ -121,6 +124,11 @@ def do_names(cfg, as_json):
     print_names(names)
 
 
+def do_programs(cfg):
+    for program_state, line in program_lines(cfg):
+        print('RUNNING' if program_state in (ProgramState.RUNS, ProgramState.HANGS) else 'STOPPED', line)
+
+
 def do_link(cfg, key):
     print(task_link(cfg, key) or 'NO_LINK the board is off, or paca.web_url (or else paca.url) has no usable address')
 
@@ -153,6 +161,7 @@ def main():
     g = sub.add_parser('get')
     g.add_argument('key')
     sub.add_parser('names').add_argument('--json', action='store_true')
+    sub.add_parser('programs')
     sub.add_parser('link').add_argument('key')
     r = sub.add_parser('render')
     r.add_argument('template')
@@ -172,6 +181,8 @@ def main():
         return do_get(cfg, args.key)
     if args.cmd == 'names':
         return do_names(cfg, args.json)
+    if args.cmd == 'programs':
+        return do_programs(cfg)
     if args.cmd == 'link':
         return do_link(cfg, args.key)
     if args.cmd == 'render':

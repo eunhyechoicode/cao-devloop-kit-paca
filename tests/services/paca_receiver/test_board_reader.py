@@ -93,6 +93,13 @@ class BoardReaderTest(unittest.TestCase):
         with open(self.store.path('log.md')) as fh:
             self.assertEqual(fh.read().count('board event {"event": "task.updated"}'), 4)
 
+    def test_each_turn_writes_the_heartbeat_before_it_waits_and_works(self):
+        heartbeats = []
+        with mock.patch('services.paca_receiver.board_reader.write_heartbeat',
+                        lambda store: heartbeats.append((self.board_events.now, store))):
+            self.run_reader(lambda: None, lambda: None)
+        self.assertEqual(heartbeats, [(now, self.store) for now in range(0, 605, 5)])
+
     def test_the_end_of_a_story_leads_to_a_read(self):
         self.record('DEV-3', 'pr')
         others = [f'DEV-{n}' for n in range(4, 9)]

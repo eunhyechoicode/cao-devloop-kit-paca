@@ -28,9 +28,12 @@ line that stays the same only once, and once more as soon as a Story goes on.
 An alert that no channel took is sent again at the next tick.
 Wakes are written ahead to state/devloop-pr-watch/pending.jsonl and removed only after CAO confirms them,
 so a restart can repeat a wake but never lose one.
+
+Only `run` without --dry-run counts as the program that runs: it holds watch.lock, and writes its heartbeat at its start
+and after each look (shared/program_state.py). `once` and a dry run that loops do neither. No two of the three run at
+the same time.
 """
 import argparse
-import fcntl
 import json
 import os
 import subprocess
@@ -48,6 +51,7 @@ from shared.clock import time_text, utcnow
 from shared.reread_settings import SettingsReader
 from shared.store import Store
 from shared.old_pr_watch import old_pr_watch
+from shared.program_state import PR_WATCH, STOPPED_BY_PERSON, begin_to_run, take_lock_or_exit, write_heartbeat
 from shared.paca.statuses import BoardStatus
 from shared.team.clearing_state import read_clearing_file
 from shared.team.record import read_team
@@ -418,7 +422,7 @@ def find_standstills(look):
 
 def read_and_find_standstills(look):
     cfg, now = look.cfg, look.now
-    receiver_is_stopped = os.path.exists(os.path.join(cfg['state_dir'], RECEIVER, 'stopped_by_person'))
+    receiver_is_stopped = os.path.exists(os.path.join(cfg['state_dir'], RECEIVER, STOPPED_BY_PERSON))
     unpaused_at = end_of(look.counters, 'paused', cfg.get('paused'), now)
     receiver_started_at = end_of(look.counters, 'receiver_stopped_by_person', receiver_is_stopped, now)
     worked_until = None if look.agents is None else end_of(look.counters, 'an_agent_is_processing',
@@ -462,8 +466,8 @@ def deliver_and_alert(look):
 
 
 def save_for_next_look(look):
-    """The alerts without those that are resolved, the counters and the heartbeat; and the look's line in the log. A dry
-    run only logs."""
+    """The alerts without those that are resolved, and the counters; and the look's line in the log. A dry run only
+    logs."""
     store, alerts = look.store, look.alerts
     for key in list(alerts):
         if key not in look.active and not may_still_last(look, key):
@@ -472,8 +476,6 @@ def save_for_next_look(look):
     if not look.dry_run:
         store.write('alerts.json', alerts)
         store.write('counters.json', look.counters)
-        with open(store.path('heartbeat'), 'w') as fh:
-            fh.write(look.now.isoformat() + '\n')
     store.log(f"tick: wake_lines={len(look.wake_lines)} user_alerts={len(look.user_alerts)} active={len(look.active)}"
               f"{' (dry run)' if look.dry_run else ''}")
 
@@ -525,17 +527,14 @@ def main():
         return
     if old := old_pr_watch(cfg):
         sys.exit(old)
-    lock = open(store.path('watch.lock'), 'w')
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        sys.exit('another devloop-pr-watch is already running (state/devloop-pr-watch/watch.lock)')
-    lock.write(str(os.getpid()))
-    lock.flush()
+    # Also for `once` and a dry run. They leave watch.lock alone, by which others would take them for the program.
+    look_lock = take_lock_or_exit(store, PR_WATCH, 'look.lock')  # noqa: F841 - both are held until the process ends
     if args.cmd == 'once':
         lines, alerts = look_once(cfg, store, args.dry_run)
         print(f'tick done: {len(lines)} wake line(s), {len(alerts)} user alert(s)')
         return
+    if not args.dry_run:
+        lock = begin_to_run(store, PR_WATCH)  # noqa: F841
     store.log(f"devloop-pr-watch started, interval {cfg['watch']['interval_seconds']}s")
     settings_reader = SettingsReader(cfg, store, watch_errors)
     while True:
@@ -543,6 +542,8 @@ def main():
             if not args.dry_run:        # which alerts nobody, not of a wrong file either
                 cfg = settings_for_this_look(settings_reader, store)
             look_once(cfg, store, args.dry_run)
+            if not args.dry_run:
+                write_heartbeat(store)
         except Exception as exc:  # noqa: BLE001 - one bad look must not end the loop
             store.log(f'tick crashed: {type(exc).__name__}: {exc}')
         time.sleep(cfg['watch']['interval_seconds'])
