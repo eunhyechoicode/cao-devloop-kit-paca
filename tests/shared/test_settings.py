@@ -88,6 +88,7 @@ VALUES = (
     ('team.filter.provider', ['claude_code', 'codex'], ['claude', '']),
     ('team.filter.effort', ['', 'max'], ['High', 'ultra', 1]),
     ('team.reviewer.effort', ['', 'ultra'], ['X-High']),
+    ('watch.notify_webhook_file', ['', '/a', '~/a'], ['a', 'https://a/b', 1]),
     ('watch.notify_command', ['', 'a\nb'], [['a']]),
     ('watch.name', ['', 'a', '_a-B9', 59 * 'a', 'devloop_filter'], ['-a', 'a b', 'a.b', 'a:b', 'a\n', 60 * 'a']),
     ('paca_receiver.name', ['my-receiver', 'devloop_filter'], ['a:b']),

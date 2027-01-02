@@ -200,6 +200,11 @@ flowchart LR
 | the conductor itself | at once / 10 min | **to you directly** | the same checks, plus "idle after a message it did not act on" |
 | devloop-pr-watch cannot reach GitHub or CAO | 5 / 2 ticks in a row | to you directly | — |
 
+By default an alert for you is only an issue on GitHub that @-mentions you. To get it in Slack too, put the address of
+a Slack webhook into a file with mode 0600 and name that file in `watch.notify_webhook_file`:
+[the steps](docs/paca.md#alerts-in-slack-too). `bin/devloop pr_watch test-notify` sends a test alert and prints which
+channel took it.
+
 A finding is sent once, then again every 30 minutes while it lasts. While no Story goes on, because
 every open one is stopped or none is open, the conductor gets a line about an agent that stays the
 same only once, and once more as soon as a Story goes on. Wakes are written ahead to

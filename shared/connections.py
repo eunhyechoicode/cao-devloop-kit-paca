@@ -277,7 +277,8 @@ CONNECTIONS = (
         on_failure='the command ends with the error; a group that could not be set is only a WARN',
         files=('commands/team.py', 'shared/cao/api.py')),
     Connection(
-        opened_by='the kit', to='the webhook for alerts, whose address watch.notify_webhook_env names',
+        opened_by='the kit', to='the webhook for alerts, whose address is in the file that watch.notify_webhook_file '
+                                'names or else in the variable that watch.notify_webhook_env names',
         way=ConnectionWay.WEBHOOK,
         started_by='an alert for the user',
         how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '

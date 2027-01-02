@@ -36,7 +36,7 @@ class StartTest(unittest.TestCase):
         """How often devloop-pr-watch looked. The look itself is a stand-in, and so is the `old` program.
         The program holds its lock file open until it ends, so the test closes it."""
         with tempfile.TemporaryDirectory() as kit, mock.patch.dict('os.environ', DEVLOOP_KIT=kit), \
-                mock.patch('sys.argv', ['pr_watch', *command.split()]), mock.patch('builtins.print'), \
+                mock.patch('sys.argv', ['pr_watch', *command.split()]), mock.patch('builtins.print') as self.print, \
                 mock.patch('services.pr_watch.watch.open', lambda *args: self.enterContext(open(*args)), create=True), \
                 mock.patch('services.pr_watch.watch.look_once', return_value=([], [])) as look_once:
             self.look_once = look_once
@@ -84,7 +84,7 @@ class StartTest(unittest.TestCase):
 
     def test_the_test_alert_is_sent_only_with_right_settings_of_its_own(self):
         right = self.settings['watch']
-        with mock.patch('services.pr_watch.watch.notify_user') as notify:
+        with mock.patch('services.pr_watch.watch.send_to_each_channel', return_value={'github': ''}) as notify:
             for name, value in (('notify_webhook_env', ['x']), ('notify_webhok_env', 'X')):
                 self.settings['watch'] = {**right, name: value}
                 with self.assertRaisesRegex(SystemExit, rf'^configuration_error:\n- watch\.{name} .*\)$'):
@@ -93,6 +93,22 @@ class StartTest(unittest.TestCase):
             self.settings['watch'] = right
             self.looks('test-notify')
             notify.assert_called_once()
+
+    def test_the_test_alert_says_of_each_channel_whether_it_took_it_and_fails_when_none_did(self):
+        with tempfile.NamedTemporaryFile('w') as file:      # with mode 0600
+            file.write('http://127.0.0.1:1/zq7-key')
+            file.flush()
+            self.settings['watch'].update(notify_webhook_file=file.name, notify_command='true')
+            self.looks('test-notify')
+            github, *others = [call.args[0] for call in self.print.mock_calls]
+            self.assertRegex(github, '^github did not take the alert: failed:configuration_error: github_app[^\n]*$')
+            webhook = 'webhook did not take the alert: failed:URLError'
+            self.assertEqual(others, [webhook, 'command took the alert'])
+            self.settings['watch']['notify_command'] = 'exit 3'
+            with self.assertRaisesRegex(SystemExit, '^no channel took the alert; see state/devloop-pr-watch/log.md$'):
+                self.looks('test-notify')
+        self.assertEqual([call.args[0] for call in self.print.mock_calls],
+                         [github, webhook, 'command did not take the alert: failed:3'])
 
     def test_a_wrong_setting_of_another_table_does_not_stop_it(self):
         self.settings['limits']['max_changed_lines'] = self.settings['mode'] = 'x'

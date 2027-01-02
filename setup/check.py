@@ -5,7 +5,8 @@
 
 The first word of a line says where to look:
   SETTINGS                the form of `paca` and `paca_receiver`, as shared/settings_check.py checks them
-  FILE                    the receiver's certificate, key or one of its secret files, with which it would not start
+  FILE                    the receiver's certificate, key or one of its secret files, with which it would not start, or
+                          the file with the webhook's address, without which no alert goes there
   PACA                    Paca, or a part of the project, cannot be read: nothing is known about that part
   VERSION PREFIX          Paca's release, the project's task prefix
   STATUSES TYPES MEMBERS  a name or a role in the settings that the project does not have; MEMBERS also when the
@@ -31,6 +32,7 @@ import argparse
 import sys
 from contextlib import contextmanager
 
+from shared.alerts import webhook_address
 from shared.paca.api import MemberType, Paca, PacaError
 from shared.paca.git_integration import linked_repository_id
 from shared.paca.roles import wrong_roles
@@ -78,6 +80,16 @@ def check_files(receiver):
         except OSError as exc:
             lines.append(f'FILE {exc}')
     return lines
+
+
+def check_webhook_file(cfg):
+    if 'notify_webhook_file' not in text_settings(cfg, 'watch'):
+        return []
+    try:
+        webhook_address(cfg)
+    except OSError as exc:
+        return [f'FILE watch.notify_webhook_file: {exc}']
+    return []
 
 
 def where_pull_requests_are_shown(paca, repo):
@@ -212,7 +224,7 @@ def check(cfg):
     settings_lines = [f'SETTINGS {line}' for errors, warnings in (check_paca(cfg), check_receiver(cfg))
                       for line in errors + warnings]
     from_paca, unread_lines, uncounted = read_from_paca(cfg)
-    lines = (settings_lines + check_files(text_settings(cfg, 'paca_receiver')) + unread_lines
+    lines = (settings_lines + check_files(text_settings(cfg, 'paca_receiver')) + check_webhook_file(cfg) + unread_lines
              + compare_with_settings(cfg, from_paca))
     if board_on(cfg):
         uncounted = other_display_names(cfg, from_paca.get('members', [])) + uncounted

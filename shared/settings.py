@@ -177,6 +177,7 @@ SETTINGS = {
         'processing_stall_seconds': FROM_0,
         'renotify_seconds': FROM_0,
         'poll_error_limit': FROM_1,
+        'notify_webhook_file': ABSOLUTE_PATH_OR_EMPTY,
         'notify_webhook_env': ANY_TEXT,
         'notify_command': ANY_TEXT,
     },

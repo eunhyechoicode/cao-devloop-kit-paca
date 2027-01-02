@@ -14,7 +14,8 @@ interval too: docs/connections.md has every connection of the kit. Every watch.i
   devloop pr_watch run [--dry-run]     loop forever (systemd runs this); without --dry-run it reads the settings again
                                        before each look
   devloop pr_watch once [--dry-run]    one tick, then exit; --dry-run delivers and notifies nothing
-  devloop pr_watch test-notify         send one test alert through every configured user channel
+  devloop pr_watch test-notify         send one test alert through every configured user channel and print which took
+                                       it; an error when none did
 
 It never creates, restarts or deletes an agent, and never writes to GitHub except the alert
 issue and, through the gate, to turn auto-merge off: it never arms and never merges. GitHub can still
@@ -40,7 +41,7 @@ from shared.settings import board_on, load
 from shared.settings_check import errors_and_empty
 from shared.cao.api import Cao, CaoError
 from shared.github.api import GitHubApp, GitHubError
-from shared.alerts import notify_user
+from shared.alerts import notify_user, send_to_each_channel
 from shared.clock import time_text, utcnow
 from shared.reread_settings import SettingsReader
 from shared.store import Store
@@ -438,9 +439,14 @@ def main():
         sys.exit('configuration_error:\n' + '\n'.join(f'- {e}' for e in errors))
     store = Store(cfg, 'devloop-pr-watch')
     if args.cmd == 'test-notify':
-        notify_user(cfg, store, '[devloop] devloop-pr-watch test alert',
-                    'This is a test of the direct alert channel. Close this issue when you have seen it.')
-        print('sent; see state/devloop-pr-watch/log.md')
+        failures = send_to_each_channel(
+            cfg, store, '[devloop] devloop-pr-watch test alert',
+            'This is a test of the direct alert channel. Close this issue when you have seen it.')
+        for channel, failure in failures.items():
+            in_one_line = ' '.join(failure.split())
+            print(f'{channel} did not take the alert: {in_one_line}' if failure else f'{channel} took the alert')
+        if '' not in failures.values():
+            sys.exit('no channel took the alert; see state/devloop-pr-watch/log.md')
         return
     if args.cmd == 'once' and args.dry_run:
         # A dry run reads everything and changes nothing, so it may run next to the loop.

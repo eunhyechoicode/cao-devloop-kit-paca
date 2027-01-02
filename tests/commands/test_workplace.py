@@ -315,6 +315,7 @@ class ConvertTest(unittest.TestCase):
         del shared['paca_receiver']['name'], shared['watch']['name'], shared['conversation_folders']
         del shared['model_prices'], shared['paca']['custom_fields'], shared['paca']['time_logging']
         del shared['full_test_commands'], shared['team']['name'], shared['clones_folder']
+        del shared['watch']['notify_webhook_file']
         shared['cao'].update(session='devloop', group=['devloop'])      # empty now: they follow from the team's name
         shared['paca']['version'] = 'v0.24.0'
         for job in ('developer', 'reviewer', 'filter'):
