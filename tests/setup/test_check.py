@@ -15,7 +15,7 @@ from tests.helpers.paca import CONDUCTOR, DANA, HELPER, KEY, PROJECT, PacaCase, 
 from tests.helpers.receiver import SECRET, certificate, settings
 from shared.paca.api import PacaError
 from shared.paca.story_numbers import StoryNumber
-from shared.settings import PACA_NAMES, load
+from shared.settings import PACA_NAMES, UUID, load
 from shared.settings_check import check_settings, errors_and_empty
 
 NOT_LINKED = ('PULL_REQUESTS the repository is not linked in Paca: a Story gets a comment with the address of its pull '
@@ -185,6 +185,18 @@ class CheckTest(PacaCase):
             self.server.instead_of_permissions = (status, b'away')
             self.assertEqual(self.check()[1], [NOT_LINKED])
             self.found(f'PACA {words}')
+
+    def test_drafts_that_paca_does_not_list(self):
+        """Nothing is looked up again for them, so no id can come into the line, and the project is asked about all the
+        same."""
+        self.server.lists['/members'].append(member(uid(30), 'agent', 'analyst', 'Analyst', 'Analyst'))
+        self.conf['accounts']['analyst'] = uid(40)
+        self.server.lists['/tasks'] = None
+        self.server.refused_permissions = {('tasks:write', f'project/{PROJECT}')}
+        line, _ = self.found('PACA the drafts of the Analyst cannot be read: paca 404', 'PERMISSIONS ')
+        self.assertNotRegex(line, UUID)
+        for path in ('/members', '/task-statuses', '/task-types'):
+            self.assertEqual([query.get('cursor') for query in self.asked(path)].count(None), 1, path)
 
     def test_the_analyst_is_an_agent_with_that_one_role(self):
         """The project has the agent HELPER with other roles all the time: only the one in the settings counts."""

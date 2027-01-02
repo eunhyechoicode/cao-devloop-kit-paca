@@ -5,9 +5,9 @@ assignees (or both in one request), numbers in custom fields of a task, a commen
 spent on a task, with Paca's plugin Time Logging. The link of a pull request to a task is in
 shared/paca/git_integration.py. Library only.
 
-Statuses and types go in and come out by name, members by their member id: Paca gives a service
-account no user name, and two members may have the same display name. Every call that takes a `ref`
-takes a task's key or its id.
+Statuses and types go in and come out by name, but for unassigned_task_ids(), and members by their
+member id: Paca gives a service account no user name, and two members may have the same display name.
+Every call that takes a `ref` takes a task's key or its id.
 
 A write of a status or of assignees names the status and the assignees that the caller expects, and the
 version if the caller has read the task before; it is refused when the task is not like that. For a task
@@ -289,12 +289,11 @@ class Paca:
                            task_type_ids=self._filter('type', all_types, types))
         return [self._task(x, *setup) for x in rows]
 
-    def unassigned_task_ids(self, status, reporter, task_type):
-        """The ids of the tasks in this status, of this reporter and type, that are assigned to nobody."""
-        rows = self._items('/tasks', status_ids=self._filter('status', self.statuses(), [status]),
-                           reporter_ids=self._filter('member', self.members(), [reporter], by='id'),
-                           task_type_ids=self._filter('type', self.types(), [task_type]), assignee_id='null')
-        return [x['id'] for x in rows]
+    def unassigned_task_ids(self, status_id, reporter_id, type_id):
+        """The ids of the tasks in this status, of this reporter and type, that are assigned to nobody. It takes ids that
+        the caller has read, and looks nothing up."""
+        return [x['id'] for x in self._items('/tasks', status_ids=status_id, reporter_ids=reporter_id,
+                                             task_type_ids=type_id, assignee_id='null')]
 
     def _raw(self, ref, prefix):
         if re.fullmatch(UUID, ref):

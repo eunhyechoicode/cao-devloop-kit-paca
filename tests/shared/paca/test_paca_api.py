@@ -117,8 +117,8 @@ class PacaTest(PacaCase):
     def test_unassigned_tasks_of_a_reporter(self):
         for index, reporter in ((4, HELPER), (1, HELPER), (9, HELPER), (3, HELPER), (0, DANA)):
             self.server.tasks[index]['reporter_id'] = reporter      # of these only DEV-11 fits in all
-        self.assertEqual(self.paca.unassigned_task_ids('Todo', HELPER, 'Bug'), [uid(111)])
-        self.assertEqual(self.paca.unassigned_task_ids('Todo', HELPER, 'Story'), [])
+        self.assertEqual(self.paca.unassigned_task_ids(STATUS['Todo'], HELPER, TYPE['Bug']), [uid(111)])
+        self.assertEqual(self.paca.unassigned_task_ids(STATUS['Todo'], HELPER, TYPE['Story']), [])
 
     # The key --------------------------------------------------------------------------
     def test_a_key_file_open_to_others_is_refused(self):
