@@ -22,6 +22,8 @@ WORD_THAT_NEEDS_NO_QUOTES = re.compile(r"""[\w./:@%+, '"-]+""")
 ERROR_WITH_EXIT_CODE = re.compile(r'Error: Exit code (\d+)(?!\S)')
 # 126 and 127 say that a command was not started, the higher ones that a signal ended it.
 HIGHEST_EXIT_CODE_OF_A_PROGRAM = 125
+# Why the system does not start a file, in the words of bash. zsh writes them in small letters.
+REASON_OF_SYSTEM = '(?:No such file or directory|Not a directory|Permission denied)'
 
 
 def why_not_measured(cfg):
@@ -66,12 +68,18 @@ def has_pipe(shell_line):
 
 
 def says_that_shell_could_not_start(program, output):
-    """Has the output such a message of bash or zsh? It begins a line with the name of the shell, and zsh calls itself
-    `(eval)` in Claude Code. bash names the program next, before the reason. zsh names it at the end, or next when the
-    interpreter of a script is not there. (Seen in bash 5.2 and in the source of zsh 5.9.)"""
-    name = re.escape(program)
-    return bool(re.search(rf'^(?:(?:/\S*/)?bash: (?:line \d+: )?{name}: '
-                          rf'|(?:(?:/\S*/)?zsh|\(eval\)):(?:\d+:)? (?:{name}: |.*: {name}$))', output, re.MULTILINE))
+    """Is a whole line of the output such a message of bash or zsh? It begins with the name of the shell, and zsh calls
+    itself `(eval)` in Claude Code. For a program without a folder most of them name the file that the shell found.
+    (Seen in bash 5.2 and in the source of bash 3.2 to 5.3 and of zsh 5.9.)"""
+    name, reason_in_zsh = re.escape(program), REASON_OF_SYSTEM.lower()
+    file = name if '/' in program else rf'(?:[^:\n]*/)?{name}'
+    in_bash = (rf'{file}: (?:command not found|{REASON_OF_SYSTEM}|Is a directory'
+               '|cannot execute: required file not found|cannot execute binary file(?:: Exec format error)?'
+               rf'|\S+: bad interpreter: {REASON_OF_SYSTEM})')
+    in_zsh = (rf'(?:(?:command not found|exec format error|{reason_in_zsh}): {name}'
+              rf'|{file}: bad interpreter: \S+: {reason_in_zsh})')
+    return bool(re.search(rf'^(?:(?:/\S*/)?bash: (?:line \d+: )?{in_bash}'
+                          rf'|(?:(?:/\S*/)?zsh|\(eval\)):(?:\d+:)? {in_zsh})\r?$', output, re.MULTILINE))
 
 
 def is_known_command(command, full_test_commands):

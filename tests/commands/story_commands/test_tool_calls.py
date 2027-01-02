@@ -370,18 +370,32 @@ class ToolCallsTest(unittest.TestCase):
                 *((piped, message, 0) for message in (
                     not_found, 'bash: npm: command not found', f'made up\n{not_found}\nmade up',
                     '(eval):1: command not found: npm', '/bin/zsh:1: command not found: npm',
-                    'zsh: command not found: npm')),
+                    'zsh: command not found: npm', f'{not_found}\r\nmade up', '(eval):1: command not found: npm\r\n',
+                    # the file that the shell found for the name
+                    '/bin/bash: line 1: bin/npm: Permission denied',
+                    '/bin/bash: line 1: /x/a b/npm: cannot execute: required file not found',
+                    '/bin/bash: /x/npm: /x/sh^M: bad interpreter: No such file or directory',
+                    '(eval):1: /x/npm: bad interpreter: /x/sh: no such file or directory')),
                 *(('./run.sh 2>&1 | grep a', message, 0) for message in (
                     '/bin/bash: line 1: ./run.sh: No such file or directory',
                     '/bin/bash: line 1: ./run.sh: Permission denied',
                     '/bin/bash: line 1: ./run.sh: cannot execute: required file not found',
+                    '/bin/bash: line 1: ./run.sh: Not a directory', '/bin/bash: line 1: ./run.sh: Is a directory',
+                    '/bin/bash: line 1: ./run.sh: cannot execute binary file: Exec format error',
+                    '/bin/bash: ./run.sh: cannot execute binary file', '(eval):1: exec format error: ./run.sh',
                     '(eval):1: no such file or directory: ./run.sh', '(eval):1: permission denied: ./run.sh',
                     '(eval):1: ./run.sh: bad interpreter: /x/sh: no such file or directory')),
                 # the tests did run, and these are words of theirs
                 *((piped, words, 1) for words in (
                     'npm: command not found', f'ok 1 {not_found}', f'  {not_found}', 'sh: npm: command not found',
                     './a.bash: line 1: npm: command not found', '/bin/bash: line 1: eslint: command not found',
-                    '(eval):1: command not found: eslint', '(eval):1: command not found: npm-a')),
+                    '(eval):1: command not found: eslint', '(eval):1: command not found: npm-a',
+                    'bash: npm: all 12 tests passed', 'bash: npm: command not found fixture passed',
+                    'zsh:1: test passed: npm', 'zsh:1: a test: command not found: npm',
+                    'bash: npm: a test: Permission denied', '/bin/bash: line 1: /x/npm-a: Permission denied',
+                    '/bin/bash: line 1: /x/a-npm: Permission denied', '(eval):1: permission denied: /x/npm')),
+                # a listed program with a folder has no other one before it
+                ('./run.sh | tail -5', '/bin/bash: line 1: /x/./run.sh: Permission denied', 1),
                 (f'{FULL_TEST} 2>/dev/null | tail -5', '', 1),      # the line hides the message
                 (f'make "check all" | tail -5; {FULL_TEST} | tail -5', not_found, 1),       # make was started
                 # without a pipe the output is not asked
