@@ -555,6 +555,35 @@ class BeforeAStoryTest(Seven, BoardCase):
             self.stories(8)
             self.cao.messages.clear()
 
+    def test_a_failed_clearing_is_told_again_only_while_its_own_story_waits(self):
+        failed, waits = 'sessions were cleared before DEV-8', 'DEV-9 still waits for the clearing of the sessions'
+        for first_passes, later_passes in (
+                (((0, (failed,)), (59, ()), (61, (failed,))), ((122, (waits,)), (183, (waits,)))),
+                ((), ((0, (failed,)), (61, (waits,)), (122, (waits,))))):       # DEV-9 comes before this is told
+            self.fresh()
+            self.stories(8)
+            self.look()
+            self.answer('not-saved')
+            for minutes, told in first_passes:
+                self.assertEqual(self.look_later(minutes), 'mark')
+                self.told(*told)
+            self.cao.all[LAST]['status'] = 'processing'     # so no clearing for DEV-9 takes the place of the failed one
+            self.stories(9)
+            for minutes, told in later_passes:
+                self.assertEqual(self.look_later(minutes), 'safe')
+                self.told(*told)
+            self.stories()
+            self.look()
+
+    def test_old_profiles_are_told_again_while_they_are_old(self):
+        self.cfg.files['workplace.local.toml'] = {'team': {'name': 'old'}}
+        for minutes, told in ((0, ('the profiles are old',)), (59, ()), (61, ('the profiles are old',))):
+            self.assertEqual(self.look_later(minutes), 'install')
+            self.told(*told)
+        self.cfg.files['workplace.local.toml'] = {}
+        self.assertEqual(self.look_later(200), 'answer')
+        self.assertEqual([alert for alert in self.alerts if 'profiles' in alert], [])
+
     def old_profile_stops_it(self):
         """Until it is installed anew, and the team runs with it, no step is taken, and the user is told once."""
         def progress():

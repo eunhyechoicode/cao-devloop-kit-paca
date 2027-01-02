@@ -184,6 +184,41 @@ class ServicesTest(unittest.TestCase):
         self.assertRegex(out, rf'^FAILED to start {session}: run bin/devloop {name}( run)? to see why\n.*{why}.*\n$')
 
     @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_only_a_stop_by_a_person_leaves_a_mark_and_the_next_start_removes_it(self):
+        self.own_tmux()
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(self.stop_and_look_for_the_mark, PROGRAMS))
+
+    def stop_and_look_for_the_mark(self, name):
+        folder, *_, setting, _ = PROGRAMS[name]
+        session, tmux = f'test-{name}', self.kit / 'own' / 'tmux'
+        mark = self.kit / 'state' / folder / 'stopped_by_person'
+
+        def start_sh(word, answer):
+            """What start.sh answers begins so. Returns whether the mark is there then."""
+            out = self.run_words(self.kit / 'services' / name / 'start.sh', word, **{setting: session})[1]
+            self.assertEqual(out.split(maxsplit=1)[0], answer)
+            return mark.exists()
+
+        def stand_in(runs_from):
+            self.run_words(tmux, 'new-session', '-d', '-s', session, '-c', runs_from, 'sleep 60')
+        self.assertFalse(start_sh('stop', 'NOT_RUNNING'))
+        stand_in(self.kit)
+        self.assertFalse(mark.parent.exists())
+        self.assertTrue(start_sh('stop', 'STOPPED'))
+        self.assertTrue(start_sh('stop', 'NOT_RUNNING'))
+        stand_in('/')
+        self.assertTrue(start_sh('start', 'OTHER_KIT'))
+        self.run_words(tmux, 'kill-session', '-t', f'={session}')
+        self.assertFalse(start_sh('start', 'STARTED'))
+        self.run_words(tmux, 'kill-session', '-t', f'={session}')       # it is killed
+        self.assertFalse(start_sh('stop', 'NOT_RUNNING'))
+        for program in (self.kit / 'services' / name).glob('*.py'):
+            program.write_text('import no_such_module\n')
+        mark.touch()
+        self.assertFalse(start_sh('start', 'FAILED'))
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
     def test_a_crash_at_the_start_is_shown_and_its_kept_pane_removed(self):
         self.own_tmux()
         tmux = self.kit / 'own' / 'tmux'

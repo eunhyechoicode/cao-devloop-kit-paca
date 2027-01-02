@@ -282,8 +282,9 @@ CONNECTIONS = (
         way=ConnectionWay.WEBHOOK,
         started_by='an alert for the user',
         how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
-                  'of auto-merge that was turned off',
-        settings=('watch.renotify_seconds',),
+                  'of auto-merge that was turned off; devloop-paca-receiver repeats one about what keeps a Story from '
+                  'its start',
+        settings=('watch.renotify_seconds', 'watch.remind_seconds'),
         time_limit=f'{ALERT_WEBHOOK_TIMEOUT_SECONDS} s',
         on_failure='the log names it; an alert that no channel took is sent again, the one of wrong settings not '
                    f'before {LOST_ALERT_RETRY_SECONDS} s are over, and the one about a comment that started no draft '
@@ -294,8 +295,9 @@ CONNECTIONS = (
         way=ConnectionWay.API_CALL,
         started_by='an alert for the user',
         how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
-                  'of auto-merge that was turned off',
-        settings=('watch.renotify_seconds',),
+                  'of auto-merge that was turned off; devloop-paca-receiver repeats one about what keeps a Story from '
+                  'its start',
+        settings=('watch.renotify_seconds', 'watch.remind_seconds'),
         time_limit=f'{ALERT_COMMAND_TIMEOUT_SECONDS} s; then it is ended with its process group, and before that when '
                    "the program that sends the alert ends. The group is one of its own in that program's session. Not "
                    'ended is a program that starts a session or a process group of its own',

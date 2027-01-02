@@ -22,10 +22,10 @@ def follow_up_claim(cfg, store, claims, claim, cao, alerts):
         store.log(f"{key}: the message of claim={claim['claim']} {'is there' if arrived else 'never arrived'}")
         return
     if is_overdue(cfg, claim['updated_at']):
-        alerts.tell_user_once(f"open:{claim['claim']}", f'the conductor has not opened {key}',
-                              f"{key} was handed to the conductor at {claim['updated_at']} and has no record yet. No "
-                              'other Story starts until it has one. Look at the conductor. If it never saw the '
-                              f'message, tell it to start {key}.')
+        alerts.tell_or_remind_user(f"open:{claim['claim']}", f'the conductor has not opened {key}',
+                                   f"{key} was handed to the conductor at {claim['updated_at']} and has no record yet. "
+                                   'No other Story starts until it has one. Look at the conductor. If it never saw the '
+                                   f'message, tell it to start {key}.')
     store.log(f'{key} was handed over and is not open yet')
 
 

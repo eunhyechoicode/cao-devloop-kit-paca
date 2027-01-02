@@ -46,7 +46,8 @@ A Story that waits for you keeps its status. You see it by its assignees: you st
   needs.
 
 You need no second step. When a Story that is assigned to the conductor cannot start, for example because a person
-stands on it too, the person in `owner_login` gets an alert that says why. A task of another type is not noticed.
+stands on it too, the person in `owner_login` gets an alert that says why, and again every `watch.remind_seconds`, an
+hour by default, while it lasts. A task of another type is not noticed.
 
 ### The queue
 
@@ -556,6 +557,7 @@ What connects to Paca, how often and with which time limits: [connections.md](co
 | `paca_receiver.start_secret_file` | the file with the secret of [the Analyst's tool](paca-analyst.md#let-it-start-a-draft-that-you-approve). Empty: the Analyst can start no draft |
 | `paca_receiver.read_interval_seconds` | 600: the receiver reads the board at least this often, also when a webhook got lost |
 | `paca_receiver.open_within_seconds` | 900: an alert comes when the conductor has not opened a Story this long after it got it |
+| `watch.remind_seconds` | 3600: the receiver tells again after this time what keeps a Story from its start, while it lasts |
 | `watch.notify_webhook_file` | the file with the address of a webhook for alerts, such as [Slack's](#alerts-in-slack-too). Empty: an alert is only an issue on GitHub, unless `watch.notify_webhook_env` or `watch.notify_command` adds a channel |
 | `doc_tasks.board_links` | `false` keeps Paca's address out of GitHub, that is out of the task records and the alerts there. `true` puts links in |
 | `paused` | `true`: the receiver hands over no Story and tells nothing that lets one go on, only that a person stopped one or took it away, and the merge gate refuses. It takes effect [at the next round](#when-a-change-takes-effect): a hand-over or a clearing of the sessions that is going on ends first |
@@ -783,8 +785,9 @@ The conductor is the only agent that changes the board, so you mark the Story yo
 
 ### A Story waits for the clearing
 
-The person in `owner_login` gets one alert for a continuous wait, also when its reason changes (the receiver's log has
-the latest), and a separate one when the clearing fails:
+The person in `owner_login` gets one alert for a continuous wait, also when its reason changes, and a separate one when
+the clearing fails. Each comes again every `watch.remind_seconds`, an hour by default, while the Story waits, with the
+reason of that time; the receiver's log has the latest:
 
 | Alert | What happened | What to do |
 |---|---|---|

@@ -93,6 +93,6 @@ def find_conductor_terminal(cfg, store, cao, alerts, key):
                 t['status'] for t in cao_session['terminals'] if t['id'] == terminal)):
         return terminal
     store.log(f'{key} waits: the conductor is not running')
-    alerts.tell_user_once('team', 'a Story waits, but the conductor is not running',
-                          f'{key} cannot be handed over. Start the team, or check its session.')
+    alerts.tell_or_remind_user('team', 'a Story waits, but the conductor is not running',
+                               f'{key} cannot be handed over. Start the team, or check its session.')
     return None
