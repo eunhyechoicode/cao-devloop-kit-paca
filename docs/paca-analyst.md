@@ -201,7 +201,7 @@ and the whole comment is `start`, `start it`, `start this`, `start this draft`, 
 `시작해`, `시작해줘`, `시작해 주세요`, `진행해`, `진행해줘` or `진행해 주세요`. Here a check holds the approval: Paca writes the
 author of a comment, and the receiver reads the comment from Paca. Capitals and spaces do not matter, and one mention
 from the editor's menu in front and an end mark such as `.` or `!` may be there. A question mark, a longer sentence, a
-list or styled text starts nothing and gets no answer. When the draft fails a check, one comment names the check. Each
+list or styled text starts nothing and gets no answer. When the draft was not started, one comment says why. Each
 comment is good for one start, also when the receiver did not run or stopped in between; to try again, write a new one.
 [The page for the team](paca.md#drafts) has the details.
 

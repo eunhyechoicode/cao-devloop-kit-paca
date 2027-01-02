@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from services.paca_receiver.signed_request import is_recent
-from services.paca_receiver.start_draft import check_start_request, has_story_format, read_start_secret, start
+from services.paca_receiver.start_draft import (WAITS_FOR_ITS_TURN, check_start_request, has_story_format,
+                                                  read_start_secret, start)
 from shared.clock import utcnow
 from shared.paca.api import Paca
 from shared.store import Store
@@ -48,7 +49,8 @@ class StartTest(DraftCase):
         self.assertEqual((change, version), (['PATCH', f'/tasks/{uid(120)}', {
             'status_id': STATUS['Todo'], 'assignee_ids': [CONDUCTOR]}], '"220"'))
         self.assertEqual(comment[:2], ['POST', f'/tasks/{uid(120)}/activities/comments'])
-        for words in ('a chat with the Analyst', 'The Analyst reported that a person approved', 'No program checked'):
+        for words in ('a chat with the Analyst', 'The Analyst reported that a person approved', 'No program checked',
+                      WAITS_FOR_ITS_TURN):
             self.assertIn(words, comment[2]['content']['text'])
         self.assertEqual(self.draft, dict(before, **change[2], version=221))
         self.assertEqual(self.lines, ['start of DEV-20 by chat: {"result": "started"}'])

@@ -5,7 +5,7 @@ The comment is read from Paca, which writes the author of each comment itself. S
 author is a member of the kind human, and the whole comment is one of WORDINGS, the fixed texts that start a draft.
 Anything else starts nothing and gets no answer. Nor does such a comment on a task that is no draft, where it may be the
 answer to a question of the conductor: only the log says why nothing was done. start_draft.py checks the draft and
-starts it; when a check fails there, one comment on the draft names it.
+starts it. How that ended goes back to comment_reader.py, which has the board read and a person told.
 
 One comment is handled once. Its id is in handled_comments.json before the task is read and before anything is written
 to Paca, so nothing more is done for it after a stop in between, nor when the task was no draft or could not be read.
@@ -19,26 +19,30 @@ stays text, and is no mention here either. A comment that was sent as {"text": .
 """
 import json
 import threading
+from collections import namedtuple
 
 from shared.paca.api import MemberType, Paca, PacaError
 from shared.paca.statuses import BoardStatus
 from shared.team.roles import TeamRole
 from services.paca_receiver.receiver_log import write_log
-from services.paca_receiver.start_draft import Start, StartWay
+from services.paca_receiver.start_draft import WAITS_FOR_ITS_TURN, Start, StartWay, refused
 
 WORDINGS = ('start', 'start it', 'start this', 'start this draft', 'start this story', '/start',
             '시작', '시작해', '시작해줘', '시작해 주세요', '진행해', '진행해줘', '진행해 주세요')
 END_PUNCTUATION = '.!…。！'      # no question mark: a question starts nothing
 APPROVAL_COMMENT = ('Started by the comment {comment_id} on this Story, written by the member {author}. The receiver '
                     'read it from Paca: its author is a person, and the whole comment is a wording that starts a '
-                    'draft.')
-REFUSAL_COMMENT = ('This draft was not started by the comment {comment_id}: the check "{point}" failed. That comment '
-                   'starts nothing any more. To try again, write a new one.')
+                    f'draft. {WAITS_FOR_ITS_TURN}')
 HANDLED_COMMENTS_LOCK = threading.Lock()     # for handled_comments.json
+
+# How the start that a comment asked for ended. `task_name` is the task's key, or its id when the task could not be
+# read; `answer` is one of those that start_draft.py lists.
+EndedStart = namedtuple('EndedStart', 'task_id task_name answer')
 
 
 def start_by_comment(cfg, store, task_id, comment_id):
-    """Starts the draft when this comment on it says so, and comes back when that has ended, however long it takes."""
+    """Starts the draft when this comment on it says so, and comes back when that has ended, however long it takes.
+    Returns the EndedStart, or None for a comment that gets no answer."""
     if not cfg['paca']['accounts']['analyst'] or not task_id or not comment_id:
         return
     try:
@@ -54,18 +58,14 @@ def start_by_comment(cfg, store, task_id, comment_id):
         task = paca.task(task_id)
     except PacaError as exc:
         error = ' '.join(str(exc).split())      # in one line, also when Paca's answer has several
-        return write_log(store, f'the task {task_id} was not read, so the comment {comment_id} starts nothing: {error}')
+        write_log(store, f'the task {task_id} was not read, so the comment {comment_id} starts nothing: {error}')
+        return EndedStart(task_id, task_id, refused('paca', exc.status))
     if reason := why_no_draft(cfg['paca'], task):
         return write_log(store, f"the comment {comment_id} starts nothing: {task['key']} is no draft, {reason}")
     work = Start(cfg, task_id, StartWay.COMMENT,
                  APPROVAL_COMMENT.format(comment_id=comment_id, author=comment['author']))
     work.run(lambda line: write_log(store, line))
-    if work.answer['result'] != 'refused':
-        return
-    try:
-        paca.add_comment(task_id, REFUSAL_COMMENT.format(comment_id=comment_id, point=work.answer['point']))
-    except PacaError as exc:
-        write_log(store, f'the comment that names the failed check is missing: {exc}')
+    return EndedStart(task_id, task['key'], work.answer)
 
 
 def why_no_draft(conf, task):

@@ -1,8 +1,9 @@
 """What the receiver does with one request, from the handshake to the reply. Library only.
 
 It takes a webhook or a request to start a draft and refuses everything else, answers a webhook at once, and puts each
-accepted event as a board event in a queue. When MAX_WAITING_EVENTS (receiver.py) board events wait, the next one is
-answered with 503 and is lost; the plugin's delivery log then shows it.
+accepted event as a board event in the queue of the board reader. That of a new comment goes into the queue of the
+comment reader too, each for itself: when one queue is full (receiver.py has the sizes), the other still gets it. The
+webhook is answered with 503 then, which the plugin's delivery log shows, and the log here says what was lost.
 """
 import json
 import queue
@@ -55,15 +56,23 @@ class IncomingRequestHandler(BaseHTTPRequestHandler):
         return self.server.start_secret and self.path == self.server.start_path
 
     def receive_board_webhook(self):
-        cfg, board_events = self.server.settings_reader.last_good, self.server.board_events
+        cfg = self.server.settings_reader.last_good
         status, reason, board_event = check_webhook(cfg, self.server.webhook_secret, self.headers, self.rfile.read)
-        if board_event:
-            try:
-                board_events.put_nowait(board_event)
-            except queue.Full:
-                status, reason = 503, (f'{board_events.maxsize} board events wait already, this one is lost: '
-                                       f'{json.dumps(board_event)}')
+        if board_event and (full_queues := self.queue_board_event(board_event)):
+            status, reason = 503, f"{' and '.join(full_queues)}, this one is lost: {json.dumps(board_event)}"
         self.reply(status, reason)
+
+    def queue_board_event(self, board_event):
+        """Returns the words for the log about each queue that was full."""
+        queues, full_queues = {'board events': self.server.board_events}, []
+        if board_event['event'] == 'task.comment.added':
+            queues['new comments'] = self.server.new_comments
+        for what_waits, waiting in queues.items():
+            try:
+                waiting.put_nowait(board_event)
+            except queue.Full:
+                full_queues.append(f'{waiting.maxsize} {what_waits} wait already')
+        return full_queues
 
     def start_draft(self):
         cfg, store = self.server.settings_reader.last_good, self.server.store

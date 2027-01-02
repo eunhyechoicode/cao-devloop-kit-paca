@@ -7,8 +7,8 @@ looks at that as often), and every read_interval_seconds, because a board event 
 wait lead to one read. One that comes during a read leads to one more: it may be about something that this read did not
 see.
 
-Each new comment among the board events goes to start_by_comment.py before the board is read, because it may start a
-draft: this read then finds the started Story. The board reader waits until that start has ended.
+A new comment that asks for the start of a draft is not handled here but by the comment reader (comment_reader.py). That
+puts a board event of its own in the queue when the start may have changed the board.
 
 It also reads the settings again at each turn, after the wait for a board event, and all that it does in this turn works
 with them.
@@ -26,7 +26,6 @@ from shared.story.records import open_stories
 from services.paca_receiver.clearing_before_story import clearing_can_go_on
 from services.paca_receiver.handover import read_board_and_hand_over
 from services.paca_receiver.receiver_log import write_log
-from services.paca_receiver.start_by_comment import start_by_comment
 
 
 class ReadReason(Enum):
@@ -50,7 +49,6 @@ def board_reader_loop(settings_reader, store, board_events):
         try:
             events_of_this_turn = wait_for_board_events(store, board_events)
             cfg = settings_for_this_turn(settings_reader, store)
-            start_drafts_by_comments(cfg, store, events_of_this_turn)
             open_stories_now = set(open_stories(cfg))
             ended_stories, open_stories_before = open_stories_before - open_stories_now, open_stories_now
             for key in sorted(ended_stories):
@@ -85,18 +83,6 @@ def wait_for_board_events(store, board_events):
             board_event = board_events.get_nowait()
     except queue.Empty:
         return events_of_this_turn
-
-
-def start_drafts_by_comments(cfg, store, events_of_this_turn):
-    """Has each new comment checked, which starts the draft that it asks for. An error with one of them ends neither the
-    check of the others nor the turn."""
-    for board_event in events_of_this_turn:
-        if board_event.get('event') != 'task.comment.added':
-            continue
-        try:
-            start_by_comment(cfg, store, board_event['task_id'], board_event['comment_id'])
-        except Exception as exc:  # noqa: BLE001 - whatever it is, the other comments and the board have to be read
-            write_log(store, f"the check of the comment {board_event['comment_id']} ended with an error: {exc!r}")
 
 
 def why_read_the_board(cfg, last_read_at, ended_stories, events_of_this_turn, clearing_waits_for):

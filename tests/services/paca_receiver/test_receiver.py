@@ -76,7 +76,7 @@ class ServerTest(unittest.TestCase):
                 self.assertTrue(ended.wait(20))
         store, board_events = Store(self.cfg, 'devloop-paca-receiver'), queue.Queue(waiting)
         self.settings_reader = SettingsStay(self.cfg)
-        server = IncomingRequestServer(self.settings_reader, store, board_events)
+        server = IncomingRequestServer(self.settings_reader, store, board_events, queue.Queue(waiting))
         server.daemon_threads = False       # server_close() then waits for the threads of the requests
         with mock.patch('services.paca_receiver.board_reader.board_reader_loop', loop):
             start_board_reader(self.settings_reader, store, board_events)
@@ -273,7 +273,7 @@ class ServerTest(unittest.TestCase):
         self.log('a connection failed: ')
 
     # Nothing listens at this address: the reads of the board fail, and that must not end it.
-    PACA = {'url': 'http://127.0.0.1:1', 'key_file': '/nowhere', 'task_prefix': 'DEV',
+    PACA = {'url': 'http://127.0.0.1:1', 'key_file': '/nowhere', 'task_prefix': 'DEV', 'accounts': {'analyst': uid(44)},
             'members': {role: uid(300 + i) for i, role in enumerate(PACA_NAMES['members'])}}
 
     def write_settings(self, project=PROJECT, **changes):
@@ -299,10 +299,12 @@ class ServerTest(unittest.TestCase):
         with mock.patch.dict(os.environ, DEVLOOP_KIT=self.dir), mock.patch('sys.argv', ['paca_receiver']), \
                 mock.patch('services.paca_receiver.receiver.IncomingRequestServer') as server, \
                 mock.patch('services.paca_receiver.receiver.start_board_reader') as start_reader, \
+                mock.patch('services.paca_receiver.receiver.start_comment_reader') as start_comment_reader, \
                 mock.patch('shared.reread_settings.notify_user') as notify:
             main()
             settings_reader = start_reader.call_args.args[0]
             self.assertIs(server.call_args.args[0], settings_reader)
+            self.assertIs(start_comment_reader.call_args.args[0], settings_reader)
             for project in (not_an_id, ''):
                 self.write_settings(project=project)
                 self.assertEqual(settings_reader.settings_for_this_round()['paca']['project_id'], PROJECT)
@@ -338,6 +340,8 @@ class ServerTest(unittest.TestCase):
         self.log('devloop-paca-receiver started')
         self.assertEqual(self.send(body('task.created'))[0], 200)
         self.log('the pass failed (1 in a row): ', 'board event {')     # main() gave both the same queue
+        self.assertEqual(self.send(body('task.comment.added'))[0], 200)
+        self.log(f'the comment {COMMENT} was not read, so it starts nothing: ')     # and the comment reader its own
         self.assertEqual(self.send(body('webhook.test'))[0], 200)
 
 

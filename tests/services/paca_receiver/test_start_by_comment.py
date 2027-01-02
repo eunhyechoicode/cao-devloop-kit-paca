@@ -6,8 +6,8 @@ import threading
 import unittest
 from unittest import mock
 
-from services.paca_receiver.start_by_comment import start_by_comment
-from services.paca_receiver.start_draft import Start
+from services.paca_receiver.start_by_comment import EndedStart, start_by_comment
+from services.paca_receiver.start_draft import WAITS_FOR_ITS_TURN, Start, refused
 from shared.paca.api import Paca
 from shared.store import Store
 from tests.helpers.github import GitHub
@@ -45,7 +45,7 @@ class StartByCommentTest(DraftCase):
 
     def start(self, comment_id, task_id=uid(120)):
         """Each time with a store of its own, as after a restart."""
-        start_by_comment(self.cfg, Store(self.cfg, 'devloop-paca-receiver'), task_id, comment_id)
+        return start_by_comment(self.cfg, Store(self.cfg, 'devloop-paca-receiver'), task_id, comment_id)
 
     def to_refinement(self):
         self.draft.update(status_id=STATUS['Refinement'], assignee_ids=[])
@@ -73,13 +73,14 @@ class StartByCommentTest(DraftCase):
 
     def test_a_comment_of_a_person_starts_the_draft_and_the_record_names_it(self):
         comment_id = self.comment()
-        self.start(comment_id)
+        self.assertEqual(self.start(comment_id), EndedStart(uid(120), 'DEV-20', {'result': 'started'}))
         (*change, version), (*record, _) = self.sent()
         self.assertEqual((change, version), (['PATCH', f'/tasks/{uid(120)}', {
             'status_id': STATUS['Todo'], 'assignee_ids': [CONDUCTOR]}], '"220"'))
         self.assertEqual(record[:2], ['POST', f'/tasks/{uid(120)}/activities/comments'])
         self.assertIn(f'the comment {comment_id} on this Story, written by the member {DANA}',
                       record[2]['content']['text'])
+        self.assertIn(WAITS_FOR_ITS_TURN, record[2]['content']['text'])
         self.assertIn(f'start of {uid(120)} by comment: {{"result": "started"}}', self.log_text())
 
     def test_a_comment_after_it_does_not_hide_the_one_that_starts_the_draft(self):
@@ -116,13 +117,13 @@ class StartByCommentTest(DraftCase):
                 *([block('paragraph', 'start'), more] for more in (block('paragraph', 'not yet'), block('paragraph'),
                                                                    IMAGE, TABLE)),
                 [IMAGE], [TABLE], [IMAGE, block('paragraph', 'start')]):
-            self.start(self.comment(content))
+            self.assertIsNone(self.start(self.comment(content)))
             self.nothing_happened(content)
         self.nothing_was_kept()
 
     def test_only_a_person_on_this_draft_starts_it(self):
         for author in (HELPER, CONDUCTOR, None, uid(99)):       # an agent, a service account, nobody, no member
-            self.start(self.comment(author=author))
+            self.assertIsNone(self.start(self.comment(author=author)))
             self.nothing_happened(author)
         self.comment()      # this one would start it, but it is not the one that is asked for
         self.start(self.comment(number=8))      # it is on another task
@@ -164,25 +165,20 @@ class StartByCommentTest(DraftCase):
             self.assertIn(f'the comment {ids[number]} on this Story, written by the member {author}',
                           records[f'/tasks/{uid(number)}/activities/comments'])
 
-    def one_comment_names(self, point):
-        """A new comment of a person starts nothing: all that is written is one comment with this point."""
-        self.server.writes.clear()
-        comment_id = self.comment()
-        self.start(comment_id)
-        self.assertEqual([write[:2] for write in self.sent()],
-                         [('POST', f'/tasks/{uid(120)}/activities/comments')], point)
-        self.assertIn(f'not started by the comment {comment_id}: the check "{point}" failed',
-                      self.comments_written()[0])
+    def refused_at(self, *point_and_status):
+        """A new comment of a person starts nothing, and nothing is written."""
+        self.assertEqual(self.start(self.comment()), EndedStart(uid(120), 'DEV-20', refused(*point_and_status)))
+        self.nothing_happened(point_and_status)
 
-    def test_a_failed_check_is_named_once_on_the_draft(self):
+    def test_a_failed_check_is_returned(self):
         good = dict(self.draft)
         for point, name, value in (('assignee', 'assignee_ids', [DANA]), ('reporter', 'reporter_id', DANA),
                                    ('form', 'description', None), ('version', 'version', None)):
             self.draft.update(good, **{name: value})
-            self.one_comment_names(point)
+            self.refused_at(point)
         self.draft.update(good)
         self.conf['accounts']['analyst'] = uid(45)      # no member of the project has this account
-        self.one_comment_names('analyst')
+        self.refused_at('analyst')
 
     def test_a_comment_on_what_is_no_draft_is_handled_with_one_line_in_the_log(self):
         good = dict(self.draft)
@@ -191,13 +187,13 @@ class StartByCommentTest(DraftCase):
                                ('the conductor is among its assignees', {'assignee_ids': [DANA, CONDUCTOR]})):
             self.draft.update(good, **change)
             comment_id, not_kept = self.comment(), self.comment()
-            self.start(comment_id)
+            self.assertIsNone(self.start(comment_id))
             self.assertEqual(self.new_log_lines(),
                              [f'the comment {comment_id} starts nothing: DEV-20 is no draft, {reason}'])
             self.start(comment_id)
             self.assertEqual(self.new_log_lines(), [f'the comment {comment_id} was handled before'])
             with mock.patch.object(Store, 'write', side_effect=OSError(28, 'No space left on device')):
-                self.start(not_kept)
+                self.assertIsNone(self.start(not_kept))
             self.assertEqual(self.new_log_lines(), [
                 f'the comment {not_kept} starts nothing, because it cannot be kept: No space left on device'])
             self.draft.update(good)     # a draft now, but the comment was for what it was before
@@ -205,34 +201,25 @@ class StartByCommentTest(DraftCase):
             self.nothing_happened(reason)
             self.new_log_lines()
 
-    def test_a_board_without_the_status_todo_is_named_once_on_the_draft(self):
+    def test_a_board_without_the_status_todo_is_returned(self):
         statuses = self.server.lists['/task-statuses']
         self.server.lists['/task-statuses'] = [status for status in statuses if status['name'] != 'Todo']
-        self.one_comment_names('paca')
+        self.refused_at('paca', 0)
 
-    def test_a_draft_that_was_changed_meanwhile_is_named_once(self):
+    def test_a_draft_that_was_changed_meanwhile_is_returned(self):
         def changes():
             self.server.meanwhile = lambda: None
             self.draft.update(version=230)
         self.server.meanwhile = changes
-        self.start(self.comment())
-        told, = self.comments_written()
-        self.assertIn('the check "changed" failed', told)
-        self.assertEqual([method for method, *_ in self.sent()], ['PATCH', 'POST'])
+        self.assertEqual(self.start(self.comment()).answer, refused('changed', 412))
+        self.assertEqual([method for method, *_ in self.sent()], ['PATCH'])
         self.assertEqual(self.draft['status_id'], STATUS['Refinement'])
 
     def test_a_write_with_an_unknown_outcome_is_no_failed_check(self):
         self.server.lose = lambda handler: handler.answer(500, {'success': False, 'error': 'down'})
-        self.start(self.comment())
+        self.assertEqual(self.start(self.comment()).answer, {'result': 'unknown', 'http': 500})
         self.assertEqual([method for method, *_ in self.sent()], ['PATCH'])     # a second write would be seen here
         self.assertIn('{"result": "unknown", "http": 500}', self.log_text())
-
-    def test_a_refusal_that_cannot_be_told_is_in_the_log(self):
-        self.draft['assignee_ids'] = [DANA]
-        self.answer_writes_with(403, {'success': False, 'error': 'no'})
-        self.start(self.comment())
-        self.assertEqual(len(self.sent()), 1)
-        self.assertIn('the comment that names the failed check is missing: paca 403', self.log_text())
 
     def test_the_start_is_waited_for_until_it_has_ended(self):
         busy, go, write = threading.Event(), threading.Event(), Paca.set_status_and_assignees
@@ -267,10 +254,9 @@ class StartByCommentTest(DraftCase):
             self.start(comment_id)
         self.nothing_happened()
         self.draft['assignee_ids'] = [DANA]
-        refused = self.comment()
-        for _ in range(2):
-            self.start(refused)
-        self.assertEqual(len(self.sent()), 1)       # what failed is told once too
+        third = self.comment()
+        self.assertEqual(self.start(third).answer, refused('assignee'))
+        self.assertIsNone(self.start(third))        # so what failed is told once too
 
     def test_a_stop_before_the_write_leaves_the_comment_handled(self):
         comment_id = self.comment()
@@ -282,10 +268,10 @@ class StartByCommentTest(DraftCase):
     def test_a_comment_that_cannot_be_kept_starts_nothing(self):
         comment_id, path = self.comment(), self.store.path('handled_comments.json')
         with mock.patch.object(Store, 'write', side_effect=OSError(28, 'No space left on device')):
-            self.start(comment_id)
+            self.assertIsNone(self.start(comment_id))
         with open(path, 'w') as fh:
             fh.write('["half')
-        self.start(comment_id)
+        self.assertIsNone(self.start(comment_id))
         self.nothing_happened()
         with open(path) as fh:
             self.assertEqual(fh.read(), '["half')
@@ -293,19 +279,19 @@ class StartByCommentTest(DraftCase):
     def test_an_error_of_paca_while_the_comment_is_read_ends_the_call(self):
         comment_id = self.comment()
         self.server.instead = (503, b'down')
-        self.start(comment_id)
+        self.assertIsNone(self.start(comment_id))
         self.assertIn(f'the comment {comment_id} was not read, so it starts nothing: paca 503', self.log_text())
         self.nothing_happened()
         self.nothing_was_kept()
 
-    def test_an_error_of_paca_while_the_task_is_read_gets_one_line_in_the_log(self):
+    def test_an_error_of_paca_while_the_task_is_read_is_returned_and_gets_one_line_in_the_log(self):
         comment_id, read_task = self.comment(), Paca.task
 
         def fails(paca, ref):       # the comment was read before
             self.server.instead = (503, b'<html>\r\n  <h1>down</h1>\n\n</html>')
             return read_task(paca, ref)
         with mock.patch.object(Paca, 'task', fails):
-            self.start(comment_id)
+            self.assertEqual(self.start(comment_id), EndedStart(uid(120), uid(120), refused('paca', 503)))
         self.assertEqual(self.new_log_lines(), [
             f'the task {uid(120)} was not read, so the comment {comment_id} starts nothing: '
             'paca 503: <html> <h1>down</h1> </html>'])
@@ -325,7 +311,7 @@ class AnswerToTheConductorTest(Passes, OpenStoryCase):
         self.assertEqual(self.status(), 'In Progress')
         self.written()
         comment_id = self.comment(DANA, '진행해')
-        start_by_comment(self.cfg, self.store, self.item(S)['id'], comment_id)
+        self.assertIsNone(start_by_comment(self.cfg, self.store, self.item(S)['id'], comment_id))
         self.look()
         self.assertEqual(self.written(), [])
         message, = self.cao.messages
