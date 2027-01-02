@@ -171,12 +171,15 @@ class StartTest(unittest.TestCase):
         words = r'^another devloop-pr-watch is already running \(state/devloop-pr-watch/watch\.lock\)$'
         for first, second in (('once', 'run'), ('run', 'once'), ('run', 'run --dry-run'), ('once', 'once')):
             def look(cfg, store, dry_run=False):
-                with mock.patch('sys.argv', ['pr_watch', *second.split()]), \
-                        self.assertRaisesRegex(SystemExit, words):
-                    main()
+                if self.look_once.call_count == 1:
+                    with mock.patch('sys.argv', ['pr_watch', *second.split()]), \
+                            self.assertRaisesRegex(SystemExit, words):
+                        main()
                 raise Stop
-            with self.subTest(first, second=second), self.assertRaises(Stop):
-                self.looks(first, look=look)
+            with self.subTest(first, second=second):
+                with self.assertRaises(Stop):
+                    self.looks(first, look=look)
+                self.assertEqual(self.look_once.call_count, 1)
 
     def test_beside_a_program_with_the_old_name_it_does_not_start(self):
         with self.assertRaisesRegex(SystemExit, '^OLD_PROGRAM devloop-watch, .* Stop it with '):
