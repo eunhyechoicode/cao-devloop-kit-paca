@@ -19,7 +19,7 @@ from pathlib import Path
 
 from shared.kit_folder import KIT_FOLDER as ROOT
 from setup.update.toml_text import toml_text
-from shared.settings import PACA_NAMES
+from shared.settings import PACA_NAMES, with_names_from_team_name
 from shared.why_program_ended import FILE_VARIABLE
 from services.paca_receiver.conductor_messages import SENDER as RECEIVER_SENDER
 from services.pr_watch.watch import SENDER as WATCH_SENDER
@@ -86,7 +86,7 @@ class ServicesTest(unittest.TestCase):
 
     def test_each_program_has_one_name(self):
         """Of its folder in state/, its session, its unit, and as the sender of its messages."""
-        shared = tomllib.loads((ROOT / 'workplace.toml').read_text())
+        shared = with_names_from_team_name(tomllib.loads((ROOT / 'workplace.toml').read_text()))
         for name, table, sender in (('pr_watch', 'watch', WATCH_SENDER),
                                     ('paca_receiver', 'paca_receiver', RECEIVER_SENDER)):
             [unit] = (ROOT / 'services' / name).glob('*.service')
@@ -303,6 +303,18 @@ class ServicesTest(unittest.TestCase):
             start_sh = self.kit / 'services' / name / 'start.sh'
             self.assertEqual(self.run_words(start_sh), (0, f'RUNNING {default}\n'))
             self.assertEqual(self.run_words(start_sh, 'restart'), (2, f'usage: {start_sh} [start|status|stop]\n'))
+
+    @unittest.skipUnless(shutil.which('tmux'), 'needs tmux')
+    def test_start_sh_takes_the_name_that_follows_from_the_teams_name(self):
+        self.own_tmux()
+        self.run_words(self.kit / 'own' / 'tmux', 'new-session', '-d', '-s', 'before', '-c', self.kit, 'sleep 60')
+        for program, setting in (('pr_watch', 'watch.name'), ('paca_receiver', 'paca_receiver.name')):
+            start_sh = self.kit / 'services' / program / 'start.sh'
+            (self.kit / 'workplace.local.toml').write_text('[team]\nname = "old"\n')
+            self.assertEqual(self.run_words(start_sh, 'status'), (0, f"STOPPED old-{program.replace('_', '-')}\n"))
+            (self.kit / 'workplace.local.toml').write_text('[team]\nname = "Old"\n')
+            self.assertEqual(self.run_words(start_sh, 'status'), (1, f'NO_NAME {setting} follows from team.name, which '
+                                                                     'is wrong: see bin/devloop workplace check\n'))
 
     def beside_another_kit(self, name):
         """The program of the first kit runs, a stand-in; the second kit has the same names, and then its own."""

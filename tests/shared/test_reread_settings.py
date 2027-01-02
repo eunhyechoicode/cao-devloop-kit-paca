@@ -176,9 +176,12 @@ class SettingsReaderTest(unittest.TestCase):
         self.assertEqual(settings, [9890, 'devloop', 'low', 'zq'])
         self.assertEqual(lines, [
             'settings changed: team.filter.label',
-            'paca_receiver.port: the change takes effect after a restart of devloop-paca-receiver',
+            *(f'{name}: the change takes effect after a restart of devloop-paca-receiver'
+              for name in ('paca_receiver.name', 'paca_receiver.port')),
+            'watch.name: the change takes effect after a restart of devloop-pr-watch',
             *(f'{name}: the change takes effect after a restart of the team (first bin/devloop team install), '
-              'devloop-paca-receiver and devloop-pr-watch' for name in ('team.name', 'team.filter.effort'))])
+              'devloop-paca-receiver and devloop-pr-watch'
+              for name in ('cao.session', 'cao.group', 'team.name', 'team.filter.effort'))])
         self.save({**changes, 'paused': True})
         self.assertEqual(self.round('paused', 'paca_receiver.port'), ([True, 9890], ['settings changed: paused']))
         self.save({'team': changes['team'], 'paused': True})

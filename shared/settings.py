@@ -18,6 +18,8 @@ from enum import StrEnum
 from shared.kit_folder import KIT_FOLDER
 from shared.paca.statuses import BoardStatus
 from shared.paca.story_numbers import StoryNumber
+from shared.team.names_from_team_name import (cao_group, cao_session_name, clone_folder, paca_receiver_name,
+                                              pr_watch_name)
 from shared.team.roles import OLD_NAMES, Provider, TeamRole
 
 
@@ -57,8 +59,9 @@ PRICES = ('input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output')
 ANY_TEXT = Text(r'(?s:.*)', 'a text')
 NAME = Text(r'.*\S.*', 'a text that is not empty')
 TEAM_NAME = Text(r'[a-z][a-z0-9]{1,11}', '2 to 12 small letters and digits, and begin with a letter')
-PROGRAM = Text(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,58}',
-               'a name of at most 59 letters, digits, _ and -, and not begin with -')
+# Empty only while `team.name` is wrong, from which it follows then: the check reports that one alone.
+PROGRAM = Text(r'([A-Za-z0-9_][A-Za-z0-9_-]{0,58})?',
+               'a name of at most 59 letters, digits, _ and -, and not begin with -, or empty')
 PATH = Text(r'.*', 'the path of a file')
 ABSOLUTE_PATH = Text(r'/.+', 'an absolute path')
 ABSOLUTE_PATH_OR_EMPTY = Text(r'(/.+)?', 'an absolute path, or empty')
@@ -78,6 +81,7 @@ SETTINGS = {
     'paused': SWITCH,
     'model_prices': [{'model': NAME, **dict.fromkeys(PRICES, Number(0))}],
     'full_test_commands': [NAME._replace(form=r'(?s:.*\S.*)')],
+    'clones_folder': ABSOLUTE_PATH_OR_EMPTY,
     'cao': {
         'api': Text(rf'(?i:{ORIGIN}(/[^\s?#]*)?)?', ADDRESS_WORDS),       # also HTTP://, and an @ in the path
         'token_env': ANY_TEXT,
@@ -231,6 +235,29 @@ def _prepared(table, rows=SETTINGS):
     return out
 
 
+def settings_from_team_name(team_name, clones_folder):
+    """{the name of a setting: what it is for the team of this name while the files leave it empty}."""
+    return {'cao.session': cao_session_name(team_name), 'cao.group': cao_group(team_name),
+            'paca_receiver.name': paca_receiver_name(team_name), 'watch.name': pr_watch_name(team_name),
+            **{f'clones.{role}': clone_folder(clones_folder, team_name, role) for role in TeamRole}}
+
+
+def with_names_from_team_name(settings):
+    """These settings with what follows from `team.name` in each one that is empty. A wrong `team.name` gives nothing,
+    and a wrong `clones_folder` no clone: the check reports them."""
+    team_name, clones_folder = dotted(settings, 'team.name'), settings.get('clones_folder')
+    if not isinstance(team_name, str) or not re.fullmatch(TEAM_NAME.form, team_name):
+        return settings
+    if not isinstance(clones_folder, str) or not re.fullmatch(ABSOLUTE_PATH.form, clones_folder):
+        clones_folder = ''
+    filled = {}
+    for name, value in settings_from_team_name(team_name, clones_folder).items():
+        if dotted(settings, name) == type(value)():     # '' or []; a value of a wrong type stays for the check
+            table, key = name.split('.')
+            filled.setdefault(table, {})[key] = value
+    return deep_merge(settings, filled)
+
+
 # In a workdir, as {clones.<agent>} or {team.<agent>.workdir}.
 OLD_REFERENCE = re.compile(rf"(?:(?<=\{{clones\.)|(?<=\{{team\.))({'|'.join(OLD_NAMES)})(?=[.}}])")
 
@@ -327,7 +354,7 @@ def read_settings(kit):
             raise WrongSettingsFile('configuration_error:\n' + '\n'.join(f'- {line}' for line in lines)
                                     + '\nhint: the command refuses while a Story is open: close that Story first, with '
                                     'the kit from before the update')
-    cfg = Settings(_prepared(deep_merge(shipped, own)))
+    cfg = Settings(with_names_from_team_name(_prepared(deep_merge(shipped, own))))
     cfg.files = {'workplace.local.toml': own, 'workplace.toml': shipped}
     cfg['kit'] = kit
     for role in TeamRole:

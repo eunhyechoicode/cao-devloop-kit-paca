@@ -7,6 +7,10 @@
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/../.." && pwd)"
 NAME="${!SESSION_VARIABLE:-$(python3 "$KIT/bin/devloop" workplace get "$SESSION_SETTING")}"
+if [ -z "$NAME" ]; then     # tmux takes another session for an empty name
+  echo "NO_NAME $SESSION_SETTING follows from team.name, which is wrong: see bin/devloop workplace check"
+  exit 1
+fi
 # Each start.sh gives its session the folder of its kit, with ## for a #, which tmux reads as a format.
 # Without -u and a UTF-8 locale tmux prints a _ for each letter such as é.
 FOLDER="$(tmux -u display-message -p -t "=$NAME:" '#{session_path}' 2>/dev/null || true)"

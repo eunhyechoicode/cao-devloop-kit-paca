@@ -5,8 +5,9 @@
   devloop workplace get <dotted.key>     print one value (JSON for objects)
   devloop workplace link <KEY>           print the address that opens a Story, draft or task in Paca
   devloop workplace check                report settings that are wrong, unfinished or from an
-                                         older kit, and warn when ChunkHound is switched on without an
-                                         embedding provider; exit 1 on any ERROR
+                                         older kit, and warn of a value that another team.name gives and when
+                                         ChunkHound is switched on without an embedding provider; exit 1 on any
+                                         ERROR
   devloop workplace render <tmpl> <out> --role <role>
                                          fill the blanks of a profile template, such as {{MODEL}}, for
                                          one team role

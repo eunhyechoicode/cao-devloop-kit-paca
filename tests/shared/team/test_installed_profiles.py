@@ -311,8 +311,7 @@ class InstalledProfilesTest(unittest.TestCase):
             there = {'cao-devloop': []}
             cao.return_value.session_terminals.side_effect = lambda session: there[session]
             self.assertIn('INSTALL old-filter.md rc=0', self.team('install'))
-            there['cao-devloop'] = [{'id': f'new{n}', 'agent_profile': f'old-{role}'}
-                                    for n, role in enumerate(ROLE_ORDER)]
+            there['cao-old'] = [{'id': f'new{n}', 'agent_profile': f'old-{role}'} for n, role in enumerate(ROLE_ORDER)]
             self.assertTrue(self.team('up').startswith('UP_ALREADY '))
 
 

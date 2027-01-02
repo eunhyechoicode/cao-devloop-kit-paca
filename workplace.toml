@@ -28,6 +28,10 @@ model_prices = []
 # runs in `bin/devloop story stats`. Each is one command with all its words, without a cd, a pipe, a variable or a
 # pattern of file names, such as ["npm test"]. Empty: the full test runs are not measured.
 full_test_commands = []
+# The folder for the agents' clones, an absolute path or ~/. Each one that is empty in [clones] is then
+# <clones_folder>/<team.name>/<role>, such as ~/work/devloop/developer for "~/work".
+# Empty: an empty clone stays empty. A new one needs the restart that [team] says.
+clones_folder = ""
 
 # The CAO server that runs the agents. For session and group restart the team, first `bin/devloop team install`, then
 # devloop-paca-receiver and devloop-pr-watch.
@@ -35,8 +39,8 @@ full_test_commands = []
 api = "http://127.0.0.1:9889"
 token_env = "CAO_AUTH_LOCAL_TOKEN"  # the environment variable with CAO's token
 token_env_file = ""  # a file with a line NAME=token, read when that variable is not set
-session = "devloop"  # the team's session; the kit puts cao- before it; restart
-group = ["devloop"]  # agents of one group may write to each other; restart
+session = ""  # the team's session; empty: <team.name>; the kit puts cao- before it; restart
+group = []  # agents of one group may write to each other; empty: ["<team.name>"]; restart
 
 # The GitHub App that reviews and sets the checks: docs/github-app.md.
 [github_app]
@@ -111,8 +115,8 @@ developer_tool_calls = ""  # of both developers
 # Where the kit receives Paca's webhooks: docs/paca-webhook-plugin.md. The files: an absolute path or ~/.
 # "Restart" is one of devloop-paca-receiver, also when only what stands in the file is new.
 [paca_receiver]
-# Of its tmux session and unit; a second kit on this machine needs another one. Restart: stop it before you change this.
-name = "devloop-paca-receiver"
+# Of its tmux session and unit; empty: <team.name>-paca-receiver. Restart: stop it before you change this or team.name.
+name = ""
 address = "127.0.0.1"  # the IPv4 address of one interface that Paca reaches; restart
 listen_on_every_interface = false  # true allows the address 0.0.0.0; restart
 port = 9890  # 1 to 65535; restart
@@ -136,7 +140,8 @@ manual_approval_label = "human-approval"  # an approver puts it on a pull reques
 require_current_head = true  # stays true: an approval counts only for the commit it was given on
 approvers = []  # GitHub logins of people with write access; not owner_login and no bot
 
-# Each agent's clone of the repository: an absolute path or ~/. The conductor only reads in its own.
+# Each agent's clone of the repository: an absolute path or ~/. Empty: the one in clones_folder that follows from
+# team.name, or none while clones_folder is empty too. The conductor only reads in its own.
 # The workdir of an agent can name one of these, and then a new one needs the restart that [team] says.
 [clones]
 conductor = ""
@@ -196,9 +201,11 @@ final_review_rounds = 2  # times that the conductor's acceptance review may ask 
 max_changed_lines = 1500  # lines added and removed; a larger pull request waits for an approver
 
 # People see each agent as <name>-<role>. Its profile in CAO has that name too, and its window with four characters of
-# CAO behind it; a second kit on this machine needs another name. The name has 2 to 12 small letters and digits and
-# begins with a letter. No person's name, address or secret belongs in it: it is seen on GitHub and in Paca. The kit
-# renames nothing in Paca: `bin/devloop check` says which name a member should have.
+# CAO behind it; a second kit on this machine needs another name. While they are empty these follow from it, each as its
+# own comment says: cao.session, cao.group, paca_receiver.name, watch.name and, with a clones_folder, each of [clones].
+# One that you set stays as it is. The name has 2 to 12 small letters and digits and begins with a letter. No person's
+# name, address or secret belongs in it: it is seen on GitHub and in Paca. The kit renames nothing in Paca:
+# `bin/devloop check` says which name a member should have.
 [team]
 name = "devloop"
 
@@ -266,9 +273,9 @@ codex = "~/.codex/sessions"  # another one when they have CODEX_HOME
 
 # devloop-pr-watch, which looks at the pull requests and the agents.
 [watch]
-# Of its tmux session and unit; a second kit on this machine needs another one. Restart devloop-pr-watch: stop it before
-# you change this.
-name = "devloop-pr-watch"
+# Of its tmux session and unit; empty: <team.name>-pr-watch. Restart devloop-pr-watch: stop it before you change this or
+# team.name.
+name = ""
 interval_seconds = 300  # from the end of one look to the start of the next
 idle_no_report_seconds = 600  # an agent that is idle this long and did not answer is reported
 processing_stall_seconds = 900  # so is one that works this long without new output

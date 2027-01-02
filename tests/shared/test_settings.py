@@ -22,8 +22,6 @@ DEFAULTS = (
     ('cao.token_env', 'shared/cao/token.py', "'cao.token_env') or "),
     ('cao.token_env', 'commands/team.py', "'cao.token_env') or "),
     ('cao.token_env', 'shared/fill_templates.py', "'cao.token_env') or "),
-    ('cao.session', 'commands/team.py', "'cao.session') or "),
-    ('cao.group', 'commands/team.py', "'cao.group') or "),
     ('doc_tasks.dir', 'shared/story/task_records_folders.py', "get('dir') or "),
 )
 # What stood in the code too, or only there, and what it was there.
@@ -65,6 +63,7 @@ VALUES = (
     ('cao.api', ['http://127.0.0.1:65535', 'HTTP://a', 'Http://a', 'http://a/b@c', ''],
      ['127.0.0.1:9889', 'http://a:65536', 'http://b@a', 'http://b:c@a/']),
     ('cao.group', [[], ['a', 'b']], ['a', ['']]),
+    ('clones_folder', ['/a', '~/a', ''], ['a', 1]),
     ('full_test_commands', [[], ['npm test', 'a\nb']], ['npm test', [''], ['npm test', ' \n']]),
     ('paca.url', ['https://a:65535'], ['https://a:65536', 'HTTPS://a', 'https://a/b@c']),
     ('paca.time_logging', [True, False], ['on', 1]),
@@ -90,7 +89,7 @@ VALUES = (
     ('team.filter.effort', ['', 'max'], ['High', 'ultra', 1]),
     ('team.reviewer.effort', ['', 'ultra'], ['X-High']),
     ('watch.notify_command', ['', 'a\nb'], [['a']]),
-    ('watch.name', ['a', '_a-B9', 59 * 'a', 'devloop_filter'], ['', '-a', 'a b', 'a.b', 'a:b', 'a\n', 60 * 'a']),
+    ('watch.name', ['', 'a', '_a-B9', 59 * 'a', 'devloop_filter'], ['-a', 'a b', 'a.b', 'a:b', 'a\n', 60 * 'a']),
     ('paca_receiver.name', ['my-receiver', 'devloop_filter'], ['a:b']),
 )
 
@@ -101,17 +100,26 @@ NEW_NAMES = {'devloop-conductor': 'conductor', 'devloop-developer': 'developer',
              'developer_hard': 'developer-hard', 'reviewer_hard': 'reviewer-hard', 'filter_hard': 'filter-hard'}
 
 
+# The settings that follow from the team's name.
+FROM_TEAM_NAME = ('cao.session', 'cao.group', 'watch.name', 'paca_receiver.name',
+                  *(f'clones.{role}' for role in TeamRole))
+
+
 class SettingsCheckTest(unittest.TestCase):
     def setUp(self):
         self.kit = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.kit)
         self.shared = (ROOT / 'workplace.toml').read_text()
 
-    def errors(self, local, board=True):
-        """What the check says to these settings of a machine."""
+    def load(self, local):
+        """The settings of a machine that has these of its own."""
         (self.kit / 'workplace.toml').write_text(self.shared)
         (self.kit / 'workplace.local.toml').write_text(toml_text(local))
-        return check_settings(load(str(self.kit)), board)[0]
+        return load(str(self.kit))
+
+    def errors(self, local, board=True):
+        """What the check says to these settings of a machine."""
+        return check_settings(self.load(local), board)[0]
 
     def with_value(self, path, value):
         for key in reversed(path):
@@ -123,6 +131,49 @@ class SettingsCheckTest(unittest.TestCase):
         self.assertEqual([path for path in table if path in shipped], shipped)
         self.assertEqual({path[-1] for path in table if path not in shipped}, set(MAY_BE_MISSING))
         self.assertEqual(self.errors({}), [])
+
+    def test_what_is_empty_follows_from_the_teams_name_and_what_is_set_stays(self):
+        def values(**local):
+            cfg = self.load(local)
+            return [dotted(cfg, name) for name in FROM_TEAM_NAME]
+        old, home = {'name': 'old'}, os.path.expanduser('~')
+        clones = [f'{home}/zq/old/{role}' for role in ('conductor', 'developer', 'developer-hard', 'reviewer',
+                                                       'reviewer-hard', 'filter', 'filter-hard')]
+        self.assertEqual(values(), ['devloop', ['devloop'], 'devloop-pr-watch', 'devloop-paca-receiver', *7 * ['']])
+        self.assertEqual(values(team=old), ['old', ['old'], 'old-pr-watch', 'old-paca-receiver', *7 * ['']])
+        self.assertEqual(values(team=old, clones_folder='~/zq'),
+                         ['old', ['old'], 'old-pr-watch', 'old-paca-receiver', *clones])
+        self.assertEqual(values(team=old, clones_folder='~/zq', clones={'conductor': '/zq/c'}, cao={'session': 'zq-s'},
+                                watch={'name': 'zq-w'}),
+                         ['zq-s', ['old'], 'zq-w', 'old-paca-receiver', '/zq/c', *clones[1:]])
+        self.assertEqual(values(team=old, cao={'group': ['zq-1', 'zq-2']}, paca_receiver={'name': 'zq-r'}),
+                         ['old', ['zq-1', 'zq-2'], 'old-pr-watch', 'zq-r', *7 * ['']])
+
+    def test_a_workdir_gets_the_clone_that_follows_from_the_teams_name(self):
+        team = self.load({'clones_folder': '/zq', 'clones': {'filter': '/zq/f'}, 'team': {
+            'name': 'old', 'reviewer': {'workdir': '{clones.developer}/web'}}})['team']
+        self.assertEqual([team[role]['workdir'] for role in ('developer', 'reviewer', 'filter', 'conductor')],
+                         ['/zq/old/developer', '/zq/old/developer/web', '/zq/f', str(self.kit)])
+
+    def test_a_value_set_by_hand_that_another_teams_name_gives_is_a_warning(self):
+        def named(name, board=True, **local):
+            errors, warnings = check_settings(self.load({'team': {'name': name}, **local}), board)
+            self.assertEqual(errors, [])
+            return [line.partition(': set by hand to what another team.name gives. ')[0].split(', ')
+                    for line in warnings if 'team.name' in line]
+        of_devloop = {'cao': {'session': 'devloop', 'group': ['devloop']}, 'watch': {'name': 'devloop-pr-watch'},
+                      'paca_receiver': {'name': 'devloop-paca-receiver'},
+                      'clones': {'developer': '/zq/devloop/developer'}}
+        names = ['cao.session', 'cao.group', 'paca_receiver.name', 'watch.name', 'clones.developer']
+        self.assertEqual(named('old', **of_devloop), [names])
+        names.remove('paca_receiver.name')
+        self.assertEqual(named('old', board=False, **of_devloop), [names])
+        self.assertEqual(named('devloop', **of_devloop), [])
+        self.assertEqual(named('old', clones_folder='/zq/devloop'), [])
+        self.assertEqual(named('old', cao={'session': 'cao-devloop'}, clones={'filter': '/devloop/filter/'}),
+                         [['cao.session', 'clones.filter']])
+        self.assertEqual(named('old', cao={'session': 'my-devloop', 'group': ['old', 'devloop']},
+                               watch={'name': 'my-watch'}, clones={'filter': '/zq/devloop/f'}), [])
 
     def test_time_logging_is_shipped_off(self):
         self.assertIs(tomllib.loads(self.shared)['paca']['time_logging'], False)

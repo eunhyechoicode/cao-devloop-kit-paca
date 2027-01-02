@@ -606,7 +606,7 @@ class BeforeAStoryTest(Seven, BoardCase):
         self.assertEqual((self.look(), self.sent(), self.cao.typed), (None, ['DEV-8'], []))
 
     def test_an_old_agent_stops_a_pass_at_each_moment_in_which_team_status_writes_the_record(self):
-        team, looks = read_team(self.cfg), []
+        team, looks, self.cfg['cao'] = read_team(self.cfg), [], {'session': 'devloop'}
         for role in ROLE_ORDER:
             self.cfg['team'][role] = {'provider': 'codex', 'model': 'm', 'label': 'l'}
         self.cao.session_terminals = lambda name: [{'id': agent['id'], 'agent_profile': agent['profile']}

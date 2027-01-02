@@ -39,6 +39,15 @@ CONVERTED = {**MADE_UP, 'team': {'reviewer': {'label': 'devloop_reviewer'}, 'fil
              'agent_tools': {'semble': {'roles': ['developer-hard', 'filter-hard']}, 'agentsview': {}}}
 # What a person has put into the file of an older kit, beside its example.
 OF_ONES_OWN = '''
+[clones]
+conductor = "~/work/devloop/conductor"
+developer = "~/work/devloop/developer"
+developer-hard = "~/work/devloop/developer-hard"
+reviewer = "~/work/devloop/reviewer"
+reviewer-hard = "~/work/devloop/reviewer-hard"
+filter = "~/work/devloop/filter"
+filter-hard = "~/work/devloop/filter-hard"
+
 [team.reviewer-hard]  # as developer_hard has it
 workdir = "{clones.reviewer-hard}/{team.filter.workdir}/zq7"
 
@@ -216,7 +225,7 @@ class ConvertTest(unittest.TestCase):
                        lambda text: text.replace('\nfilter_hard = ', '\n"filter_hard" = '),
                        lambda text: text.replace('\nfilter_hard = ', '\nfilter-hard = 1\n"filter_hard" = '),
                        lambda text: text.replace('\nprofile = ', '\n"profile" = '),
-                       lambda text: 'team.filter_hard = { label = "zq7" }\n' + text):
+                       lambda text: 'team.filter_hard = { label = "zq7" }\n' + text.replace('[team]\nname = ', '# ')):
             self.with_toml(change)
             self.refused('Change them by hand:\n', 'clones.filter_hard -> clones.filter-hard\n',
                          '\nteam.reviewer_hard.profile -> nothing in its place')
@@ -305,7 +314,8 @@ class ConvertTest(unittest.TestCase):
         del shared['limits']['hard_lane_after_fixes'], shared['paca_receiver']['read_error_limit']
         del shared['paca_receiver']['name'], shared['watch']['name'], shared['conversation_folders']
         del shared['model_prices'], shared['paca']['custom_fields'], shared['paca']['time_logging']
-        del shared['full_test_commands'], shared['team']['name']
+        del shared['full_test_commands'], shared['team']['name'], shared['clones_folder']
+        shared['cao'].update(session='devloop', group=['devloop'])      # empty now: they follow from the team's name
         shared['paca']['version'] = 'v0.24.0'
         for job in ('developer', 'reviewer', 'filter'):
             shared['team'][f'{job}_hard']['template'] = f'devloop_{job}'
@@ -313,14 +323,14 @@ class ConvertTest(unittest.TestCase):
         shared['_about'] = 'v0'
         shipped = json.dumps(shared)
         shared.update(repo='other/repo', mine={'a': 'b9'})      # the file of this machine has another repo
-        shared['limits']['max_changed_lines'] = 777
+        shared['limits']['max_changed_lines'], shared['cao']['session'] = 777, 'b9'
         shared['clones'].update({'reviewer_hard': 'b9', 'reviewer-hard': ''})    # both names, the new one as shipped
         shared['doc_tasks']['board_links'], shared['paca_receiver']['port'] = 0, 9890.0     # false and 9890 in TOML
         shared['team']['conductor']['effort'] = None        # TOML has none
         del shared['team']['developer']['effort']
         (self.kit / 'workplace.json').write_text(json.dumps(shared))
-        self.refused(': paca_receiver.port, clones.reviewer_hard, doc_tasks.board_links, limits.max_changed_lines, '
-                     'team.conductor.effort, mine.a, team.developer.effort\n',
+        self.refused(': cao.session, paca_receiver.port, clones.reviewer_hard, doc_tasks.board_links, '
+                     'limits.max_changed_lines, team.conductor.effort, mine.a, team.developer.effort\n',
                      'delete workplace.json', '"effort": ""')
         (self.kit / 'workplace.json').write_text(shipped)       # as it was shipped it is no obstacle: it has an _about,
         self.convert()                                          # and so has this file of the machine

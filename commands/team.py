@@ -52,7 +52,7 @@ from shared.write_file import write_in_one_step
 
 
 def session_name(cfg):
-    name = dotted(cfg, 'cao.session') or 'devloop'
+    name = dotted(cfg, 'cao.session')
     return name if name.startswith('cao-') else f'cao-{name}'
 
 
@@ -206,7 +206,7 @@ def write_team(cfg, roles, started=(), new_session=False):
 
 
 def set_group(cfg, cao, terminal_id):
-    group = dotted(cfg, 'cao.group') or ['devloop']
+    group = dotted(cfg, 'cao.group')
     try:
         cao.patch(f'/terminals/{terminal_id}/group', {'group': group})
     except CaoError as exc:
