@@ -4,6 +4,8 @@
 #   STATE_FOLDER       its folder in state/
 #   SESSION_SETTING    the setting that names its session
 #   SESSION_VARIABLE   the environment variable that names it instead
+# A stop leaves the empty file stopped_by_person in STATE_FOLDER until the next start, so that a program that a person
+# stopped can be told from one that was killed or that crashed.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/../.." && pwd)"
 NAME="${!SESSION_VARIABLE:-$(python3 "$KIT/bin/devloop" workplace get "$SESSION_SETTING")}"
@@ -21,8 +23,10 @@ if [ ! "$FOLDER" -ef "$KIT" ] && { [ -n "$FOLDER" ] || tmux has-session -t "=$NA
     "When that kit is gone or was moved here: tmux kill-session -t '=$NAME'"
   exit 1
 fi
+STOPPED_BY_PERSON="$KIT/state/$STATE_FOLDER/stopped_by_person"
 case "${1:-start}" in
   start)
+    rm -f "$STOPPED_BY_PERSON"
     if tmux has-session -t "=$NAME" 2>/dev/null; then echo "RUNNING $NAME"; exit 0; fi
     NOTE_FOLDER=''      # shared/why_program_ended.py writes into it why the program ended
     SESSION_MADE=''     # "<pid of the tmux server> <id>": a new server gives the same ids again
@@ -71,8 +75,13 @@ case "${1:-start}" in
     tail -n 5 "$KIT/state/$STATE_FOLDER/log.md" 2>/dev/null || true
     ;;
   stop)
-    [ "$FOLDER" -ef "$KIT" ] && tmux kill-session -t "=$NAME" 2>/dev/null \
-      && echo "STOPPED $NAME" || echo "NOT_RUNNING $NAME"
+    if [ ! "$FOLDER" -ef "$KIT" ] || ! tmux kill-session -t "=$NAME" 2>/dev/null; then
+      echo "NOT_RUNNING $NAME"
+      exit 0
+    fi
+    mkdir -p "$KIT/state/$STATE_FOLDER"
+    touch "$STOPPED_BY_PERSON"
+    echo "STOPPED $NAME"     # last: when nobody reads it, it ends this script
     ;;
   *) echo "usage: $0 [start|status|stop]"; exit 2 ;;
 esac

@@ -53,8 +53,8 @@ def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
     problem = old_profiles_problem(cfg)
     if problem:
         store.log(f'{key} waits: {problem}')
-        alerts.tell_user_once(f'profile:{problem}', f'{key} was not started: the profiles are old',
-                              f'{key} waits, and no session is cleared: {problem}.')
+        alerts.tell_or_remind_user(f'profile:{problem}', f'{key} was not started: the profiles are old',
+                                   f'{key} waits, and no session is cleared: {problem}.')
         return ClearingWaitsFor.INSTALL
     clearing_file = read_clearing_file(cfg)
     last_clearing = clearing_file.get('clearing') or {}
@@ -62,7 +62,8 @@ def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
         return ''
     if last_clearing.get('story') != key or last_clearing['state'] in RUNNING_STATES:
         if last_clearing.get('state') == ClearingState.FAILED:
-            report_failed_clearing(cfg, store, alerts, last_clearing)   # another Story came first before this was told
+            # Another Story came first before this was told.
+            report_failed_clearing(cfg, store, alerts.tell_user_once, last_clearing)
         try:
             last_clearing = get_or_start_clearing(cfg, cao, key)
             if last_clearing['state'] == ClearingState.ASKED:
@@ -82,31 +83,33 @@ def take_next_clearing_step(cfg, store, claims, paca, cao, alerts, key):
         if last_clearing['state'] == ClearingState.CLEARED:
             return ClearingWaitsFor.SAFE        # it took minutes: the next pass chooses anew
     if last_clearing['state'] == ClearingState.FAILED:
-        report_failed_clearing(cfg, store, alerts, last_clearing)
+        report_failed_clearing(cfg, store, alerts.tell_or_remind_user, last_clearing)
         return ClearingWaitsFor.MARK
     return ''
 
 
-def report_failed_clearing(cfg, store, alerts, clearing):
+def report_failed_clearing(cfg, store, tell_user, clearing):
+    """Logs it, and tells the user with `tell_user`, one of the two ways of Alerts."""
     key = clearing['story']
     store.log(f"{key} waits: clearing {clearing['id']} failed")      # not why: that may be the conductor's words
-    alerts.tell_user_once(f"clearing:{clearing['id']}", f'{key} was not started: the sessions were not all cleared',
-                          f"{clearing['cleared']} sessions were cleared before {key}. It stopped at "
-                          f"{agent_name(cfg['team']['name'], clearing['role'])}: {clearing['why']}. Look at that "
-                          'session. devloop clearing skip --by WHO starts the next Story without another clearing.')
+    tell_user(f"clearing:{clearing['id']}", f'{key} was not started: the sessions were not all cleared',
+              f"{clearing['cleared']} sessions were cleared before {key}. It stopped at "
+              f"{agent_name(cfg['team']['name'], clearing['role'])}: {clearing['why']}. Look at that "
+              'session. devloop clearing skip --by WHO starts the next Story without another clearing.')
 
 
 def report_waiting_story(cfg, store, alerts, key, reason):
-    """Logs why this Story waits, and tells the user once when it has waited too long, whatever it waited for."""
+    """Logs why this Story waits, and tells the user when it has waited too long, whatever it waits for now."""
     store.log(f'{key} waits: {reason}')
     wait = store.read('waits.json', {})
     if wait.get('story') != key:
         wait = {'story': key, 'since': now()}
         store.write('waits.json', wait)
     if is_overdue(cfg, wait['since']):
-        alerts.tell_user_once(f"clearing:{key}:{wait['since']}", f'{key} still waits for the clearing of the sessions',
-                              f"{key} has waited since {wait['since']}. Now: {reason}. Look at that session, or run "
-                              f'devloop clearing skip --by WHO to start {key} without a clearing.')
+        alerts.tell_or_remind_user(f"clearing:{key}:{wait['since']}",
+                                   f'{key} still waits for the clearing of the sessions',
+                                   f"{key} has waited since {wait['since']}. Now: {reason}. Look at that session, or "
+                                   f'run devloop clearing skip --by WHO to start {key} without a clearing.')
 
 
 def clearing_can_go_on(cfg, waits_for):

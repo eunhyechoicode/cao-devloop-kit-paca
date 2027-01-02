@@ -1,4 +1,10 @@
-"""The command for alerts, watch.notify_command: a real shell with a short limit."""
+"""The command for alerts, watch.notify_command: a real shell with a short limit. And the webhook for alerts: a server
+on this machine."""
+import contextlib
+import gc
+import html
+import io
+import json
 import os
 import select
 import shlex
@@ -7,13 +13,17 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import warnings
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
 from shared.alerts import notify_user
 from shared.github.api import GitHubError
 from shared.kit_folder import KIT_FOLDER as ROOT
+from shared.paca.links import task_link
 from shared.store import Store
 from tests.helpers.github import GitHub
 
@@ -118,6 +128,93 @@ class AlertCommandTest(unittest.TestCase):
         self.assertEqual(self.notify(f'cat >alert; {dropped} && exit 3', 5),
                          (True, 'github, webhook, command_failed:3'))
         self.assertEqual((self.dir / 'alert').read_bytes(), b't\n@owner one\r\ntwo\n')
+
+
+class Webhook(BaseHTTPRequestHandler):
+    def do_POST(self):
+        text = json.loads(self.rfile.read(int(self.headers['Content-Length'])))['text']
+        self.server.got.append((self.path, text))
+        self.send_response(self.server.status, self.server.reason)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+class AlertWebhookTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.server = HTTPServer(('127.0.0.1', 0), Webhook)
+        self.server.got, self.server.status, self.server.reason = [], 200, None
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close()))
+        self.address, self.file = f'http://127.0.0.1:{self.server.server_port}', self.dir / 'zq7-file'
+        self.cfg = {'state_dir': str(self.dir), 'owner_login': 'owner',
+                    'watch': {'notify_webhook_file': str(self.file), 'notify_webhook_env': 'HOOK',
+                              'notify_command': f'cat >{shlex.quote(str(self.dir))}/alert'}}
+        self.github = GitHub()
+
+    def save(self, address, mode=0o600):
+        self.file.write_text(address + '\n')
+        self.file.chmod(mode)
+
+    def notify(self, body='b', link=''):
+        """The channels in the log."""
+        store = Store(self.cfg, 'watch')
+        with mock.patch('shared.alerts.GitHubApp', return_value=self.github), \
+                mock.patch.dict('os.environ', HOOK=f'{self.address}/variable', no_proxy='127.0.0.1'):
+            self.assertTrue(notify_user(self.cfg, store, 't', body, link=link))
+        return Path(store.path('log.md')).read_text().splitlines()[-1].split(' USER_ALERT t -> ')[1]
+
+    def test_the_address_is_read_from_the_file_for_each_alert_and_from_the_variable_while_no_file_is_set(self):
+        for address in ('file', 'new'):
+            self.save(f'{self.address}/{address}')
+            self.assertEqual(self.notify(), 'github, webhook, command')
+        self.cfg['watch']['notify_webhook_file'] = ''
+        self.assertEqual(self.notify(), 'github, webhook, command')
+        self.cfg['watch']['notify_webhook_env'] = ''
+        self.assertEqual(self.notify(), 'github, command')
+        self.assertEqual(self.server.got, [(f'/{path}', 't\n@owner b') for path in ('file', 'new', 'variable')])
+
+    def test_a_file_of_no_use_is_a_failed_webhook_and_the_variable_does_not_replace_it(self):
+        failed = 'github, webhook_failed:watch.notify_webhook_file: {}, command'
+        self.assertEqual(self.notify(), failed.format('cannot read the file: No such file or directory'))
+        self.save(f'{self.address}/file', 0o640)
+        self.assertEqual(self.notify(), failed.format('the file is open to group or others; it needs mode 0600'))
+        self.save('')
+        self.assertEqual(self.notify(), failed.format('the file is empty'))
+        self.assertEqual(self.server.got, [])
+
+    def test_when_the_post_fails_the_address_is_nowhere(self):
+        self.server.status, self.server.reason, printed = 500, f'bad {self.address}/zq7-key', io.StringIO()
+        for address, error in ((f'{self.address}/zq7-key', 'HTTPError'), ('http://127.0.0.1:1/zq7-key', 'URLError'),
+                               ('zq7-key', 'ValueError'), (f'{self.address}/zq7-key x', 'InvalidURL')):
+            with self.subTest(error), contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed), \
+                    warnings.catch_warnings():
+                warnings.simplefilter('always')     # ResourceWarning too
+                self.save(address)
+                self.assertEqual(self.notify(), f'github, webhook_failed:{error}, command')
+                gc.collect()
+        self.assertEqual(printed.getvalue(), '')
+        self.file.unlink()
+        written = [path.read_text() for path in self.dir.rglob('*') if path.is_file()]
+        self.assertEqual(len(written), 3)       # the log, the issue's text and what the command got
+        self.assertNotIn('zq7', f'{written} {self.github.posted}')
+
+    def test_only_the_webhook_gets_the_text_escaped_and_the_link_still_opens_the_story(self):
+        self.save(self.address)
+        body = 'a < b && c > d, <!channel> "x" &amp;'
+        for web in ('https://board.example.org', 'https://board.example.org/a&b'):
+            link = task_link({'paca': {'enabled': True, 'web_url': web}}, 'K-1')
+            self.assertEqual(link, f'{web}/K-1')
+            self.notify(body, link)
+            _, text = self.server.got[-1]
+            self.assertEqual(text, 't\n@owner a &lt; b &amp;&amp; c &gt; d, &lt;!channel&gt; "x" &amp;amp; '
+                             + link.replace('&', '&amp;'))
+            self.assertEqual(html.unescape(text.split()[-1]), link)     # as Slack reads it
+            self.assertEqual((self.dir / 'alert').read_text(), f't\n@owner {body} {link}\n')
+            self.assertEqual(self.github.posted[-1][1]['body'], f'@owner {body}\n')
 
 
 if __name__ == '__main__':

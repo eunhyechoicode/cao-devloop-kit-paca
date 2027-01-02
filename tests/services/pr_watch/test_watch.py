@@ -12,11 +12,12 @@ from pathlib import Path
 from unittest import mock
 
 from setup.update.toml_text import toml_text
-from services.pr_watch.watch import look_once, main
+from services.pr_watch.watch import Look, find_standstills, find_stopped_stories, look_once, main
 from shared.cao.api import CaoError
 from shared.kit_folder import KIT_FOLDER as ROOT
 from shared.reread_settings import SettingsReader
 from shared.store import Store
+from shared.story.records import open_stories
 from tests.helpers.cao import Cao
 from tests.helpers.github import GitHub
 
@@ -35,8 +36,9 @@ class StartTest(unittest.TestCase):
     def looks(self, command='once', old=False):
         """How often devloop-pr-watch looked. The look itself is a stand-in, and so is the `old` program.
         The program holds its lock file open until it ends, so the test closes it."""
-        with tempfile.TemporaryDirectory() as kit, mock.patch.dict('os.environ', DEVLOOP_KIT=kit), \
-                mock.patch('sys.argv', ['pr_watch', *command.split()]), mock.patch('builtins.print'), \
+        with tempfile.TemporaryDirectory() as kit, \
+                mock.patch.dict('os.environ', DEVLOOP_KIT=kit, no_proxy='127.0.0.1'), \
+                mock.patch('sys.argv', ['pr_watch', *command.split()]), mock.patch('builtins.print') as self.print, \
                 mock.patch('services.pr_watch.watch.open', lambda *args: self.enterContext(open(*args)), create=True), \
                 mock.patch('services.pr_watch.watch.look_once', return_value=([], [])) as look_once:
             self.look_once = look_once
@@ -76,7 +78,7 @@ class StartTest(unittest.TestCase):
 
     def test_a_missing_setting_of_its_own_stops_it_and_is_named(self):
         for name in ('interval_seconds', 'idle_no_report_seconds', 'processing_stall_seconds', 'renotify_seconds',
-                     'poll_error_limit'):
+                     'poll_error_limit', 'idle_team_seconds', 'no_progress_seconds'):
             value = self.settings['watch'].pop(name)
             with self.assertRaisesRegex(SystemExit, rf'^configuration_error:\n- watch\.{name} is missing: .*\)$'):
                 self.looks()
@@ -84,7 +86,7 @@ class StartTest(unittest.TestCase):
 
     def test_the_test_alert_is_sent_only_with_right_settings_of_its_own(self):
         right = self.settings['watch']
-        with mock.patch('services.pr_watch.watch.notify_user') as notify:
+        with mock.patch('services.pr_watch.watch.send_to_each_channel', return_value={'github': ''}) as notify:
             for name, value in (('notify_webhook_env', ['x']), ('notify_webhok_env', 'X')):
                 self.settings['watch'] = {**right, name: value}
                 with self.assertRaisesRegex(SystemExit, rf'^configuration_error:\n- watch\.{name} .*\)$'):
@@ -93,6 +95,22 @@ class StartTest(unittest.TestCase):
             self.settings['watch'] = right
             self.looks('test-notify')
             notify.assert_called_once()
+
+    def test_the_test_alert_says_of_each_channel_whether_it_took_it_and_fails_when_none_did(self):
+        with tempfile.NamedTemporaryFile('w') as file:      # with mode 0600
+            file.write('http://127.0.0.1:1/zq7-key')
+            file.flush()
+            self.settings['watch'].update(notify_webhook_file=file.name, notify_command='true')
+            self.looks('test-notify')
+            github, *others = [call.args[0] for call in self.print.mock_calls]
+            self.assertRegex(github, '^github did not take the alert: failed:configuration_error: github_app[^\n]*$')
+            webhook = 'webhook did not take the alert: failed:URLError'
+            self.assertEqual(others, [webhook, 'command took the alert'])
+            self.settings['watch']['notify_command'] = 'exit 3'
+            with self.assertRaisesRegex(SystemExit, '^no channel took the alert; see state/devloop-pr-watch/log.md$'):
+                self.looks('test-notify')
+        self.assertEqual([call.args[0] for call in self.print.mock_calls],
+                         [github, webhook, 'command did not take the alert: failed:3'])
 
     def test_a_wrong_setting_of_another_table_does_not_stop_it(self):
         self.settings['limits']['max_changed_lines'] = self.settings['mode'] = 'x'
@@ -104,9 +122,9 @@ class StartTest(unittest.TestCase):
             self.looks(old=True)
 
 
-class HealthLineTest(unittest.TestCase):
-    """The developer waits for a person. What the looks tell the conductor, with CAO, GitHub, the gate and the alerts as
-    stand-ins. A line is told again after 30 minutes."""
+class LookCase(unittest.TestCase):
+    """Looks with a clock, and with CAO, GitHub, the gate and the alerts as stand-ins. The developer waits for a
+    person."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -115,7 +133,7 @@ class HealthLineTest(unittest.TestCase):
         shipped = tomllib.loads((ROOT / 'workplace.toml').read_text())
         self.cfg = {'kit': 'kit', 'state_dir': folder.name, 'owner_login': 'owner', 'base_branch': 'main',
                     'watch': shipped['watch'], 'team': shipped['team']}
-        self.store, self.cao, self.alerts = Store(self.cfg, 'devloop-pr-watch'), Cao(), []
+        self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'devloop-pr-watch'), Cao(), [], True
         self.cao.terminals, self.cao.status_of = ['c1', 'd1', 'd2'], {'d1': 'waiting_user_answer'}
         self.write_team()
         (self.state / 'stories').mkdir()
@@ -124,7 +142,7 @@ class HealthLineTest(unittest.TestCase):
                       mock.patch('services.pr_watch.watch.utcnow', lambda: self.now),
                       mock.patch('services.pr_watch.watch.ask_gate', lambda *_: (1, 'FAILED no answer')),
                       mock.patch('services.pr_watch.watch.notify_user',
-                                 lambda cfg, store, title, *_: self.alerts.append(title) or True)):
+                                 lambda cfg, store, title, *_: self.alerts.append(title) or self.taken)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -145,6 +163,10 @@ class HealthLineTest(unittest.TestCase):
         self.alerts.clear()
         look_once(self.cfg, self.store, dry_run)
         return [line for sent in self.cao.messages for line in sent['message'].splitlines() if line.startswith('- ')]
+
+
+class HealthLineTest(LookCase):
+    """What the looks tell the conductor. A line is told again after 30 minutes."""
 
     def test_while_no_story_goes_on_a_line_that_stays_the_same_is_sent_once_whatever_its_minutes(self):
         line = '- HEALTH developer d1 processing_stall: processing with no output change for {} min'
@@ -285,6 +307,172 @@ class HealthLineTest(unittest.TestCase):
         self.assertIn(PROMPT, out.call_args_list[0].args[0])
         self.assertFalse(Path(self.store.path('alerts.json')).exists())
         self.assertEqual(self.look(), [PROMPT])
+
+
+class StandstillTest(LookCase):
+    """The team stands still: what the user is told, and when. The rules have a test of their own."""
+    IDLE, NOBODY = '[devloop] the team is idle, and K-8 could start', '[devloop] nobody works on K-1'
+    NO_PROGRESS, STOPPED = '[devloop] K-1 makes no progress', '[devloop] K-1 stopped: HUMAN_DECISION'
+
+    def setUp(self):
+        super().setUp()
+        self.cao.status_of, self.cfg['paca_receiver'] = {}, {'open_within_seconds': 900}
+        self.receiver = self.state / 'devloop-paca-receiver'
+
+    def text(self, minutes=0):
+        """The time so many minutes ago."""
+        return (self.now - timedelta(minutes=minutes)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    def receiver_wrote(self, **files):
+        self.receiver.mkdir(exist_ok=True)
+        for name, content in files.items():
+            (self.receiver / f'{name}.json').write_text(content if isinstance(content, str) else json.dumps(content))
+
+    def story_could_start(self, **fields):
+        self.receiver_wrote(last_pass={'at': self.text(), 'problem': '',
+                                       'startable_story': {'key': 'K-8', 'since': self.text()}, **fields})
+
+    def story_is_open(self, **fields):
+        self.write_story(**{'history': [{'at': self.text(), 'event': 'open'}], **fields})
+
+    def told(self, *minutes):
+        """What the user gets in each look, so many minutes after the one before."""
+        out = []
+        for waited in minutes:
+            self.look(waited)
+            out.append(self.alerts[:])
+        return out
+
+    def test_each_standstill_is_told_again_every_hour_until_it_is_gone_and_a_restart_repeats_nothing(self):
+        for begin, end, before, title in (
+                (self.story_could_start, lambda: self.story_could_start(startable_story=None), (0, 9), self.IDLE),
+                (self.story_is_open, self.story_is_open, (0, 9), self.NOBODY),
+                (lambda: self.write_story('HUMAN_DECISION'), self.story_is_open, (), self.STOPPED)):
+            with self.subTest(title):
+                self.setUp()
+                begin()
+                self.assertEqual(self.told(*before, 1, 5, 54, 1, 30),       # each look reads its files anew
+                                 [[] for _ in before] + [[title], [], [], [title], []])
+                end()
+                self.assertEqual(self.told(5, 1), [[], []])
+                begin()
+                self.assertEqual(self.told(15), [[title]])
+
+    def test_an_alert_that_no_channel_took_is_sent_again_at_the_next_look(self):
+        self.story_could_start()
+        self.taken = False
+        self.assertEqual(self.told(11, 5), [[self.IDLE]] * 2)
+        self.taken = True
+        self.assertEqual(self.told(5, 5), [[self.IDLE], []])
+
+    def test_nobody_works_becomes_no_progress_and_only_the_history_ends_it(self):
+        self.story_is_open()
+        self.receiver.mkdir()
+        (self.receiver / 'stopped_by_person').touch()       # it silences only a Story that waits
+        self.assertEqual(self.told(5, 10, 104, 1, 5), [[], [self.NOBODY], [self.NOBODY], [self.NO_PROGRESS], []])
+        history = json.loads((self.state / 'stories' / 'K-1.json').read_text())['history']
+        self.cao.status_of = {'d1': 'processing'}
+        self.write_story(history=history, gate_wait=self.text(), updated_at=self.text())
+        self.assertEqual(self.told(5), [[]])
+        self.assertIn('no_progress:K-1', self.store.read('alerts.json', {}))
+
+    def test_what_a_look_cannot_decide_keeps_its_time(self):
+        idle = 'idle_team:K-8:unknown'
+        for begin, hide, key in (
+                (self.story_could_start, lambda: self.receiver_wrote(last_pass='{'), idle),
+                (self.story_could_start, lambda: (self.receiver / 'last_pass.json').unlink(), idle),
+                (self.story_could_start, lambda: (self.state / 'clearing.json').write_text('{'), idle),
+                (self.story_is_open, lambda: setattr(self.cao, 'down', CaoError(500, 'no')), 'nobody_works:K-1')):
+            self.setUp()
+            begin()
+            self.told(5, 10)
+            sent = self.store.read('alerts.json', {})[key]
+            hide()
+            self.assertEqual(self.told(5), [[]])
+            self.assertEqual(self.store.read('alerts.json', {})[key], sent)
+        self.assertEqual(self.told(110)[0][-1:], [self.NO_PROGRESS])       # CAO is down still
+
+    def test_after_a_pause_and_a_stop_of_the_receiver_the_times_start_anew(self):
+        def pause(lasts):
+            self.cfg['paused'] = lasts
+
+        def stop_receiver(lasts):
+            (self.receiver / 'stopped_by_person').touch() if lasts else (self.receiver / 'stopped_by_person').unlink()
+        for begin, halt, title in ((self.story_could_start, pause, self.IDLE), (self.story_is_open, pause, self.NOBODY),
+                                    (self.story_could_start, stop_receiver, self.IDLE)):
+            with self.subTest(title, halt=halt.__name__):
+                self.setUp()
+                begin()
+                self.told(1)
+                halt(True)
+                self.assertEqual(self.told(20, 200), [[], []])
+                halt(False)
+                self.assertEqual(self.told(1, 9, 1), [[], [], [title]])     # the file of before is there still
+
+    def test_one_cause_is_told_once_whoever_told_it(self):
+        self.story_is_open()
+        self.cao.status_of = {'c1': 'waiting_user_answer'}
+        conductor = '[devloop] the conductor needs attention'
+        self.assertEqual(self.told(5, 150), [[conductor], [conductor]])
+        self.cao.status_of = {'d1': 'waiting_user_answer'}      # of this one only the conductor hears
+        self.assertEqual(self.told(5), [[self.NO_PROGRESS]])
+
+    def test_an_error_of_another_server_is_told_at_once(self):
+        paca, github, failing = 'paca 503: down', 'GitHub cannot be read: x', {'failing': self.text()}      # about Paca
+        for problem, alerts, told in ((paca, {}, [self.IDLE]), ('paca 502: down', {}, []), (paca, failing, []),
+                                      (github, failing, [self.IDLE]), (paca, failing, [])):
+            self.story_could_start(problem=problem, startable_story={'key': 'K-8', 'since': self.text(60)})
+            self.receiver_wrote(alerts=alerts)
+            self.assertEqual(self.told(5), [told])
+
+    def test_an_agent_that_worked_until_its_terminal_was_gone_worked_just_now(self):
+        self.story_is_open()
+        self.cao.status_of = {'d1': 'processing'}
+        self.told(5, 60)
+        self.cao.terminals = ['c1']
+        self.assertEqual(self.told(5, 9, 1), [[], [], [self.NOBODY]])
+
+    def test_a_pending_check_keeps_a_look_quiet_and_both_steps_read_the_open_records_once(self):
+        pull_request = {'number': 7, 'head': 'a' * 40, 'state': 'open', 'merged': False, 'mergeable_state': 'clean',
+                        'auto_merge': False, 'checks': {'ci': 'pending'}, 'approved_on_head': False, 'owner_items': [],
+                        'required': ['ci']}
+        self.story_is_open(state='pr', pr=7)
+        with mock.patch('services.pr_watch.watch.snapshot', return_value=pull_request):
+            self.assertEqual(self.told(5, 10), [[], []])
+        with mock.patch('services.pr_watch.watch.open_stories', wraps=open_stories) as read:
+            look = Look(self.cfg, self.store, False)
+            find_stopped_stories(look)
+            find_standstills(look)
+        read.assert_called_once()
+
+    def test_a_record_or_no_team_decides_before_the_file_of_the_receiver(self):
+        self.story_could_start()
+        (self.state / 'team.json').unlink()
+        self.assertEqual(self.told(11), [[self.IDLE]])
+        self.assertIn('idle_team:K-8:no_team', self.store.read('alerts.json', {}))
+        (self.state / 'stories' / 'K-8.json').write_text(json.dumps({'story': 'K-8', 'state': 'merged'}))
+        self.assertEqual(self.told(61), [[]])
+
+    def test_wrong_settings_and_files_end_neither_the_look_nor_the_other_alerts(self):
+        self.cao.status_of, self.cfg['paca_receiver'] = {'c1': 'error'}, {'open_within_seconds': 'x'}
+        for files in ({'last_pass': 'null'}, {'last_pass': {'startable_story': {'key': 'K-8', 'since': 1e99}}},
+                      {'waits': {'story': 'K-8'}, 'alerts': [], 'last_pass': {
+                          'startable_story': {'key': 'K-8', 'since': self.text(60)}}}):
+            self.store.write('alerts.json', {})
+            self.receiver_wrote(**files)
+            self.assertEqual(self.told(5), [['[devloop] the conductor needs attention']])
+        self.assertIn('not known: TypeError', Path(self.store.path('log.md')).read_text())
+        self.write_story('HUMAN_DECISION')
+        self.store.write('alerts.json', {'story:K-1:x': {'first': 'bad', 'last_sent': 'bad'}})
+        self.assertEqual(self.told(5), [['[devloop] the conductor needs attention', self.STOPPED]])
+
+    def test_without_the_other_files_of_the_receiver_the_idle_team_is_told_all_the_same(self):
+        self.story_could_start()
+        self.receiver_wrote(waits='null', alerts='[]')
+        self.assertEqual(self.told(11), [[self.IDLE]])
+
+    def test_a_look_does_not_make_the_folder_of_the_receiver(self):
+        self.assertEqual((self.told(60), self.receiver.exists()), ([[]], False))
 
 
 if __name__ == '__main__':

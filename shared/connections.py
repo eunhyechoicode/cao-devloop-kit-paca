@@ -245,7 +245,7 @@ CONNECTIONS = (
         started_by='the interval',
         how_often='once in each look, for every agent',
         settings=('watch.interval_seconds', 'watch.idle_no_report_seconds', 'watch.processing_stall_seconds',
-                  'watch.renotify_seconds'),
+                  'watch.renotify_seconds', 'watch.idle_team_seconds', 'watch.no_progress_seconds'),
         time_limit=f'{CAO_REQUEST_TIMEOUT_SECONDS} s for one request',
         on_failure='the next look tries again; the user is told after two in a row',
         files=('services/pr_watch/watch.py', 'shared/cao/api.py')),
@@ -277,12 +277,13 @@ CONNECTIONS = (
         on_failure='the command ends with the error; a group that could not be set is only a WARN',
         files=('commands/team.py', 'shared/cao/api.py')),
     Connection(
-        opened_by='the kit', to='the webhook for alerts, whose address watch.notify_webhook_env names',
+        opened_by='the kit', to='the webhook for alerts, whose address is in the file that watch.notify_webhook_file '
+                                'names or else in the variable that watch.notify_webhook_env names',
         way=ConnectionWay.WEBHOOK,
         started_by='an alert for the user',
-        how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
-                  'of auto-merge that was turned off',
-        settings=('watch.renotify_seconds',),
+        how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of auto-merge that '
+                  'was turned off; devloop-paca-receiver repeats one about what keeps a Story from its start',
+        settings=('watch.renotify_seconds', 'watch.remind_seconds'),
         time_limit=f'{ALERT_WEBHOOK_TIMEOUT_SECONDS} s',
         on_failure='the log names it; an alert that no channel took is sent again, the one of wrong settings not '
                    f'before {LOST_ALERT_RETRY_SECONDS} s are over, and the one about a comment that started no draft '
@@ -292,9 +293,9 @@ CONNECTIONS = (
         opened_by='the kit', to='the command for alerts, watch.notify_command, a program on this machine',
         way=ConnectionWay.API_CALL,
         started_by='an alert for the user',
-        how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of a stopped Story or '
-                  'of auto-merge that was turned off',
-        settings=('watch.renotify_seconds',),
+        how_often='once for each alert; devloop-pr-watch repeats one that lasts, but not the one of auto-merge that '
+                  'was turned off; devloop-paca-receiver repeats one about what keeps a Story from its start',
+        settings=('watch.renotify_seconds', 'watch.remind_seconds'),
         time_limit=f'{ALERT_COMMAND_TIMEOUT_SECONDS} s; then it is ended with its process group, and before that when '
                    "the program that sends the alert ends. The group is one of its own in that program's session. Not "
                    'ended is a program that starts a session or a process group of its own',

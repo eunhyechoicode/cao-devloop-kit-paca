@@ -25,7 +25,7 @@ FOUND_OFF, NO_LOOK = [(5, f'HOLD record_in_use\n{why}\n',
                        'hint: nothing was done, auto-merge is as it was: run this command again\n')
                       for why in (f'{AUTO_MERGE_IS_NOT_ON}: pr=7 state=OPEN', 'another merge gate is at work')]
 LIMITS = {'idle_no_report_seconds': 600, 'processing_stall_seconds': 900, 'renotify_seconds': 1800,
-          'poll_error_limit': 5}
+          'poll_error_limit': 5, 'remind_seconds': 3600, 'idle_team_seconds': 600, 'no_progress_seconds': 7200}
 ROLES = {'conductor': 'c0', 'developer': 'd0', 'filter': 'r1', 'reviewer': 'x2'}
 
 
@@ -131,7 +131,7 @@ class HealthTest(unittest.TestCase):
 
 
 class StoppedStoryTest(unittest.TestCase):
-    """A Story that stopped is reported to the person once for each stop."""
+    """A Story that stopped is reported to the person at once for each stop, and again every hour."""
 
     def stories(self, at='2026-12-18T00:06:00+00:00'):
         return {'K-1': {'blocked': {'reason': 'HUMAN_DECISION', 'note': 'One task is left: here or a new Story?',
@@ -140,24 +140,27 @@ class StoppedStoryTest(unittest.TestCase):
 
     def test_one_alert_for_each_stop(self):
         alerts = {}
-        keys, new = stopped_stories({}, self.stories(), alerts)
+        now = datetime(2026, 12, 18, 0, 10, tzinfo=timezone.utc)
+        keys, new = stopped_stories({}, self.stories(), alerts, now, 3600)
         self.assertEqual(keys, ['story:K-1:2026-12-18T00:06:00+00:00'])
         self.assertEqual([(k, title) for k, title, _ in new], [(keys[0], '[devloop] K-1 stopped: HUMAN_DECISION')])
         self.assertIn('One task is left: here or a new Story?', new[0][2])
         alerts[keys[0]] = {'last_sent': '2026-12-18T00:10:00+00:00'}
-        self.assertEqual(stopped_stories({}, self.stories(), alerts), (keys, []))       # hours later: nothing new
-        again, new = stopped_stories({}, self.stories(at='2026-12-18T05:00:00+00:00'), alerts)
+        for minutes, told in ((59, []), (60, new)):
+            later = now + timedelta(minutes=minutes)
+            self.assertEqual(stopped_stories({}, self.stories(), alerts, later, 3600), (keys, told))
+        again, new = stopped_stories({}, self.stories(at='2026-12-18T05:00:00+00:00'), alerts, now, 3600)
         self.assertEqual([k for k, _, _ in new], again)                                   # it stopped a second time
         self.assertNotEqual(again, keys)
 
     def test_the_pull_request_is_named(self):
         stories = self.stories()
         stories['K-1']['blocked'].update(reason='HUMAN_APPROVAL', step='pr', pr=7)
-        self.assertIn('Pull request #7.', stopped_stories({}, stories, {})[1][0][2])
+        self.assertIn('Pull request #7.', stopped_stories({}, stories, {}, NOW, 3600)[1][0][2])
 
     def test_the_alert_names_paca_and_has_the_link_beside_the_text(self):
         def alert(**paca):
-            [(_, _, body, *link)] = stopped_stories({'paca': dict({'enabled': True}, **paca)}, self.stories(), {})[1]
+            [(_, _, body, *link)] = stopped_stories({'paca': {'enabled': True, **paca}}, self.stories(), {}, NOW, 60)[1]
             return body.partition(' until ')[2], link
         self.assertEqual(alert(web_url='https://board.example.org'),
                          ('a person answers the conductor. In Paca: K-1', ['https://board.example.org/K-1']))

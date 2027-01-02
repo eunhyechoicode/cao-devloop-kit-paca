@@ -40,7 +40,7 @@ class CheckTest(PacaCase):
         self.write('secret_file', SECRET)
         with open(os.path.join(ROOT, 'workplace.toml'), 'rb') as fh:
             shared = tomllib.load(fh)
-        self.shared = {name: shared[name] for name in ('paca', 'paca_receiver', 'team')}
+        self.shared = {name: shared[name] for name in ('paca', 'paca_receiver', 'team', 'watch')}
         self.conf = dict(shared['paca'], **self.board('DEV', 8))
         for role, member_id in self.conf['members'].items():
             self.show_name(member_id, f'devloop-{role}')
@@ -56,7 +56,7 @@ class CheckTest(PacaCase):
 
     def check(self):
         return check({'repo': 'acme/web', 'paca': self.conf, 'paca_receiver': self.receiver,
-                      'team': self.shared['team']})
+                      'team': self.shared['team'], 'watch': self.shared['watch']})
 
     def found(self, *starts):
         """The check finds one line for each start, in this order, and no line holds a key or a secret."""
@@ -290,6 +290,24 @@ class CheckTest(PacaCase):
         self.receiver.update({name: os.path.join(self.made, *path, name)
                               for name, path in (('cert_file', ()), ('key_file', ('other',)))})
         self.found('FILE paca_receiver.cert_file and key_file: ')
+
+    def test_the_file_with_the_address_of_the_webhook_for_alerts(self):
+        line, address = 'FILE watch.notify_webhook_file: ', f'http://127.0.0.1:1/{SECRET}'
+        self.shared['watch']['notify_webhook_file'] = os.path.join(self.dir, 'webhook')
+        missing, = self.found(line + 'cannot read the file: No such file or directory')
+        self.assertEqual(self.run_it(), (1, [missing, NOT_LINKED, 'FOUND 1']))
+        self.conf['enabled'] = False
+        self.assertEqual(self.check(), ([missing], []))
+        self.conf['enabled'] = True
+        for text, mode, words in ((address, 0o640, 'the file is open to group or others; it needs mode 0600'),
+                                  (address, 0o604, 'the file is open to group or others; it needs mode 0600'),
+                                  (' \n', 0o600, 'the file is empty')):
+            self.write('webhook', text, mode)
+            self.found(line + words)
+        self.write('webhook', address)
+        self.found()
+        self.shared['watch']['notify_webhook_file'] = address       # in the wrong place
+        self.found(line + 'cannot read the file: ')
 
     def test_without_paca_the_rest_is_listed(self):
         self.write('secret_file', '')

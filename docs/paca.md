@@ -46,7 +46,7 @@ A Story that waits for you keeps its status. You see it by its assignees: you st
   needs.
 
 You need no second step. When a Story that is assigned to the conductor cannot start, for example because a person
-stands on it too, the person in `owner_login` gets an alert that says why. A task of another type is not noticed.
+stands on it too, the person in `owner_login` gets an hourly alert that says why. A task of another type is not noticed.
 
 ### The queue
 
@@ -158,7 +158,7 @@ Without an Analyst it is always the conductor.
 ### Answer a question
 
 When the team cannot go on without you, the conductor writes the question as a comment on the Story and adds you as an
-assignee **beside itself**. devloop-pr-watch alerts the person in `owner_login`, once. If that is somebody else, you see
+assignee **beside itself**. devloop-pr-watch alerts the person in `owner_login` hourly. If it is somebody else, you see
 the question in the view [Waiting for me](#two-views-worth-saving).
 
 1. Answer **in a comment on the Story**. Any person of the project may. Put all of it into one comment: the team goes on
@@ -463,6 +463,7 @@ refuses to start a Story while one of `paca.members` is anything else.
 |---|---|---|
 | the API key of the conductor's account | a file with mode 0600, named in `paca.key_file` | the kit's scripts, the receiver, and the conductor's board tools |
 | the webhook's signing secret | a file with mode 0600, named in `paca_receiver.secret_file`, and in Paca | the plugin signs with it, the receiver checks it |
+| the address of a webhook for alerts, such as Slack's, if you use one | a file with mode 0600, named in `watch.notify_webhook_file` | devloop-pr-watch and the receiver, for each alert |
 | the secret of the Analyst's tool, if you use it | a file with mode 0600, named in `paca_receiver.start_secret_file`, and a copy on the machine of the Analyst's CLI | the tool signs with it, the receiver checks it |
 
 Make the API key on the account's page, **New key**. Paca shows it once. When it has an expiry date, the team stops on
@@ -495,6 +496,38 @@ links, also when the repository is connected.
 Nothing has to be restarted. While a pull request is not linked, a later `devloop story` command tries again, but not
 while auto-merge is on or the Story is stopped for Refinement.
 
+### Alerts in Slack too
+
+By default an alert is only an issue on GitHub that mentions the person in `owner_login`. To get it in Slack too:
+
+1. In Slack make an app for your workspace, switch on its **Incoming Webhooks**, add a webhook for the channel and copy
+   its address. Whoever has the address can write into the channel, so it is a secret.
+2. Put the address alone into a file with mode 0600. So that it does not get into the shell's history, run this, paste
+   the address, and press Enter and then Ctrl-D:
+
+   ```sh
+   mkdir -p -m 700 ~/.config/devloop
+   (umask 077; cat > ~/.config/devloop/alerts-webhook)
+   ```
+
+3. Name the file in `workplace.local.toml`:
+
+   ```toml
+   [watch]
+   notify_webhook_file = "~/.config/devloop/alerts-webhook"
+   ```
+
+4. `bin/devloop check` prints a `FILE` line when the file is missing, empty or open to others. Then
+   `bin/devloop pr_watch test-notify` sends a test alert, also as an issue, which you close. It prints for each channel
+   whether it took the alert, and ends with an error when none did.
+
+No restart is needed, in tmux or with systemd: the setting holds [from the next round](#when-a-change-takes-effect), and
+the file is read for each alert. When the webhook does not take one, the program's log says why, without the address.
+
+While `watch.notify_webhook_file` is empty, the address comes from the environment variable that
+`watch.notify_webhook_env` names, if the program was started with it. `watch.notify_command` is a command of your own
+that gets each alert on its standard input.
+
 ### The settings
 
 `workplace.local.example.toml` has those that you have to give. While a value still says in words what
@@ -521,6 +554,9 @@ What connects to Paca, how often and with which time limits: [connections.md](co
 | `paca_receiver.start_secret_file` | the file with the secret of [the Analyst's tool](paca-analyst.md#let-it-start-a-draft-that-you-approve). Empty: the Analyst can start no draft |
 | `paca_receiver.read_interval_seconds` | 600: the receiver reads the board at least this often, also when a webhook got lost |
 | `paca_receiver.open_within_seconds` | 900: an alert comes when the conductor has not opened a Story this long after it got it |
+| `watch.remind_seconds` | 3600: the receiver tells again after this time what keeps a Story from its start, and devloop-pr-watch that a Story is stopped or [the team stands still](#the-team-stands-still-and-says-nothing), while it lasts |
+| `watch.idle_team_seconds`, `watch.no_progress_seconds` | 600 and 7200: [when a team counts as standing still](#the-team-stands-still-and-says-nothing) |
+| `watch.notify_webhook_file` | the file with the address of a webhook for alerts, such as [Slack's](#alerts-in-slack-too). Empty: an alert is only an issue on GitHub, unless `watch.notify_webhook_env` or `watch.notify_command` adds a channel |
 | `doc_tasks.board_links` | `false` keeps Paca's address out of GitHub, that is out of the task records and the alerts there. `true` puts links in |
 | `paused` | `true`: the receiver hands over no Story and tells nothing that lets one go on, only that a person stopped one or took it away, and the merge gate refuses. It takes effect [at the next round](#when-a-change-takes-effect): a hand-over or a clearing of the sessions that is going on ends first |
 
@@ -558,7 +594,7 @@ devloop-paca-receiver and devloop-pr-watch read `workplace.toml` and `workplace.
   first.
 - **A program that starts takes the files as they are**, also what was waiting for the next Story.
 - **An environment variable** that a setting names, such as `watch.notify_webhook_env`, has the value that it had when
-  the program started.
+  the program started. The file that `watch.notify_webhook_file` names is read again for each alert.
 
 **To restart** a program, run its `start.sh stop` and then its `start.sh`, in `services/paca_receiver/` or
 `services/pr_watch/`, or `systemctl --user restart` with its unit. `stop` finds the program by its `name`: stop it
@@ -701,8 +737,8 @@ person's change, and stops.
 
 ### It stopped and says why
 
-It tells you in chat, and devloop-pr-watch sends one alert for each stop, with the reason and what is needed: an issue
-on GitHub that mentions the person in `owner_login`, and `watch.notify_webhook_env` or `watch.notify_command` when
+It tells you in chat, and devloop-pr-watch sends an alert every hour, with the reason and what is needed: an issue
+on GitHub that mentions the person in `owner_login`. [Slack](#alerts-in-slack-too) and your own command get it too when
 you set them. The reason and the note also stand in a comment on the Story. It is no question, and no comment answers it.
 There is none when the team asks you a question, as that comment is the question, or when you stopped the Story yourself
 with Refinement.
@@ -747,7 +783,7 @@ The conductor is the only agent that changes the board, so you mark the Story yo
 
 ### A Story waits for the clearing
 
-The person in `owner_login` gets one alert for a continuous wait, also when its reason changes (the receiver's log has
+The person in `owner_login` gets one alert an hour for a wait, also when its reason changes (the receiver's log has
 the latest), and a separate one when the clearing fails:
 
 | Alert | What happened | What to do |
@@ -759,6 +795,22 @@ The receiver's log, `state/devloop-paca-receiver/log.md`, has a line for each se
 `clearing <id>: <role> cleared at <time>` (`sending` or `empty` where it failed), and one for the whole:
 `clearing <id>: cleared 7/7`, or `failed` with the number, the role and why. When the conductor could not save, it only
 says `<KEY> waits: clearing <id> failed`. After `skip` it says `<KEY> goes without a clearing`, and whose mark that was.
+
+### The team stands still and says nothing
+
+devloop-pr-watch alerts the person in `owner_login`, and again every `watch.remind_seconds` while it lasts, when
+
+- a Story could have started for `watch.idle_team_seconds`, 10 minutes, and none is open. The alert says what is known
+  of the reason. The clearing before a Story may take `paca_receiver.open_within_seconds`;
+- a Story is open and not stopped, and for the same time no agent worked and its record got no entry. Not while GitHub
+  has the next step: a required check that runs, or auto-merge that is on;
+- the record of such a Story got no entry for `watch.no_progress_seconds`, 2 hours, whatever the agents do.
+
+None comes for a cause that another alert has told, while the kit is `paused`, or for a waiting Story after
+`services/paca_receiver/start.sh stop`. `systemctl stop` leaves no mark of that, so with systemd the alert comes.
+
+**No alert can tell you** that devloop-pr-watch is dead, alone or with the receiver, that the machine is off, or that no
+channel works. If nothing moves, run `services/pr_watch/start.sh status` and `bin/devloop pr_watch test-notify`.
 
 ### What nobody tells the conductor
 

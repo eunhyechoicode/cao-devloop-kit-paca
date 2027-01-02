@@ -16,7 +16,8 @@ WorkingDirectory=@KIT@
 ExecStart=/usr/bin/env python3 "@KIT@/bin/devloop" pr_watch run
 Restart=on-failure
 RestartSec=30
-# Optional direct-alert webhook (Slack-compatible JSON {"text": ...}):
+# A webhook for alerts (Slack-compatible JSON {"text": ...}) needs nothing here when watch.notify_webhook_file in
+# workplace.local.toml names a file with its address. For the variable of watch.notify_webhook_env instead:
 # EnvironmentFile=%h/.config/devloop/notify.env
 
 [Install]

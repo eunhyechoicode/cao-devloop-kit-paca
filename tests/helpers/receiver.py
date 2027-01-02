@@ -12,6 +12,7 @@ from unittest import mock
 from shared.kit_folder import KIT_FOLDER as ROOT
 from services.paca_receiver.handover import read_board_and_hand_over
 from services.paca_receiver.follow_up_claim import is_overdue  # noqa: F401 - its utcnow is patched here
+from services.paca_receiver.last_pass import write_last_pass  # noqa: F401 - and so is this one
 from shared.clock import utcnow
 from shared.store import Store
 from shared.story.claims import Claims
@@ -99,6 +100,7 @@ class Passes:
     def setUp(self):
         super().setUp()
         self.cfg.setdefault('paca_receiver', {'open_within_seconds': 900, 'read_error_limit': 3})
+        self.cfg.setdefault('watch', {'remind_seconds': 3600})
         self.store, self.cao, self.alerts, self.taken = Store(self.cfg, 'devloop-paca-receiver'), Cao(), [], True
         self.cfg['kit'] = self.cfg['state_dir']
         with open(os.path.join(self.cfg['state_dir'], 'team.json'), 'w') as fh:
@@ -111,6 +113,8 @@ class Passes:
         """One pass, and what it says that a clearing waits for."""
         def notify(cfg, store, title, body):
             self.alerts.append(f'{title}: {body}')
+            if isinstance(self.taken, Exception):
+                raise self.taken
             return self.taken
         with mock.patch('services.paca_receiver.handover.GitHubApp', lambda cfg: self.gh), \
                 mock.patch('services.paca_receiver.handover.Cao', lambda cfg: self.cao), \
@@ -118,7 +122,12 @@ class Passes:
             return read_board_and_hand_over(self.cfg, self.store, notify)
 
     def look_later(self, minutes):
-        with mock.patch('services.paca_receiver.follow_up_claim.utcnow', lambda: utcnow() + timedelta(minutes=minutes)):
+        """One pass so many minutes from now, for all that compares or writes a time in it."""
+        def later():
+            return utcnow() + timedelta(minutes=minutes)
+        with mock.patch('services.paca_receiver.follow_up_claim.utcnow', later), \
+                mock.patch('services.paca_receiver.handover.utcnow', later), \
+                mock.patch('services.paca_receiver.last_pass.utcnow', later):
             return self.look()
 
     def handed(self):

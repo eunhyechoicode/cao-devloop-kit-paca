@@ -1,6 +1,7 @@
 """services/paca_receiver/handover.py: one Story, once, to the conductor that runs, and what the user is told. Paca,
 GitHub and CAO are the stand-ins of tests/helpers/."""
 import fcntl
+import json
 import os
 import shutil
 import unittest
@@ -288,6 +289,173 @@ class HandOverTest(Passes, BoardCase):
         self.told('1 reads in a row failed')
         with open(self.store.path('log.md')) as fh:
             self.assertIn('the pass failed (4 in a row): paca 503: down', fh.read())
+
+    # Reminders ------------------------------------------------------------------------
+    def test_a_cause_that_lasts_is_told_again_after_the_interval_and_not_when_it_is_gone(self):
+        self.server.tasks[0]['assignee_ids'].append(DANA)
+        for minutes, told in ((0, ('Dana Kim',)), (59, ()), (61, ('Dana Kim',)), (120, ()), (122, ('Dana Kim',))):
+            self.look_later(minutes)
+            self.told(*told)                            # each pass reads alerts.json, as after a restart
+        self.cfg['watch']['remind_seconds'] = 600       # saved while the receiver runs
+        self.look_later(133)
+        self.told('Dana Kim')
+        self.server.tasks[0]['assignee_ids'] = [CONDUCTOR]
+        for minutes in (200, 300):
+            self.look_later(minutes)
+        self.assertEqual([alert for alert in self.alerts if 'Dana' in alert], [])
+        self.assertEqual(self.handed(), ['DEV-8'])
+
+    def test_each_kind_of_cause_is_told_again(self):
+        def conductor_runs(runs):
+            self.cao.terminals = ['c1'] if runs else []
+
+        def paca_answers(answers):
+            self.server.instead = None if answers else (503, b'down')
+        self.cfg['paca_receiver']['read_error_limit'] = 1
+        for ends_cause, words in ((conductor_runs, 'the conductor is not running'), (paca_answers, '1 reads in a row')):
+            ends_cause(False)
+            for minutes, told in ((0, (words,)), (59, ()), (61, (words.replace('1 reads', '3 reads'),))):
+                self.look_later(minutes)
+                self.told(*told)
+            ends_cause(True)
+            self.look_later(200)
+            self.assertEqual(self.handed(), ['DEV-8'])
+            self.told()
+            self.cao.messages.clear()
+            Claims(self.cfg).drop('DEV-8')
+        self.look()
+        for minutes, told in ((16, ('has not opened DEV-8',)), (75, ()), (77, ('has not opened DEV-8',))):
+            self.look_later(minutes)
+            self.told(*told)
+
+    def test_a_reminder_that_no_channel_took_is_sent_again_at_the_next_pass(self):
+        self.server.tasks[0]['assignee_ids'].append(DANA)
+        self.look()
+        self.taken = False
+        self.look_later(61)
+        self.taken = True
+        self.look_later(62)
+        self.look_later(63)
+        self.told('Dana Kim', 'Dana Kim', 'Dana Kim')
+
+    def test_a_cause_that_a_pass_does_not_look_at_is_not_told_again(self):
+        self.stories(8, 9)
+        self.gh.branches = ['story/DEV-8-login']
+        self.look()
+        self.told('GitHub already has the branch story/DEV-8-login')
+        self.record('DEV-9', 'tasks', uid(109))
+        self.look_later(61)                             # nobody asks GitHub about DEV-8 now
+        self.pause(True)
+        self.look_later(62)
+        self.told()
+        self.pause(False)
+        self.record('DEV-9', 'merged', uid(109))
+        self.set_status(9, 'Done')
+        self.look_later(63)
+        self.told('GitHub already has the branch story/DEV-8-login')
+
+    # What the pass found --------------------------------------------------------------
+    def assert_last_pass(self, startable, since=None, problem='', board_was_read=True, paused=False, need_person=()):
+        """The file of the last pass says this; without `since` its Story is a new one. Returns the time of the pass."""
+        with open(self.store.path('last_pass.json')) as fh:
+            last_pass = json.load(fh)
+        at = last_pass.pop('at')
+        self.assertRegex(at, r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+        self.assertEqual(last_pass, {
+            'paused': paused, 'board_was_read': board_was_read,
+            'startable_story': {'key': startable, 'since': since or at} if startable else None,
+            'stories_that_need_person': [{'key': key, 'reason': reason} for key, reason in need_person],
+            'problem': problem})
+        return at
+
+    def test_the_file_after_a_good_a_failed_and_a_paused_pass(self):
+        self.stories(7, 8, 9)                           # DEV-9 only waits for its turn
+        self.server.tasks[0]['assignee_ids'].append(DANA)
+        need_person = [('DEV-7', 'it is assigned to a person: Dana Kim')]
+        self.cao.terminals = []                         # DEV-8 could start, and is not handed over
+        self.look()
+        since = self.assert_last_pass('DEV-8', need_person=need_person)
+        first_pages = [query for query in self.asked('/tasks') if 'cursor' not in query]
+        self.assertEqual(len(first_pages), 1)           # the waiting Stories are read once, and not again for the file
+        self.look_later(1)
+        self.assertLess(since, self.assert_last_pass('DEV-8', since, need_person=need_person))
+        self.server.instead = (503, b'down')
+        self.look_later(2)
+        self.assert_last_pass('DEV-8', since, 'paca 503: down', board_was_read=False)
+        self.server.instead = None
+        self.look_later(3)
+        self.assert_last_pass('DEV-8', since, need_person=need_person)
+        self.pause(True)
+        self.look_later(4)
+        self.assert_last_pass(None, board_was_read=False, paused=True)
+        self.pause(False)
+        self.look_later(5)
+        self.assertLess(since, self.assert_last_pass('DEV-8', need_person=need_person))
+
+    def test_the_time_of_the_story_that_could_start_begins_anew_for_another_and_after_none(self):
+        self.cao.terminals = []
+        self.look()
+        self.stories(9)
+        self.look_later(1)
+        first = self.assert_last_pass('DEV-9')
+        self.stories()
+        self.look_later(2)
+        self.assert_last_pass(None)
+        self.stories(9)
+        self.look_later(3)
+        self.assertLess(first, self.assert_last_pass('DEV-9'))
+
+    def test_a_paused_pass_that_fails_ends_the_time_too(self):
+        self.cao.after = TimeoutError()                 # a claim is left, which the next pass asks CAO about
+        self.look()
+        self.pause(True)
+        self.cao.down = CaoError(0, 'down')
+        self.look()
+        self.assert_last_pass(None, problem='cao 0: down', board_was_read=False, paused=True)
+
+    def test_what_the_board_said_is_in_the_file_also_when_a_later_step_fails(self):
+        self.stories(7, 8)
+        self.server.tasks[0]['assignee_ids'].append(DANA)
+        need_person = [('DEV-7', 'it is assigned to a person: Dana Kim')]
+        self.taken = OSError('the alert failed')
+        self.look()
+        since = self.assert_last_pass('DEV-8', problem='the alert failed', need_person=need_person)
+        self.taken, self.cao.delivery = True, 'failed'
+        self.look_later(1)
+        self.assert_last_pass('DEV-8', since, 'CAO did not deliver the message for DEV-8', need_person=need_person)
+        self.cao.before = TimeoutError()                # an error without words
+        self.look_later(2)
+        self.assert_last_pass('DEV-8', since, 'TimeoutError', need_person=need_person)
+
+    def test_the_file_is_there_also_when_the_alert_about_a_failed_pass_fails(self):
+        self.cfg['paca_receiver']['read_error_limit'] = 1
+        self.server.instead, self.taken = (503, b'down'), OSError('the alert failed')
+        with self.assertRaisesRegex(OSError, 'the alert failed'):
+            self.look()
+        self.assert_last_pass(None, problem='paca 503: down', board_was_read=False)
+
+    def test_of_a_broken_file_of_the_pass_before_nothing_is_taken_over(self):
+        self.cao.terminals = []
+        key, since = 'DEV-8', '2026-12-31T10:00:00Z'
+        self.store.write('last_pass.json', {'startable_story': {'key': key, 'since': since}})
+        self.look()
+        self.assert_last_pass('DEV-8', since)           # so each of these would be, if it were right
+        for startable in ({'key': key, 'since': '2026-13-31T10:00:00Z'}, {'key': key, 'since': '2026-12-31T10:00:0Z'},
+                          {'key': key, 'since': '2026-1-2T3:4:5Z'}, {'key': key, 'since': 5}, {'key': key},
+                          {'key': [key], 'since': since}, [key, since], key, None):
+            self.store.write('last_pass.json', {'startable_story': startable})
+            self.look()
+            self.assert_last_pass('DEV-8')
+        for text in ('null', '[]', '5', '{"startable_story": ', ''):
+            with open(self.store.path('last_pass.json'), 'w') as fh:
+                fh.write(text)
+            self.look()
+            self.assert_last_pass('DEV-8')
+        self.server.instead = (503, b'down')            # such a pass takes over what it does not learn
+        for wrong_key in ('no key', 'DEV-0', 'DEV-8\n', 8):
+            self.store.write('last_pass.json', {'startable_story': {'key': wrong_key, 'since': since}})
+            self.look()
+            self.assert_last_pass(None, problem='paca 503: down', board_was_read=False)
 
 
 if __name__ == '__main__':

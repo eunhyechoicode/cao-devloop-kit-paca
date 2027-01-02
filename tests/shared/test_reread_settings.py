@@ -78,9 +78,13 @@ class SettingsReaderTest(unittest.TestCase):
     def test_a_good_change_counts_at_the_next_round_and_the_log_names_it_without_its_value(self):
         self.assertEqual(self.round('owner_login'), (['zq-owner'], []))
         before = self.settings
-        self.save({'owner_login': 'zq-new', 'watch': {'interval_seconds': 47}})
-        self.assertEqual(self.round('owner_login', 'watch.interval_seconds'),
-                         (['zq-new', 47], ['settings changed: owner_login, watch.interval_seconds']))
+        self.save({'owner_login': 'zq-new', 'watch': {'interval_seconds': 47, 'remind_seconds': 48,
+                                                      'idle_team_seconds': 49, 'no_progress_seconds': 50,
+                                                      'notify_webhook_file': '/zq'}})
+        names = ('owner_login', 'watch.interval_seconds', 'watch.remind_seconds', 'watch.idle_team_seconds',
+                 'watch.no_progress_seconds', 'watch.notify_webhook_file')
+        self.assertEqual(self.round(*names),
+                         (['zq-new', 47, 48, 49, 50, '/zq'], [f"settings changed: {', '.join(names)}"]))
         self.assertEqual((before, self.settings), (self.first, load(str(self.kit))))
         self.assertEqual(self.round('owner_login'), (['zq-new'], []))
         self.notify.assert_not_called()

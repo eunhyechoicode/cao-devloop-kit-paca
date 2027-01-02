@@ -507,7 +507,7 @@ KIT/bin/devloop story block --story S --reason <REASON> --note "<what is needed,
 ```
 
 If it prints `DISARM`, run `devloop merge_gate --story S --disarm` at once: a stopped Story must not
-merge. devloop-pr-watch alerts the person once with the reason and your note, so write the note for someone who
+merge. devloop-pr-watch alerts the person hourly with the reason and your note, so write the note for someone who
 has not followed the Story. `--ask` asks a person (id: `list_project_members`): the reason and the note
 become a comment on the Story, and the person an assignee beside you. Say in the note that they answer
 with a comment on the Story, also when their task is done. When `BOARD_REFUSED` says that the id is no
@@ -540,7 +540,7 @@ refuses every fix, so send none. What is left is your judgment for the person wh
    follow-up Story, a changed acceptance point, or giving the task up.
 
 Write that as the note, `devloop story block --story S --reason RETRY_LIMIT --note "<final check>"` (the
-same stop, a better note: the person is alerted once). The command posts this note on the Story too. You never pass the
+same stop, a better note: the next reminder has it). The command posts this note on the Story too. You never pass the
 task yourself: `done` stays refused without the filter's `PASS`. After `resume --more-rounds N`, run
 the refused `task ... --status fixing` (`implementing` for a task that a person gave back) again: now it
 goes through. For a pull request's result never `pr-result` again, which counts the same failure twice, but `sync` and `next`: it says `FIX_NEEDED`.
