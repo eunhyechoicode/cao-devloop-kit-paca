@@ -4,6 +4,7 @@ import fcntl
 import io
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -44,10 +45,13 @@ file = open({{other!r}}, 'w')
 fcntl.flock(file, fcntl.LOCK_EX)
 print('runs', file=file, flush=True)
 time.sleep({LONG})"""])
-while not os.path.exists({{other!r}}) or not os.path.getsize({{other!r}}): time.sleep(0.01)
+end = time.monotonic() + {LONG / 4}
+while not os.path.exists({{other!r}}) or not os.path.getsize({{other!r}}):
+    if time.monotonic() > end: sys.exit('the other process did not say that it runs')
+    time.sleep(0.01)
 print('runs', file=file, flush=True)
 '''
-# The program that keeps the time limit. It ends with an error when it ends a group whose first process it has waited
+# The process that keeps the time limit. It ends with an error when it ends a group whose first process it has waited
 # for already, and reads so slowly that ChunkHound ends long before all is read.
 CHECKS_THE_ORDER = '''import os
 from shared.chunkhound import run_with_time_limit
@@ -57,6 +61,13 @@ def end_checked(group):
     end_process_group(group)
 run_with_time_limit.end_process_group = end_checked
 run_with_time_limit.MOST_BYTES_AT_ONCE = 1
+run_with_time_limit.main()'''
+# The same process on a system that refuses to watch a pipe.
+CANNOT_WATCH = '''from selectors import DefaultSelector
+from shared.chunkhound import run_with_time_limit
+def refuse(*_):
+    raise OSError('refused')
+DefaultSelector.register = refuse
 run_with_time_limit.main()'''
 
 
@@ -366,6 +377,19 @@ with open({str(done)!r}, 'w') as file: json.dump([has_lock, os.getsid(os.getppid
                     self.assertEqual(self.index(), [line])
                 self.assertLess(time.monotonic() - began, LONG / 2)
                 self.wait_until(lambda: not any(map(self.is_locked, files)))
+
+    def test_a_fault_between_the_start_of_chunkhound_and_the_wait_for_it_ends_it_too(self):
+        clone, program = self.one_clone(), self.folder / 'python'
+        silent = shlex.join([sys.executable, '-I', '-c', f'import time; time.sleep({LONG})'])
+        self.program.write_text(f'#!/bin/sh\nexec {silent}\n')     # one that writes would end with its closed pipe
+        faulty = shlex.join([sys.executable, '-c', CANNOT_WATCH])
+        program.write_text(f'#!/bin/sh\nshift 2\nexec {faulty} "$@"\n')     # without the `-c` of the kit and its code
+        program.chmod(0o755)
+        began = time.monotonic()
+        with mock.patch.object(sys, 'executable', str(program)):
+            self.assertEqual(self.index(), [f'INDEX_HAS_GAPS {clone}: {NO_ANSWER}; {HAS_GAPS}'])
+        self.assertLess(time.monotonic() - began, LONG / 2)
+        self.assertTrue(path_of_mark(clone).exists())
 
     def test_the_group_is_ended_before_its_first_process_is_waited_for_and_all_is_read(self):
         """After the wait another group could have its number."""

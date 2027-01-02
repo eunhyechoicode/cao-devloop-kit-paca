@@ -1,7 +1,6 @@
-"""Runs `chunkhound index` in one clone, and ends it when its time is over. This is a program, the only one in shared/,
-and nobody calls it: run_chunkhound.py starts it between a command of the kit and ChunkHound. It has a session of its
-own and inherits the lock of the index, so ChunkHound keeps the time limit and the lock also when that command is
-killed.
+"""Runs `chunkhound index` in one clone, and ends it when its time is over. run_chunkhound.py has main() run in a
+process of its own, between a command of the kit and ChunkHound. That process has a session of its own and inherits the
+lock of the index, so ChunkHound keeps the time limit and the lock also when the command is killed. Library only.
 
 It reads all that ChunkHound writes, so no full pipe holds ChunkHound up, and prints only why_run_was_not_complete()."""
 import os
@@ -20,7 +19,7 @@ MOST_BYTES_AT_ONCE = 65536
 
 def run_chunkhound_with_time_limit(seconds, lock, clone, *options):
     """None when the index is complete, else the reason. `lock` is the number of the open file. ChunkHound inherits it
-    too: it keeps the lock when this program is ended before it."""
+    too: it keeps the lock when this process is ended before it."""
     end = time.monotonic() + seconds
     ended_children = pipe_of_ended_children()
     try:
@@ -29,12 +28,12 @@ def run_chunkhound_with_time_limit(seconds, lock, clone, *options):
                                       pass_fds=[lock])
     except OSError:
         return 'ChunkHound could not be started'
-    with chunkhound, DefaultSelector() as pipes:
-        written, end_now = (bytearray(), bytearray()), bytearray()
-        for pipe, read in ((chunkhound.stdout, written[0]), (chunkhound.stderr, written[1]), (sys.stdin, end_now),
-                           (ended_children, bytearray())):
-            pipes.register(pipe, EVENT_READ, read)
+    with chunkhound:
         try:
+            pipes, written, end_now = DefaultSelector(), (bytearray(), bytearray()), bytearray()
+            for pipe, read in ((chunkhound.stdout, written[0]), (chunkhound.stderr, written[1]), (sys.stdin, end_now),
+                               (ended_children, bytearray())):
+                pipes.register(pipe, EVENT_READ, read)
             while not (ended := has_ended(chunkhound)) and not end_now and (left := end - time.monotonic()) > 0:
                 read_what_is_there(pipes, left)
         finally:        # before it is waited for, at the end of this `with`: until then its number is no other group's
@@ -48,7 +47,7 @@ def run_chunkhound_with_time_limit(seconds, lock, clone, *options):
 
 
 def pipe_of_ended_children():
-    """There is something to read in it as soon as a child of this program has ended."""
+    """There is something to read in it as soon as a child of this process has ended."""
     reads, writes = os.pipe()
     os.set_blocking(writes, False)
     signal.set_wakeup_fd(writes)
@@ -75,7 +74,3 @@ def read_what_is_there(pipes, seconds):
 def main():
     seconds, lock, *clone_and_options = sys.argv[1:]
     print(run_chunkhound_with_time_limit(int(seconds), int(lock), *clone_and_options) or COMPLETE, end='')
-
-
-if __name__ == '__main__':
-    main()

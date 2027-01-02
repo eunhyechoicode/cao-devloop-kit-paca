@@ -1,5 +1,5 @@
-"""Has `chunkhound index` run in one clone, and says whether the index is complete. run_with_time_limit.py runs it, a
-program of its own. What ChunkHound does is taken from the source of 7.0.0. Library only."""
+"""Has `chunkhound index` run in one clone, and says whether the index is complete. run_with_time_limit.py runs it, in
+a process of its own. What ChunkHound does is taken from the source of 7.0.0. Library only."""
 import re
 import subprocess
 import sys
@@ -9,15 +9,16 @@ from shared.connections import CHUNKHOUND_INDEX_TIMEOUT_SECONDS
 from shared.kit_folder import KIT_FOLDER
 
 COMPLETE = 'complete'       # the answer of run_with_time_limit.py when nothing is missing; any other one is the reason
-NO_ANSWER = "the kit's program that keeps ChunkHound's time limit failed"
+NO_ANSWER = "the kit's process that keeps ChunkHound's time limit failed"
 
 
 def why_index_is_not_complete(clone, force_reindex, lock):
     """Makes the index or brings it up to date. None when it is complete, else the reason, which has nothing that
     ChunkHound wrote: a key may be in it. What makes the index inherits the open file `lock`, and goes on when this
     command is killed. Any other end of this command, such as Ctrl-C, ends it too."""
-    command = [sys.executable, '-m', 'shared.chunkhound.run_with_time_limit', str(CHUNKHOUND_INDEX_TIMEOUT_SECONDS),
-               str(lock.fileno()), clone, *(['--force-reindex'] if force_reindex else [])]
+    command = [sys.executable, '-c', 'from shared.chunkhound.run_with_time_limit import main; main()',
+               str(CHUNKHOUND_INDEX_TIMEOUT_SECONDS), str(lock.fileno()), clone,
+               *(['--force-reindex'] if force_reindex else [])]
     try:
         program = subprocess.Popen(command, bufsize=0, cwd=KIT_FOLDER, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, start_new_session=True, pass_fds=[lock.fileno()])
