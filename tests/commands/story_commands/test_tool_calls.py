@@ -19,7 +19,8 @@ READ = ('Read', {'file_path': CONTENT})
 EDIT = ('Edit', {'file_path': CONTENT, 'old_string': 'a', 'new_string': 'b'})
 UNKNOWN_PROGRAM = ('Bash', {'command': f'make "{CONTENT}"'})
 FULL_TEST, LISTED = 'npm run test', ['npm  run test 2>&1', "make 'check all'", 'a && b', 'pytest x/*', "pytest 'y/*'",
-                                     'A=1 npm t', 'A=1', 'npm ci;;', 'npm i\r', 'a\nb', '-m npm', '. ./check.sh']
+                                     'A=1 npm t', 'A=1', 'npm ci;;', 'npm i\r', 'a\nb', '-m npm', '. ./check.sh',
+                                     './run.sh']
 NO_TEST_RUNS = dict.fromkeys(('full_test_runs', 'full_test_runs_without_change'),
                              not_recorded('full_test_commands in the settings is empty'))
 ENDED = {'stdout': 'made-up result', 'stderr': '', 'interrupted': False, 'isImage': False, 'noOutputExpected': False}
@@ -119,13 +120,18 @@ class ToolCallsTest(unittest.TestCase):
             self.assertEqual(self.count(provider, 's3'), not_recorded('the session has no conversation file'))
 
     def test_no_text_of_a_session_is_returned_or_printed(self):
-        printed = io.StringIO()
+        printed, line, output = io.StringIO(), f'{CONTENT} | tail', f'/bin/bash: line 1: made-up: {CONTENT}'
+        write_lines(Path(self.folders['claude_code'], '-work-clone', 's7.jsonl'), *claude_code_call(
+            '11:00.000', 'd1', bash(line), '11:01.000', {**ENDED, 'stdout': output}))
+        write_lines(Path(self.folders['codex'], '2026', '01', '02', 'rollout-x-s7.jsonl'),
+                    codex_command('11:00.000', line, 'completed', 0, aggregated_output=output))
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             counted = [self.count('claude_code', 's1'), self.count('codex', 's2'),
-                       self.count('claude_code', 's1', full_test_commands=[CONTENT])]
-            read = [*read_claude_code_calls(Path(self.folders['claude_code']).glob('*/s1.jsonl')),
-                    *read_codex_calls(Path(self.folders['codex']).glob('*/*/*/*.jsonl'))]
-        self.assertEqual(len(read), 14)
+                       *(self.count(provider, session_id, full_test_commands=[CONTENT]) for provider, session_id in (
+                           ('claude_code', 's1'), ('claude_code', 's7'), ('codex', 's7')))]
+            read = [*read_claude_code_calls(Path(self.folders['claude_code']).glob('*/s[17].jsonl'), [CONTENT.split()]),
+                    *read_codex_calls(Path(self.folders['codex']).glob('*/*/*/*.jsonl'), [CONTENT.split()])]
+        self.assertEqual(len(read), 16)
         self.assertEqual({program for call in read for program in call.executions}, set(TOOL_ROLES))
         self.assertNotIn(CONTENT, f'{counted}{read}{printed.getvalue()}')
 
@@ -358,6 +364,37 @@ class ToolCallsTest(unittest.TestCase):
             self.assertEqual(self.count_test_runs_of_codex(codex_item(
                 '11:00.000', 'CommandExecution', command=command, status='completed', exit_code=0)), (0, 0), command)
 
+    def test_a_line_with_a_pipe_has_no_full_test_run_when_the_shell_says_that_it_could_not_start_the_program(self):
+        piped, not_found = f'{FULL_TEST} | tail -5', '/bin/bash: line 1: npm: command not found'
+        for line, output, runs in (
+                *((piped, message, 0) for message in (
+                    not_found, 'bash: npm: command not found', f'made up\n{not_found}\nmade up',
+                    '(eval):1: command not found: npm', '/bin/zsh:1: command not found: npm',
+                    'zsh: command not found: npm')),
+                *(('./run.sh 2>&1 | grep a', message, 0) for message in (
+                    '/bin/bash: line 1: ./run.sh: No such file or directory',
+                    '/bin/bash: line 1: ./run.sh: Permission denied',
+                    '/bin/bash: line 1: ./run.sh: cannot execute: required file not found',
+                    '(eval):1: no such file or directory: ./run.sh', '(eval):1: permission denied: ./run.sh',
+                    '(eval):1: ./run.sh: bad interpreter: /x/sh: no such file or directory')),
+                # the tests did run, and these are words of theirs
+                *((piped, words, 1) for words in (
+                    'npm: command not found', f'ok 1 {not_found}', f'  {not_found}', 'sh: npm: command not found',
+                    './a.bash: line 1: npm: command not found', '/bin/bash: line 1: eslint: command not found',
+                    '(eval):1: command not found: eslint', '(eval):1: command not found: npm-a')),
+                (f'{FULL_TEST} 2>/dev/null | tail -5', '', 1),      # the line hides the message
+                (f'make "check all" | tail -5; {FULL_TEST} | tail -5', not_found, 1),       # make was started
+                # without a pipe the output is not asked
+                (f'{FULL_TEST}; ls', not_found, 1), (f'{FULL_TEST} || ls', not_found, 1),
+                (f"{FULL_TEST}; grep 'a | b' c", not_found, 1)):
+            with self.subTest(line, output=output):
+                for result in ({**ENDED, 'stdout': output}, {**ENDED, 'stdout': '', 'stderr': output},
+                               f'Error: Exit code 1\n{output}'):
+                    self.assertEqual(self.count_test_runs(('11:00.000', bash(line), '11:01.000', result))[0], runs,
+                                     result)
+                self.assertEqual(self.count_test_runs_of_codex(codex_command(
+                    '11:00.000', line, 'completed', 0, aggregated_output=output)), (runs, 0))
+
     def test_a_full_test_run_behind_another_command_of_its_line_may_have_started_as_late_as_the_line_ended(self):
         for line, made, without_change in (
                 (f'cat a; {FULL_TEST}', '12:02.000', 0), (f'cat a; {FULL_TEST}', '12:10.001', 1),
@@ -386,7 +423,10 @@ class ToolCallsTest(unittest.TestCase):
 
     def test_without_a_right_setting_the_full_test_runs_are_not_measured(self):
         wrong = not_recorded('full_test_commands in the settings is wrong: `bin/devloop workplace check` says where')
-        for setting, why in (([], NO_TEST_RUNS['full_test_runs']), ([1], wrong)):
+        none_can_match = not_recorded('no text of full_test_commands in the settings can match a command: '
+                                      '`bin/devloop workplace check` says why')
+        for setting, why in (([], NO_TEST_RUNS['full_test_runs']), ([1], wrong),
+                             (['cd a && npm test', 'npm test | tail -5'], none_can_match)):
             for provider, session_id in (('claude_code', 's1'), ('codex', 's2')):
                 for end in (START, END):        # without a call and with some
                     counted = self.count(provider, session_id, end, setting)

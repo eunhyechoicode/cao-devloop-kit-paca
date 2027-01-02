@@ -7,9 +7,9 @@
                                          Paca, its session and group in CAO, its two programs and its folders
   devloop workplace link <KEY>           print the address that opens a Story, draft or task in Paca
   devloop workplace check                report settings that are wrong, unfinished or from an
-                                         older kit, and warn of a value that another team.name gives and when
-                                         ChunkHound is switched on without an embedding provider; exit 1 on any
-                                         ERROR
+                                         older kit, and warn of a value that another team.name gives, of a full test
+                                         command that can never match and when ChunkHound is switched on without an
+                                         embedding provider; exit 1 on any ERROR
   devloop workplace render <tmpl> <out> --role <role>
                                          fill the blanks of a profile template, such as {{MODEL}}, for
                                          one team role
@@ -31,6 +31,7 @@ import os
 import sys
 
 from commands.workplace_checks.embedding_provider import embedding_provider_warnings
+from commands.workplace_checks.full_test_commands import full_test_command_warnings
 from shared.cao.token import read_token_file
 from shared.fill_templates import PACA_ROLES, render, write_policies
 from shared.kit_folder import KIT_FOLDER
@@ -63,6 +64,8 @@ def do_check(cfg):
     warnings += old_file_warnings(cfg)
     if not errors_and_empty(cfg, 'agent_tools', 'clones')[0]:   # an error there leaves open which role has ChunkHound
         warnings += embedding_provider_warnings(cfg)
+    if not errors_and_empty(cfg, 'full_test_commands')[0]:
+        warnings += full_test_command_warnings(cfg)
     for line in errors:
         print(f'ERROR {line}')
     for line in warnings:
